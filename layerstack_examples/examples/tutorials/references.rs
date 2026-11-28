@@ -32,9 +32,17 @@ fn main() {
         );
         arcs.add_reference(at.prim(path), hello, ListPosition::BackOfPrepend);
     }
-    let (applied, loaded) = document.apply(&arcs).unwrap();
-    assert_eq!(applied.asset_requests.len(), 2, "each reference asks");
-    assert_eq!(loaded.layers.len(), 1, "for the one asset, now loaded");
+    let report = document.apply(&arcs).unwrap();
+    assert_eq!(
+        report.applied.asset_requests.len(),
+        2,
+        "each reference asks"
+    );
+    assert_eq!(
+        report.loaded.layers.len(),
+        1,
+        "for the one asset, now loaded"
+    );
     // Override the color of one occurrence: the referenced sphere is a
     // `Sphere` on the stage, so its typed edit handle is had by path.
     let (store, live) = document.parts_mut();

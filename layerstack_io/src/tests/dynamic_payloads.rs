@@ -869,7 +869,7 @@ pub(super) fn author<B: Storage>(
             FieldValue::Value(value),
         );
     }
-    doc.apply(&txn).unwrap().0
+    doc.apply(&txn).unwrap().applied
 }
 
 /// The paths of `prims`, sorted.

@@ -244,7 +244,7 @@ fn sublayers_authored_through_apply_load() {
 
     let mut edit = Transaction::new();
     edit.set_sublayers(SESSION, session_sublayers());
-    let (applied, loaded) = doc.apply(&edit).unwrap();
+    let ApplyReport { applied, loaded } = doc.apply(&edit).unwrap();
     let requested: Vec<(&str, AssetUse)> = applied
         .asset_requests
         .iter()
@@ -279,7 +279,7 @@ fn sublayers_authored_through_apply_load() {
         0,
         SublayerEntry::unresolved("rootsub.usda", LayerOffset::IDENTITY),
     );
-    let (_, loaded) = doc.apply(&edit).unwrap();
+    let loaded = doc.apply(&edit).unwrap().loaded;
     assert_eq!(loaded.layers.len(), 1);
     let mut expected = with_session_sublayers();
     expected.prims.insert(2, "/FromRootSub".into());
@@ -293,7 +293,7 @@ fn sublayers_authored_through_apply_load() {
         0,
         SublayerEntry::unresolved("modelsub.usda", LayerOffset::IDENTITY),
     );
-    let (applied, loaded) = doc.apply(&edit).unwrap();
+    let ApplyReport { applied, loaded } = doc.apply(&edit).unwrap();
     assert_eq!(applied.asset_requests.len(), 1);
     assert_eq!(applied.asset_requests[0].used_by, AssetUse::Sublayer);
     assert_eq!(
@@ -308,7 +308,7 @@ fn sublayers_authored_through_apply_load() {
 
     let mut edit = Transaction::new();
     edit.remove_sublayer(SESSION, 2);
-    let (applied, loaded) = doc.apply(&edit).unwrap();
+    let ApplyReport { applied, loaded } = doc.apply(&edit).unwrap();
     assert!(applied.asset_requests.is_empty());
     assert!(loaded.layers.is_empty());
     expected.unresolved_sublayers.clear();

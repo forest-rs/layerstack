@@ -520,7 +520,7 @@ fn edit_results_name_the_assets_a_transaction_asks_for() {
     // earlier ones alike.
     let mut edit = Transaction::new();
     edit.add_payload(at.prim(b), payload("b.usda"), ListPosition::BackOfPrepend);
-    let (applied, loaded) = doc.apply(&edit).unwrap();
+    let ApplyReport { applied, loaded } = doc.apply(&edit).unwrap();
     assert_eq!(applied.asset_requests.len(), 1);
     assert_eq!(applied.asset_requests[0].prim, b);
     assert_eq!(loaded.layers.len(), 2);

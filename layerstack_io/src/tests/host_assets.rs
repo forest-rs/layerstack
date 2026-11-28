@@ -564,7 +564,7 @@ fn a_variant_switch_after_an_edit_wants_its_source_and_keeps_the_edit() {
 
     let mut edit = Transaction::new();
     edit.set_variant_selection(at.prim(model), set, Some(b));
-    let (applied, loaded) = doc.apply(&edit).unwrap();
+    let ApplyReport { applied, loaded } = doc.apply(&edit).unwrap();
     assert_eq!(applied.asset_requests.len(), 1);
     assert!(loaded.layers.is_empty() && loaded.asset_failures.is_empty());
     assert!(wanted(&doc).contains(&want("b.usda", "root.usda", AssetUse::Reference)));
@@ -758,7 +758,7 @@ fn a_sublayer_added_to_a_sublayer_composes() {
         0,
         SublayerEntry::unresolved("more.usda", LayerOffset::IDENTITY),
     );
-    let (_, loaded) = doc.apply(&edit).unwrap();
+    let loaded = doc.apply(&edit).unwrap().loaded;
     assert_eq!(loaded.layers.len(), 1);
     assert_eq!(stack(&doc), ["scene.usda", "sub.usda", "more.usda"]);
     assert_eq!(int(&doc, "/Ball.more"), Some(4));
@@ -781,7 +781,7 @@ fn a_sublayer_added_to_a_sublayer_composes() {
         1,
         SublayerEntry::unresolved("later.usda", LayerOffset::IDENTITY),
     );
-    let (_, loaded) = doc.apply(&edit).unwrap();
+    let loaded = doc.apply(&edit).unwrap().loaded;
     assert!(loaded.layers.is_empty());
     assert_eq!(
         wanted(&doc),
@@ -959,7 +959,10 @@ fn rejected_reads_preserve_host_layers_and_return_unpublished_ids() {
 
     // The failed read used the next candidate provisionally. It is still
     // available to a different colliding identifier; the host keeps its id.
-    let (next, report) = doc.load_asset("weak-hash-next.usda", None).unwrap();
+    let LoadedAsset {
+        layer: next,
+        loaded: report,
+    } = doc.load_asset("weak-hash-next.usda", None).unwrap();
     assert_eq!(next, layer_ids::candidate("weak-hash-next.usda", 1));
     assert_eq!(report.layers, [next]);
     assert_eq!(doc.identifier(host_id), None);

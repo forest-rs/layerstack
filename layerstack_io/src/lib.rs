@@ -146,7 +146,7 @@ use timing::ReadLog;
 
 mod apply;
 mod catalog_read;
-pub use apply::ApplyError;
+pub use apply::{ApplyError, ApplyReport};
 pub mod diff;
 pub mod format;
 mod layer_ids;
@@ -749,6 +749,17 @@ pub enum ReloadPolicy {
     /// Replace selected dirty layers with their stored sources.
     DiscardDirty,
 }
+/// What [`StageDocument::load_asset`] loaded.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct LoadedAsset {
+    /// The layer the asset resolved to, read now or resident already.
+    pub layer: LayerId,
+    /// What the load read and composed; it lists no layers when the
+    /// layer was resident already.
+    pub loaded: LoadReport,
+}
+
 /// A successfully loaded batch, with format evidence available to the caller.
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
@@ -1763,7 +1774,7 @@ impl<B: Storage> StageDocument<B> {
         &mut self,
         asset: &str,
         anchor: Option<LayerId>,
-    ) -> Result<(LayerId, LoadReport), IoError> {
+    ) -> Result<LoadedAsset, IoError> {
         let transaction = self.catalog.begin_read(&self.store);
         let mut reader = Reader::new(
             &mut self.storage,
@@ -1799,7 +1810,10 @@ impl<B: Storage> StageDocument<B> {
         self.synchronize();
         let composition = timing::composition(self.clock.as_ref(), start, report.layers.len());
         report.compositions.push(composition);
-        Ok((id, report))
+        Ok(LoadedAsset {
+            layer: id,
+            loaded: report,
+        })
     }
     /// The policy used for future explicit loads and reloads.
     pub fn load_options(&self) -> LoadOptions {

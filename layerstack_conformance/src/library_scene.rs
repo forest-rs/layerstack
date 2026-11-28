@@ -38,9 +38,9 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use layerstack::Specifier;
+use layerstack::{ListOp, Specifier};
 use layerstack_io::usda::writer::{
-    Attribute, Document, LayerOffset, ListOp, Metadatum, Prim, Relationship, SubLayer, Value,
+    Attribute, Document, LayerOffset, Metadatum, Prim, Relationship, SubLayer, Value,
 };
 
 /// How big the generated library is.
@@ -367,10 +367,7 @@ fn find_or_over<'a>(prims: &'a mut Vec<Prim>, name: &str) -> &'a mut Prim {
 }
 
 fn targets(appended: Vec<String>) -> ListOp<String> {
-    ListOp {
-        appended,
-        ..ListOp::default()
-    }
+    ListOp::appended(appended)
 }
 
 fn rel(name: String, targets: ListOp<String>) -> Relationship {
@@ -387,7 +384,7 @@ fn rel(name: String, targets: ListOp<String>) -> Relationship {
 fn prepend_api(prim: &mut Prim, schemas: Vec<String>) {
     prim.metadata.push(Metadatum::new(
         "apiSchemas",
-        Value::TokenListOp(ListOp::prepend(schemas)),
+        Value::TokenListOp(ListOp::prepended(schemas)),
     ));
 }
 
@@ -690,13 +687,7 @@ impl LibraryScene {
                 at.push_property(rel(property("excludes"), targets(weak_excludes)));
             }
             let at = over_at(&mut overrides_layer, owner);
-            at.push_property(rel(
-                property("includes"),
-                ListOp {
-                    deleted,
-                    ..ListOp::default()
-                },
-            ));
+            at.push_property(rel(property("includes"), ListOp::deleted(deleted)));
             if !strong_excludes.is_empty() {
                 at.push_property(rel(property("excludes"), targets(strong_excludes)));
             }

@@ -15,10 +15,10 @@ use alloc::{
 };
 use core::{cmp::Ordering, fmt, ops::ControlFlow};
 
-use crate::usda::writer::{
-    Document, ListOp, Metadatum, Prim, Property, Reference, Specifier, SubLayer, Value, Variability,
+use crate::usda::writer::{Document, Metadatum, Prim, Property, Reference, SubLayer, Value};
+use layerstack::{
+    Layer, LayerId, ListOp, NoAssets, PathInterner, Specifier, TokenInterner, Variability,
 };
-use layerstack::{Layer, LayerId, NoAssets, PathInterner, TokenInterner};
 
 mod prepared;
 mod values;

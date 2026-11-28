@@ -4,7 +4,8 @@
 use alloc::{format, string::String, vec::Vec};
 use core::fmt::{self, Debug, Write};
 
-use crate::usda::writer::{LayerOffset, ListOp, Reference, Value};
+use crate::usda::writer::{LayerOffset, Reference, Value};
+use layerstack::ListOp;
 use layerstack::spline::{Extrapolation, SplineData};
 use opinionated::{ArrayEditOp as Instruction, ArrayEditOperand as Operand};
 
@@ -174,11 +175,11 @@ pub(super) fn same_arcs(a: &ListOp<Reference>, b: &ListOp<Reference>) -> bool {
         _ => false,
     };
     explicit
-        && same_items(&a.deleted, &b.deleted, equal)
-        && same_items(&a.added, &b.added, equal)
-        && same_items(&a.prepended, &b.prepended, equal)
-        && same_items(&a.appended, &b.appended, equal)
-        && same_items(&a.reordered, &b.reordered, equal)
+        && same_items(&a.delete, &b.delete, equal)
+        && same_items(&a.add, &b.add, equal)
+        && same_items(&a.prepend, &b.prepend, equal)
+        && same_items(&a.append, &b.append, equal)
+        && same_items(&a.reorder, &b.reorder, equal)
 }
 
 pub(super) fn same_spline(
@@ -320,11 +321,11 @@ pub(super) fn path_list_change(
         return None;
     }
     [
-        ("delete", &before.deleted, &after.deleted),
-        ("add", &before.added, &after.added),
-        ("prepend", &before.prepended, &after.prepended),
-        ("append", &before.appended, &after.appended),
-        ("reorder", &before.reordered, &after.reordered),
+        ("delete", &before.delete, &after.delete),
+        ("add", &before.add, &after.add),
+        ("prepend", &before.prepend, &after.prepend),
+        ("append", &before.append, &after.append),
+        ("reorder", &before.reorder, &after.reorder),
     ]
     .into_iter()
     .find_map(|(op, a, b)| first_difference(op, a, b))
@@ -344,11 +345,11 @@ pub(super) fn list_summary<T: Debug>(op: &ListOp<T>) -> String {
         let _ = part("explicit", items);
     } else {
         for (name, items) in [
-            ("delete", &op.deleted),
-            ("add", &op.added),
-            ("prepend", &op.prepended),
-            ("append", &op.appended),
-            ("reorder", &op.reordered),
+            ("delete", &op.delete),
+            ("add", &op.add),
+            ("prepend", &op.prepend),
+            ("append", &op.append),
+            ("reorder", &op.reorder),
         ] {
             if !items.is_empty() && part(name, items).is_err() {
                 break;

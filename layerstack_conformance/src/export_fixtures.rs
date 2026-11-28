@@ -337,9 +337,7 @@ fn metadata_dictionaries() -> Document {
     let mut root = Prim::def("Xform", "Root");
     root.metadata.push(Metadatum::new(
         "apiSchemas",
-        Value::TokenListOp(layerstack_io::usda::writer::ListOp::prepend(vec![
-            "ClaimsAPI".into(),
-        ])),
+        Value::TokenListOp(layerstack::ListOp::prepended(vec!["ClaimsAPI".into()])),
     ));
     root.metadata
         .push(Metadatum::new("profilesInfo", profiles.clone()));
@@ -387,16 +385,17 @@ fn metadata_dictionaries() -> Document {
 /// explicit empty lists and a value block default, in one property order
 /// that interleaves attributes and relationships.
 fn list_edits() -> Document {
-    use layerstack_io::usda::writer::{ListOp, Relationship, Specifier};
+    use layerstack::{ListOp, Specifier};
+    use layerstack_io::usda::writer::Relationship;
     let mut prim = Prim::def("Xform", "A");
     prim.property_order = Some(vec!["y".into(), "x".into()]);
     prim.prim_order = Some(vec!["D".into(), "C".into()]);
     prim.push_property(Relationship {
-        targets: Some(ListOp {
-            deleted: vec!["/A/D".into()],
-            prepended: vec!["/A/C".into(), "/A.x".into()],
-            ..ListOp::default()
-        }),
+        targets: Some(
+            ListOp::new()
+                .with_deleted(vec!["/A/D".into()])
+                .with_prepended(vec!["/A/C".into(), "/A.x".into()]),
+        ),
         ..Relationship::new("r", "/A")
     });
     prim.push_property(Attribute::new("x", "float", Value::Block));
@@ -404,13 +403,10 @@ fn list_edits() -> Document {
     y.connections = Some(ListOp::explicit(Vec::new()));
     prim.push_property(y);
     let mut z = Attribute::new("z", "float", Value::Float(1.0)).uniform();
-    z.connections = Some(ListOp {
-        appended: vec!["/A.x".into()],
-        ..ListOp::default()
-    });
+    z.connections = Some(ListOp::new().with_appended(vec!["/A.x".into()]));
     prim.push_property(z);
     let mut s = Relationship {
-        targets: Some(ListOp::prepend(vec!["/A/C".into()])),
+        targets: Some(ListOp::prepended(vec!["/A/C".into()])),
         ..Relationship::new("s", "/A").custom()
     };
     s.metadata

@@ -68,9 +68,8 @@ use alloc::vec::Vec;
 
 use crate::usda::save::{Declaration, LayerSpec, Payload, visit_layer_specs};
 use crate::usda::writer::{
-    Attribute, Document, ListOp as UsdaListOp, Metadatum, Prim, Property,
-    Reference as UsdaReference, Relationship, Specifier as UsdaSpecifier, Value as UsdaValue,
-    Variability as UsdaVariability,
+    Attribute, Document, Metadatum, Prim, Property, Reference as UsdaReference, Relationship,
+    Value as UsdaValue,
 };
 use layerstack::doc::Layer;
 use layerstack::interner::TokenInterner;
@@ -79,6 +78,9 @@ use layerstack::path::PathInterner;
 use super::error::UsdcWriteError;
 use super::specs::{LayerSpecs, SpecSink};
 use super::{ListOp, Reference, Spec, SpecForm, Specifier, Value, Variability};
+use layerstack::{
+    ListOp as UsdaListOp, Specifier as UsdaSpecifier, Variability as UsdaVariability,
+};
 
 /// Serializes `doc` as a USDC file.
 ///
@@ -632,11 +634,11 @@ fn map_list_op<T, U>(op: &mut UsdaListOp<T>, item: impl Fn(&mut T) -> U) -> List
     let list = |items: &mut [T]| items.iter_mut().map(&item).collect::<Vec<_>>();
     ListOp {
         explicit: op.explicit.as_deref_mut().map(list),
-        prepended: list(&mut op.prepended),
-        appended: list(&mut op.appended),
-        deleted: list(&mut op.deleted),
-        added: list(&mut op.added),
-        reordered: list(&mut op.reordered),
+        prepended: list(&mut op.prepend),
+        appended: list(&mut op.append),
+        deleted: list(&mut op.delete),
+        added: list(&mut op.add),
+        reordered: list(&mut op.reorder),
     }
 }
 
@@ -1422,7 +1424,7 @@ mod tests {
         let mut root = Prim::def("Mesh", "Root");
         root.metadata.push(Metadatum::new(
             "apiSchemas",
-            UsdaValue::TokenListOp(UsdaListOp::prepend(vec!["MaterialBindingAPI".into()])),
+            UsdaValue::TokenListOp(UsdaListOp::prepended(vec!["MaterialBindingAPI".into()])),
         ));
         root.push_property(Attribute::new("a", "int", UsdaValue::Int(1)));
         let mut binding = Relationship::new("material:binding", "/Root/M");
@@ -1552,7 +1554,7 @@ mod tests {
         let mut prim = Prim::def("Xform", "Root");
         prim.metadata.push(Metadatum::new(
             "apiSchemas",
-            UsdaValue::TokenListOp(UsdaListOp::prepend(vec!["ClaimsAPI".into()])),
+            UsdaValue::TokenListOp(UsdaListOp::prepended(vec!["ClaimsAPI".into()])),
         ));
         prim.metadata
             .push(Metadatum::new("profilesInfo", profiles.clone()));
@@ -1674,7 +1676,7 @@ mod tests {
         prim.property_order = Some(vec!["x".into(), "r".into()]);
         prim.prim_order = Some(vec!["C".into()]);
         let mut edited = Relationship {
-            targets: Some(UsdaListOp::prepend(vec!["/A/C".into()])),
+            targets: Some(UsdaListOp::prepended(vec!["/A/C".into()])),
             ..Relationship::new("r", "/A").custom()
         };
         edited
@@ -1687,10 +1689,7 @@ mod tests {
             .push(Metadatum::new("doc", UsdaValue::String("s".into())));
         prim.push_property(explicit);
         let mut x = Attribute::new("x", "float", UsdaValue::Block);
-        x.connections = Some(UsdaListOp {
-            deleted: vec!["/A.y".into()],
-            ..UsdaListOp::default()
-        });
+        x.connections = Some(UsdaListOp::deleted(vec!["/A.y".into()]));
         prim.push_property(x);
         prim.children.push(Prim::def("Scope", "C"));
         let doc = Document {
@@ -1930,7 +1929,7 @@ def Xform "A" (
             .push(Metadatum::new("kind", UsdaValue::Token("group".into())));
         prim.inherits = Some(UsdaListOp::explicit(vec!["/C".into()]));
         prim.payloads = Some(UsdaListOp::explicit(vec![arc(Some("./p.usda"), None)]));
-        prim.references = Some(UsdaListOp::prepend(vec![
+        prim.references = Some(UsdaListOp::prepended(vec![
             arc(Some("./r.usda"), Some("/R")),
             arc(None, Some("/C")),
         ]));
@@ -2236,7 +2235,7 @@ def "A" {
         let mut doc = mesh_doc();
         doc.prims[0].metadata.push(Metadatum::new(
             "fooBar",
-            UsdaValue::TokenListOp(crate::usda::writer::ListOp::prepend(vec!["x".into()])),
+            UsdaValue::TokenListOp(layerstack::ListOp::prepended(vec!["x".into()])),
         ));
         assert!(
             document_specs(&doc).unwrap()[1]

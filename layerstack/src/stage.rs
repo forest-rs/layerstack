@@ -1183,6 +1183,7 @@ impl Stage {
     /// OpenUSD: `UsdStage::GetMetadata`, `SdfSchema::GetFallback`.
     #[must_use]
     pub fn layer_metadata(&self, key: impl NameArg, store: &dyn LayerStore) -> Option<Value> {
+        self.assert_store(store, "Stage::layer_metadata");
         self.layer_metadata_mapped(&key, store, &mut |_, _| None)
     }
 
@@ -1217,6 +1218,7 @@ impl Stage {
         store: &dyn LayerStore,
         assets: &dyn crate::AssetResolver,
     ) -> Option<Value> {
+        self.assert_store(store, "Stage::layer_metadata_anchored");
         self.layer_metadata_mapped(&key, store, &mut |value, layer| {
             let evaluated = self.evaluate_layer_metadata(value, store);
             let value = evaluated.as_ref().unwrap_or(value);
@@ -2853,6 +2855,7 @@ impl Stage {
     /// ([`crate::PathInterner::cmp_paths`]).
     #[must_use]
     pub fn prims_affected_by_layer(&self, layer: LayerId, store: &dyn LayerStore) -> Vec<PathId> {
+        self.assert_store(store, "Stage::prims_affected_by_layer");
         let mut prims: Vec<PathId> = self
             .deps
             .as_ref()

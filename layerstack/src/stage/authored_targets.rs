@@ -279,6 +279,7 @@ impl Stage {
     /// Spec: AOUSD Core §10.3.2, §10.6, §12.4.
     #[must_use]
     pub fn authored_targets(&self, store: &dyn LayerStore) -> AuthoredTargets {
+        self.assert_store(store, "Stage::authored_targets");
         let reads = self.target_reads(store);
         let drops = self.target_drops();
         let mut layers = self.layer_stack().to_vec();

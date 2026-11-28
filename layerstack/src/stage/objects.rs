@@ -163,6 +163,7 @@ impl Stage {
     #[doc(alias = "GetPrimAtPath")]
     #[inline]
     pub fn prim<'a>(&'a self, path: PathId, store: &'a dyn LayerStore) -> Option<Prim<'a>> {
+        self.assert_store(store, "Stage::prim");
         let index = self.prims.shared_index(&path)?;
         Some(Prim {
             stage: self,
@@ -175,6 +176,7 @@ impl Stage {
     #[doc(alias = "UsdStage::GetObjectAtPath")]
     #[doc(alias = "GetObjectAtPath")]
     pub fn object<'a>(&'a self, path: TargetPath, store: &'a dyn LayerStore) -> Option<Object<'a>> {
+        self.assert_store(store, "Stage::object");
         match path {
             TargetPath::Prim(path) => self.prim(path, store).map(Object::Prim),
             TargetPath::Property(path) => self.property(path, store).map(Property::into_object),

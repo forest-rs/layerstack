@@ -201,6 +201,8 @@ impl Stage {
         report: &FlattenReport,
         times: &[f64],
     ) -> FlattenVerification {
+        self.assert_store(store, "Stage::verify_flattened");
+        flattened.assert_store(store, "Stage::verify_flattened");
         let mut verifier = Verifier {
             source: self,
             flattened,

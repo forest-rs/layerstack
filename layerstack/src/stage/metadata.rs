@@ -87,11 +87,13 @@ impl core::error::Error for StageMetadataError {}
 impl Stage {
     /// Whether a meaningful authored or registered fallback value exists.
     pub fn has_metadata(&self, key: impl NameArg, store: &dyn LayerStore) -> bool {
+        self.assert_store(store, "Stage::has_metadata");
         self.layer_metadata(key, store).is_some()
     }
     /// Whether the root or unmuted primary session layer authors this field.
     /// This excludes registered fallback values and session sublayers.
     pub fn has_authored_metadata(&self, key: impl NameArg, store: &dyn LayerStore) -> bool {
+        self.assert_store(store, "Stage::has_authored_metadata");
         let Some(key) = key.token(store.tokens()) else {
             return false;
         };
@@ -120,6 +122,7 @@ impl Stage {
         key_path: &str,
         store: &dyn LayerStore,
     ) -> Option<FieldValue> {
+        self.assert_store(store, "Stage::metadata_dict_key");
         let keys = dictionary_keys(key_path).ok()?;
         let mut value = FieldValue::Value(self.layer_metadata(key, store)?);
         for key in keys {
@@ -137,6 +140,7 @@ impl Stage {
         key_path: &str,
         store: &dyn LayerStore,
     ) -> bool {
+        self.assert_store(store, "Stage::has_metadata_dict_key");
         self.metadata_dict_key(key, key_path, store).is_some()
     }
     /// Whether a key path is authored in the root or unmuted primary session layer.
@@ -146,6 +150,7 @@ impl Stage {
         key_path: &str,
         store: &dyn LayerStore,
     ) -> bool {
+        self.assert_store(store, "Stage::has_authored_metadata_dict_key");
         let (Some(key), Ok(keys)) = (key.token(store.tokens()), dictionary_keys(key_path)) else {
             return false;
         };
@@ -165,28 +170,34 @@ impl Stage {
     }
     /// Start time code, defaulting to zero. This is metadata, not a playback cursor.
     pub fn start_time_code(&self, store: &dyn LayerStore) -> f64 {
+        self.assert_store(store, "Stage::start_time_code");
         self.metadata_double("startTimeCode", 0.0, store)
     }
     /// End time code, defaulting to zero.
     pub fn end_time_code(&self, store: &dyn LayerStore) -> f64 {
+        self.assert_store(store, "Stage::end_time_code");
         self.metadata_double("endTimeCode", 0.0, store)
     }
     /// Intended playback rate, defaulting to 24 frames per second.
     pub fn frames_per_second(&self, store: &dyn LayerStore) -> f64 {
+        self.assert_store(store, "Stage::frames_per_second");
         self.metadata_double("framesPerSecond", 24.0, store)
     }
     /// Whether both endpoints of the stage's time range are authored.
     pub fn has_authored_time_code_range(&self, store: &dyn LayerStore) -> bool {
+        self.assert_store(store, "Stage::has_authored_time_code_range");
         ["startTimeCode", "endTimeCode"]
             .into_iter()
             .all(|name| self.has_authored_metadata(name, store))
     }
     /// Authored or registered color-configuration asset. No color processing is performed.
     pub fn color_configuration(&self, store: &dyn LayerStore) -> Option<Value> {
+        self.assert_store(store, "Stage::color_configuration");
         self.layer_metadata("colorConfiguration", store)
     }
     /// Authored or registered color-management-system token.
     pub fn color_management_system(&self, store: &dyn LayerStore) -> Option<TokenId> {
+        self.assert_store(store, "Stage::color_management_system");
         match self.layer_metadata("colorManagementSystem", store)? {
             Value::Token(v) => Some(v),
             _ => None,

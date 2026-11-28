@@ -118,6 +118,7 @@ impl Stage {
         store: &'a dyn LayerStore,
         predicate: PrimPredicate,
     ) -> PrimRange<'a> {
+        self.assert_store(store, "Stage::prim_range");
         PrimRange {
             visits: PrimVisits {
                 stage: self,

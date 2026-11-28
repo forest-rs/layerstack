@@ -4,9 +4,9 @@
 //! USDC (binary crate format) reader and writer.
 //!
 //! Reads USDC files per AOUSD Core §16.3 and produces [`Layer`] / [`PrimSpec`]
-//! structures compatible with the layerstack composition engine. The
-//! [`writer`] module writes crate files from authored documents, layers, or
-//! explicitly authored specs.
+//! structures compatible with the layerstack composition engine.
+//! [`write_document`] and [`save_usdc`] write crate files from authored
+//! documents and layers.
 //!
 //! # Reading
 //!
@@ -70,7 +70,7 @@
 //! let mut document = Document::new();
 //! document.default_prim = Some("Root".into());
 //! document.prims.push(root);
-//! let bytes = layerstack_io::usdc::writer::write_document(&document).unwrap();
+//! let bytes = layerstack_io::usdc::write_document(&document).unwrap();
 //! assert_eq!(&bytes[..8], b"PXR-USDC");
 //! ```
 //!
@@ -79,12 +79,13 @@
 //! its limitations. The binary document writer additionally rejects
 //! registered metadata of the wrong type. It keeps unregistered metadata as
 //! OpenUSD's text parser does: dictionaries and list ops as themselves, and
-//! any other value as its text. For applications that own crate-level specs
-//! and fields, [`writer::write_crate`] is the lower-level route: the caller
-//! supplies hierarchy and field semantics, without document validation.
+//! any other value as its text. Both lower the document to crate-level
+//! specs and fields, an encoding model that is internal: the
+//! `unstable-internals` feature makes it public for this repository's
+//! tests and benchmarks.
 //!
 //! The writer starts at crate version 0.8.0 and upgrades only as far as the
-//! content needs ([`writer::required_version`]): 0.9.0 for timecode
+//! content needs: 0.9.0 for timecode
 //! values, 0.10.0 for path expressions, 0.11.0 for relocates, 0.12.0 to
 //! 0.16.0 for splines by the features they use, 0.14.0 for native array
 //! edits and 0.16.0 for durations. Reading a version does not imply writing
@@ -133,7 +134,10 @@ internal_mod!(
 );
 internal_mod!(value_type);
 pub mod version;
-pub mod writer;
+// The crate-level writer: specs, fields and their encoded values, which
+// `write_document` lowers a `usda::writer::Document` to.
+internal_mod!(writer);
+pub use writer::{FieldType, UsdcWriteError, save_usdc, write_document};
 
 // Scene assembly converts decoded sections into Layer/PrimSpec structures.
 // Like value_rep, it pervasively casts u64 indices to usize.
@@ -158,9 +162,8 @@ pub use value_rep::{
     CrateArrayEdit, CrateArrayEditOp, CrateListOp, CrateValue, DecodeBudget, MAX_VALUE_DEPTH,
     RawValueRep,
 };
-pub use value_type::ValueType as CrateValueType;
+pub use value_type::{SpecForm, ValueType as CrateValueType};
 pub use version::CrateVersion;
-pub use writer::save_usdc;
 
 /// How USDC field values are loaded within a package or stage document.
 ///

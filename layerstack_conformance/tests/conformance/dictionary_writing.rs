@@ -20,7 +20,7 @@ use std::process::Command;
 use layerstack::{
     AssetResolveError, AssetResolver, LayerId, PathInterner, ResolvedAsset, TokenInterner, Value,
 };
-use layerstack_io::usdc::writer::UsdcWriteError;
+use layerstack_io::usdc::UsdcWriteError;
 
 /// OpenUSD 26.11's `233_dictionary_pathExpressions.usda` baseline, as its
 /// USDA writer writes it.

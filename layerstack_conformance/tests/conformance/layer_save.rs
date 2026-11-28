@@ -31,7 +31,7 @@ use layerstack::{InMemoryStore, Stage, StageOptions};
 use layerstack_conformance::save_corpus::{
     AnyAsset, Imported, MISSING, Root, cases, composed, in_text_order, unsupported_cases,
 };
-use layerstack_io::usdc::writer::UsdcWriteError;
+use layerstack_io::usdc::UsdcWriteError;
 
 /// Emits USDA text into `store` as layer `id`, sharing its interners.
 fn emit_into(store: &mut InMemoryStore, id: u64, text: &str) {
@@ -233,7 +233,7 @@ fn corpus_saves_as_expected_in_both_formats() {
                 .unwrap();
         assert_eq!(
             usdc,
-            layerstack_io::usdc::writer::write_document(&doc).unwrap(),
+            layerstack_io::usdc::write_document(&doc).unwrap(),
             "{name}: streamed spec bodies preserve crate order and field encodings"
         );
         let specs = layerstack_io::usdc::writer::document::document_specs(&doc).unwrap();

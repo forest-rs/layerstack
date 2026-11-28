@@ -299,7 +299,7 @@ pub enum IoCause {
     /// that could not decode, [`IoErrorKind::Unsupported`] otherwise).
     Save(usda::save::LayerSaveError),
     /// Writing a layer as USDC failed.
-    UsdcWrite(usdc::writer::UsdcWriteError),
+    UsdcWrite(usdc::UsdcWriteError),
     /// Localizing a package's layers and assets failed.
     Localization(usdz::localize::LocalizationError),
 }
@@ -329,10 +329,10 @@ impl IoCause {
     fn save_error(&self) -> Option<&usda::save::LayerSaveError> {
         match self {
             Self::Save(error)
-            | Self::UsdcWrite(usdc::writer::UsdcWriteError::Save(error))
+            | Self::UsdcWrite(usdc::UsdcWriteError::Save(error))
             | Self::Localization(
                 usdz::localize::LocalizationError::Usda(error)
-                | usdz::localize::LocalizationError::Usdc(usdc::writer::UsdcWriteError::Save(error)),
+                | usdz::localize::LocalizationError::Usdc(usdc::UsdcWriteError::Save(error)),
             ) => Some(error),
             _ => None,
         }

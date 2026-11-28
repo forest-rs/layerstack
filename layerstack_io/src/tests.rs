@@ -1200,7 +1200,7 @@ fn a_layer_that_cannot_be_written_keeps_its_typed_cause() {
         assert_eq!(error.code(), "io.rejected", "{target}");
         let save = match error.cause() {
             Some(IoCause::Save(save))
-            | Some(IoCause::UsdcWrite(usdc::writer::UsdcWriteError::Save(save))) => save,
+            | Some(IoCause::UsdcWrite(usdc::UsdcWriteError::Save(save))) => save,
             other => panic!("{target}: {other:?}"),
         };
         assert_eq!(save, &expected, "{target}");

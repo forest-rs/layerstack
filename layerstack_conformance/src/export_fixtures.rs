@@ -22,7 +22,7 @@
 use std::path::{Path, PathBuf};
 
 use layerstack_io::usda::writer::{Attribute, Document, Metadatum, Prim, Value};
-use layerstack_io::usdc::writer::write_document;
+use layerstack_io::usdc::write_document;
 use layerstack_mesh_export::{
     Channel, ColorInput, Faces, FamilyType, FloatInput, Material, Mesh, PackageFile, Primvar,
     PrimvarData, Scene, StageSettings, Texture, Transform, UpAxis, UsdzProfile, Xform,

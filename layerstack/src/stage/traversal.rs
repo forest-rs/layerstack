@@ -42,7 +42,7 @@ pub struct PrimPredicate {
     /// Required instance-root state, or either state.
     pub instance: Option<bool>,
     /// Whether traversal may descend into native instance proxies.
-    pub instance_proxies: bool,
+    pub traverse_instance_proxies: bool,
 }
 impl PrimPredicate {
     /// Active, loaded, defined, non-abstract prims; stops at instance roots.
@@ -52,7 +52,7 @@ impl PrimPredicate {
         defined: Some(true),
         abstract_: Some(false),
         instance: None,
-        instance_proxies: false,
+        traverse_instance_proxies: false,
     };
     /// Every populated prim, including inactive roots; stops at instance roots.
     /// Inactive descendants are not populated by composition.
@@ -62,7 +62,7 @@ impl PrimPredicate {
         defined: None,
         abstract_: None,
         instance: None,
-        instance_proxies: false,
+        traverse_instance_proxies: false,
     };
     /// Tests a prim's flags independently of traversal.
     pub fn matches(self, status: PrimStatus) -> bool {
@@ -75,7 +75,7 @@ impl PrimPredicate {
         ]
         .iter()
         .all(|(requirement, actual)| requirement.is_none_or(|v| v == *actual))
-            && (self.instance_proxies || !status.instance_proxy)
+            && (self.traverse_instance_proxies || !status.instance_proxy)
     }
 }
 impl Default for PrimPredicate {
@@ -236,9 +236,9 @@ impl PrimVisits<'_> {
                 predicate.abstract_.is_some() && stage.is_abstract(prim, self.store),
             )
         };
-        let instance = (predicate.instance.is_some() || !predicate.instance_proxies)
+        let instance = (predicate.instance.is_some() || !predicate.traverse_instance_proxies)
             && stage.is_instance(prim);
-        let instance_proxy = !predicate.instance_proxies
+        let instance_proxy = !predicate.traverse_instance_proxies
             && parent.map_or_else(
                 || stage.is_instance_proxy(prim, self.store.paths()),
                 |parent| parent.instance || parent.instance_proxy,
@@ -294,7 +294,7 @@ impl Iterator for PrimVisits<'_> {
             if !self.predicate.matches(status) {
                 continue;
             }
-            let children = if status.instance && !self.predicate.instance_proxies {
+            let children = if status.instance && !self.predicate.traverse_instance_proxies {
                 &[][..]
             } else {
                 self.stage.all_children_of(prim).unwrap_or_default()
@@ -357,7 +357,7 @@ mod tests {
             let status = stage.prim_status(prim, store).unwrap();
             if predicate.matches(status) {
                 output.push(prim);
-                if !status.instance || predicate.instance_proxies {
+                if !status.instance || predicate.traverse_instance_proxies {
                     for &child in stage.all_children_of(prim).unwrap_or_default() {
                         expected(stage, store, child, predicate, output);
                     }
@@ -371,14 +371,14 @@ mod tests {
                     *value = [None, Some(false), Some(true)][code % 3];
                     code /= 3;
                 }
-                for instance_proxies in [false, true] {
+                for traverse_instance_proxies in [false, true] {
                     let predicate = PrimPredicate {
                         active: values[0],
                         loaded: values[1],
                         defined: values[2],
                         abstract_: values[3],
                         instance: values[4],
-                        instance_proxies,
+                        traverse_instance_proxies,
                     };
                     let mut wanted = Vec::new();
                     expected(&stage, &store, root, predicate, &mut wanted);

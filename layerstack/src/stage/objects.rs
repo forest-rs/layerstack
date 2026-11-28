@@ -606,7 +606,7 @@ impl<'a> Prim<'a> {
     }
     /// The children `predicate` admits, in composed order. An instance's
     /// children are instance proxies and need
-    /// [`PrimPredicate::instance_proxies`], unless this prim is an instance
+    /// [`PrimPredicate::traverse_instance_proxies`], unless this prim is an instance
     /// proxy itself.
     ///
     /// OpenUSD: `UsdPrim::GetFilteredChildren`; `PrimPredicate::DEFAULT`
@@ -618,7 +618,8 @@ impl<'a> Prim<'a> {
         predicate: PrimPredicate,
     ) -> impl Iterator<Item = Prim<'a>> + 'a {
         let predicate = PrimPredicate {
-            instance_proxies: predicate.instance_proxies || self.is_instance_proxy(),
+            traverse_instance_proxies: predicate.traverse_instance_proxies
+                || self.is_instance_proxy(),
             ..predicate
         };
         self.all_children()

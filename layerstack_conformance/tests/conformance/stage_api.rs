@@ -347,7 +347,7 @@ def "Instance" (
     assert!(!default.contains(&store.path("/Over/Hidden")));
     assert!(!default.contains(&store.path("/Class/Hidden")));
     let proxy_predicate = PrimPredicate {
-        instance_proxies: true,
+        traverse_instance_proxies: true,
         ..PrimPredicate::ALL
     };
     assert!(

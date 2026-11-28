@@ -138,7 +138,7 @@ struct Outcome {
 fn outcome(stage: &Stage, store: &InMemoryStore) -> Outcome {
     let root = store.path("/");
     let predicate = PrimPredicate {
-        instance_proxies: true,
+        traverse_instance_proxies: true,
         ..PrimPredicate::ALL
     };
     let prims = stage

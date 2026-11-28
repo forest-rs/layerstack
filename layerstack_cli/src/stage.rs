@@ -157,8 +157,8 @@ fn load_clip_sources(doc: &mut Document) -> Result<(), QueryError> {
         let Some(request) = request else { break };
         attempted.insert((request.anchor, request.identifier.clone()));
         match doc.load_asset(&request.identifier, Some(request.anchor)) {
-            Ok((_, report)) => {
-                if let Some(failure) = report.asset_failures.first() {
+            Ok(asset) => {
+                if let Some(failure) = asset.loaded.asset_failures.first() {
                     return Err(QueryError("incomplete_stage", failure.to_string()));
                 }
             }

@@ -7,6 +7,18 @@ use super::*;
 use alloc::boxed::Box;
 use layerstack::{Applied, EditError, Transaction};
 
+/// What [`StageDocument::apply`] did: the edit, and the loads it asked for.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct ApplyReport {
+    /// The applied edit: its changes, the inverse that undoes it and the
+    /// assets it asked for ([`Applied::asset_requests`]).
+    pub applied: Applied,
+    /// The loads of those assets ([`StageDocument::load_requested_assets`]);
+    /// empty when the edit asked for none.
+    pub loaded: LoadReport,
+}
+
 /// Why [`StageDocument::apply`] failed.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -121,9 +133,9 @@ impl<B: Storage> StageDocument<B> {
     /// );
     /// edit.add_payload(at.prim(shrub), plant, ListPosition::BackOfPrepend);
     ///
-    /// let (applied, loaded) = doc.apply(&edit)?;
-    /// assert_eq!(applied.asset_requests.len(), 1); // the payload asked for `./plant.usda`
-    /// assert_eq!(loaded.layers.len(), 1); // and `apply` loaded it
+    /// let report = doc.apply(&edit)?;
+    /// assert_eq!(report.applied.asset_requests.len(), 1); // the payload asked for `./plant.usda`
+    /// assert_eq!(report.loaded.layers.len(), 1); // and `apply` loaded it
     /// let height = doc.view().attribute("/Shrub.height").unwrap();
     /// println!("{:?}", height.value::<f64>(Time::Default));
     /// doc.save()?;
@@ -137,10 +149,10 @@ impl<B: Storage> StageDocument<B> {
     /// changed; [`ApplyError::Load`] when it was applied but a load failed
     /// (see [`Self::load_requested_assets`]), with the [`Applied`] whose
     /// inverse undoes it.
-    pub fn apply(&mut self, txn: &Transaction) -> Result<(Applied, LoadReport), ApplyError> {
+    pub fn apply(&mut self, txn: &Transaction) -> Result<ApplyReport, ApplyError> {
         let applied = self.stage.apply(&mut self.store, txn)?;
         match self.load_requested_assets() {
-            Ok(report) => Ok((applied, report)),
+            Ok(loaded) => Ok(ApplyReport { applied, loaded }),
             Err(error) => Err(ApplyError::Load {
                 applied: Box::new(applied),
                 error,

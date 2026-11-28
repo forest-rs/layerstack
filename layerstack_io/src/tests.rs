@@ -838,9 +838,10 @@ fn nested_packages_resolve_defaults_explicit_layers_relative_dependencies_and_re
         assert!(first.bytes.shares_backing(&second.bytes));
         assert_eq!(document.package_stats(inside).unwrap().index_parses, 2);
         assert_eq!(document.storage.reads.len(), 1);
-        let (explicit, _) = document
+        let explicit = document
             .load_asset("outer.usdz[inner.usdz[dir/root.usda]]", None)
-            .unwrap();
+            .unwrap()
+            .layer;
         assert_eq!(explicit, inside);
         let storage = document.storage.clone();
         let mut explicit = StageDocument::open(
@@ -1530,7 +1531,7 @@ fn retained_policy_reaches_package_members_and_explicit_dependency_loads() {
             .decode_attempts,
         1
     );
-    let (external, _) = document.load_asset("external.usdc", None).unwrap();
+    let external = document.load_asset("external.usdc", None).unwrap().layer;
     assert_eq!(
         document
             .retained_values(external)
@@ -2485,7 +2486,7 @@ def "P" (clips = { dictionary default = {
     let mut doc = StageDocument::open(backend, "root.usda", StageOptions::default()).unwrap();
     let root = doc.stage.stage().root_layer().unwrap();
     doc.load_asset("manifest.usda", Some(root)).unwrap();
-    let (clip, _) = doc.load_asset("clip.usda", Some(root)).unwrap();
+    let clip = doc.load_asset("clip.usda", Some(root)).unwrap().layer;
     let property = doc.store.property_path("/P.x");
     let mut query = AttributeQuery::new(property);
     let time = Time::At {

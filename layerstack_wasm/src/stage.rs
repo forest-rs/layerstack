@@ -2262,9 +2262,10 @@ impl Stage {
     ) -> Result<EditReceipt, Error> {
         let generations = self.generations();
         match self.document.apply(txn) {
-            Ok((applied, report)) => {
+            Ok(report) => {
                 let written = self.written_since(&generations);
-                Ok(self.receipt(record, target, applied, &report, None, written))
+                let loaded = &report.loaded;
+                Ok(self.receipt(record, target, report.applied, loaded, None, written))
             }
             Err(ApplyError::Load { applied, error }) => {
                 let written = self.written_since(&generations);

@@ -94,7 +94,10 @@ fn stage_registry_types_initial_recursive_explicit_reload_and_package_reads() {
         ),
         FieldValue::Value(Value::Float(2.))
     );
-    let (extra, report) = document.load_asset("extra.usda", None).unwrap();
+    let LoadedAsset {
+        layer: extra,
+        loaded: report,
+    } = document.load_asset("extra.usda", None).unwrap();
     assert!(report.diagnostics.is_empty());
     assert_eq!(
         scale(

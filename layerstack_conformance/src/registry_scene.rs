@@ -207,7 +207,7 @@ impl RegistryScene {
                 .to_usda()
                 .map_err(|error| std::io::Error::other(error.to_string()))?
                 .into_bytes(),
-            LibraryFormat::Usdc => layerstack_io::usdc::writer::write_document(&self.document)
+            LibraryFormat::Usdc => layerstack_io::usdc::write_document(&self.document)
                 .map_err(|error| std::io::Error::other(error.to_string()))?,
         };
         std::fs::write(&path, &bytes)?;

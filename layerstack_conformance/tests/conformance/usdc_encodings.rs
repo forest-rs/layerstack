@@ -32,7 +32,7 @@ use layerstack_conformance::usdc::crate_sections;
 use layerstack_conformance::workspace_root;
 use layerstack_io::usda::read_usda;
 use layerstack_io::usda::save::save_usda;
-use layerstack_io::usdc::writer::UsdcWriteError;
+use layerstack_io::usdc::UsdcWriteError;
 use layerstack_io::usdc::{read_usdc, save_usdc};
 use serde_json::Value as Json;
 

@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 
 use layerstack::UpAxis;
 use layerstack_io::usda::writer::{Document, Value};
-use layerstack_io::usdc::writer::write_document;
+use layerstack_io::usdc::write_document;
 use layerstack_io::usdz::{PackageFile, write_usdz};
 
 use crate::{CustomAttribute, ExportError, Instance, Material, Mesh, PointInstancer, Transform};
@@ -314,7 +314,7 @@ impl<'a> Scene<'a> {
     /// Serializes the scene as a binary USDC layer.
     ///
     /// The layer holds the same specs and fields as [`Self::to_usda`]'s
-    /// text (see [`layerstack_io::usdc::writer::document`]).
+    /// text (see [`layerstack_io::usdc::write_document`]).
     ///
     /// # Errors
     ///

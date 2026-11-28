@@ -163,7 +163,7 @@ pub enum LocalizationError {
     /// USDA lowering/serialization rejected a copied layer.
     Usda(crate::usda::save::LayerSaveError),
     /// USDC lowering/serialization rejected a copied layer.
-    Usdc(crate::usdc::writer::UsdcWriteError),
+    Usdc(crate::usdc::UsdcWriteError),
     /// USDZ layout/member validation failed.
     Package(UsdzWriteError),
 }

@@ -191,7 +191,7 @@ fn usdc_writer_matches_openusd() {
         let usdc = dir.join(format!("{name}.usdc"));
         let reference = dir.join(format!("{name}.openusd.usdc"));
         std::fs::write(&usda, doc.to_usda().unwrap()).unwrap();
-        let ours = layerstack_io::usdc::writer::write_document(&doc).unwrap();
+        let ours = layerstack_io::usdc::write_document(&doc).unwrap();
         std::fs::write(&usdc, &ours).unwrap();
 
         match (usdcat(&[&usdc]), usdcat(&[&usda])) {

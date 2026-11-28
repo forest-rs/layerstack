@@ -83,14 +83,15 @@ use super::{ListOp, Reference, Spec, SpecForm, Specifier, Value, Variability};
 /// Serializes `doc` as a USDC file.
 ///
 /// The document is validated exactly as [`Document::to_usda`] validates it,
-/// then its fields are packed in crate order (see the [module docs](self)).
+/// then its fields are packed in crate order.
 ///
 /// # Errors
 ///
 /// [`UsdcWriteError::Document`] when the USDA writer would reject the
 /// document; [`UsdcWriteError::MetadataType`] for metadata of the wrong
-/// type;
-/// otherwise the errors of [`super::write_crate`].
+/// type; otherwise a [`UsdcWriteError`] for text containing NUL, a
+/// duplicate dictionary key, an invalid list op, or a layer beyond the
+/// format's limits.
 pub fn write_document(doc: &Document) -> Result<Vec<u8>, UsdcWriteError> {
     let mut specs = LayerSpecs::default();
     visit_document(doc, &mut specs)?;
@@ -839,6 +840,7 @@ pub enum Owner {
 
 /// The value type a metadata field is registered with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum FieldType {
     /// `TfToken`; a USDA string or token value.
     Token,

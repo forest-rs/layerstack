@@ -185,7 +185,7 @@ impl Imported {
     /// # Errors
     ///
     /// See [`layerstack_io::usdc::save_usdc`].
-    pub fn save_usdc(&self) -> Result<Vec<u8>, layerstack_io::usdc::writer::UsdcWriteError> {
+    pub fn save_usdc(&self) -> Result<Vec<u8>, layerstack_io::usdc::UsdcWriteError> {
         layerstack_io::usdc::save_usdc(&self.layer, &self.tokens, &self.paths)
     }
 

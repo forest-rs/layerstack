@@ -201,9 +201,7 @@ fn bench_layer_save(c: &mut Criterion) {
                 ),
                 |b| {
                     b.iter(|| {
-                        black_box(
-                            layerstack_io::usdc::writer::write_document(black_box(&doc)).unwrap(),
-                        );
+                        black_box(layerstack_io::usdc::write_document(black_box(&doc)).unwrap());
                     });
                 },
             );

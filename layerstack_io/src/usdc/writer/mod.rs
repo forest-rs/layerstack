@@ -71,7 +71,7 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-pub use document::{save_usdc, write_document};
+pub use document::{FieldType, save_usdc, write_document};
 pub use error::UsdcWriteError;
 pub use layerstack::doc::Specifier;
 
@@ -370,6 +370,10 @@ pub enum Value {
     /// metadata field no schema registers, wrapping the parsed value (a
     /// `VtDictionary` for a dictionary literal, an
     /// [`Self::UnregisteredValueListOp`] for a list op).
+    #[allow(
+        clippy::enum_variant_names,
+        reason = "OpenUSD's name, `SdfUnregisteredValue`; checked only when the module is internal"
+    )]
     UnregisteredValue(Box<Self>),
     /// `SdfUnregisteredValueListOp`: a list op whose items are each the
     /// USDA text of a value (an `SdfUnregisteredValue` holding a string,

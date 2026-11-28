@@ -321,7 +321,7 @@ fn inactive_roots_remain_inspectable_and_stage_inventories_ignore_host_residency
                 root,
                 &store,
                 layerstack::PrimPredicate {
-                    instance_proxies: true,
+                    traverse_instance_proxies: true,
                     ..layerstack::PrimPredicate::DEFAULT
                 }
             ),

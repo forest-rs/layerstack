@@ -8,9 +8,9 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
+use layerstack::{ListOp, Specifier};
 use layerstack_io::usda::writer::{
-    Attribute, Document, LayerOffset, ListOp, Metadatum, Prim, Property, Reference, Relationship,
-    Specifier, Value,
+    Attribute, Document, LayerOffset, Metadatum, Prim, Property, Reference, Relationship, Value,
 };
 use layerstack_schemas::{usd_geom as geom, usd_shade as shade};
 
@@ -428,7 +428,7 @@ fn reference_prim(name: &str, target: String, attrs: Vec<Attribute>, cx: &Contex
         prim.metadata
             .push(Metadatum::new("instanceable", Value::Bool(true)));
     }
-    prim.references = Some(ListOp::prepend(vec![Reference {
+    prim.references = Some(ListOp::prepended(vec![Reference {
         custom_data: Vec::new(),
         asset_path: None,
         prim_path: Some(target),
@@ -896,7 +896,7 @@ fn material_binding(
 fn apply_binding(prim: &mut Prim, material: String) {
     prim.metadata.push(Metadatum::new(
         "apiSchemas",
-        Value::TokenListOp(ListOp::prepend(vec![String::from(
+        Value::TokenListOp(ListOp::prepended(vec![String::from(
             shade::MaterialBindingApi::SCHEMA,
         )])),
     ));

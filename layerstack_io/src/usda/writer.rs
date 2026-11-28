@@ -95,6 +95,14 @@
 //! # Ok::<(), layerstack_io::usda::writer::WriteError>(())
 //! ```
 //!
+//! List operations are [`layerstack::ListOp`]s, written in OpenUSD's
+//! order (`pxr/usd/sdf/fileIO_Common.cpp`, `_WriteListOp`): the explicit
+//! list as `key = [...]`; otherwise one statement per non-empty edit,
+//! `delete`, then `add`, then `prepend`, then `append`, then `reorder`. An
+//! explicit list excludes edits, and a list op must say something: both
+//! are checked ([`WriteError::InvalidListOp`]). AOUSD Core §6.6.3 (list
+//! operations), §16.2.14 (list-op syntax).
+//!
 //! Spec: AOUSD Core §16.2 (USDA grammar), §7.3.3 (names), §7.6 (core
 //! metadata fields), §6.2–§6.5 (value types and semantic aliases).
 
@@ -126,7 +134,7 @@ mod walk;
 
 use walk::{Step, VariantOrder, walk};
 
-pub use layerstack::{Specifier, Variability};
+use layerstack::{ListOp, Specifier, Variability};
 
 const HEADER_PREFIX: &str = "#usda 1.";
 const INDENT: &str = "    ";
@@ -1356,99 +1364,15 @@ pub enum Value {
     AnimationBlock,
 }
 
-/// A list operation: either an explicit list, or edits (`delete`, `add`,
-/// `prepend`, `append`, `reorder`) applied to weaker opinions.
-///
-/// Written in OpenUSD's order (`pxr/usd/sdf/fileIO_Common.cpp`,
-/// `_WriteListOp`): the explicit list as `key = [...]`; otherwise one
-/// statement per non-empty edit, `delete`, then `add`, then `prepend`,
-/// then `append`, then `reorder`. An explicit list excludes edits, and a
-/// list op must say something: both are checked
-/// ([`WriteError::InvalidListOp`]).
-///
-/// Spec: AOUSD Core §6.6.3 (list operations), §16.2.14 (list-op syntax).
-#[derive(Clone, Debug, PartialEq)]
-pub struct ListOp<T> {
-    /// The explicit list, replacing weaker opinions; `None` when the list
-    /// op is made of edits.
-    pub explicit: Option<Vec<T>>,
-    /// Items removed from weaker opinions.
-    pub deleted: Vec<T>,
-    /// Items added to the back when absent: the legacy `add`.
-    pub added: Vec<T>,
-    /// Items added to the front.
-    pub prepended: Vec<T>,
-    /// Items added to the back.
-    pub appended: Vec<T>,
-    /// The order the items it names are moved into, after the other edits.
-    pub reordered: Vec<T>,
-}
-
-/// An empty list op: no explicit list and no edits, which says nothing and
-/// is only a starting point for building one.
-impl<T> Default for ListOp<T> {
-    fn default() -> Self {
-        Self {
-            explicit: None,
-            deleted: Vec::new(),
-            added: Vec::new(),
-            prepended: Vec::new(),
-            appended: Vec::new(),
-            reordered: Vec::new(),
-        }
-    }
-}
-
-impl<T> ListOp<T> {
-    /// An explicit list.
-    pub fn explicit(items: Vec<T>) -> Self {
-        Self {
-            explicit: Some(items),
-            deleted: Vec::new(),
-            added: Vec::new(),
-            prepended: Vec::new(),
-            appended: Vec::new(),
-            reordered: Vec::new(),
-        }
-    }
-
-    /// A list op that prepends `items`.
-    pub fn prepend(items: Vec<T>) -> Self {
-        Self {
-            explicit: None,
-            deleted: Vec::new(),
-            added: Vec::new(),
-            prepended: items,
-            appended: Vec::new(),
-            reordered: Vec::new(),
-        }
-    }
-
-    /// Every item of every list, explicit first, then deleted, added,
-    /// prepended, appended and reordered.
-    pub fn items(&self) -> impl Iterator<Item = &T> {
-        self.explicit
-            .iter()
-            .flatten()
-            .chain(&self.deleted)
-            .chain(&self.added)
-            .chain(&self.prepended)
-            .chain(&self.appended)
-            .chain(&self.reordered)
-    }
-
-    fn is_valid(&self) -> bool {
-        let edits = !(self.deleted.is_empty()
-            && self.added.is_empty()
-            && self.prepended.is_empty()
-            && self.appended.is_empty()
-            && self.reordered.is_empty());
-        if self.explicit.is_some() {
-            !edits
-        } else {
-            edits
-        }
-    }
+/// Whether `op` is one USDA can write: an explicit list with no edits, or
+/// edits without an explicit list.
+fn list_op_is_valid<T>(op: &ListOp<T>) -> bool {
+    let edits = !(op.delete.is_empty()
+        && op.add.is_empty()
+        && op.prepend.is_empty()
+        && op.append.is_empty()
+        && op.reorder.is_empty());
+    if op.explicit.is_some() { !edits } else { edits }
 }
 
 // ── Errors ──────────────────────────────────────────────────────────────
@@ -1867,13 +1791,13 @@ fn validate_arc_list<T: PartialEq>(
     };
     let lists = [
         op.explicit.as_deref().unwrap_or(&[]),
-        &op.deleted,
-        &op.added,
-        &op.prepended,
-        &op.appended,
-        &op.reordered,
+        &op.delete,
+        &op.add,
+        &op.prepend,
+        &op.append,
+        &op.reorder,
     ];
-    if op.is_valid() && !lists.into_iter().any(repeats) {
+    if list_op_is_valid(op) && !lists.into_iter().any(repeats) {
         Ok(())
     } else {
         Err(WriteError::InvalidListOp {
@@ -1891,7 +1815,7 @@ fn validate_targets(targets: Option<&ListOp<String>>, path: &str) -> Result<(), 
     // A list with no edits is a field an edit emptied, written with no
     // statements, as OpenUSD writes the target list op a namespace edit
     // emptied (`SdfListOp::ModifyOperations`).
-    if !op.is_valid() && *op != ListOp::default() {
+    if !list_op_is_valid(op) && *op != ListOp::default() {
         return Err(WriteError::InvalidListOp { path: path.into() });
     }
     for target in op.items() {
@@ -2449,15 +2373,16 @@ impl Value {
         Some(array)
     }
 
-    /// For a list-op value, whether it is well formed (see [`ListOp`]);
+    /// For a list-op value, whether it is well formed (see the module
+    /// docs on list operations);
     /// `None` for any other value.
     fn list_op_is_valid(&self) -> Option<bool> {
         Some(match self {
-            Self::TokenListOp(op) | Self::StringListOp(op) => op.is_valid(),
-            Self::IntListOp(op) => op.is_valid(),
-            Self::UIntListOp(op) => op.is_valid(),
-            Self::Int64ListOp(op) => op.is_valid(),
-            Self::UInt64ListOp(op) => op.is_valid(),
+            Self::TokenListOp(op) | Self::StringListOp(op) => list_op_is_valid(op),
+            Self::IntListOp(op) => list_op_is_valid(op),
+            Self::UIntListOp(op) => list_op_is_valid(op),
+            Self::Int64ListOp(op) => list_op_is_valid(op),
+            Self::UInt64ListOp(op) => list_op_is_valid(op),
             _ => return None,
         })
     }
@@ -2725,11 +2650,11 @@ pub(crate) mod value_text_version {
         list.map_or(0, |list| {
             [
                 list.explicit.as_deref().unwrap_or_default(),
-                &list.deleted,
-                &list.added,
-                &list.prepended,
-                &list.appended,
-                &list.reordered,
+                &list.delete,
+                &list.add,
+                &list.prepend,
+                &list.append,
+                &list.reorder,
             ]
             .iter()
             .flat_map(|items| items.iter())
@@ -3779,11 +3704,11 @@ impl Writer<'_> {
             return;
         }
         for (keyword, items) in [
-            ("delete ", &op.deleted),
-            ("add ", &op.added),
-            ("prepend ", &op.prepended),
-            ("append ", &op.appended),
-            ("reorder ", &op.reordered),
+            ("delete ", &op.delete),
+            ("add ", &op.add),
+            ("prepend ", &op.prepend),
+            ("append ", &op.append),
+            ("reorder ", &op.reorder),
         ] {
             if !items.is_empty() {
                 self.indent(depth);
@@ -4916,7 +4841,7 @@ over "P" (
         let mut mesh = Prim::def("Mesh", "Body");
         mesh.metadata.push(Metadatum::new(
             "apiSchemas",
-            Value::TokenListOp(ListOp::prepend(vec!["MaterialBindingAPI".into()])),
+            Value::TokenListOp(ListOp::prepended(vec!["MaterialBindingAPI".into()])),
         ));
         mesh.push_property(
             Attribute::new(
@@ -5127,11 +5052,9 @@ def Xform "Root"
 
         let invalid = [
             ListOp::default(),
-            ListOp {
-                explicit: Some(vec!["A".into()]),
-                prepended: vec!["B".into()],
-                ..ListOp::default()
-            },
+            ListOp::new()
+                .with_explicit(vec!["A".into()])
+                .with_prepended(vec!["B".into()]),
         ];
         for op in invalid {
             let mut doc = shading_doc();
@@ -5144,7 +5067,7 @@ def Xform "Root"
                 "{op:?}"
             );
         }
-        let op = Value::TokenListOp(ListOp::prepend(vec!["A".into()]));
+        let op = Value::TokenListOp(ListOp::prepended(vec!["A".into()]));
         let mut doc = shading_doc();
         doc.metadata.push(Metadatum::new("tags", op.clone()));
         assert!(
@@ -5179,14 +5102,14 @@ def Xform "Root"
         let mut prim = Prim::new(Specifier::Over, None, "P");
         prim.metadata.push(Metadatum::new(
             "apiSchemas",
-            Value::TokenListOp(ListOp {
-                explicit: None,
-                deleted: vec!["D".into()],
-                added: vec!["N".into()],
-                prepended: vec!["P".into()],
-                appended: vec!["A1".into(), "A2".into()],
-                reordered: vec!["A2".into(), "P".into()],
-            }),
+            Value::TokenListOp(
+                ListOp::new()
+                    .with_deleted(vec!["D".into()])
+                    .with_added(vec!["N".into()])
+                    .with_prepended(vec!["P".into()])
+                    .with_appended(vec!["A1".into(), "A2".into()])
+                    .with_reordered(vec!["A2".into(), "P".into()]),
+            ),
         ));
         prim.metadata.push(Metadatum::new(
             "exedraTags",
@@ -5220,11 +5143,11 @@ def Xform "Root"
         prim.property_order = Some(vec!["y".into(), "x".into()]);
         prim.prim_order = Some(vec!["D".into(), "C".into()]);
         prim.push_property(Relationship {
-            targets: Some(ListOp {
-                deleted: vec!["/A/D".into()],
-                prepended: vec!["/A/C".into(), "/A.x".into()],
-                ..ListOp::default()
-            }),
+            targets: Some(
+                ListOp::new()
+                    .with_deleted(vec!["/A/D".into()])
+                    .with_prepended(vec!["/A/C".into(), "/A.x".into()]),
+            ),
             ..Relationship::new("r", "/A")
         });
         prim.push_property(Attribute::new("x", "float", Value::Block));
@@ -5232,13 +5155,10 @@ def Xform "Root"
         y.connections = Some(ListOp::explicit(Vec::new()));
         prim.push_property(y);
         let mut z = Attribute::new("z", "float", Value::Float(1.0)).uniform();
-        z.connections = Some(ListOp {
-            appended: vec!["/A.x".into()],
-            ..ListOp::default()
-        });
+        z.connections = Some(ListOp::new().with_appended(vec!["/A.x".into()]));
         prim.push_property(z);
         let mut s = Relationship {
-            targets: Some(ListOp::prepend(vec!["/A/C".into()])),
+            targets: Some(ListOp::prepended(vec!["/A/C".into()])),
             ..Relationship::new("s", "/A").custom()
         };
         s.metadata
@@ -5356,11 +5276,11 @@ over "B"
         let Property::Attribute(z) = &mut doc.prims[0].properties[3] else {
             unreachable!("z is an attribute");
         };
-        z.connections = Some(ListOp {
-            explicit: Some(vec!["/A.x".into()]),
-            prepended: vec!["/A.y".into()],
-            ..ListOp::default()
-        });
+        z.connections = Some(
+            ListOp::new()
+                .with_explicit(vec!["/A.x".into()])
+                .with_prepended(vec!["/A.y".into()]),
+        );
         assert!(
             matches!(doc.to_usda(), Err(WriteError::InvalidListOp { .. })),
             "explicit connections cannot also edit"
@@ -5454,17 +5374,20 @@ over "P" (
         prim.metadata
             .push(Metadatum::new("kind", Value::Token("group".into())));
         prim.inherits = Some(ListOp::explicit(vec!["/C".into()]));
-        prim.payloads = Some(ListOp::prepend(vec![arc(
+        prim.payloads = Some(ListOp::prepended(vec![arc(
             Some("./p.usda"),
             None,
             24.0,
             0.5,
         )]));
-        prim.references = Some(ListOp {
-            deleted: vec![arc(Some("./gone.usda"), Some("/G"), 0.0, 1.0)],
-            appended: vec![arc(None, Some("/C"), 1.0, 1.0), arc(None, None, 0.0, 2.0)],
-            ..ListOp::default()
-        });
+        prim.references = Some(
+            ListOp::new()
+                .with_deleted(vec![arc(Some("./gone.usda"), Some("/G"), 0.0, 1.0)])
+                .with_appended(vec![
+                    arc(None, Some("/C"), 1.0, 1.0),
+                    arc(None, None, 0.0, 2.0),
+                ]),
+        );
         prim.specializes = Some(ListOp::explicit(vec![]));
         let doc = Document {
             sublayers: vec![
@@ -5549,21 +5472,15 @@ class "C"
                 }) as fn(&mut Document),
             ),
             ("specializes", |d| {
-                d.prims[0].specializes = Some(ListOp::prepend(vec!["/C".into(), "/C".into()]));
+                d.prims[0].specializes = Some(ListOp::prepended(vec!["/C".into(), "/C".into()]));
             }),
             ("references", |d| {
                 let r = arc(None, Some("/C"), 0.0, 1.0);
-                d.prims[0].references = Some(ListOp {
-                    appended: vec![r.clone(), r],
-                    ..ListOp::default()
-                });
+                d.prims[0].references = Some(ListOp::new().with_appended(vec![r.clone(), r]));
             }),
             ("payload", |d| {
                 let p = arc(Some("./p.usda"), None, 0.0, 1.0);
-                d.prims[0].payloads = Some(ListOp {
-                    deleted: vec![p.clone(), p],
-                    ..ListOp::default()
-                });
+                d.prims[0].payloads = Some(ListOp::new().with_deleted(vec![p.clone(), p]));
             }),
         ] {
             assert_eq!(
@@ -5577,16 +5494,16 @@ class "C"
         // The same item in different operations, and arcs that differ only
         // in their layer offset, are distinct and valid.
         let mut ok = doc.clone();
-        ok.prims[0].references = Some(ListOp {
-            deleted: vec![twice.clone()],
-            prepended: vec![twice, other],
-            ..ListOp::default()
-        });
-        ok.prims[0].inherits = Some(ListOp {
-            deleted: vec!["/C".into()],
-            prepended: vec!["/C".into()],
-            ..ListOp::default()
-        });
+        ok.prims[0].references = Some(
+            ListOp::new()
+                .with_deleted(vec![twice.clone()])
+                .with_prepended(vec![twice, other]),
+        );
+        ok.prims[0].inherits = Some(
+            ListOp::new()
+                .with_deleted(vec!["/C".into()])
+                .with_prepended(vec!["/C".into()]),
+        );
         let text = ok.to_usda().unwrap();
         assert!(
             text.contains("    delete inherits = </C>\n    prepend inherits = </C>\n"),
@@ -5635,14 +5552,14 @@ class "C"
         summer
             .metadata
             .push(Metadatum::new("kind", Value::Token("component".into())));
-        summer.references = Some(ListOp::prepend(vec![Reference {
+        summer.references = Some(ListOp::prepended(vec![Reference {
             asset_path: Some("./leaves.usda".into()),
             prim_path: None,
             offset: LayerOffset::IDENTITY,
             custom_data: Vec::new(),
         }]));
         summer.variant_selections = vec![("size".into(), "tall".into())];
-        summer.variant_set_names = Some(ListOp::prepend(vec!["size".into()]));
+        summer.variant_set_names = Some(ListOp::prepended(vec!["size".into()]));
         summer.push_property(Attribute::new("height", "double", Value::Double(4.0)));
         summer.children.push(Prim::def("Mesh", "Canopy"));
         let mut tall = variant("tall");
@@ -5655,7 +5572,7 @@ class "C"
 
         let mut tree = Prim::def("Xform", "Tree");
         tree.variant_selections = vec![("season".into(), "summer".into())];
-        tree.variant_set_names = Some(ListOp::prepend(vec!["season".into()]));
+        tree.variant_set_names = Some(ListOp::prepended(vec!["season".into()]));
         tree.children.push(Prim::def("Scope", "Trunk"));
         tree.variant_sets.push(VariantSet {
             name: "season".into(),
@@ -5792,7 +5709,7 @@ def Xform "Tree" (
         for name in ["a-b", "1a", ".a", "a|b", ""] {
             let mut named = doc.clone();
             named.prims[0].variant_sets[0].name = name.into();
-            named.prims[0].variant_set_names = Some(ListOp::prepend(vec![name.into()]));
+            named.prims[0].variant_set_names = Some(ListOp::prepended(vec![name.into()]));
             let text = named.to_usda().unwrap();
             assert!(
                 text.contains(&alloc::format!("variantSet \"{name}\" = {{")),

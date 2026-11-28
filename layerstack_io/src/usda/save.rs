@@ -108,15 +108,14 @@ use layerstack::doc::{
     VariantSelections, VariantSetSpec, VariantSpec,
 };
 use layerstack::interner::{TokenId, TokenInterner};
-use layerstack::listop::{ListOp as LayerListOp, SparseListOp};
+use layerstack::listop::{ListOp, SparseListOp};
 use layerstack::path::{Path, PathId, PathInterner, TargetPath};
 use layerstack::property::{PropertyEntry, PropertyKind, Variability};
 use layerstack::spec_path::VariantSelectionSite;
 
 use crate::usda::writer::{
-    Attribute, Document, LayerOffset, ListOp, Metadatum, Prim, Property, Reference, Relationship,
-    Specifier as WriterSpecifier, SubLayer, Value, Variability as WriterVariability, VariantSet,
-    WriteError,
+    Attribute, Document, LayerOffset, Metadatum, Prim, Property, Reference, Relationship, SubLayer,
+    Value, VariantSet, WriteError,
 };
 
 /// Returns the validated [`Document`] corresponding to an authored layer.
@@ -500,7 +499,7 @@ fn invalid<T>(path: impl Into<String>, problem: Invalid) -> Result<T, LayerSaveE
     })
 }
 
-fn is_authored<T>(op: &LayerListOp<T>) -> bool {
+fn is_authored<T>(op: &ListOp<T>) -> bool {
     !op.is_empty()
 }
 
@@ -798,18 +797,14 @@ impl<'l> Lowering<'l> {
         }
         let shown = shown();
         let mut prim = Prim::new(
-            WriterSpecifier::Over,
+            Specifier::Over,
             spec.type_name.map(|t| self.name(t)),
             self.name(name),
         );
         // A spec that authors no specifier keeps none: USDA writes the
         // fallback, `over`, and a crate stores no field, as OpenUSD saves
         // the prim specs `Sdf.CreatePrimInLayer` makes.
-        prim.specifier = spec.specifier.map(|specifier| match specifier {
-            Specifier::Def => WriterSpecifier::Def,
-            Specifier::Over => WriterSpecifier::Over,
-            Specifier::Class => WriterSpecifier::Class,
-        });
+        prim.specifier = spec.specifier;
         prim.metadata = self.metadata(&spec.fields, &shown)?;
         // Dedicated members of the layer model, stored as the `active` and
         // `instanceable` fields (AOUSD Core §7.6.2).
@@ -866,7 +861,7 @@ impl<'l> Lowering<'l> {
         &self,
         prim: &mut Prim,
         shown: &str,
-        names: &LayerListOp<TokenId>,
+        names: &ListOp<TokenId>,
     ) -> Result<(), LayerSaveError> {
         if is_authored(names) {
             let path = format!("{shown}#variantSetNames");
@@ -958,7 +953,7 @@ impl<'l> Lowering<'l> {
             set,
             variant: name,
         });
-        let mut prim = Prim::new(WriterSpecifier::Over, None, self.name(name));
+        let mut prim = Prim::new(Specifier::Over, None, self.name(name));
         prim.metadata = self.metadata(&variant.fields, &shown)?;
         let arcs = Arcs {
             references: &variant.references,
@@ -1031,10 +1026,7 @@ impl<'l> Lowering<'l> {
                     name,
                     type_name,
                     custom: spec.custom,
-                    variability: match spec.variability {
-                        Variability::Varying => WriterVariability::Varying,
-                        Variability::Uniform => WriterVariability::Uniform,
-                    },
+                    variability: spec.variability,
                     value,
                     time_samples,
                     spline: spec.spline.clone(),
@@ -1086,7 +1078,7 @@ impl<'l> Lowering<'l> {
 
     fn target_list(
         &self,
-        op: &LayerListOp<TargetPath>,
+        op: &ListOp<TargetPath>,
         path: &str,
     ) -> Result<ListOp<String>, LayerSaveError> {
         self.list_op(op, path, |t| Ok(t.display(self.paths, self.tokens)))
@@ -1131,7 +1123,7 @@ impl<'l> Lowering<'l> {
     /// explicit list or edits, never both (AOUSD Core §6.6.3).
     fn list_op<T, U>(
         &self,
-        op: &LayerListOp<T>,
+        op: &ListOp<T>,
         path: &str,
         item: impl Fn(&T) -> Result<U, LayerSaveError>,
     ) -> Result<ListOp<U>, LayerSaveError> {
@@ -1144,14 +1136,14 @@ impl<'l> Lowering<'l> {
             return unsupported(path, Unsupported::MixedListOp);
         }
         let list = |items: &[T]| items.iter().map(&item).collect::<Result<Vec<_>, _>>();
-        Ok(ListOp {
-            explicit: op.explicit.as_deref().map(list).transpose()?,
-            deleted: list(&op.delete)?,
-            added: list(&op.add)?,
-            prepended: list(&op.prepend)?,
-            appended: list(&op.append)?,
-            reordered: list(&op.reorder)?,
-        })
+        let mut out = ListOp::new();
+        out.explicit = op.explicit.as_deref().map(list).transpose()?;
+        out.delete = list(&op.delete)?;
+        out.add = list(&op.add)?;
+        out.prepend = list(&op.prepend)?;
+        out.append = list(&op.append)?;
+        out.reorder = list(&op.reorder)?;
+        Ok(out)
     }
 
     // ── Metadata ────────────────────────────────────────────────────

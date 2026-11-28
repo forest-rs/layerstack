@@ -1,7 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! `UsdVol` field helpers against OpenUSD 26.8, with mapped transactional authoring.
+//! `UsdVol` field helpers against OpenUSD 26.11, with mapped transactional authoring.
 use crate::support::schema_scene as support;
 use layerstack::{
     LayerId, PathId, PropertyPath, PropertySpec, SpecPath, TargetPath,

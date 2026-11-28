@@ -9,7 +9,7 @@
 //!   for them. `lab` builds on `fixtures/schema_compiler/usd`, the two base
 //!   classes of OpenUSD's `usd/schema.usda`, so it compiles without
 //!   OpenUSD; `observatory` builds on OpenUSD's `Xformable`.
-//! - `fixtures/schema_compiler/oracle.json` records what usd-core 26.8's
+//! - `fixtures/schema_compiler/oracle.json` records what usd-core 26.11's
 //!   schema registry reads from those files
 //!   (`scripts/schema_compiler_oracle.py`); layerstack's registry must read
 //!   the same.

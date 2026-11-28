@@ -5815,7 +5815,7 @@ def Xform "Tree" (
         );
     }
 
-    /// The text OpenUSD 26.8's `SdfLayer::ExportToString` writes for the
+    /// The text OpenUSD 26.11's `SdfLayer::ExportToString` writes for the
     /// same strings, dictionary keys and values.
     #[test]
     fn values_are_spelled_as_openusd_spells_them() {

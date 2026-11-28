@@ -315,7 +315,7 @@ pub struct RigidBodyMass {
     /// Principal moments in stage mass × length² units.
     pub diagonal_inertia: [f32; 3],
     /// Unit principal-frame orientation `[x, y, z, real]`. Without colliders
-    /// or authored axes, identity is returned deterministically; OpenUSD 26.8
+    /// or authored axes, identity is returned deterministically; OpenUSD 26.11
     /// leaves its output uninitialized in that case.
     pub principal_axes: [f32; 4],
     /// Colliders whose geometry was requested, excluding nested rigid bodies.

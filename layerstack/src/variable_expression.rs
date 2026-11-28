@@ -1372,9 +1372,8 @@ mod tests {
     /// Each expression evaluates as OpenUSD 26.11's `SdfVariableExpression`
     /// does with the same variables: value, errors (verbatim) and used
     /// variables (not compared where `defined` looks names up, which
-    /// OpenUSD does not report). Generated with usd-core 26.8; the
-    /// substitutions of a variable that is not set and the fallback cases
-    /// with usd-core 26.11.
+    /// OpenUSD does not report). Every case was checked against usd-core
+    /// 26.11.
     #[test]
     fn evaluation_matches_openusd() {
         /// An expression, its value, its errors and its used variables.

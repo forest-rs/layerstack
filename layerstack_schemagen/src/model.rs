@@ -121,7 +121,7 @@ pub(crate) struct Property {
 pub(crate) struct Model {
     /// Composed shader-node definitions from the matching wheel.
     pub(crate) nodes: Vec<crate::shader_nodes::Node>,
-    /// The usd-core release (`26.8`).
+    /// The usd-core release (`26.11`).
     pub(crate) version: String,
     /// The files read, relative to `site-packages`.
     pub(crate) files: Vec<String>,
@@ -588,7 +588,7 @@ fn doc_of(custom_data: Option<&FieldValue>) -> String {
 }
 
 /// The OpenUSD release of the source checkout at `source`
-/// (`cmake/defaults/Version.cmake`), as the wheel names it (`26.8`).
+/// (`cmake/defaults/Version.cmake`), as the wheel names it (`26.11`).
 fn source_version(source: &Path) -> Result<String, String> {
     let path = source.join("cmake/defaults/Version.cmake");
     let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;

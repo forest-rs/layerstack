@@ -349,7 +349,7 @@ fn registered_list_none_is_an_explicit_empty_op() {
 
 #[test]
 fn integer_list_literals_use_checked_cpp_numeric_coercion() {
-    // OpenUSD 26.8 Sdf parser accepts finite fractional list items using
+    // OpenUSD 26.11 Sdf parser accepts finite fractional list items using
     // GfNumericCast's range check followed by truncation toward zero.
     let mut store = InMemoryStore::default();
     let registry = registry(&mut store);

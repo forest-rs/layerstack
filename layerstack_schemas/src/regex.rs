@@ -640,8 +640,11 @@ mod tests {
         );
     }
 
-    /// Each checked against `ArchRegex(glob, ArchRegex::GLOB)` in OpenUSD
-    /// 26.11, through the `variant` predicate.
+    /// Checked against `ArchRegex(glob, ArchRegex::GLOB)` in OpenUSD 26.11,
+    /// through the `variant` predicate, except where that predicate cannot
+    /// show it: it compares a glob that is a valid identifier (`l`, `x`)
+    /// with the selection exactly, without `ArchRegex`, and `]` and `a.b`
+    /// are not valid variant names, so no selection is either.
     #[test]
     fn globs_search_as_arch_regex_does() {
         assert!(found("b*", "blue") && found("l", "blue") && found("l|z", "blue"));

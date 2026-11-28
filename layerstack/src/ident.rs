@@ -325,7 +325,7 @@ mod tests {
         assert!(names.contains("a_6") && !names.contains("a_7"));
     }
 
-    /// The order of usd-core 26.8's
+    /// The order of usd-core 26.11's
     /// `sorted(names, key=functools.cmp_to_key(Tf.DictionaryStrcmp))`.
     #[test]
     fn dictionary_order_matches_openusd() {
@@ -380,7 +380,7 @@ mod tests {
         assert_sorts_to(&expected);
     }
 
-    /// AOUSD Core §8.2's example, as usd-core 26.8 orders it.
+    /// AOUSD Core §8.2's example, as usd-core 26.11 orders it.
     #[test]
     fn element_ordering_example_as_openusd_orders_it() {
         assert_sorts_to(&[
@@ -457,7 +457,7 @@ mod tests {
         assert!(!is_continue(':') && !is_continue('-'), "punctuation");
     }
 
-    /// Each agrees with usd-core 26.8's `Sdf.Path.IsValidIdentifier`.
+    /// Each agrees with usd-core 26.11's `Sdf.Path.IsValidIdentifier`.
     #[test]
     fn identifiers_match_openusd() {
         for (text, valid) in [

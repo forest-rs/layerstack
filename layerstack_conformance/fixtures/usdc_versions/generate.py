@@ -21,7 +21,7 @@ fixtures and the JSON can only be regenerated against that pin:
 Each `version_0_N.usdc` is written by a child process with
 `USD_WRITE_NEW_USDC_FILES_AS_VERSION=0.N.0`, because OpenUSD reads that
 setting once per process and otherwise writes the lowest version a file's
-content needs (`pxr/usd/sdf/crateFile.cpp:413`). Regenerating with the
+content needs (`pxr/usd/sdf/crateFile.cpp:423`). Regenerating with the
 pinned version reproduces every file byte for byte.
 """
 

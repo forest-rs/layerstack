@@ -4,7 +4,7 @@
 //! An authoring session over two rocks that reference one asset, through
 //! `layerstack::edit` and a `LiveStage`.
 //!
-//! Every step asserts the effective and authored values C++ OpenUSD 26.8
+//! Every step asserts the effective and authored values C++ OpenUSD 26.11
 //! produces for the same edits (through `Usd.EditTarget`, `UsdEditContext`
 //! and `Sdf` authoring), and that the live stage matches a fresh
 //! composition. The last step saves both layers with

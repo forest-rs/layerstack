@@ -1,7 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Native OpenUSD 26.8 expectations for composition regressions identified in
+//! Native OpenUSD 26.11 expectations for composition regressions identified in
 //! the peer's October 2026 changes. Fixtures keep introduced sites separate from
 //! the stage occurrences that compose them. AOUSD Core §10.3.2, §10.6.
 

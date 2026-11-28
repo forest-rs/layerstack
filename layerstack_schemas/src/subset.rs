@@ -949,7 +949,7 @@ impl<'a> Imageable<'a> {
             } else if partition && indices.len() != count {
                 result.push(self.path(), time, SubsetProblemKind::IncompletePartition);
             }
-            // OpenUSD 26.8 also bounds raw edge indices by the edge count.
+            // OpenUSD 26.11 also bounds raw edge indices by the edge count.
             for i in indices {
                 if i < 0
                     || (*element != SubsetElementType::Segment

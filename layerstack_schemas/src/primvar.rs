@@ -432,7 +432,7 @@ impl<'a> Primvar<'a> {
     }
     /// Reads the composed value, resolving string ID targets through forwarded
     /// relationship targets. Scalar strings require exactly one terminal target.
-    /// OpenUSD 26.8 string arrays require multiple targets and return the first.
+    /// OpenUSD 26.11 string arrays require multiple targets and return the first.
     /// Empty or ambiguous targets return `None`, without retrying the local value.
     ///
     /// OpenUSD: `UsdGeomPrimvar::Get`; AOUSD Core §12.4 (relationship resolution).

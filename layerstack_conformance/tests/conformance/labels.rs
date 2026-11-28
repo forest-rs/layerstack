@@ -75,7 +75,7 @@ fn labels_match_openusd() {
     for mut expected in oracle.queries {
         // AOUSD Core §12.3.6/§16.2.16.3: a sampled block yields the
         // fallback empty set, so labels from other times remain in the
-        // interval union. OpenUSD26.8 discards that union after Get fails.
+        // interval union. OpenUSD 26.11 discards that union after Get fails.
         // Classify only these exact `sampled-block-drops-fallback` cases.
         if expected.path == "/SampleBlocks"
             && expected.taxonomy == "kind"

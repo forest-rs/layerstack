@@ -76,7 +76,7 @@ fn cache(time: Time) -> BoundsCache {
 
 #[test]
 fn registered_shapes_have_intrinsic_fallback_extents() {
-    // OpenUSD 26.8 ComputeExtentFromPlugins, with no authored extent.
+    // OpenUSD 26.11 ComputeExtentFromPlugins, with no authored extent.
     for (schema, max) in [
         ("Plane", [1., 1., 0.]),
         ("Cylinder_1", [1.; 3]),
@@ -96,7 +96,7 @@ fn registered_shapes_have_intrinsic_fallback_extents() {
 
 #[test]
 fn shape_axes_and_signed_dimensions_match_cpp() {
-    // OpenUSD 26.8 plugin results: retain signed parameters rather than abs().
+    // OpenUSD 26.11 plugin results: retain signed parameters rather than abs().
     // `intrinsic_bounds` checks `Capsule_1`, whose extent OpenUSD 26.11
     // computes differently, against its oracle.
     for (schema, maxima) in [
@@ -170,7 +170,7 @@ fn shape_axes_and_signed_dimensions_match_cpp() {
 
 #[test]
 fn double_shape_parameters_round_once_to_float_extents() {
-    // Exact half-ULP inputs, independently evaluated with OpenUSD 26.8, and
+    // Exact half-ULP inputs, independently evaluated with OpenUSD 26.11, and
     // with 26.11 for `Capsule_1`, whose ends sit where its slanted side
     // meets them.
     for (schema, min, max) in [
@@ -241,7 +241,7 @@ fn shape_samples_refresh_cached_bounds_and_authored_extents_win() {
         ),
     ] {
         // Plane intentionally resolves requested time (AOUSD Core §12.3–12.5).
-        // OpenUSD 26.8's Plane plugin omits time; these values instead match its
+        // OpenUSD 26.11's Plane plugin omits time; these values instead match its
         // static extent computation with the resolved numeric dimensions.
         let mut fixture = Fixture::new(
             schema,

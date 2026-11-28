@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Schema-derived descriptions of intrinsic light shader nodes.
-//! OpenUSD 26.8 `UsdLux_DiscoveryPlugin` / `UsdLux_LightDefParserPlugin`;
+//! OpenUSD 26.11 `UsdLux_DiscoveryPlugin` / `UsdLux_LightDefParserPlugin`;
 //! AOUSD Core §13.3 (schema definitions), §12.3.5 (fallback values).
 use crate::{shading::PortKind, table::Schema};
 use alloc::{collections::BTreeMap, vec::Vec};

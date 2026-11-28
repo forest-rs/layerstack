@@ -1,7 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Plugin metadata registration and composed reads match OpenUSD 26.8.
+//! Plugin metadata registration and composed reads match OpenUSD 26.11.
 use layerstack::{
     FieldValue, InMemoryStore, Layer, LayerId, ListOp, MetadataTarget, PrimSpec, PropertyEntry,
     PropertySpec, Stage, StageOptions, SublayerEntry, Value,

@@ -1,7 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Metadata fields typed by their registration, against usd-core 26.8.
+//! Metadata fields typed by their registration, against usd-core 26.11.
 //!
 //! `fixtures/registry_metadata/oracle.json`
 //! (`scripts/registry_metadata_oracle.py`) records what OpenUSD makes of

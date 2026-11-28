@@ -110,7 +110,7 @@ for hints in (False, True):
 for hints in (False, True):
     for time in (0.0, 1.0, 2.0, 0.0, None):
         cache = UsdGeom.BBoxCache(Usd.TimeCode.Default() if time is None else Usd.TimeCode(time), ["default"], hints)
-        # OpenUSD 26.8 _Resolve swaps _ctmCache before computing the initial
+        # OpenUSD 26.11 _Resolve swaps _ctmCache before computing the initial
         # component inverse, which then uses time zero for a cold non-component
         # query. Populate through /World so this oracle measures the intended
         # component-space result, independent of that cold-query defect.
@@ -139,7 +139,7 @@ for time in (0.0, 1.0, 2.0):
     for path, target in (("/World/Model/Tilt/A", "/World/Model"), ("/World/Model/Reset/B", "/World/Model"), ("/World/Model/Reset/B", "/World/Model/Reset"), ("/World/Model/Tilt", "/World/Model/Tilt"), ("/World/Model/Tilt/A", "/World/Hint"), ("/World/Model/Tilt/A", "/")):
         prim, ancestor = stage.GetPrimAtPath(path), stage.GetPrimAtPath(target)
         box = cache.ComputeRelativeBound(prim, ancestor)
-        # OpenUSD 26.8's Python wrapper leaves resetXformStack uninitialized
+        # OpenUSD 26.11's Python wrapper leaves resetXformStack uninitialized
         # when prim == ancestor: the C++ loop never writes it. Do not serialize
         # that undefined result. Rust tests the identity/false contract directly;
         # the relative-bound comparison below still covers the self case.

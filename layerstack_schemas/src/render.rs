@@ -190,7 +190,7 @@ impl Base {
             RenderSettingsBase::DISABLE_DEPTH_OF_FIELD,
             disable_depth_of_field
         );
-        // OpenUSD26.8 _ReadSettingsBase checks disableMotionBlur twice;
+        // OpenUSD 26.11 _ReadSettingsBase checks disableMotionBlur twice;
         // instantaneousShutter is not read by its computed spec.
     }
 }
@@ -239,7 +239,7 @@ impl Scene<'_> {
     /// Output settings record the prim paths supplying their values,
     /// following connections through node graphs.
     /// Schema attributes without a namespace are excluded. Relationships
-    /// are retained without filtering, as OpenUSD26.8 does.
+    /// are retained without filtering, as OpenUSD 26.11 does.
     ///
     /// OpenUSD: `UsdRenderComputeNamespacedSettings`.
     #[must_use]

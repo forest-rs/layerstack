@@ -1,7 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Typed schemas with more than one base, against usd-core 26.8.
+//! Typed schemas with more than one base, against usd-core 26.11.
 //!
 //! `fixtures/schema_bases` is a hand-written codeless schema plugin whose
 //! `plugInfo.json` gives typed schemas several `bases`, which usdGenSchema

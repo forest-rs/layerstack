@@ -27,7 +27,7 @@ impl AssetResolver for NoAssets {
 
 #[test]
 fn numeric_import_preserves_integer_minimum_and_rejects_rounded_overflow() {
-    // Native OpenUSD 26.8: GfNumericCast checks floating (min-1, max+1)
+    // Native OpenUSD 26.11: GfNumericCast checks floating (min-1, max+1)
     // before truncation. Large rounded doubles must not impersonate exact
     // integer boundary literals. AOUSD Core §6.2 (numeric types and ranges).
     for (ty, literal, expected) in [

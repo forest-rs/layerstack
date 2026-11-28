@@ -4,7 +4,7 @@
 //! Object, property, attribute and prim UI hints.
 //!
 //! Hints describe presentation only; expression evaluation belongs to a UI.
-//! Read precedence and dictionary paths match OpenUSD 26.8 `UsdUI*Hints`.
+//! Read precedence and dictionary paths match OpenUSD 26.11 `UsdUI*Hints`.
 //! Authoring updates only local dictionary entries and uses explicit legacy
 //! mirroring, rather than process environment variables.
 //! AOUSD Core §12.2.5 (dictionary metadata), §12.3 (attribute values).

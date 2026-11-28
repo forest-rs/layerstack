@@ -1,7 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! DQS kernels, bindings and retained palettes match OpenUSD 26.8.
+//! DQS kernels, bindings and retained palettes match OpenUSD 26.11.
 use crate::support::schema_scene as support;
 use layerstack::Time;
 use layerstack::{

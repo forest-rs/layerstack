@@ -4,7 +4,7 @@
 //! Detached topology, manifests and explicit value-clip sequence metadata.
 //!
 //! Runtime evaluation is provided by [`crate::Stage`] once the host loads and
-//! binds the authored assets. OpenUSD 26.8 `UsdClipsAPI::GenerateClipManifestFromLayers` and
+//! binds the authored assets. OpenUSD 26.11 `UsdClipsAPI::GenerateClipManifestFromLayers` and
 //! `UsdUtilsStitchClips` define the ordinary-input behavior. Asset strings are
 //! already anchored by the caller; no filesystem lookup or path rebasing occurs.
 //! All input layers share the supplied token and path interners.

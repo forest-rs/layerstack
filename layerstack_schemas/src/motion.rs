@@ -55,7 +55,7 @@ impl Scene<'_> {
     /// attributes can read their schema fallback at [`Time::Default`] and
     /// stop it. A sampled block also stops at the schema fallback under
     /// AOUSD Core §12.3.6 and §16.2.16.3. This deliberately differs from
-    /// OpenUSD26.8, which continues the ancestor search after a sampled
+    /// OpenUSD 26.11, which continues the ancestor search after a sampled
     /// block (`sampled-block-drops-fallback`).
     ///
     /// OpenUSD: `UsdGeomMotionAPI::ComputeMotionBlurScale`.

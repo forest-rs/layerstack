@@ -650,7 +650,7 @@ pub(crate) fn decode_field_within<'a>(
 /// How deeply decoded values may nest.
 ///
 /// OpenUSD guards only against a value that contains itself
-/// (`_LocalUnpackRecursionGuard`, `pxr/usd/sdf/crateFile.cpp:355`); a bound
+/// (`_LocalUnpackRecursionGuard`, `pxr/usd/sdf/crateFile.cpp:364`); a bound
 /// on depth also stops deep but finite chains from exhausting the stack.
 pub const MAX_VALUE_DEPTH: usize = 64;
 
@@ -1192,7 +1192,7 @@ fn read_integer_array_as<T>(
 // ---------------------------------------------------------------------------
 
 /// Arrays with fewer elements are never compressed
-/// (`MinCompressedArraySize`, `pxr/usd/sdf/crateFile.cpp:1912`).
+/// (`MinCompressedArraySize`, `pxr/usd/sdf/crateFile.cpp:1940`).
 const MIN_COMPRESSED_ARRAY_SIZE: usize = 16;
 
 /// Whether an array value's compressed bit means its elements are stored
@@ -1202,7 +1202,7 @@ const MIN_COMPRESSED_ARRAY_SIZE: usize = 16;
 /// types in older files, uncompressed whatever the bit says: `bool`,
 /// `uchar`, the text types (`string`, `token`, `asset`, `pathExpression`,
 /// stored as indices), `timecode` and `duration`
-/// (`_ReadPossiblyCompressedArray`, `pxr/usd/sdf/crateFile.cpp:2150-2290`).
+/// (`_ReadPossiblyCompressedArray`, `pxr/usd/sdf/crateFile.cpp:2178-2318`).
 /// No OpenUSD writer sets the bit where it is not honoured, but another
 /// writer may, and OpenUSD opens such a file.
 fn honours_compression(rep: &RawValueRep, version: CrateVersion) -> bool {
@@ -1390,7 +1390,7 @@ fn read_float_array<T: Clone>(
 
     // Arrays shorter than `MinCompressedArraySize` are stored uncompressed
     // even when flagged compressed (`_ReadPossiblyCompressedArray`,
-    // `pxr/usd/sdf/crateFile.cpp:2259`).
+    // `pxr/usd/sdf/crateFile.cpp:2287`).
     if !honours_compression(rep, version) || count < MIN_COMPRESSED_ARRAY_SIZE as u64 {
         let count = element_count(data, arr_start, count, element_size)?;
         let arr = (0..count)
@@ -1729,7 +1729,7 @@ fn decode_inlined_math(
 ) -> Result<Vec<u8>, UsdcError> {
     let p = rep.payload();
     // A `GfVec2h` fits the payload, so OpenUSD always inlines it bitwise
-    // (`_IsAlwaysInlined`, `pxr/usd/sdf/crateFile.cpp:281`).
+    // (`_IsAlwaysInlined`, `pxr/usd/sdf/crateFile.cpp:290`).
     if vtype == ValueType::Vec2h {
         return Ok(p[..4].to_vec());
     }
@@ -2084,7 +2084,7 @@ fn list_op_item_count(
 }
 
 /// Reads one list op component: a `u64` item count, then the items one
-/// after another (`Read<vector<T>>`, `pxr/usd/sdf/crateFile.cpp:1146`).
+/// after another (`Read<vector<T>>`, `pxr/usd/sdf/crateFile.cpp:1156`).
 ///
 /// Items are read sequentially because some have variable length: a
 /// reference carries its `customData` dictionary, and an unregistered value
@@ -2147,7 +2147,7 @@ fn read_list_op_items(
 }
 
 /// Reads a `VtValue` stored in place (`Read<VtValue>`,
-/// `pxr/usd/sdf/crateFile.cpp:1314`): an `i64` offset, relative to the
+/// `pxr/usd/sdf/crateFile.cpp:1327`): an `i64` offset, relative to the
 /// offset field, to the value's `ValueRep`. `pos` ends just past the
 /// `ValueRep`, where the next item starts.
 fn read_vt_value(
@@ -2173,7 +2173,7 @@ fn read_vt_value_in(
 }
 
 /// Reads the offset field at `pos`, which OpenUSD's `_RecursiveRead`
-/// (`pxr/usd/sdf/crateFile.cpp:1119`) makes relative to the field itself,
+/// (`pxr/usd/sdf/crateFile.cpp:1129`) makes relative to the field itself,
 /// and returns the absolute position it leads to.
 fn relative_offset(data: &[u8], pos: usize) -> Result<usize, UsdcError> {
     let relative = read_u64_at(data, pos)?;
@@ -2198,7 +2198,7 @@ fn lookup_path(
 }
 
 /// Reads an `SdfReference` (`Write(SdfReference)`,
-/// `pxr/usd/sdf/crateFile.cpp:1529`): a string index for the asset path, a
+/// `pxr/usd/sdf/crateFile.cpp:1549`): a string index for the asset path, a
 /// path index for the prim path, the layer offset as two `f64`s (offset,
 /// scale), and the `customData` dictionary.
 ///
@@ -2223,10 +2223,10 @@ fn decode_reference_at(
 }
 
 /// Reads an `SdfPayload` (`Write(SdfPayload)`,
-/// `pxr/usd/sdf/crateFile.cpp:1535`): a string index for the asset path and
+/// `pxr/usd/sdf/crateFile.cpp:1555`): a string index for the asset path and
 /// a path index for the prim path, then, from crate 0.8, the layer offset as
 /// two `f64`s. Earlier files have no payload layer offsets
-/// (`pxr/usd/sdf/crateFile.cpp:1303`).
+/// (`pxr/usd/sdf/crateFile.cpp:1316`).
 fn decode_payload_at(
     data: &[u8],
     pos: &mut usize,
@@ -2301,7 +2301,7 @@ fn decode_time_samples(
     let val_off = relative_offset(data, tc_off + 8)?;
 
     // 4. Decode timecodes. OpenUSD packs them as a `std::vector<double>`
-    //    (`TimeSamples::times`, `pxr/usd/sdf/crateFile.cpp:1596`), which is
+    //    (`TimeSamples::times`, `pxr/usd/sdf/crateFile.cpp:1616`), which is
     //    the `DoubleVector` type, not a `double[]` array.
     let tc_value = decode_nested(&tc_rep, data, sections, budget, DecodeMode::Generic)?;
     let timecodes: Vec<f64> = match tc_value {
@@ -2505,7 +2505,7 @@ fn decode_relocates_map(
 // ---------------------------------------------------------------------------
 
 /// Decodes a `VtValue` value (type 44). OpenUSD unpacks it with
-/// `Read<VtValue>` at the payload offset (`pxr/usd/sdf/crateFile.cpp:1314`):
+/// `Read<VtValue>` at the payload offset (`pxr/usd/sdf/crateFile.cpp:1327`):
 /// an offset to the value's `ValueRep`, relative to the offset field.
 fn decode_value_indirection(
     rep: &RawValueRep,
@@ -2519,7 +2519,7 @@ fn decode_value_indirection(
 }
 
 /// Decodes an `SdfUnregisteredValue`, which OpenUSD stores as a `VtValue`
-/// (`pxr/usd/sdf/crateFile.cpp:1261`).
+/// (`pxr/usd/sdf/crateFile.cpp:1274`).
 fn decode_unregistered_value(
     rep: &RawValueRep,
     data: &[u8],
@@ -2553,7 +2553,7 @@ fn decode_payload(
 /// A zero payload is the identity edit. Otherwise the payload is the offset
 /// of a literal-array `ValueRep`, an `int64[]` instruction `ValueRep`, and a
 /// discarded byte (the former `isDense` flag), as written by
-/// `_ValueHandler::PackArrayEdit` (`pxr/usd/sdf/crateFile.cpp:1793`). The
+/// `_ValueHandler::PackArrayEdit` (`pxr/usd/sdf/crateFile.cpp:1821`). The
 /// literal array must have the edit's element type. Instructions are decoded
 /// by [`parse_array_edit_instructions`].
 fn decode_array_edit(
@@ -2855,7 +2855,7 @@ fn empty_spline() -> SplineData {
 /// The crate stores a spline as a `u64` byte count, that many bytes of Ts
 /// binary data, and a map from knot time to custom-data dictionary
 /// (`Write(const TsSpline &)` and the `TsSpline` branch of `Read`,
-/// `pxr/usd/sdf/crateFile.cpp:1614` and `:1382`). The blob is parsed by
+/// `pxr/usd/sdf/crateFile.cpp:1635` and `:1395`). The blob is parsed by
 /// [`parse_ts_spline`]. Typed knot dictionaries remain separate until assembly
 /// converts token strings into the layer's interned values.
 ///
@@ -4245,7 +4245,7 @@ mod tests {
 
     /// References are variable-length: each carries its `customData`
     /// dictionary after the layer offset (`Write(SdfReference)`,
-    /// `pxr/usd/sdf/crateFile.cpp:1529`).
+    /// `pxr/usd/sdf/crateFile.cpp:1549`).
     #[test]
     fn reference_list_op_items_carry_custom_data() {
         let mut data = vec![0_u8; 8];
@@ -4300,7 +4300,7 @@ mod tests {
     }
 
     /// Payloads have layer offsets from crate 0.8 (`Write(SdfPayload)`,
-    /// `pxr/usd/sdf/crateFile.cpp:1535`).
+    /// `pxr/usd/sdf/crateFile.cpp:1555`).
     #[test]
     fn payload_list_op_items_have_offsets() {
         let mut data = vec![0_u8; 8];
@@ -4366,7 +4366,7 @@ mod tests {
 
     /// Integral float arrays are compressed as `int32_t` values, converted
     /// by value (`_WritePossiblyCompressedArray`,
-    /// `pxr/usd/sdf/crateFile.cpp:1990`).
+    /// `pxr/usd/sdf/crateFile.cpp:2018`).
     #[test]
     fn integer_coded_float_arrays_convert_by_value() {
         let sections = sections_with(CrateVersion::NEWEST_READABLE);

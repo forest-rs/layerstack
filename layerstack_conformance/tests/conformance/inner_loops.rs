@@ -69,7 +69,7 @@ fn boundary_values_match_native_and_baking_preserves_both_sides() {
         }
     }
     // Derivatives describe the actual echoed curve, including replaced authoring.
-    // OpenUSD 26.8's derivative resolver sometimes uses shadowed authored knots.
+    // OpenUSD 26.11's derivative resolver sometimes uses shadowed authored knots.
     for time in [-1.5, -0.5, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 8.] {
         assert_eq!(
             source.evaluate_derivative(time),
@@ -254,7 +254,7 @@ print(json.dumps(rows))
             .zip(row)
             .enumerate()
             {
-                // Native 26.8 resolves held incoming values from shadowed raw
+                // Native 26.11 resolves held incoming values from shadowed raw
                 // knots at these exact times, rather than the left limit of
                 // its evaluated curve. Preserve baked-curve semantics and pin
                 // the native discrepancy instead of silently dropping checks.

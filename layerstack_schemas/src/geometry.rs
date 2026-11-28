@@ -5,7 +5,7 @@
 //!
 //! Owns topology/layout calculations and model geometry queries. Composition
 //! and transforms remain owned by `Scene` and `XformCache`.
-//! AOUSD Core §12.3 (attribute values), §11.4 (models); OpenUSD 26.8
+//! AOUSD Core §12.3 (attribute values), §11.4 (models); OpenUSD 26.11
 //! `UsdGeomTetMesh`, `UsdGeomBasisCurves`, and `UsdGeomConstraintTarget`.
 use crate::diagnostic::{Describe, Names, with_store};
 use crate::{

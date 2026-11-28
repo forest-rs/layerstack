@@ -158,7 +158,7 @@ fn replacing_an_anchored_asset_mapping_replaces_its_scene_and_provenance() {
 /// Relocates are validated per stack, rather than only when the layer
 /// authoring them arrives. Two individually valid stacks may conflict when
 /// a newly loaded layer combines them without authoring any relocates itself.
-/// Native OpenUSD 26.8 reports `ErrorInvalidSameTargetRelocations` only while
+/// Native OpenUSD 26.11 reports `ErrorInvalidSameTargetRelocations` only while
 /// the join includes both existing stacks.
 /// AOUSD Core §10.3.2.6 (relocates).
 #[test]
@@ -251,7 +251,7 @@ fn a_new_sublayer_join_revalidates_existing_relocates() {
     assert!(live.stage().prim(joined_target, &store).is_some());
 }
 
-/// Native OpenUSD 26.8 was checked for all three states: a stronger literal
+/// Native OpenUSD 26.11 was checked for all three states: a stronger literal
 /// selection masks the missing-variable error; clearing it reveals exactly
 /// one error and no variant value; restoring it removes the error and restores
 /// the value. AOUSD Core §10.3.2.5.1 (strongest variant selection).

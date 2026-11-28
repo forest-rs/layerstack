@@ -77,13 +77,13 @@ use crate::{
 ///
 /// An edit addressed to the pseudo-root (`/`) or to a property path on it
 /// is rejected ([`Rejection::PseudoRoot`]), except for the root prim order
-/// ([`Transaction::set_prim_order`]): the pseudo-root spec holds a layer's
-/// metadata and root prims, and no prim fields or properties. Layer
-/// metadata has its own edits, [`Transaction::set_layer_metadata`] and
-/// its siblings; OpenUSD's `UsdPrim::SetMetadata` on the pseudo-root
-/// writes a field registered on layers as layer metadata, which this
-/// keeps to one edit. AOUSD Core §5.1 (the pseudo-root), §7.6.1 (layer
-/// metadata).
+/// ([`Transaction::set_prim_order`]) and metadata fields registered on
+/// layers: the pseudo-root spec holds a layer's metadata and root prims,
+/// and no prim fields or properties. [`Transaction::set_metadata`] and
+/// [`Transaction::clear_metadata`] of a layer field on the pseudo-root
+/// edit the layer's metadata, as [`Transaction::set_layer_metadata`]
+/// does and as OpenUSD's `UsdPrim::SetMetadata` on the pseudo-root does.
+/// AOUSD Core §5.1 (the pseudo-root), §7.6.1 (layer metadata).
 ///
 /// OpenUSD: an `SdfChangeBlock` of `SdfLayer` / `SdfPrimSpec` /
 /// `SdfAttributeSpec` edits, except that OpenUSD neither rolls back a
@@ -1173,9 +1173,13 @@ impl Transaction {
     /// as [`Transaction::set_default`] maps one, through dictionaries at
     /// any depth (OpenUSD `UsdStage::_SetMetadataImpl`).
     ///
+    /// On the pseudo-root (`/`), a field registered on layers is the
+    /// layer's metadata, as [`Transaction::set_layer_metadata`] sets it;
+    /// any other field is rejected ([`Rejection::PseudoRoot`](super::Rejection::PseudoRoot)).
+    ///
     /// OpenUSD: `SdfSpec::SetInfo`.
     ///
-    /// Spec: AOUSD Core §7.4 (metadata fields).
+    /// Spec: AOUSD Core §7.4 (metadata fields), §5.1 (the pseudo-root).
     pub fn set_metadata(&mut self, at: Address, key: TokenId, value: FieldValue) -> &mut Self {
         self.push(Op::SetMetadata { at, key, value })
     }
@@ -1188,7 +1192,9 @@ impl Transaction {
         self.set_metadata(at, key, FieldValue::Value(Value::Blocked))
     }
 
-    /// Clears the metadata field `key` of the spec at `at`.
+    /// Clears the metadata field `key` of the spec at `at`. On the
+    /// pseudo-root, a field registered on layers is cleared from the
+    /// layer's metadata, as for [`Transaction::set_metadata`].
     ///
     /// OpenUSD: `SdfSpec::ClearInfo`.
     pub fn clear_metadata(&mut self, at: Address, key: TokenId) -> &mut Self {
@@ -1244,7 +1250,9 @@ impl Transaction {
     }
 
     /// Requires the metadata field `key` of the spec at `at` to be
-    /// `expected` when the transaction is applied.
+    /// `expected` when the transaction is applied. On the pseudo-root it
+    /// is the layer's metadata, which [`Transaction::set_metadata`] writes
+    /// there.
     pub fn expect_metadata(
         &mut self,
         at: Address,
@@ -1396,6 +1404,15 @@ pub(crate) fn authored(
     slot: &Slot,
 ) -> Option<Option<Authored>> {
     let path = at.resolve(store.paths())?;
+    // Metadata of the pseudo-root itself is the layer's, which
+    // `set_metadata` on `/` writes ([`apply::authored_layer_metadata`]).
+    if let Slot::Metadata(key) = slot
+        && path.property().is_none()
+        && store.paths().resolve(path.prim_path()).depth() == 0
+    {
+        return apply::authored_layer_metadata(store, at.layer(), *key)
+            .map(|field| field.map(Authored::Field));
+    }
     let loc = Loc::of(&path);
     let layer = store.layer(at.layer())?;
     let Some(spec) = spec_at(layer, &loc) else {

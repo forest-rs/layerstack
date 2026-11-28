@@ -2065,9 +2065,10 @@ fn check_preconditions(store: &mut dyn LayerStore, txn: &Transaction) -> Result<
 ///
 /// Every edit addressed to a spec passes through here, so the check is
 /// made once. The pseudo-root spec holds a layer's metadata and its root
-/// prims, and no prim fields or properties: layer metadata has its own
-/// edits ([`Transaction::set_layer_metadata`]), and the root prim order,
-/// the one prim field it holds, resolves through
+/// prims, and no prim fields or properties: a metadata edit of a field
+/// registered on layers is the layer's metadata
+/// ([`pseudo_root_layer_field`], [`Transaction::set_layer_metadata`]), and
+/// the root prim order, the one prim field it holds, resolves through
 /// [`resolve_including_pseudo_root`].
 ///
 /// OpenUSD rejects these edits on the pseudo-root, at the Usd level
@@ -2334,6 +2335,14 @@ fn apply_op(
             check_field(store, *key)?;
             let mapped = at.layer_field(value, store);
             let value = mapped.as_ref().unwrap_or(value);
+            if pseudo_root_layer_field(store, at, *key, stage)? {
+                let op = Op::LayerMetadata {
+                    layer: at.layer(),
+                    key: *key,
+                    value: Some(value.clone()),
+                };
+                return apply_op(store, &op, stage, journal);
+            }
             let (path, loc) = resolve(store, at)?;
             let id = at.layer();
             let property = path.property();
@@ -2364,6 +2373,14 @@ fn apply_op(
             )
         }
         Op::ClearMetadata { at, key } => {
+            if pseudo_root_layer_field(store, at, *key, stage)? {
+                let op = Op::LayerMetadata {
+                    layer: at.layer(),
+                    key: *key,
+                    value: None,
+                };
+                return apply_op(store, &op, stage, journal);
+            }
             let (path, loc) = resolve(store, at)?;
             let id = at.layer();
             let property = path.property();
@@ -2457,6 +2474,37 @@ const RESERVED_FIELDS: &[&str] = &[
     "variantSets",
     "variants",
 ];
+
+/// Whether a metadata edit addressed to `at` writes the layer's metadata:
+/// `at` names the pseudo-root itself, and `key` is a field registered for
+/// layers, built in or in `stage`'s schema registry, or `comment`, a field
+/// of every spec. OpenUSD writes such a
+/// field set or cleared on the pseudo-root as the layer's metadata, at the
+/// Usd level (`UsdPrim::SetMetadata` on `UsdStage::GetPseudoRoot`) and the
+/// Sdf level (`SdfLayer::GetPseudoRoot()->SetInfo`); a field registered
+/// only for prims it rejects there, as [`resolve`] does.
+///
+/// Spec: AOUSD Core §5.1 (the pseudo-root), §7.6.1 (layer metadata).
+fn pseudo_root_layer_field(
+    store: &mut dyn LayerStore,
+    at: &Address,
+    key: TokenId,
+    stage: Option<&Stage>,
+) -> Result<bool, Rejection> {
+    let (path, _) = resolve_including_pseudo_root(store, at)?;
+    if path.property().is_some() || store.paths().resolve(path.prim_path()).depth() != 0 {
+        return Ok(false);
+    }
+    let tokens = store.tokens();
+    let name = tokens.resolve(key);
+    // `comment` is a field of every spec rather than metadata, so the
+    // lookup leaves it out; OpenUSD writes it on the pseudo-root too.
+    if name == "comment" {
+        return Ok(true);
+    }
+    let field = crate::MetadataField::lookup(name, stage.and_then(Stage::schemas), tokens);
+    Ok(field.is_some_and(|field| field.applies_to(crate::MetadataTarget::Layer)))
+}
 
 fn check_field(store: &dyn LayerStore, key: TokenId) -> Result<(), Rejection> {
     if RESERVED_FIELDS.contains(&store.tokens().resolve(key)) {
@@ -3667,7 +3715,7 @@ impl Loc {
 }
 
 // Layer fields are distinct from the pseudo-root prim's metadata.
-fn authored_layer_metadata(
+pub(super) fn authored_layer_metadata(
     store: &dyn LayerStore,
     layer: LayerId,
     key: TokenId,

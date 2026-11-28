@@ -14,15 +14,13 @@
 //!
 //! layerstack accepts the root prim order (`set_prim_order`,
 //! `clear_prim_order`), as OpenUSD does, and must leave the same order and
-//! compose the same root prims. Every other edit is rejected with
-//! `Rejection::PseudoRoot` and changes nothing. Where OpenUSD accepts the
-//! call instead, the case is listed in `DELIBERATE` with the reason, which
-//! the oracle's record must bear out:
+//! compose the same root prims. It accepts setting and clearing a metadata
+//! field registered on layers, which OpenUSD writes as the layer's
+//! metadata, and must leave the same layer field. Every other edit is
+//! rejected with `Rejection::PseudoRoot` and changes nothing. Where OpenUSD
+//! accepts the call instead, the case is listed in `DELIBERATE` with the
+//! reason, which the oracle's record must bear out:
 //!
-//! - `LayerField`: OpenUSD writes a field registered on layers as the
-//!   layer's metadata. layerstack keeps one edit for layer metadata,
-//!   `Transaction::set_layer_metadata` (and `clear_layer_metadata`), which
-//!   must leave what OpenUSD left;
 //! - `Unregistered`: OpenUSD writes a prim field or property the
 //!   pseudo-root spec type does not register, which the layer's other
 //!   readers and writers do not expect (some of these layers OpenUSD's
@@ -55,20 +53,16 @@ const ORACLE: &str = include_str!("../../fixtures/pseudo_root_edits/oracle.json"
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Deviation {
-    LayerField,
     Unregistered,
     NoOp,
 }
 
-use Deviation::{LayerField, NoOp, Unregistered};
+use Deviation::{NoOp, Unregistered};
 
 /// Calls OpenUSD accepts on the pseudo-root and layerstack rejects.
 const DELIBERATE: &[(&str, Deviation)] = &[
     ("create_prim", NoOp),
     ("copy_spec_to_pseudo_root", Unregistered),
-    ("set_metadata_documentation", LayerField),
-    ("set_metadata_start_time_code", LayerField),
-    ("clear_metadata_documentation", LayerField),
     ("remove_variant_set", NoOp),
     ("set_variant_set_names", Unregistered),
     ("add_reference", Unregistered),
@@ -81,7 +75,14 @@ const DELIBERATE: &[(&str, Deviation)] = &[
 ];
 
 /// Edits layerstack accepts on the pseudo-root.
-const ACCEPTED: &[&str] = &["set_prim_order", "clear_prim_order"];
+const ACCEPTED: &[&str] = &[
+    "set_prim_order",
+    "clear_prim_order",
+    "set_metadata_documentation",
+    "set_metadata_start_time_code",
+    "set_metadata_comment",
+    "clear_metadata_documentation",
+];
 
 fn load() -> LoadedStage {
     let path =
@@ -249,16 +250,8 @@ fn layer_field(store: &InMemoryStore, layer: LayerId, key: &str) -> Json {
 }
 
 /// Checks that a level's record bears out `deviation`.
-fn check_deviation(name: &str, level: &str, record: &Json, deviation: Deviation, case: &Json) {
+fn check_deviation(name: &str, level: &str, record: &Json, deviation: Deviation) {
     match deviation {
-        LayerField => {
-            assert!(record["changed"].as_bool().unwrap(), "{name} {level}");
-            assert!(record["reads_back"].as_bool().unwrap(), "{name} {level}");
-            assert!(
-                case["edit"]["key"].is_string(),
-                "{name}: a layer field names a key"
-            );
-        }
         Unregistered => {
             let fields = record["prim_fields"].as_array();
             assert!(
@@ -267,36 +260,6 @@ fn check_deviation(name: &str, level: &str, record: &Json, deviation: Deviation,
             );
         }
         NoOp => assert!(!record["changed"].as_bool().unwrap(), "{name} {level}"),
-    }
-}
-
-/// Makes the layer metadata edit standing for a `LayerField` case, and
-/// checks it leaves the field OpenUSD left.
-fn check_layer_field(case: &Json) {
-    let name = case["name"].as_str().unwrap();
-    let edit = &case["edit"];
-    let mut loaded = load();
-    let layer = loaded.root_layer;
-    let key = edit["key"].as_str().unwrap();
-    let key_token = token(&mut loaded, key);
-    let mut txn = Transaction::new();
-    match edit["op"].as_str().unwrap() {
-        "set_metadata" => {
-            let value = metadata_value(&mut loaded, edit);
-            txn.set_layer_metadata(layer, key_token, value)
-        }
-        "clear_metadata" => txn.clear_layer_metadata(layer, key_token),
-        other => panic!("{name}: no layer edit for {other}"),
-    };
-    let mut live = LiveStage::compose(&mut loaded.store, layer, StageOptions::default());
-    live.apply(&mut loaded.store, &txn)
-        .unwrap_or_else(|e| panic!("{name}: the layer edit is rejected: {e}"));
-    for level in ["usd", "sdf"] {
-        assert_eq!(
-            layer_field(&loaded.store, layer, key),
-            case[level]["field"],
-            "{name}: {level} layer field"
-        );
     }
 }
 
@@ -344,16 +307,13 @@ fn pseudo_root_edits_agree_with_openusd() {
             let deviation =
                 deviation.unwrap_or_else(|| panic!("{name}: {level} accepts it: {accepted}"));
             assert!(!accepted, "{name}: a deliberate difference rejects");
-            check_deviation(name, level, record, deviation, case);
+            check_deviation(name, level, record, deviation);
         }
         assert_eq!(
             differs,
             deviation.is_some(),
             "{name}: DELIBERATE lists it while OpenUSD agrees"
         );
-        if deviation == Some(LayerField) {
-            check_layer_field(case);
-        }
 
         let Ok(applied) = result else {
             assert_eq!(
@@ -363,8 +323,9 @@ fn pseudo_root_edits_agree_with_openusd() {
             );
             continue;
         };
-        // What the accepted edit leaves: OpenUSD's root prim order, and the
-        // root prims it composes, live and on a fresh stage.
+        // What the accepted edit leaves: OpenUSD's root prim order and
+        // layer field, and the root prims it composes, live and on a fresh
+        // stage.
         for level in ["usd", "sdf"] {
             let expected = &case[level]["root_prim_order"];
             assert_eq!(
@@ -372,6 +333,13 @@ fn pseudo_root_edits_agree_with_openusd() {
                 *expected,
                 "{name}: {level} root prim order"
             );
+            if let Some(key) = case["edit"]["key"].as_str() {
+                assert_eq!(
+                    layer_field(&loaded.store, layer, key),
+                    case[level]["field"],
+                    "{name}: {level} layer field"
+                );
+            }
         }
         let composed = root_prims(&live, &loaded.store, root);
         assert_eq!(
@@ -388,9 +356,11 @@ fn pseudo_root_edits_agree_with_openusd() {
         );
         assert!(saved.is_ok(), "{name}: {saved:?}");
         live.apply(&mut loaded.store, &applied.inverse).unwrap();
+        let after = loaded.store.layer(layer).unwrap();
+        assert_eq!(after.prims(), before.prims(), "{name}: undone");
         assert_eq!(
-            loaded.store.layer(layer).unwrap().prims(),
-            before.prims(),
+            after.metadata_fields(),
+            before.metadata_fields(),
             "{name}: undone"
         );
     }

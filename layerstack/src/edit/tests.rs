@@ -2869,10 +2869,13 @@ fn prim_field_edits_reject_what_they_cannot_author() {
     txn.set_active(layer.prim(root), false);
     assert_eq!(reason(&mut store, &txn), Rejection::PseudoRoot);
 
-    // Every edit of the pseudo-root but its root prim order is rejected,
-    // properties on it included; layer metadata has its own edits.
-    let (doc, size, world) = (
+    // Every edit of the pseudo-root but its root prim order and fields
+    // registered on layers is rejected, properties on it included. A
+    // layer field set there is the layer's metadata, as in OpenUSD; a
+    // prim-only field is not.
+    let (doc, kind, size, world) = (
         store.tokens.intern("documentation"),
+        store.tokens.intern("kind"),
         store.tokens.intern("size"),
         store.tokens.intern("World"),
     );
@@ -2883,6 +2886,66 @@ fn prim_field_edits_reject_what_they_cannot_author() {
         doc,
         FieldValue::Value(Value::String("moss".into())),
     );
+    let undo = txn.apply(&mut store).expect("a layer field");
+    assert_eq!(
+        store.layers[&SCENE].metadata(doc),
+        Some(&FieldValue::Value(Value::String("moss".into())))
+    );
+    undo.apply(&mut store).unwrap();
+    assert_eq!(store.layers[&SCENE].metadata(doc), None);
+    // A guard on metadata of `/` reads the layer's metadata, which the
+    // edit writes.
+    let mut txn = Transaction::new();
+    let moss = FieldValue::Value(Value::String("moss".into()));
+    txn.set_metadata(layer.prim(root), doc, moss.clone());
+    let undo = txn.apply(&mut store).unwrap();
+    let mut guarded = Transaction::new();
+    guarded
+        .expect_metadata(layer.prim(root), doc, Some(moss))
+        .set_metadata(
+            layer.prim(root),
+            doc,
+            FieldValue::Value(Value::String("fern".into())),
+        );
+    guarded.expect_unchanged(&store);
+    let redo = guarded
+        .apply(&mut store)
+        .expect("the guard reads the layer");
+    redo.apply(&mut store).unwrap();
+    undo.apply(&mut store).unwrap();
+    let mut stale = Transaction::new();
+    stale.expect_metadata(
+        layer.prim(root),
+        doc,
+        Some(FieldValue::Value(Value::String("moss".into()))),
+    );
+    assert!(matches!(
+        stale.apply(&mut store),
+        Err(EditError::StaleValue { .. })
+    ));
+    // `comment`, a spec field rather than metadata, is the layer's too.
+    let comment = store.tokens.intern("comment");
+    let mut txn = Transaction::new();
+    txn.set_metadata(
+        layer.prim(root),
+        comment,
+        FieldValue::Value(Value::String("raked".into())),
+    );
+    let undo = txn.apply(&mut store).expect("the layer's comment");
+    assert_eq!(
+        store.layers[&SCENE].metadata(comment),
+        Some(&FieldValue::Value(Value::String("raked".into())))
+    );
+    let mut txn = Transaction::new();
+    txn.clear_metadata(layer.prim(root), comment);
+    let cleared = txn.apply(&mut store).expect("clearing the layer's comment");
+    assert_eq!(store.layers[&SCENE].metadata(comment), None);
+    cleared.apply(&mut store).unwrap();
+    undo.apply(&mut store).unwrap();
+    assert_eq!(store.layers[&SCENE].metadata(comment), None);
+    let mut txn = Transaction::new();
+    let component = Value::Token(store.tokens.intern("component"));
+    txn.set_metadata(layer.prim(root), kind, FieldValue::Value(component));
     assert_eq!(reason(&mut store, &txn), Rejection::PseudoRoot);
     let mut txn = Transaction::new();
     txn.create_property(on_root, attr(1.0));

@@ -258,8 +258,7 @@ impl<'a> StageMetadata<'a> {
     /// default.
     #[must_use]
     pub fn value(&self, field: &str) -> Option<Value> {
-        let key = self.scene.store().tokens().lookup(field)?;
-        self.scene.stage().layer_metadata(key, self.scene.store())
+        self.scene.stage().layer_metadata(field, self.scene.store())
     }
 
     pub(crate) fn read_metadata<T>(
@@ -268,5 +267,26 @@ impl<'a> StageMetadata<'a> {
         read: impl Fn(&Value, &'a TokenInterner) -> Option<T>,
     ) -> Option<T> {
         read(&self.value(field)?, self.scene.store().tokens())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use layerstack::{InMemoryStore, Layer, LayerId, Stage, StageOptions, Value};
+
+    use crate::Scene;
+
+    /// A stage metadata field reads its registered fallback by name even
+    /// on a store that has never interned the name.
+    #[test]
+    fn stage_metadata_reads_fallbacks_by_name() {
+        let mut store = InMemoryStore::default();
+        store.insert_layer(Layer::new(LayerId(1)));
+        let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
+        let scene = Scene::new(&stage, &store);
+        let Some(Value::Token(axis)) = scene.metadata().value("upAxis") else {
+            panic!("upAxis falls back to Y");
+        };
+        assert_eq!(store.tokens().resolve(axis), "Y");
     }
 }

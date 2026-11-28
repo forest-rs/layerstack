@@ -1171,8 +1171,10 @@ impl Stage {
 
     /// Reads session/root metadata, using the field's fallback when absent:
     /// its registered default, else its type's (`upAxis` reads `Y`, a
-    /// plugin's `int` field without a default `0`). Sublayer metadata does
-    /// not participate. Blocks and incompatible field representations do
+    /// plugin's `int` field without a default `0`). `key` names the field,
+    /// as text or a token ([`NameArg`]); a built-in field reads its
+    /// fallback even when the store has never interned its name. Sublayer
+    /// metadata does not participate. Blocks and incompatible field representations do
     /// not resolve to a fallback. Asset paths are as authored; see
     /// [`Self::layer_metadata_anchored`] for them anchored to the layer
     /// that authors each.
@@ -1180,8 +1182,8 @@ impl Stage {
     /// Spec: AOUSD Core §12.2.7 (layer metadata resolution).
     /// OpenUSD: `UsdStage::GetMetadata`, `SdfSchema::GetFallback`.
     #[must_use]
-    pub fn layer_metadata(&self, key: TokenId, store: &dyn LayerStore) -> Option<Value> {
-        self.layer_metadata_mapped(key, store, &mut |_, _| None)
+    pub fn layer_metadata(&self, key: impl NameArg, store: &dyn LayerStore) -> Option<Value> {
+        self.layer_metadata_mapped(&key, store, &mut |_, _| None)
     }
 
     /// [`Self::layer_metadata`], with each asset path anchored through
@@ -1211,11 +1213,11 @@ impl Stage {
     #[must_use]
     pub fn layer_metadata_anchored(
         &self,
-        key: TokenId,
+        key: impl NameArg,
         store: &dyn LayerStore,
         assets: &dyn crate::AssetResolver,
     ) -> Option<Value> {
-        self.layer_metadata_mapped(key, store, &mut |value, layer| {
+        self.layer_metadata_mapped(&key, store, &mut |value, layer| {
             let evaluated = self.evaluate_layer_metadata(value, store);
             let value = evaluated.as_ref().unwrap_or(value);
             let anchored = stage_time::map_leaves(value, &mut |leaf| match leaf {
@@ -1269,27 +1271,34 @@ impl Stage {
     /// (`None` keeps it).
     fn layer_metadata_mapped(
         &self,
-        key: TokenId,
+        key: &impl NameArg,
         store: &dyn LayerStore,
         map: &mut dyn FnMut(&Value, LayerId) -> Option<Value>,
     ) -> Option<Value> {
+        let tokens = store.tokens();
+        let name = key.text(tokens);
+        // A name the store never interned is authored nowhere, but may
+        // still be a built-in field with a fallback.
+        let key = key.token(tokens);
         let root_id = self.root_layer?;
         let root = store.layer(root_id)?;
         let session_id = self.session_layer().filter(|id| !self.is_layer_muted(*id));
         let session = session_id.and_then(|id| store.layer(id));
-        if store.tokens().resolve(key) == "defaultPrim" {
+        if name == "defaultPrim" {
             return session
                 .and_then(|l| l.default_prim)
                 .or(root.default_prim)
                 .map(Value::Token);
         }
-        if store.tokens().resolve(key) == "timeCodesPerSecond" {
+        if name == "timeCodesPerSecond" {
             return Some(Value::Double(self.time_codes_per_second(store)));
         }
-        let fields = session
-            .and_then(|l| Some((l.metadata(key)?, session_id?)))
-            .into_iter()
-            .chain(root.metadata(key).map(|field| (field, root_id)));
+        let fields = key.into_iter().flat_map(|key| {
+            session
+                .and_then(|l| Some((l.metadata(key)?, session_id?)))
+                .into_iter()
+                .chain(root.metadata(key).map(|field| (field, root_id)))
+        });
         type Entries<'e> = alloc::borrow::Cow<'e, [(Arc<str>, FieldValue)]>;
         let mut dictionaries: Vec<Entries<'_>> = Vec::new();
         for (field, layer) in fields {
@@ -1310,8 +1319,7 @@ impl Stage {
         }
         // The field's fallback, which an unauthored layer field reads as
         // (`UsdStage::GetMetadata`): built in or registered, for layers.
-        let tokens = store.tokens();
-        let fallback = crate::MetadataField::lookup(tokens.resolve(key), self.schemas(), tokens)
+        let fallback = crate::MetadataField::lookup(name, self.schemas(), tokens)
             .filter(|field| field.applies_to(crate::MetadataTarget::Layer))
             .and_then(|field| match field.fallback(tokens)? {
                 FieldValue::Value(value) => Some(value),

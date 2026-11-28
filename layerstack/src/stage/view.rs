@@ -94,6 +94,33 @@ mod sealed {
     impl Sealed for crate::PropertyPath {}
     impl Sealed for &str {}
     impl Sealed for &alloc::string::String {}
+
+    /// The text of a [`super::NameArg`], for a query that also answers
+    /// for names the store has not interned, such as a built-in metadata
+    /// field's fallback.
+    #[expect(
+        unnameable_types,
+        reason = "a sealed trait is reachable through the bound only, so no other crate implements it"
+    )]
+    pub trait NameText {
+        /// The name as text.
+        fn text<'a>(&'a self, tokens: &'a crate::TokenInterner) -> &'a str;
+    }
+    impl NameText for crate::TokenId {
+        fn text<'a>(&'a self, tokens: &'a crate::TokenInterner) -> &'a str {
+            tokens.resolve(*self)
+        }
+    }
+    impl NameText for &str {
+        fn text<'a>(&'a self, _: &'a crate::TokenInterner) -> &'a str {
+            self
+        }
+    }
+    impl NameText for &alloc::string::String {
+        fn text<'a>(&'a self, _: &'a crate::TokenInterner) -> &'a str {
+            self
+        }
+    }
 }
 
 /// A prim path given to a [`StageView`] query: text (`"/World/Arm"`) or an
@@ -127,10 +154,12 @@ impl PrimPathArg for &String {
 /// key: text (`"radius"`) or an interned token.
 ///
 /// Looking text up never interns it; text the store has never interned
-/// names nothing, so the query answers `None`.
+/// names nothing authored, so the query answers `None`, except that the
+/// layer metadata reads still answer a built-in field's fallback
+/// ([`Stage::layer_metadata`](crate::Stage::layer_metadata)).
 ///
 /// The trait is sealed: these are its only implementations.
-pub trait NameArg: sealed::Sealed {
+pub trait NameArg: sealed::Sealed + sealed::NameText {
     /// The interned token this names, if the store has interned it.
     fn token(&self, tokens: &TokenInterner) -> Option<TokenId>;
 }

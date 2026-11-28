@@ -3,6 +3,7 @@
 
 //! Registry-declared metadata types survive both USDA import paths.
 
+use layerstack::entries;
 use layerstack::{
     AssetResolveError, AssetResolver, FieldValue, InMemoryStore, LayerId, MetadataDefinition,
     MetadataTarget, MetadataType, PathInterner, ResolvedAsset, SchemaRegistry, TokenInterner,
@@ -72,7 +73,7 @@ fn field<'a>(
     fields: &'a [layerstack::FieldEntry],
     name: &str,
 ) -> &'a FieldValue {
-    layerstack::doc::get_field(fields, &store.tokens().lookup(name).unwrap()).unwrap()
+    entries::field(fields, store.tokens().lookup(name).unwrap()).unwrap()
 }
 
 const VALID: &str = r#"#usda 1.0
@@ -229,8 +230,7 @@ fn registered_literals_use_declared_types_without_authoring_defaults() {
         &FieldValue::Value(Value::Token(store.tokens().lookup("edge").unwrap()))
     );
     assert!(
-        layerstack::doc::get_field(&prim.fields, &store.tokens().lookup("hostDefault").unwrap())
-            .is_none(),
+        entries::field(&prim.fields, store.tokens().lookup("hostDefault").unwrap()).is_none(),
         "registered defaults are not authored"
     );
 }

@@ -12,6 +12,7 @@
 //! site across a layer stack's layers), §12.4 (list ops). OpenUSD:
 //! `pxr/usd/pcp/composeSite.cpp`.
 
+use crate::entries;
 use crate::sort;
 use alloc::{collections::BTreeSet, sync::Arc, vec::Vec};
 
@@ -21,7 +22,7 @@ use crate::doc::VariantSelections;
 use crate::{
     doc::{
         FieldEntry, FieldValue, Layer, LayerId, LayerOffset, LayerStore, PrimSpec, Reference,
-        Value, VariantSets, VariantSpec, get_field,
+        Value, VariantSets, VariantSpec,
     },
     expression_variables::{ArcAnchor, ExpressionScope},
     interner::{TokenId, TokenInterner},
@@ -35,7 +36,7 @@ use super::layer_stacks::ComputedStack;
 
 /// The authored boolean field `name` among `fields`.
 fn bool_field(fields: &[FieldEntry], tokens: &TokenInterner, name: &str) -> Option<bool> {
-    match get_field(fields, &tokens.lookup(name)?)? {
+    match entries::field(fields, tokens.lookup(name)?)? {
         FieldValue::Value(Value::Bool(value)) => Some(*value),
         _ => None,
     }

@@ -13,6 +13,7 @@
 //! [`Layer`]: layerstack::doc::Layer
 //! [`PrimSpec`]: layerstack::doc::PrimSpec
 
+use layerstack::entries;
 use alloc::borrow::Cow;
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -25,14 +26,12 @@ use hashbrown::{HashMap, HashSet};
 
 use layerstack::doc::{
     FieldValue, Layer, LayerId, LayerOffset, PrimSpec, Reference, Specifier, SublayerEntry, Value,
-    VariantSets, VariantSpec, set_field_vec,
-};
+    VariantSets, VariantSpec};
 use layerstack::interner::{TokenId, TokenInterner};
 use layerstack::listop::ListOp;
 use layerstack::path::{Path, PathId, PathInterner, PropertyPath, TargetPath};
 use layerstack::property::{
-    PropertyEntry, PropertyKind, PropertySpec, Variability, property_entry, set_property_vec,
-};
+    PropertyEntry, PropertyKind, PropertySpec, Variability};
 use layerstack::spec_path::VariantSelectionSite;
 use layerstack::variable_expression::is_expression;
 use layerstack::{ArrayEdit, ArrayEditOp, ArrayEditOperand, ArrayIndex};
@@ -1392,7 +1391,7 @@ impl<'a, 'b> AssembleCtx<'a, 'b> {
                 _ => {
                     if let Some(field_value) = self.convert_metadata("/".into(), name, value)? {
                         let key = self.tokens.intern(name);
-                        set_field_vec(layer.metadata_fields_mut(), key, field_value);
+                        entries::set_field(layer.metadata_fields_mut(), key, field_value);
                     }
                 }
             }
@@ -1562,7 +1561,7 @@ impl<'a, 'b> AssembleCtx<'a, 'b> {
                     // `apiSchemas`, `customData`, `hidden`, …).
                     if let Some(field_value) = self.convert_metadata(spec_path, name, value)? {
                         let key = self.tokens.intern(name);
-                        set_field_vec(&mut spec.fields, key, field_value);
+                        entries::set_field(&mut spec.fields, key, field_value);
                     }
                 }
             }
@@ -1713,7 +1712,7 @@ impl<'a, 'b> AssembleCtx<'a, 'b> {
         for (field_name, value) in fields {
             if *field_name == "connectionPaths" || *field_name == "targetPaths" {
                 let listop = self.convert_connection_value(value)?;
-                let spec = property_entry(&mut prim.properties, name_tok, PropertyKind::Attribute);
+                let spec = entries::property_or_insert(&mut prim.properties, name_tok, PropertyKind::Attribute);
                 if spec.targets.is_none() {
                     spec.targets = Some(Box::new(listop));
                 }
@@ -1807,7 +1806,7 @@ impl<'a, 'b> AssembleCtx<'a, 'b> {
                 property
             };
             let prop_tok = self.tokens.intern(prop_name);
-            set_property_vec(
+            entries::set_property(
                 variant_properties.entry(variant_path).or_default(),
                 prop_tok,
                 property,
@@ -1995,7 +1994,7 @@ impl<'a, 'b> AssembleCtx<'a, 'b> {
                     // Generic variant field.
                     if let Some(fv) = self.convert_metadata(path_str.into(), name, value)? {
                         let key = self.tokens.intern(name);
-                        set_field_vec(&mut variant.fields, key, fv);
+                        entries::set_field(&mut variant.fields, key, fv);
                     }
                 }
             }
@@ -2621,7 +2620,7 @@ impl<'a, 'b> AssembleCtx<'a, 'b> {
             _ => {
                 if let Some(field_value) = self.convert_metadata(spec_path, name, value)? {
                     let key = self.tokens.intern(name);
-                    set_field_vec(spec.metadata.make_mut(), key, field_value);
+                    entries::set_field(spec.metadata.make_mut(), key, field_value);
                 }
             }
         }
@@ -3782,7 +3781,7 @@ fn is_property_owner(text: &str) -> bool {
 }
 
 /// Sets the property `name` of a spec's `properties` to `spec`, keeping the
-/// place of one already there, as [`set_property_vec`] does.
+/// place of one already there, as [`entries::set_property`] does.
 fn put_property(properties: &mut Vec<PropertyEntry>, name: TokenId, spec: Arc<PropertySpec>) {
     match properties.iter_mut().find(|entry| entry.name == name) {
         Some(entry) => entry.spec = spec,

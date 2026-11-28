@@ -14,10 +14,6 @@ categories = ["data-structures"]
 [features]
 default = []
 std = []
-# The storage-representation helpers (`doc::get_field`, `property::get_property`,
-# ...) and float text (`float_text`) as public items, for this repository's
-# format crates, tests and benchmarks. They follow no semver promise.
-unstable-internals = []
 
 [lints]
 workspace = true

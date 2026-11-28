@@ -11,6 +11,7 @@
 //! OpenUSD's `UsdReferences`, `UsdPayloads`, `UsdInherits` and
 //! `UsdSpecializes` do, and writes the result.
 
+use crate::entries;
 use alloc::vec::Vec;
 
 use super::{
@@ -185,7 +186,7 @@ pub(super) fn read(
 ) -> Option<PrimValue> {
     let variant_bool = |fields: &[crate::doc::FieldEntry], name: &str| {
         let key = store.tokens().lookup(name);
-        key.and_then(|key| match crate::doc::get_field(fields, &key) {
+        key.and_then(|key| match entries::field(fields, key) {
             Some(FieldValue::Value(Value::Bool(value))) => Some(*value),
             _ => None,
         })
@@ -573,7 +574,7 @@ pub(crate) fn remove_applied_schema(
     let loc = prim_address(store, at)?;
     let id = at.layer();
     let current = spec_at(layer(store, id)?, &loc).map(|spec| {
-        let list = match crate::doc::get_field(spec.fields(), &key) {
+        let list = match entries::field(spec.fields(), key) {
             Some(FieldValue::TokenListOp(list)) => (**list).clone(),
             _ => ListOp::default(),
         };

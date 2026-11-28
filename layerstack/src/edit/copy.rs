@@ -11,6 +11,7 @@
 //!
 //! OpenUSD: `SdfCopySpec`.
 
+use crate::entries;
 use crate::sort;
 use alloc::vec::Vec;
 
@@ -25,7 +26,6 @@ use crate::{
     doc::{Layer, LayerId, LayerStore, PrimSpec, Reference, VariantSets},
     listop::ListOp,
     path::{PathId, PropertyPath, TargetPath},
-    property::get_property,
     spec_path::SpecPath,
 };
 
@@ -220,7 +220,7 @@ fn copy_property(
     let Some(property) = src
         .prims
         .get(&from.prim_path())
-        .and_then(|spec| get_property(&spec.properties, from.property()))
+        .and_then(|spec| entries::property(&spec.properties, from.property()))
         .cloned()
     else {
         return Err(Rejection::NoSuchSpec(

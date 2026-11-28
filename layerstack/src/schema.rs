@@ -48,6 +48,7 @@ pub use metadata::{
 pub use definition::{AppliedSchema, PrimDefinition};
 pub use generated::{GeneratedSchemaError, SchemaDeclaration, read_generated_schema};
 
+use crate::entries;
 use crate::sort;
 use alloc::{format, string::String, sync::Arc, vec, vec::Vec};
 use core::ops::ControlFlow;
@@ -229,14 +230,14 @@ impl PropertyDefinition {
     /// Sets a schema property metadata fallback (builder).
     #[must_use]
     pub fn with_metadata(mut self, key: TokenId, value: impl Into<FieldValue>) -> Self {
-        crate::doc::set_field_vec(&mut self.metadata, key, value.into());
+        entries::set_field(&mut self.metadata, key, value.into());
         self
     }
 
     /// Looks up a composed schema property metadata fallback.
     #[must_use]
     pub fn metadata(&self, key: TokenId) -> Option<&FieldValue> {
-        crate::doc::get_field(&self.metadata, &key)
+        entries::field(&self.metadata, key)
     }
 
     /// Makes the attribute `uniform` (builder).
@@ -490,7 +491,7 @@ impl SchemaDefinition {
     /// ```
     #[must_use]
     pub fn with_plug_info(mut self, key: TokenId, value: impl Into<Value>) -> Self {
-        crate::doc::set_field_vec(&mut self.plug_info, key, FieldValue::Value(value.into()));
+        entries::set_field(&mut self.plug_info, key, FieldValue::Value(value.into()));
         self
     }
 
@@ -500,7 +501,7 @@ impl SchemaDefinition {
     /// OpenUSD: `PlugRegistry::GetDataFromPluginMetaData`.
     #[must_use]
     pub fn plug_info(&self, key: TokenId) -> Option<&Value> {
-        crate::doc::get_field(&self.plug_info, &key)?.as_value()
+        entries::field(&self.plug_info, key)?.as_value()
     }
 }
 
@@ -997,11 +998,14 @@ impl SchemaRegistry {
         self.check_application(prim, schema, instance, tokens, |_, _| false)
     }
 
-    /// Checks API applicability against `prim` and additional applied APIs
-    /// supplied by an authoring client. `has_api(schema, None)` must report
-    /// whether any instance or single application of `schema` is present.
-    /// This authoring hook is available under `unstable-internals`.
-    #[cfg(feature = "unstable-internals")]
+    /// [`Self::can_apply`], with the API schemas an authoring client is
+    /// about to apply as well as those `prim` has: `has_api(schema,
+    /// instance)` reports whether `schema` is applied, as that instance, or
+    /// with `None`, as any instance or a single application.
+    ///
+    /// # Errors
+    ///
+    /// The [`CannotApply`] reason.
     pub fn can_apply_with_apis(
         &self,
         prim: &PrimDefinition,
@@ -1336,16 +1340,23 @@ impl SchemaRegistry {
             .map(|(_, definition, instance)| (definition, instance))
     }
 
-    /// Resolves an authored `apiSchemas` entry to its registered schema,
-    /// definition and instance, using the same rules as prim composition.
-    #[cfg(feature = "unstable-internals")]
+    /// The registered applied schema an authored `apiSchemas` entry names
+    /// (`LabelAPI`, or `SlotAPI:left` for an instance of a multiple-apply
+    /// schema), with the rules prim composition uses: `None` for a name
+    /// this registry does not register as an API schema, an instance of a
+    /// single-apply schema, or a multiple-apply schema without one. The
+    /// instance name is interned in `tokens`. The schema's definition is
+    /// [`Self::schema_definition`] of its `schema`.
+    ///
+    /// Spec: AOUSD Core §13.3.2 (single and multiple applied schemas).
     #[must_use]
-    pub fn applied_definition<'t>(
-        &self,
-        name: TokenId,
-        tokens: &'t TokenInterner,
-    ) -> Option<(TokenId, &PrimDefinition, Option<&'t str>)> {
-        self.resolve_application(name, tokens)
+    pub fn applied_schema(&self, name: TokenId, tokens: &TokenInterner) -> Option<AppliedSchema> {
+        let (schema, _, instance) = self.resolve_application(name, tokens)?;
+        Some(AppliedSchema {
+            name,
+            schema,
+            instance: instance.map(|instance| tokens.intern(instance)),
+        })
     }
 
     fn resolve_application<'t>(
@@ -1822,11 +1833,7 @@ impl<'a> Build<'a> {
                 // Core §13.3.2.2: overrides replace whole metadata fields;
                 // unlike weaker API composition, dictionaries do not merge.
                 for field in &over.metadata {
-                    crate::doc::set_field_vec(
-                        &mut defined.metadata,
-                        field.name,
-                        field.value.clone(),
-                    );
+                    entries::set_field(&mut defined.metadata, field.name, field.value.clone());
                 }
             }
             _ => self.issue(SchemaIssue::IgnoredOverride {

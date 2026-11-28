@@ -3,6 +3,7 @@
 
 //! Transactions: batches of spec edits applied atomically.
 
+use crate::entries;
 use alloc::{boxed::Box, vec::Vec};
 
 use super::{
@@ -22,7 +23,7 @@ use crate::{
     interner::TokenId,
     listop::ListOp,
     path::{PathId, TargetPath},
-    property::{PropertySpec, get_property},
+    property::PropertySpec,
 };
 
 /// A batch of spec edits, applied atomically across layers.
@@ -1420,7 +1421,7 @@ pub(crate) fn authored(
     };
     let property = path
         .property()
-        .and_then(|name| get_property(spec.properties(), name));
+        .and_then(|name| entries::property(spec.properties(), name));
     Some(match slot {
         Slot::Spec => match path.property() {
             Some(_) => property.cloned().map(|p| Authored::Property(Box::new(p))),
@@ -1444,14 +1445,14 @@ pub(crate) fn authored(
         }
         Slot::Metadata(key) => match path.property() {
             Some(_) => property.and_then(|p| p.metadata(*key)).cloned(),
-            None => crate::doc::get_field(spec.fields(), key).cloned(),
+            None => entries::field(spec.fields(), *key).cloned(),
         }
         .map(Authored::Field),
         Slot::VariantSelection(set) => spec.variant_selection(*set).map(Authored::Token),
         Slot::AppliedSchemas => store
             .tokens()
             .lookup("apiSchemas")
-            .and_then(|key| crate::doc::get_field(spec.fields(), &key).cloned())
+            .and_then(|key| entries::field(spec.fields(), key).cloned())
             .map(Authored::Field),
         Slot::Targets => property
             .and_then(|p| p.targets.clone())

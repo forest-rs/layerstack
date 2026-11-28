@@ -25,9 +25,7 @@ use alloc::vec::Vec;
 
 use crate::{
     SharedVec,
-    doc::{
-        FieldEntry, FieldValue, InterpolationType, Value, get_field, remove_field, set_field_vec,
-    },
+    doc::{FieldEntry, FieldValue, InterpolationType, Value},
     interner::TokenId,
     listop::ListOp,
     path::TargetPath,
@@ -35,15 +33,7 @@ use crate::{
     value_type::{UnknownValueType, ValueType},
 };
 
-#[cfg(feature = "unstable-internals")]
-pub use crate::entries::{
-    get_property, get_property_mut, property_entry, remove_property, set_property_vec,
-};
-#[cfg(not(feature = "unstable-internals"))]
-#[allow(unused_imports, reason = "not every helper is used in every module")]
-pub(crate) use crate::entries::{
-    get_property, get_property_mut, property_entry, remove_property, set_property_vec,
-};
+use crate::entries;
 
 /// When a composed property or scene computation is read: the default time, or a time code
 /// with the interpolation between its time samples.
@@ -598,20 +588,20 @@ impl PropertySpec {
 
     /// Inserts or replaces a metadata field.
     pub fn set_metadata(&mut self, key: TokenId, value: impl Into<FieldValue>) -> &mut Self {
-        set_field_vec(self.metadata.make_mut(), key, value.into());
+        entries::set_field(self.metadata.make_mut(), key, value.into());
         self
     }
 
     /// Returns an authored metadata field, if present.
     #[must_use]
     pub fn metadata(&self, key: TokenId) -> Option<&FieldValue> {
-        get_field(&self.metadata, &key)
+        entries::field(&self.metadata, key)
     }
 
     /// Removes an authored metadata field, returning its value.
     pub fn remove_metadata(&mut self, key: TokenId) -> Option<FieldValue> {
         self.metadata(key)?;
-        remove_field(self.metadata.make_mut(), key)
+        entries::remove_field(self.metadata.make_mut(), key)
     }
 
     /// Returns `true` if the spec authors a default, samples or a spline,
@@ -779,18 +769,23 @@ mod tests {
         let b = tokens.intern("b");
         let a = tokens.intern("a");
         let mut properties = Vec::new();
-        property_entry(&mut properties, b, PropertyKind::Attribute).default = Some(Value::Int(1));
-        property_entry(&mut properties, a, PropertyKind::Relationship);
-        property_entry(&mut properties, b, PropertyKind::Attribute).custom = true;
+        entries::property_or_insert(&mut properties, b, PropertyKind::Attribute).default =
+            Some(Value::Int(1));
+        entries::property_or_insert(&mut properties, a, PropertyKind::Relationship);
+        entries::property_or_insert(&mut properties, b, PropertyKind::Attribute).custom = true;
 
         let names: Vec<_> = properties.iter().map(|e| e.name).collect();
         assert_eq!(names, vec![b, a]);
-        let b_spec = get_property(&properties, b).expect("b");
+        let b_spec = entries::property(&properties, b).expect("b");
         assert!(b_spec.custom);
         assert_eq!(b_spec.default, Some(Value::Int(1)));
-        assert!(get_property(&properties, a).expect("a").is_relationship());
+        assert!(
+            entries::property(&properties, a)
+                .expect("a")
+                .is_relationship()
+        );
 
-        assert!(remove_property(&mut properties, b).is_some());
-        assert!(get_property(&properties, b).is_none());
+        assert!(entries::remove_property(&mut properties, b).is_some());
+        assert!(entries::property(&properties, b).is_none());
     }
 }

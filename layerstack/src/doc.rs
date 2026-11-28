@@ -25,22 +25,11 @@ use crate::{
         TargetPathError,
     },
     prim_index::OpinionValue,
-    property::{
-        PropertyEntry, PropertySpec, PropertyType, get_property, get_property_mut, remove_property,
-        set_property_vec,
-    },
+    property::{PropertyEntry, PropertySpec, PropertyType},
     spec_path::{SpecPath, SpecPathError, VariantSelectionSite},
 };
 
-#[cfg(feature = "unstable-internals")]
-pub use crate::entries::{
-    get_field, get_field_mut, insert_field_if_absent, remove_field, set_field_vec,
-};
-#[cfg(not(feature = "unstable-internals"))]
-#[allow(unused_imports, reason = "not every helper is used in every module")]
-pub(crate) use crate::entries::{
-    get_field, get_field_mut, insert_field_if_absent, remove_field, set_field_vec,
-};
+use crate::entries;
 
 /// Identifies a layer by stable ID.
 ///
@@ -3076,49 +3065,49 @@ impl PrimSpec {
 
     /// Inserts or replaces a field value, returning `&mut Self` for chaining.
     pub fn set_field(&mut self, token: TokenId, value: impl Into<FieldValue>) -> &mut Self {
-        set_field_vec(&mut self.fields, token, value.into());
+        entries::set_field(&mut self.fields, token, value.into());
         self
     }
 
     /// Inserts or replaces a field value (builder, consuming).
     pub fn with_field(mut self, token: TokenId, value: impl Into<FieldValue>) -> Self {
-        set_field_vec(&mut self.fields, token, value.into());
+        entries::set_field(&mut self.fields, token, value.into());
         self
     }
 
     /// Returns an authored metadata field, if present.
     #[must_use]
     pub fn field(&self, token: TokenId) -> Option<&FieldValue> {
-        get_field(&self.fields, &token)
+        entries::field(&self.fields, token)
     }
 
     /// Inserts or replaces a property spec, returning `&mut Self` for
     /// chaining. A replaced property keeps its authored position.
     pub fn set_property(&mut self, name: TokenId, spec: PropertySpec) -> &mut Self {
-        set_property_vec(&mut self.properties, name, spec);
+        entries::set_property(&mut self.properties, name, spec);
         self
     }
 
     /// Inserts or replaces a property spec (builder, consuming).
     pub fn with_property(mut self, name: TokenId, spec: PropertySpec) -> Self {
-        set_property_vec(&mut self.properties, name, spec);
+        entries::set_property(&mut self.properties, name, spec);
         self
     }
 
     /// Returns the authored property named `name`, if present.
     #[must_use]
     pub fn property(&self, name: TokenId) -> Option<&PropertySpec> {
-        get_property(&self.properties, name)
+        entries::property(&self.properties, name)
     }
 
     /// Returns the authored property named `name` mutably, if present.
     pub fn property_mut(&mut self, name: TokenId) -> Option<&mut PropertySpec> {
-        get_property_mut(&mut self.properties, name)
+        entries::property_mut(&mut self.properties, name)
     }
 
     /// Removes the property named `name`, returning its spec.
     pub fn remove_property(&mut self, name: TokenId) -> Option<PropertySpec> {
-        remove_property(&mut self.properties, name)
+        entries::remove_property(&mut self.properties, name)
     }
 
     /// Appends a reference arc.
@@ -4082,7 +4071,7 @@ impl Layer {
     #[must_use]
     pub fn time_codes_per_second(&self, tokens: &TokenInterner) -> f64 {
         let rate = |name| {
-            let field = get_field(&self.metadata, &tokens.lookup(name)?)?;
+            let field = entries::field(&self.metadata, tokens.lookup(name)?)?;
             match field {
                 FieldValue::Value(Value::Double(v)) => Some(*v),
                 FieldValue::Value(Value::Float(v)) => Some(f64::from(*v)),
@@ -4760,7 +4749,7 @@ impl Layer {
     /// Returns an authored layer metadata field, if present.
     #[must_use]
     pub fn metadata(&self, key: TokenId) -> Option<&FieldValue> {
-        get_field(&self.metadata, &key)
+        entries::field(&self.metadata, key)
     }
 
     /// Returns the expression variables this layer authors in its
@@ -4785,7 +4774,7 @@ impl Layer {
     /// Inserts or replaces a layer metadata field.
     pub fn set_metadata(&mut self, key: TokenId, value: impl Into<FieldValue>) -> &mut Self {
         self.touch_structure();
-        set_field_vec(&mut self.metadata, key, value.into());
+        entries::set_field(&mut self.metadata, key, value.into());
         self
     }
 

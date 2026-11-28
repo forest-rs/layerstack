@@ -99,9 +99,7 @@
 //! OpenUSD `_EvalNodeRelocations`, `_EvalImpliedRelocations` and
 //! `_EvalImpliedClassTree` in `pxr/usd/pcp/primIndex.cpp`.
 
-use std::collections::BTreeMap;
-
-use layerstack::property::get_property_mut;
+use layerstack::entries;
 use layerstack::{
     CompositionError, LayerId, LiveStage, PathId, Relocate, Stage, StageOptions, Value,
 };
@@ -110,6 +108,7 @@ use layerstack_conformance::{
     workspace_root,
 };
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 const ORACLE: &str = include_str!("../../fixtures/relocates/oracle.json");
 
@@ -419,7 +418,7 @@ fn set_int(loaded: &mut LoadedStage, layer: &str, prim: &str, attr: &str, value:
         .layer_mut(layer)
         .and_then(|layer| layer.prim_mut(prim))
         .expect("prim spec");
-    let property = get_property_mut(&mut spec.properties, name).expect("property");
+    let property = entries::property_mut(&mut spec.properties, name).expect("property");
     property.default = Some(Value::Int(value));
     prim
 }

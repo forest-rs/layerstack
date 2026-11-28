@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Floating-point numbers spelled as OpenUSD spells them in text: the one
-//! implementation behind the USDA writer (`layerstack_io::usda`), `layerstack_schemas`'
-//! sdr metadata strings and path-expression predicate arguments. Public
-//! only with the `unstable-internals` feature.
+//! implementation behind the USDA writer (`layerstack_io::usda`),
+//! `layerstack_schemas`' sdr metadata strings and path-expression
+//! predicate arguments, for any writer that must spell numbers as
+//! OpenUSD does.
 //!
 //! OpenUSD writes a value with `TfStringify` or its stream operator
 //! (`Sdf_FileIOUtility::StringFromVtValue`, `pxr/usd/sdf/fileIO_Common.cpp`),

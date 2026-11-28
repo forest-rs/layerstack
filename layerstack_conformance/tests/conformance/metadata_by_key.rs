@@ -4,6 +4,7 @@
 //! Prim and property metadata by dictionary key path against OpenUSD
 //! 26.11, call by call, authored in a root layer over a weaker one.
 use crate::support::schema_scene as support;
+use layerstack::entries;
 use layerstack::{FieldValue, InMemoryStore, LayerId, PathId, Value, edit::EditTarget};
 use layerstack_schemas::{MetadataError, PrimEdit, PrimView, Scene, SchemaEdit};
 use serde::Deserialize;
@@ -75,7 +76,7 @@ fn local(store: &InMemoryStore, prim: PathId, property: Option<&str>, key: &str)
         }
         None => spec.fields.as_slice(),
     };
-    match layerstack::get_field(fields, &key)? {
+    match entries::field(fields, key)? {
         FieldValue::Value(value) => Some(to_json(value, store)),
         other => panic!("unexpected field {other:?}"),
     }

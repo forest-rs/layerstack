@@ -3,6 +3,7 @@
 
 //! Prim definitions: the schemas a prim has and the properties they define.
 
+use crate::entries;
 use crate::sort;
 #[cfg(feature = "std")]
 use crate::sync::Memo;
@@ -446,7 +447,7 @@ impl PropertyDefinition {
             if matches!(tokens.resolve(field.name), "custom" | "documentation") {
                 continue;
             }
-            match crate::doc::get_field_mut(&mut self.metadata, &field.name) {
+            match entries::field_mut(&mut self.metadata, field.name) {
                 Some(crate::FieldValue::Value(crate::Value::Dictionary(strong))) => {
                     if let crate::FieldValue::Value(crate::Value::Dictionary(weak)) = &field.value {
                         *strong = crate::doc::combine_dictionaries(strong, weak);

@@ -3,7 +3,7 @@
 
 //! Differential tests for the strength position of specializes arcs.
 //!
-//! `fixtures/specializes_placement/oracle.json` records what OpenUSD 26.08
+//! `fixtures/specializes_placement/oracle.json` records what OpenUSD 26.11
 //! composes from `fixtures/specializes_placement/root.usda`
 //! (`scripts/specializes_oracle.py`, which also writes those layers).
 //! Layerstack must compose the same prims with the same ordered prim stacks

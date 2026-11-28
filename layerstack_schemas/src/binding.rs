@@ -125,7 +125,7 @@ pub enum BindingStrength {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct BindingOptions {
     /// Whether bindings on prims without `MaterialBindingAPI` applied count,
-    /// as they do by default in OpenUSD 26.08 (`supportLegacyBindings`,
+    /// as they do by default in OpenUSD 26.11 (`supportLegacyBindings`,
     /// which OpenUSD means to turn off in a future release). Such a binding
     /// is reported ([`Binding::without_binding_api`]) where OpenUSD warns.
     pub support_legacy_bindings: bool,

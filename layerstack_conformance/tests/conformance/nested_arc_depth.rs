@@ -4,7 +4,7 @@
 //! Differential tests for the strength order of arcs nested two or more
 //! deep.
 //!
-//! `fixtures/nested_arc_depth/oracle.json` records what OpenUSD 26.08
+//! `fixtures/nested_arc_depth/oracle.json` records what OpenUSD 26.11
 //! composes from `fixtures/nested_arc_depth/root.usda`
 //! (`scripts/nested_arc_depth_oracle.py`, which also writes those layers).
 //! Layerstack must compose the same prims with the same ordered prim stacks

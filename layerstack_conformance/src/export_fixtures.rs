@@ -311,7 +311,7 @@ fn metadata() -> Document {
 /// Dictionary-valued metadata on every owner: nested UI `limits`,
 /// `uiHints`, `symmetryArguments`, `fallbackPrimTypes`, and profile data in
 /// both spellings — the prim `profilesInfo` that `UsdProfilesClaimsAPI`
-/// documents (unregistered in OpenUSD v26.08) and the `customData` entry
+/// documents (unregistered in OpenUSD v26.11) and the `customData` entry
 /// `ClaimsAPI` actually reads and writes. The claims are data only.
 fn metadata_dictionaries() -> Document {
     let dict = |entries: Vec<(&str, Value)>| {

@@ -5,7 +5,7 @@
 //! of spec it is metadata.
 //!
 //! Every field is declared once, by Sdf itself, by one of the plugins
-//! usd-core 26.08 is built with (`interpolation` is usdGeom's), or by a
+//! usd-core 26.11 is built with (`interpolation` is usdGeom's), or by a
 //! plugin of one's own (a [`MetadataDefinition`] a
 //! [`SchemaRegistryBuilder`](crate::SchemaRegistryBuilder) registers, read
 //! from a `plugInfo.json`'s `SdfMetadata`). [`MetadataField::lookup`] finds
@@ -429,7 +429,7 @@ impl<'a> MetadataField<'a> {
     }
 
     /// The built-in field `name`, that Sdf or one of the plugins usd-core
-    /// 26.08 is built with registers.
+    /// 26.11 is built with registers.
     #[must_use]
     pub fn builtin(name: &str) -> Option<MetadataField<'static>> {
         builtin::find(name).map(|field| MetadataField {

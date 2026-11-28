@@ -8,7 +8,7 @@
 //! pseudo-root), [`MembershipIndex::collections_including`] must name
 //! exactly the collections whose `MembershipQuery::is_included` includes
 //! it, with the same `Membership`. The forward answers are checked against
-//! OpenUSD 26.08 (`ComputeMembershipQuery`, `IsPathIncluded`) through
+//! OpenUSD 26.11 (`ComputeMembershipQuery`, `IsPathIncluded`) through
 //! `scripts/binding_oracle.py`'s `oracle.json`.
 //!
 //! `fixtures/membership/scene.usda` sublayers `strong.usda` over

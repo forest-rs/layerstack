@@ -202,7 +202,7 @@ fn ap1_conversion_uses_openusd_preadapted_d65_primaries() {
         .unwrap()
         .convert_rgb([0.8, 0.3, 0.1])
         .unwrap();
-    // Python Gf.ColorSpace.Convert oracle, release 26.08.
+    // Python Gf.ColorSpace.Convert oracle, release 26.11.
     for (actual, expected) in output.into_iter().zip([1.169177, 0.2369814, 0.05740389]) {
         assert!((actual - expected).abs() < 2e-6);
     }

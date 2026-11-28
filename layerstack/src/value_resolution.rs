@@ -224,7 +224,7 @@ impl ArrayFamily<'_> {
             Value::Array(_) | Value::TypedArray(_) => FamilyMember::Dense(value.clone()),
             Value::ArrayEdit(_) | Value::TypedArrayEdit(_) => FamilyMember::Sparse(value),
             // A sampled block blocks exactly like an authored default block,
-            // wherever it is the held sample. OpenUSD 26.08 lets opinions
+            // wherever it is the held sample. OpenUSD 26.11 lets opinions
             // weaker than a held sampled block show through when the block's
             // series composes at its next sample: the named divergence
             // `transparent-sampled-block`.
@@ -285,7 +285,7 @@ impl OpinionFamily<Opinion> for ArrayFamily<'_> {
     ///
     /// Edits over a block, default or sampled, compose over it too: a block
     /// resolves to the fallback (Core §12.3.6), and a blocked time sample
-    /// blocks exactly like a blocked default (Core §16.2.16.3). OpenUSD 26.08
+    /// blocks exactly like a blocked default (Core §16.2.16.3). OpenUSD 26.11
     /// composes edits over a sampled block over the empty array instead: the
     /// named divergence `sampled-block-drops-fallback`.
     fn seed(&self) -> Self::Value {
@@ -871,7 +871,7 @@ fn fold_array_chain<'o>(
 // trimmed to the (at most two) samples bracketing the query time, and
 // interpolate only those. See `_GetValueFromResolveInfoImpl` and
 // `_ResolveInfoResolver::ProcessLayerAtTime` in `pxr/usd/usd/stage.cpp`
-// (OpenUSD 26.08) and `SdfComposeTimeSampleSeries` in
+// (OpenUSD 26.11) and `SdfComposeTimeSampleSeries` in
 // `pxr/usd/sdf/composeTimeSampleSeries.h`.
 //
 // Layerstack splits that walk in two. [`plan_brackets_recording`] runs the series
@@ -1067,7 +1067,7 @@ struct BracketPlan<'o> {
 ///
 /// The walk keeps composing after the query moves to the upper sample even
 /// when a weaker opinion's own upper sample does not compose, as the
-/// proposal does: its held sample at that time still does. OpenUSD 26.08
+/// proposal does: its held sample at that time still does. OpenUSD 26.11
 /// stops there instead; this is the named divergence `override-early-stop`
 /// (`docs/generic-sparse-composition.md`, "Divergences From OpenUSD").
 #[cfg(test)]
@@ -1269,7 +1269,7 @@ impl<'o> OpinionFamily<Bracket<'o>> for PickedArrayFamily<'_> {
 ///
 /// Before the first composed time sample, a default or fallback is the lower
 /// bracketing sample at `-inf`; the composed lower value holds there (Core
-/// §12.5.1). OpenUSD 26.08 interpolates towards the upper sample with
+/// §12.5.1). OpenUSD 26.11 interpolates towards the upper sample with
 /// `alpha = inf / inf`, which yields NaN for interpolating element types:
 /// the named divergence `nan-before-first-sample`.
 ///
@@ -2804,7 +2804,7 @@ mod tests {
         );
     }
 
-    /// OpenUSD 26.08 resolved values for a `Cube`'s `extent`, whose schema
+    /// OpenUSD 26.11 resolved values for a `Cube`'s `extent`, whose schema
     /// fallback is `[(-1, -1, -1), (1, 1, 1)]`: time-sampled edits compose
     /// over the fallback, and so do edits above a default block. The
     /// `schema_*` cases of `layerstack_conformance/tests/conformance/temporal_sparse.rs`
@@ -2879,7 +2879,7 @@ mod tests {
         }
     }
 
-    /// Composes sample values the way OpenUSD 26.08's
+    /// Composes sample values the way OpenUSD 26.11's
     /// `_GetValueFromResolveInfoImpl` does, rather than planning sample times
     /// first: each opinion's interpolating samples (`_GetInterpolatingSamplesImpl`),
     /// `SdfComposeTimeSampleSeries` over values, and trimming to the samples

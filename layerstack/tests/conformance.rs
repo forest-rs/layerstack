@@ -3044,7 +3044,7 @@ fn metadata_property_collision(
 
 /// Prim metadata and properties are different objects even when they share
 /// a name: `def "P" (kind = "component") { custom double kind = 42; }`.
-/// OpenUSD 26.08 returns 42 for the attribute `/P.kind` and `component` for
+/// OpenUSD 26.11 returns 42 for the attribute `/P.kind` and `component` for
 /// the prim's `kind` metadata.
 ///
 /// Spec: AOUSD Core §7.3 (property specs are children of the prim spec;

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Authored targets, connections and collection paths read layer by layer,
-//! against OpenUSD 26.08.
+//! against OpenUSD 26.11.
 //!
 //! `fixtures/layer_dangling_targets/scene.usda` sublayers two scopes, the
 //! stronger deleting a dangling path of the weaker; references a planter

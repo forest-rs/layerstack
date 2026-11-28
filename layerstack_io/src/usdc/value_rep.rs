@@ -2859,7 +2859,7 @@ fn empty_spline() -> SplineData {
 /// [`parse_ts_spline`]. Typed knot dictionaries remain separate until assembly
 /// converts token strings into the layer's interned values.
 ///
-/// Spec: AOUSD Core §16.3.10.33; OpenUSD v26.08 for crate 0.13 and later.
+/// Spec: AOUSD Core §16.3.10.33; OpenUSD v26.11 for crate 0.13 and later.
 fn decode_spline(
     rep: &RawValueRep,
     data: &[u8],
@@ -3062,7 +3062,7 @@ fn read_knot(
 ) -> Result<Knot, UsdcError> {
     // Flag byte: dual-valued (bit 0), next interpolation (bits 1-2), curve
     // type (bit 3). Bits 4-5 are the Maya tangent forms of the AOUSD
-    // supplemental reference (`splines.py`); OpenUSD v26.08 writes zero.
+    // supplemental reference (`splines.py`); OpenUSD v26.11 writes zero.
     let flag = read_u8(data, pos)?;
     let dual_valued = flag & 0x01 != 0;
     let next_interp = match (flag & 0x06) >> 1 {

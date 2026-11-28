@@ -3,7 +3,7 @@
 
 //! Differential tests for relocates.
 //!
-//! `fixtures/relocates/oracle.json` records what OpenUSD 26.08 composes from
+//! `fixtures/relocates/oracle.json` records what OpenUSD 26.11 composes from
 //! `fixtures/relocates/root.usda` (`scripts/relocates_oracle.py`, which also
 //! writes those layers). Layerstack must compose the same prims with the
 //! same ordered prim stacks, resolve the same attribute defaults and report

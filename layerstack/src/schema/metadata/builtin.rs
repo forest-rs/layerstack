@@ -1,7 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! The metadata fields usd-core 26.08 registers before any plugin of one's
+//! The metadata fields usd-core 26.11 registers before any plugin of one's
 //! own: Sdf's (`_RegisterStandardFields`, `pxr/usd/sdf/schema.cpp`) and those
 //! the `SdfMetadata` of its own plugins declare (`pxr/usd/sdf`, `usd`,
 //! `usdGeom`, `usdPhysics`, `usdRender`, `usdShade`, `usdSkel` and `usdUI`

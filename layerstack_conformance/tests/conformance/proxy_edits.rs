@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Every `SchemaEdit` authoring route refuses an instance proxy or a
-//! prototype prim exactly where OpenUSD 26.08 refuses it, authoring nothing,
+//! prototype prim exactly where OpenUSD 26.11 refuses it, authoring nothing,
 //! and authors what OpenUSD authors where it does not.
 //!
 //! `scripts/proxy_edits_oracle.py` writes `fixtures/proxy_edits`: a root

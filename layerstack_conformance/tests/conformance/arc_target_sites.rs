@@ -4,7 +4,7 @@
 //! Differential tests for how often an arc target's sites appear in a prim
 //! stack.
 //!
-//! `fixtures/arc_target_sites/oracle.json` records what OpenUSD 26.08
+//! `fixtures/arc_target_sites/oracle.json` records what OpenUSD 26.11
 //! composes from `fixtures/arc_target_sites/root.usda`
 //! (`scripts/arc_target_sites_oracle.py`, which also writes those layers).
 //! Layerstack must compose the same prims with the same ordered prim stacks,

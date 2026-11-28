@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! `active` and `instanceable` authored on a selected variant branch are
-//! opinions of the prim hosting the variant set, as OpenUSD 26.08 composes
+//! opinions of the prim hosting the variant set, as OpenUSD 26.11 composes
 //! them: `/V`'s branch deactivates it, and `/I`'s branch makes it an
 //! instance of its branch's reference.
 //!

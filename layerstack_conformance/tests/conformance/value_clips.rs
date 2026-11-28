@@ -4,7 +4,7 @@
 //! Runtime clip resolution against independently opened OpenUSD stages.
 //! AOUSD Core §12.3.4; OpenUSD `usd/clip.cpp`, `clipSet.cpp`, and `stage.cpp`.
 //! The fixed expectations run without Python; set `LAYERSTACK_USD_PYTHON` to
-//! pinned OpenUSD 26.08 to also execute the differential oracle.
+//! pinned OpenUSD 26.11 to also execute the differential oracle.
 
 use layerstack::{
     AssetResolveError, AssetResolver, InMemoryStore, InterpolationType, LayerId, PathInterner,

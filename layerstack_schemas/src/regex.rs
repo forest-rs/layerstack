@@ -618,7 +618,7 @@ mod tests {
 
     /// An atom repeated zero times is authored, so its branch or group is
     /// not empty, and it compiles to nothing. Checked against OpenUSD
-    /// 26.08, through the `variant` predicate.
+    /// 26.11, through the `variant` predicate.
     #[test]
     fn atoms_repeated_zero_times_match_the_empty_string() {
         for glob in [
@@ -641,7 +641,7 @@ mod tests {
     }
 
     /// Each checked against `ArchRegex(glob, ArchRegex::GLOB)` in OpenUSD
-    /// 26.08, through the `variant` predicate.
+    /// 26.11, through the `variant` predicate.
     #[test]
     fn globs_search_as_arch_regex_does() {
         assert!(found("b*", "blue") && found("l", "blue") && found("l|z", "blue"));

@@ -365,7 +365,7 @@ mod tests {
     use super::*;
     use alloc::vec;
 
-    // Vectors ported from OpenUSD v26.08 `pxr/base/vt/testenv/testVtArrayEdit.cpp`
+    // Vectors ported from OpenUSD v26.11 `pxr/base/vt/testenv/testVtArrayEdit.cpp`
     // (`testBuilderAndComposition`) and `testVtArrayEdit.py`. OpenUSD fills
     // `minsize`/`resize` growth with value-initialized elements; these tests
     // supply `0` as the host fill to match.

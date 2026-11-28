@@ -702,7 +702,7 @@ mod tests {
     }
     #[test]
     fn cpp_one_sided_evaluation_and_extrapolation() {
-        // Golden rows from OpenUSD 26.08 TsSpline Eval/EvalPreValue and both
+        // Golden rows from OpenUSD 26.11 TsSpline Eval/EvalPreValue and both
         // derivative methods. Outward tangent slopes deliberately differ.
         let cases = [
             (

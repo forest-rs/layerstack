@@ -599,7 +599,7 @@ mod tests {
         }
     }
 
-    /// OpenUSD 26.08's text for these values (`ExportToString` of
+    /// OpenUSD 26.11's text for these values (`ExportToString` of
     /// `double[]`, `float[]`, `half[]` and `timecode[]` attributes).
     #[test]
     #[allow(

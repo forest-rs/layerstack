@@ -3,7 +3,7 @@
 
 //! Differential tests for arcs authored in sublayers with offsets.
 //!
-//! `fixtures/layer_offsets/oracle.json` records what OpenUSD 26.08
+//! `fixtures/layer_offsets/oracle.json` records what OpenUSD 26.11
 //! composes from `fixtures/layer_offsets/root.usda`
 //! (`scripts/layer_offsets_oracle.py`, which also writes those layers).
 //! Layerstack must compose the same prims with the same prim stacks,

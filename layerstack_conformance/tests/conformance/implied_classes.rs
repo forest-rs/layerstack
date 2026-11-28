@@ -3,7 +3,7 @@
 
 //! Differential tests for classes implied into stronger layer stacks.
 //!
-//! `fixtures/implied_classes/oracle.json` records what OpenUSD 26.08
+//! `fixtures/implied_classes/oracle.json` records what OpenUSD 26.11
 //! composes from `fixtures/implied_classes/root.usda`
 //! (`scripts/implied_classes_oracle.py`, which also writes those layers).
 //! Layerstack must compose the same prims with the same ordered prim stacks

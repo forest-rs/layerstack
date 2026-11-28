@@ -7,7 +7,7 @@
 //! `/Rock` has a local variant `{look=a}`, and `/Ref` references `/Asset`
 //! in another layer, which has a variant `{v=x}`. For each case,
 //! `scripts/edit_target_maps_oracle.py` records in
-//! `fixtures/edit_target_maps/oracle.json` what OpenUSD 26.08's edit
+//! `fixtures/edit_target_maps/oracle.json` what OpenUSD 26.11's edit
 //! target of that node (`Usd.EditTarget(layer, node)`, or
 //! `ForLocalDirectVariant`) does:
 //!

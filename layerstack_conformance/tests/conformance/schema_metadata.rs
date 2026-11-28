@@ -1,7 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Native OpenUSD 26.08 schema metadata and `ColorAPI` precedence fixture.
+//! Native OpenUSD 26.11 schema metadata and `ColorAPI` precedence fixture.
 
 use layerstack::schema::{SchemaDeclaration, read_generated_schema};
 use layerstack::{

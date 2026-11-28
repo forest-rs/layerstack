@@ -3,7 +3,7 @@
 
 //! Differential tests for the layer stack internal arcs target.
 //!
-//! `fixtures/internal_arcs/oracle.json` records what OpenUSD 26.08 composes
+//! `fixtures/internal_arcs/oracle.json` records what OpenUSD 26.11 composes
 //! from `fixtures/internal_arcs/root.usda` (`scripts/internal_arcs_oracle.py`,
 //! which also writes those layers). Layerstack must compose the same prims
 //! with the same ordered prim stacks, and resolve the same attribute defaults

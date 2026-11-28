@@ -166,7 +166,7 @@ mod tests {
     #[test]
     fn patterns_parse_as_openusd_identifies_them() {
         // `UsdShadeUdimUtils::IsUdimIdentifier` and `ReplaceUdimPattern`
-        // in OpenUSD 26.08, as `layerstack_conformance`'s UDIM oracle records.
+        // in OpenUSD 26.11, as `layerstack_conformance`'s UDIM oracle records.
         for (path, replaced) in [
             ("textures/color.<UDIM>.png", Some("textures/color.1011.png")),
             ("a<UDIM>", Some("a1011")),

@@ -1,7 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Spec copies agree with OpenUSD 26.08's `SdfCopySpec`.
+//! Spec copies agree with OpenUSD 26.11's `SdfCopySpec`.
 //!
 //! `scripts/copy_spec_oracle.py` reloads `fixtures/copy_spec/src.usda` and
 //! `dst.usda` for each case, makes one `Sdf.CopySpec` call, and records

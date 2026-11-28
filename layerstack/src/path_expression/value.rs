@@ -506,7 +506,7 @@ pub(crate) enum Stop {
 ///
 /// A `%_` that reaches a block ends the chain. At a numeric time (`at_time`)
 /// the `%_` then matches nothing; at the default time the query resolves to
-/// no value, as in OpenUSD 26.08.
+/// no value, as in OpenUSD 26.11.
 ///
 /// Returns `None` when the strongest value is not a path expression: the
 /// query is not a path expression query.
@@ -649,7 +649,7 @@ mod tests {
     }
 
     /// Text is written as `SdfPathExpression::GetText` writes it (checked
-    /// against OpenUSD 26.08).
+    /// against OpenUSD 26.11).
     #[test]
     fn text_matches_openusd() {
         for (text, expected) in [
@@ -735,7 +735,7 @@ mod tests {
 
     /// Relative patterns anchor at the authoring prim; patterns and
     /// reference paths map through the arcs, and drop out of the domain of
-    /// a map without a root identity (checked against OpenUSD 26.08).
+    /// a map without a root identity (checked against OpenUSD 26.11).
     #[test]
     fn anchoring_and_mapping_match_openusd() {
         let reference = [ArcMap {
@@ -789,7 +789,7 @@ mod tests {
 
     /// Character classes, root globs and relative references authored on
     /// `/Model`, mapped across an external reference and an internal one
-    /// to `/Copy` (checked against OpenUSD 26.08 `MakeAbsolute` and
+    /// to `/Copy` (checked against OpenUSD 26.11 `MakeAbsolute` and
     /// `PcpMapFunction::MapSourceToTarget`).
     #[test]
     fn globs_and_references_map_as_in_openusd() {

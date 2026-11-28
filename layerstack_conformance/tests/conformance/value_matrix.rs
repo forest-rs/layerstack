@@ -3,7 +3,7 @@
 
 //! Differential tests for attribute value resolution across value sources.
 //!
-//! `fixtures/value_matrix/oracle.json` records what OpenUSD 26.08 resolves
+//! `fixtures/value_matrix/oracle.json` records what OpenUSD 26.11 resolves
 //! for each case's stage (`scripts/value_matrix_oracle.py`, which also writes
 //! the cases' layers under `fixtures/value_matrix/<case>/`): every attribute
 //! of every subject at the default time and at each query time, under held

@@ -4,7 +4,7 @@
 //! OpenUSD's schema registry against `layerstack_schemas`.
 //!
 //! `fixtures/openusd_schemas/registry.json` records, for every schema of
-//! the domains `layerstack_schemas` ships, what OpenUSD 26.08's
+//! the domains `layerstack_schemas` ships, what OpenUSD 26.11's
 //! `UsdSchemaRegistry` reports (`scripts/openusd_schemas_oracle.py`): its
 //! kind, family and version, the typed schemas it `IsA`, and its prim
 //! definitions (a typed schema's own; a typeless prim applying an applied

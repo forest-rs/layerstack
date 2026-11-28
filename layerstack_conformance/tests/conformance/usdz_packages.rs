@@ -3,7 +3,7 @@
 
 //! Differential tests for composing the layers inside USDZ packages.
 //!
-//! `fixtures/usdz_packages/oracle.json` records what OpenUSD 26.08
+//! `fixtures/usdz_packages/oracle.json` records what OpenUSD 26.11
 //! composes from each package in `fixtures/usdz_packages`
 //! (`scripts/usdz_packages_oracle.py`, which also writes the members).
 //! Each test packages the same members in the same order with

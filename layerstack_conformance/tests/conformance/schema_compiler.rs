@@ -657,7 +657,7 @@ fn assert_matches_oracle(registry: &SchemaRegistry, tokens: &TokenInterner) {
     );
 }
 
-/// The schema domains OpenUSD 26.08 checks a `generatedSchema.usda` and a
+/// The schema domains OpenUSD 26.11 checks a `generatedSchema.usda` and a
 /// `plugInfo.json` in for.
 const DOMAINS: &[&str] = &[
     "usd",

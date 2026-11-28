@@ -351,7 +351,7 @@ fn snapshot_subset_diagnostics_report_requested_time_for_empty_indices() {
 const ORACLE: &str = include_str!("../../fixtures/material_subsets/oracle.json");
 const SCENE: &str = include_str!("../../fixtures/material_subsets/scene.usda");
 
-/// `fixtures/material_subsets/scene.usda` read as OpenUSD 26.08 reads it
+/// `fixtures/material_subsets/scene.usda` read as OpenUSD 26.11 reads it
 /// (`scripts/material_subsets_oracle.py`): every face member of the family
 /// with readable indices, bound whether or not the family validates, with
 /// `ValidateFamily` beside it. Untyped, overlapping, out-of-range, mixed,

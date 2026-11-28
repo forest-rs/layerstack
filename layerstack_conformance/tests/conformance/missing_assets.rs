@@ -1,7 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! A scene whose dependencies are missing opens as OpenUSD 26.08 opens it.
+//! A scene whose dependencies are missing opens as OpenUSD 26.11 opens it.
 //!
 //! `scripts/missing_assets_oracle.py` writes the layers of
 //! `fixtures/missing_assets` and records what `UsdStage::Open` composes

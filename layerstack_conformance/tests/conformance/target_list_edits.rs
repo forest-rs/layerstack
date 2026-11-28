@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Adding and removing relationship targets and attribute connections one
-//! at a time agrees with OpenUSD 26.08, call by call, and a stack of
+//! at a time agrees with OpenUSD 26.11, call by call, and a stack of
 //! sublayers, each appending or deleting through the generated schema
 //! handles, composes the target order OpenUSD composes.
 //!

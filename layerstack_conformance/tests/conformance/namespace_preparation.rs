@@ -109,7 +109,7 @@ impl Fixture {
             // Moving the prim that specializes `Class` beneath it, through
             // the referenced namespace, relocates it to specialize an
             // ancestor; composing the projection does not finish, however
-            // it is prepared, and OpenUSD 26.08 does not finish opening
+            // it is prepared, and OpenUSD 26.11 does not finish opening
             // the same scene either.
             return Err(NamespaceError::InvalidPaths);
         }

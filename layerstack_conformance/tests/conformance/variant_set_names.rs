@@ -1,7 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! `variantSetNames` agrees with OpenUSD 26.08: as it composes, flattens,
+//! `variantSetNames` agrees with OpenUSD 26.11: as it composes, flattens,
 //! reads and writes the list op, and as its authoring calls edit it, call
 //! by call.
 //!

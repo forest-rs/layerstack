@@ -1219,7 +1219,7 @@ fn nested_variant_case_failures(
 /// inherit or specialize), an attribute and a child. Only the branch whose
 /// every enclosing selection is selected contributes: its arc, opinions and
 /// children, never those of a same-named inner branch under an unselected
-/// outer branch. The fixtures and OpenUSD 26.08's results come from
+/// outer branch. The fixtures and OpenUSD 26.11's results come from
 /// `fixtures/nested_variants/generate.py`.
 ///
 /// Spec: AOUSD Core §7.3.6 (variant specs may contain variant set specs),

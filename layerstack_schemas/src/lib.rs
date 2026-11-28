@@ -396,7 +396,7 @@
 //! namespace. It returns the material and the [`Binding`] that decided it,
 //! including whether that binding's prim lacks `MaterialBindingAPI` (a
 //! legacy binding, which [`BindingOptions`] allows by default as OpenUSD
-//! 26.08 does).
+//! 26.11 does).
 //! [`BindingCache`] resolves many prims, sharing each ancestor's bindings and
 //! each collection's membership; [`BindingInputs`] and
 //! [`BoundMaterial::resolve`] are the pure steps it folds.

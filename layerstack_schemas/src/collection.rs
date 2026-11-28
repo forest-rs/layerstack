@@ -16,7 +16,7 @@
 //! ([`CollectionPredicates`]) by an [`ExpressionEvaluator`].
 //!
 //! Spec: AOUSD Core §15 (collections). The `membershipExpression`, its
-//! `mode` and path expressions are OpenUSD's, as of 26.08.
+//! `mode` and path expressions are OpenUSD's, as of 26.11.
 
 mod cache;
 mod dangling;

@@ -5,7 +5,7 @@
 //!
 //! Each directory under `fixtures/schemas` is a codeless OpenUSD schema
 //! plugin (`plugInfo.json`, `generatedSchema.usda`), a `scene.usda` that
-//! uses it, and `oracle.json`: what OpenUSD 26.08 reports for every prim of
+//! uses it, and `oracle.json`: what OpenUSD 26.11 reports for every prim of
 //! the scene (`scripts/schemas_oracle.py`, which also writes the other
 //! files). Layerstack builds its registry from the same plugin, reading
 //! `generatedSchema.usda` with `layerstack::schema::read_generated_schema`

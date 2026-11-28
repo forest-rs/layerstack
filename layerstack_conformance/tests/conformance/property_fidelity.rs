@@ -540,7 +540,7 @@ fn int64_and_string_list_ops_match_usdcat() {
 /// Declarations of a prim authored in several variant branches come from
 /// the selected branch's spec, including through nested selections.
 ///
-/// Expected values from OpenUSD 26.08 (`GetTypeName`, `GetSpecifier`,
+/// Expected values from OpenUSD 26.11 (`GetTypeName`, `GetSpecifier`,
 /// `GetPropertyOrder`, `GetPrimStack` of `/P/C`):
 /// `variant_declarations.usda` → `Xform`, class, `[b]`, `/P{v=b}C`;
 /// `variant_declarations_nested.usda` → `Xform`, class, `[y]`,

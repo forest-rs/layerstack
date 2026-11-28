@@ -3474,7 +3474,7 @@ mod tests {
         assert_eq!(applied.changes.changed_info_only, [tier]);
         assert_fresh(&live, &mut store, value);
         // The stronger `over` lists only `Model`; the composed order stays
-        // the weaker layer's, as in OpenUSD 26.08.
+        // the weaker layer's, as in OpenUSD 26.11.
         let order: Vec<_> = names
             .iter()
             .map(|n| p(&mut store, &alloc::format!("/Set/Tier/{n}")))

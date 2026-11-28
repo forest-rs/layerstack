@@ -3,7 +3,7 @@
 
 //! Differential tests for asset paths authored as variable expressions.
 //!
-//! `fixtures/expression_variables/oracle.json` records what OpenUSD 26.08
+//! `fixtures/expression_variables/oracle.json` records what OpenUSD 26.11
 //! composes from `fixtures/expression_variables/root.usda`
 //! (`scripts/expression_variables_oracle.py`, which also writes those
 //! layers). Layerstack must gather the same root layer stack, compose the

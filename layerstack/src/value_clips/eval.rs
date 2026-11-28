@@ -4,7 +4,7 @@
 //! Owned sample evaluation for an already selected, manifest-eligible clip set.
 //! This module owns time mapping and interpolation; catalog composition, asset
 //! lookup, manifest eligibility and ordinary opinion strength remain elsewhere.
-//! AOUSD Core §12.3.2, §12.5; OpenUSD 26.08 `usd/clip.cpp` and `clipSet.cpp`.
+//! AOUSD Core §12.3.2, §12.5; OpenUSD 26.11 `usd/clip.cpp` and `clipSet.cpp`.
 
 use crate::sort;
 use crate::value_resolution::interpolate_samples;
@@ -292,7 +292,7 @@ impl PreparedClipProperty {
     /// Authored splines retain their interpolation regardless of stage policy.
     /// Extrapolation and finite inner loops use virtual evaluation without baking.
     /// Malformed and regressive sources error.
-    /// Spline properties have no discrete sample timeline, as in OpenUSD 26.08.
+    /// Spline properties have no discrete sample timeline, as in OpenUSD 26.11.
     pub(super) fn new_spline(
         active: Vec<(f64, usize)>,
         times: Vec<(f64, f64)>,

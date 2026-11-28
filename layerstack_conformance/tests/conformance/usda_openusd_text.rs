@@ -3,7 +3,7 @@
 
 //! The USDA reader over text OpenUSD writes.
 //!
-//! Each fixture of `fixtures/openusd_usda_text` is one layer OpenUSD 26.08
+//! Each fixture of `fixtures/openusd_usda_text` is one layer OpenUSD 26.11
 //! exported as USDA and as USDC (see `generate.py` there). The USDA reader
 //! must read the text as the USDC reader reads the crate file: the same
 //! authored layer, dumped with names resolved, and no diagnostics. Some

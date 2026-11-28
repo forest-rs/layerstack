@@ -1,7 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Edits addressed to the pseudo-root agree with OpenUSD 26.08's authoring
+//! Edits addressed to the pseudo-root agree with OpenUSD 26.11's authoring
 //! calls, call by call, or differ for a reason named here.
 //!
 //! `scripts/pseudo_root_edits_oracle.py` makes, on a fresh copy of

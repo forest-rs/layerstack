@@ -54,7 +54,7 @@
 //! OpenUSD: `pxr/usd/sdf/pathExpression.h`, `pathPattern.h`,
 //! `predicateExpression.h` and `pathExpressionEval.h`. AOUSD Core defines
 //! the path expression value type (§16.3.10.14) but not its grammar or
-//! evaluation; this module follows OpenUSD 26.08.
+//! evaluation; this module follows OpenUSD 26.11.
 
 mod eval;
 mod glob;

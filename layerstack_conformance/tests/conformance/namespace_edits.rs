@@ -1,7 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Namespace moves agree with OpenUSD 26.08's `UsdNamespaceEditor`, including
+//! Namespace moves agree with OpenUSD 26.11's `UsdNamespaceEditor`, including
 //! relationships, shader connections, propertyOrder, path expressions and
 //! defaultPrim. Expectations come from `scripts/namespace_edits_oracle.py`.
 //! AOUSD Core §8, §10, §12.4.

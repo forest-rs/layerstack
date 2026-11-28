@@ -3,7 +3,7 @@
 
 //! Differential tests for the children of prims with variant sets.
 //!
-//! `fixtures/variant_children/oracle.json` records what OpenUSD 26.08
+//! `fixtures/variant_children/oracle.json` records what OpenUSD 26.11
 //! composes from `fixtures/variant_children/root.usda`
 //! (`scripts/variant_children_oracle.py`, which also writes those layers).
 //! Layerstack must compose the same prims with the same ordered prim stacks

@@ -114,8 +114,8 @@ use layerstack::property::{PropertyEntry, PropertyKind, Variability};
 use layerstack::spec_path::VariantSelectionSite;
 
 use crate::usda::writer::{
-    Attribute, Document, LayerOffset, Metadatum, Prim, Property, Reference, Relationship, SubLayer,
-    Value, VariantSet, WriteError,
+    Attribute, Document, LayerOffset, Metadatum, Prim, Property, Reference, Relationship, Relocate,
+    SubLayer, Value, VariantSet, WriteError,
 };
 
 /// Returns the validated [`Document`] corresponding to an authored layer.
@@ -566,12 +566,7 @@ impl<'l> Lowering<'l> {
             layer
                 .relocates()
                 .iter()
-                .map(|r| {
-                    (
-                        self.display(r.source),
-                        r.target.map_or_else(String::new, |p| self.display(p)),
-                    )
-                })
+                .map(|r| Relocate::new(self.display(r.source), r.target.map(|p| self.display(p))))
                 .collect()
         });
         doc.metadata = self.metadata(layer.metadata_fields(), "/")?;

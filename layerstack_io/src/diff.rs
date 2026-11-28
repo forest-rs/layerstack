@@ -15,7 +15,9 @@ use alloc::{
 };
 use core::{cmp::Ordering, fmt, ops::ControlFlow};
 
-use crate::usda::writer::{Document, Metadatum, Prim, Property, Reference, SubLayer, Value};
+use crate::usda::writer::{
+    Document, Metadatum, Prim, Property, Reference, Relocate, SubLayer, Value,
+};
 use layerstack::{
     Layer, LayerId, ListOp, NoAssets, PathInterner, Specifier, TokenInterner, Variability,
 };
@@ -238,6 +240,7 @@ enum Opinion<'a> {
     Names(&'a [String]),
     Children(&'a [Prim]),
     Pairs(&'a [(String, String)]),
+    Relocates(&'a [Relocate]),
     Sublayers(&'a [SubLayer]),
     Paths(&'a ListOp<String>),
     Arcs(&'a ListOp<Reference>),
@@ -287,7 +290,7 @@ fn layer_spec(document: &Document) -> Spec<'_> {
         &mut fields,
         "relocates",
         document.relocates.as_deref(),
-        Opinion::Pairs,
+        Opinion::Relocates,
     );
     order(&mut fields, "primOrder", document.prim_order.as_deref());
     if !document.sublayers.is_empty() {
@@ -859,6 +862,7 @@ impl Opinion<'_> {
                 a.iter().map(|p| &p.name).eq(b.iter().map(|p| &p.name))
             }
             (Self::Pairs(a), Self::Pairs(b)) => a == b,
+            (Self::Relocates(a), Self::Relocates(b)) => a == b,
             (Self::Sublayers(a), Self::Sublayers(b)) => {
                 a.len() == b.len()
                     && a.iter().zip(*b).all(|(a, b)| {
@@ -887,6 +891,12 @@ impl Opinion<'_> {
                 debug_summary(prims.iter().take(8).map(|p| &p.name).collect::<Vec<_>>())
             }
             Self::Pairs(pairs) => debug_summary(pairs),
+            Self::Relocates(relocates) => debug_summary(
+                relocates
+                    .iter()
+                    .map(|r| (&r.source, r.target.as_deref().unwrap_or("")))
+                    .collect::<Vec<_>>(),
+            ),
             Self::Sublayers(layers) => debug_summary(layers),
             Self::Paths(paths) => values::list_summary(paths),
             Self::Arcs(arcs) => values::list_summary(arcs),

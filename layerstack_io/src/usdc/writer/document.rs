@@ -299,7 +299,12 @@ fn root_spec(
         sink.metadata(metadatum(Owner::Layer, "/", entry)?);
     }
     if let Some(relocates) = doc.relocates.take() {
-        sink.field("layerRelocates", Value::Relocates(relocates));
+        // The crate writes a removal as an empty target path.
+        let pairs = relocates
+            .into_iter()
+            .map(|r| (r.source, r.target.unwrap_or_default()))
+            .collect();
+        sink.field("layerRelocates", Value::Relocates(pairs));
     }
     if !doc.sublayers.is_empty() {
         let assets = doc

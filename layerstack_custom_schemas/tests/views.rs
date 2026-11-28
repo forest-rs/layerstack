@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 
+use layerstack::Time;
 use layerstack::{
     CannotApply, EditTarget, InMemoryStore, LayerId, LiveStage, NoAssets, SchemaRegistry,
     StageOptions, TargetPath, TokenInterner,
@@ -21,7 +22,7 @@ use layerstack_custom_schemas::lab::{
 use layerstack_custom_schemas::observatory::{MountedOnApi, Telescope, TelescopeTelescopeMount};
 use layerstack_custom_schemas::{lab, observatory};
 use layerstack_schemas::usd_geom::{ImageablePurpose, Xformable};
-use layerstack_schemas::{ApplySchemaError, Domain, Scene, SchemaEdit, Time, XformOpPrecision};
+use layerstack_schemas::{ApplySchemaError, Domain, Scene, SchemaEdit, XformOpPrecision};
 
 /// The scene: every lab and observatory schema, authored in USDA.
 const SCENE: &str = r#"#usda 1.0

@@ -12,13 +12,14 @@
 //! here with nothing authored, where OpenUSD can leave ops it added before
 //! refusing. Reads compare `GetXformVectors`,
 //! `GetXformVectorsByAccumulation` and the compatibility check.
+use layerstack::Time;
 use layerstack::{
     AssetResolveError, AssetResolver, InMemoryStore, LayerId, LiveStage, PathId, PathInterner,
     ResolvedAsset, StageOptions, SublayerEntry, TokenInterner, Value, edit::EditTarget, half,
 };
 use layerstack_schemas::{
     CommonComponent, CommonTransform, CommonTransformSource, RotationOrder, Scene, SchemaEdit,
-    Time, XformOpType,
+    XformOpType,
     usd_geom::{Xformable, XformableEdit},
 };
 use serde::Deserialize;

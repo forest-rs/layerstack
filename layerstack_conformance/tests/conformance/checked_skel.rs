@@ -3,12 +3,13 @@
 
 //! Retained skeletal inputs fail explicitly instead of invoking absence fallback.
 use crate::support::schema_scene as support;
+use layerstack::Time;
 use layerstack::{
     ArrayReadError, DeferredArraySource, EditTarget, LayerId, PropertyPath, Transaction,
     TypedArray, Value,
 };
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     skel::{BlendShapeCache, BlendShapeQuery, SkelCache, SkelError, SkinningQuery},
     usd_skel::{SkelAnimation, Skeleton},
 };

@@ -7,7 +7,7 @@ use crate::{
     extent::{ExtentError, ExtentRegistrationError},
     geometry::GeometryError,
     point_instancer::PointInstancerError,
-    shading::{ConnectionError, ConnectionIssue, MaterialCaptureError, PortError},
+    shading::{ConnectionError, ConnectionIssue, PortError, network::MaterialCaptureError},
     subset::{MeshTopologyError, SubsetAuthoringError, SubsetError},
 };
 use alloc::{string::ToString, vec::Vec};

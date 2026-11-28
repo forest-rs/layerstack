@@ -3,8 +3,9 @@
 
 //! Ordered shutter-sample input visits share work and short-circuit adapter errors.
 use crate::support::schema_scene as support;
+use layerstack::Time;
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     skel::{BlendShapeCache, SkelCache, SkelError},
 };
 #[test]

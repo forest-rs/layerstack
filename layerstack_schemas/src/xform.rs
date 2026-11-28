@@ -31,10 +31,8 @@ use layerstack::{Changes, DenseNumericSamples, Path, PathId, PropertyPath, Token
 
 use crate::gf::{self, Matrix4, Rotation};
 use crate::usd_geom::{Imageable, Xformable};
-use crate::{
-    Time,
-    view::{PrimView, Scene},
-};
+use crate::view::{PrimView, Scene};
+use layerstack::Time;
 
 /// The `xformOpOrder` entry that makes a prim's transform ignore its
 /// ancestors': the ops before it are ignored too.
@@ -921,7 +919,8 @@ impl PreparedCache {
 /// ```
 /// use std::sync::Arc;
 /// use layerstack::{EditTarget, InMemoryStore, Layer, LayerId, LiveStage, StageOptions};
-/// use layerstack_schemas::{Scene, SchemaEdit, Time, usd_geom::Xform,
+/// use layerstack::Time;
+/// use layerstack_schemas::{Scene, SchemaEdit, usd_geom::Xform,
 ///     XformCache, XformOpPrecision};
 /// let mut store = InMemoryStore::default();
 /// let layer = LayerId(1);

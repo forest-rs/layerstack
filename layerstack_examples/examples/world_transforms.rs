@@ -15,13 +15,14 @@
 
 use std::sync::Arc;
 
+use layerstack::Time;
 use layerstack::edit::EditTarget;
 use layerstack::{InMemoryStore, Layer, LayerId, LiveStage, Path, StageOptions};
 use layerstack_schemas::usd_geom::{
     Cube, Gprim, Imageable, ImageablePurpose, ImageableVisibility, Sphere, Xform, XformableEdit,
 };
 use layerstack_schemas::{
-    Scene, SchemaEdit, Time, XformCache, XformOpError, XformOpPrecision, XformOpType,
+    Scene, SchemaEdit, XformCache, XformOpError, XformOpPrecision, XformOpType,
 };
 
 fn main() -> Result<(), XformOpError> {

@@ -9,9 +9,10 @@
 //! hint-reading bounds caches, at two times), `GetExtentsHint` and
 //! `SetExtentsHint`, each set alone on a fresh copy of the scene.
 use crate::support::schema_scene as support;
+use layerstack::Time;
 use layerstack::{EditTarget, LayerId, PrimSpec};
 use layerstack_schemas::{
-    PrimView, Scene, SchemaEdit, Time,
+    PrimView, Scene, SchemaEdit,
     bounds::{BoundsCache, BoundsOptions, Extent},
     usd_geom::{GeomModelApi, GeomModelApiEdit, ImageablePurpose},
     value::read_float3_array,

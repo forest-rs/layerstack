@@ -6,11 +6,11 @@
 //! Source selection and interpolation follow AOUSD Core §12.3–12.5.
 use crate::diagnostic::{Describe, Names, with_store};
 use crate::{
-    Time,
     motion_sampling::{aligned, anchor, rate},
     usd_geom::PointBased,
 };
 use alloc::vec::Vec;
+use layerstack::Time;
 
 /// Invalid required point data or query configuration.
 #[derive(Clone, Debug, PartialEq, Eq)]

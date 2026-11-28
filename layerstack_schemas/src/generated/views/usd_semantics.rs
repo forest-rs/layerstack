@@ -153,7 +153,7 @@ impl<'a> SemanticsLabelsApi<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_labels(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<&'a str>>, ::layerstack::ArrayReadError> {
         self.try_read_value("semantics:labels:__INSTANCE_NAME__", time, |v, t| {
             crate::value::read_array(v, t, crate::value::read_token)

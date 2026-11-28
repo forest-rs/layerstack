@@ -3,13 +3,14 @@
 
 //! Winning asset sources and host anchors remain explicit without global provenance.
 use crate::support::schema_scene as support;
+use layerstack::Time;
 use layerstack::{
     AssetResolveError, AssetResolver, EditTarget, Layer, LayerId, LayerOffset, LiveStage,
     PathInterner, PrimSpec, PropertyPath, PropertySpec, PropertyType, ResolvedAsset, StageOptions,
     SublayerEntry, TokenInterner, Transaction, Value,
 };
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     assets::{AssetAnchorError, AssetReadError, AssetReference},
     light::{LightCache, LightInputs},
 };

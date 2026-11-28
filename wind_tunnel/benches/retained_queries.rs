@@ -3,12 +3,12 @@
 
 //! Retained-query routing, clean polling and time-only evaluation.
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+use layerstack::Time;
 use layerstack::{
     EditTarget, InMemoryStore, Layer, LayerId, LiveStage, PrimSpec, PropertyPath, PropertySpec,
     PropertyType, StageOptions, Transaction, Value,
 };
 use layerstack_schemas::{
-    Time,
     bounds::BoundsOptions,
     retained::{Query, QuerySession, RetainedQueries},
 };

@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Schema consumers share Stage's clip values and temporal dependencies.
+use layerstack::Time;
 use layerstack::{
     AssetResolveError, AssetResolver, InMemoryStore, LayerId, PathInterner, ResolvedAsset, Stage,
     StageOptions, TokenInterner,
 };
 use layerstack_schemas::{
-    LabelInterval, LabelsQuery, Scene, Time, XformCache,
+    LabelInterval, LabelsQuery, Scene, XformCache,
     usd_geom::{PointBased, Xformable},
     usd_skel::SkelAnimation,
 };

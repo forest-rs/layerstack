@@ -1531,7 +1531,7 @@ impl<'a> ParticleFieldOpacityAttributeApi<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_opacities(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<f32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("opacities", time, crate::value::read_float_array_shared)
@@ -1560,7 +1560,7 @@ impl<'a> ParticleFieldOpacityAttributeApi<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_opacitiesh(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<f32>>, ::layerstack::ArrayReadError> {
         self.try_read_value("opacitiesh", time, crate::value::read_half_array)
     }
@@ -1782,7 +1782,7 @@ impl<'a> ParticleFieldOrientationAttributeApi<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_orientations(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 4]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("orientations", time, crate::value::read_quatf_array_shared)
@@ -1814,7 +1814,7 @@ impl<'a> ParticleFieldOrientationAttributeApi<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_orientationsh(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<[f32; 4]>>, ::layerstack::ArrayReadError> {
         self.try_read_value("orientationsh", time, crate::value::read_quath_array)
     }
@@ -2046,7 +2046,7 @@ impl<'a> ParticleFieldPositionAttributeApi<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_positions(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("positions", time, crate::value::read_float3_array_shared)
@@ -2075,7 +2075,7 @@ impl<'a> ParticleFieldPositionAttributeApi<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_positionsh(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<[f32; 3]>>, ::layerstack::ArrayReadError> {
         self.try_read_value("positionsh", time, crate::value::read_half3_array)
     }
@@ -2513,7 +2513,7 @@ impl<'a> ParticleFieldScaleAttributeApi<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_scales(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("scales", time, crate::value::read_float3_array_shared)
@@ -2542,7 +2542,7 @@ impl<'a> ParticleFieldScaleAttributeApi<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_scalesh(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<[f32; 3]>>, ::layerstack::ArrayReadError> {
         self.try_read_value("scalesh", time, crate::value::read_half3_array)
     }
@@ -2781,7 +2781,7 @@ impl<'a> ParticleFieldSphericalHarmonicsAttributeApi<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_radiance_spherical_harmonics_coefficients(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -2829,7 +2829,7 @@ impl<'a> ParticleFieldSphericalHarmonicsAttributeApi<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_radiance_spherical_harmonics_coefficientsh(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<[f32; 3]>>, ::layerstack::ArrayReadError> {
         self.try_read_value(
             "radiance:sphericalHarmonicsCoefficientsh",

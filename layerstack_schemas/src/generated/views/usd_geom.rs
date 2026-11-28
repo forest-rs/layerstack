@@ -1290,7 +1290,7 @@ impl<'a> Boundable<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_extent(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("extent", time, crate::value::read_float3_array_shared)
@@ -1602,7 +1602,7 @@ impl<'a> Camera<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_clipping_planes(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 4]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -3446,7 +3446,7 @@ impl<'a> Curves<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_curve_vertex_counts(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<i32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -3484,7 +3484,7 @@ impl<'a> Curves<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_widths(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<f32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("widths", time, crate::value::read_float_array_shared)
@@ -5114,7 +5114,7 @@ impl<'a> GeomSubset<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_indices(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<i32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("indices", time, crate::value::read_int_array_shared)
@@ -5413,7 +5413,7 @@ impl<'a> Gprim<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_display_color(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -5458,7 +5458,7 @@ impl<'a> Gprim<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_display_opacity(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<f32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -5768,7 +5768,7 @@ impl<'a> HermiteCurves<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_tangents(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("tangents", time, crate::value::read_float3_array_shared)
@@ -6532,7 +6532,7 @@ impl<'a> Mesh<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_corner_indices(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<i32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("cornerIndices", time, crate::value::read_int_array_shared)
@@ -6570,7 +6570,7 @@ impl<'a> Mesh<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_corner_sharpnesses(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<f32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -6608,7 +6608,7 @@ impl<'a> Mesh<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_crease_indices(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<i32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("creaseIndices", time, crate::value::read_int_array_shared)
@@ -6642,7 +6642,7 @@ impl<'a> Mesh<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_crease_lengths(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<i32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("creaseLengths", time, crate::value::read_int_array_shared)
@@ -6680,7 +6680,7 @@ impl<'a> Mesh<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_crease_sharpnesses(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<f32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -6752,7 +6752,7 @@ impl<'a> Mesh<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_face_vertex_counts(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<i32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -6794,7 +6794,7 @@ impl<'a> Mesh<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_face_vertex_indices(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<i32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -6832,7 +6832,7 @@ impl<'a> Mesh<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_hole_indices(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<i32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("holeIndices", time, crate::value::read_int_array_shared)
@@ -7937,7 +7937,7 @@ impl<'a> NurbsCurves<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_knots(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<f64>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("knots", time, crate::value::read_double_array_shared)
@@ -7971,7 +7971,7 @@ impl<'a> NurbsCurves<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_order(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<i32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("order", time, crate::value::read_int_array_shared)
@@ -8005,7 +8005,7 @@ impl<'a> NurbsCurves<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_point_weights(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<f64>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("pointWeights", time, crate::value::read_double_array_shared)
@@ -8039,7 +8039,7 @@ impl<'a> NurbsCurves<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_ranges(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f64; 2]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("ranges", time, crate::value::read_double2_array_shared)
@@ -8557,7 +8557,7 @@ impl<'a> NurbsPatch<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_point_weights(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<f64>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("pointWeights", time, crate::value::read_double_array_shared)
@@ -8595,7 +8595,7 @@ impl<'a> NurbsPatch<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_trim_curve_counts(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<i32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -8637,7 +8637,7 @@ impl<'a> NurbsPatch<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_trim_curve_knots(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<f64>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -8679,7 +8679,7 @@ impl<'a> NurbsPatch<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_trim_curve_orders(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<i32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -8721,7 +8721,7 @@ impl<'a> NurbsPatch<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_trim_curve_points(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f64; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -8763,7 +8763,7 @@ impl<'a> NurbsPatch<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_trim_curve_ranges(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f64; 2]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -8808,7 +8808,7 @@ impl<'a> NurbsPatch<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_trim_curve_vertex_counts(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<i32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -8860,7 +8860,7 @@ impl<'a> NurbsPatch<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_u_knots(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<f64>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("uKnots", time, crate::value::read_double_array_shared)
@@ -8968,7 +8968,7 @@ impl<'a> NurbsPatch<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_v_knots(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<f64>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("vKnots", time, crate::value::read_double_array_shared)
@@ -10186,7 +10186,7 @@ impl<'a> PointBased<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_accelerations(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -10224,7 +10224,7 @@ impl<'a> PointBased<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_normals(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("normals", time, crate::value::read_float3_array_shared)
@@ -10258,7 +10258,7 @@ impl<'a> PointBased<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_points(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("points", time, crate::value::read_float3_array_shared)
@@ -10292,7 +10292,7 @@ impl<'a> PointBased<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_velocities(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("velocities", time, crate::value::read_float3_array_shared)
@@ -10717,7 +10717,7 @@ impl<'a> PointInstancer<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_accelerations(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -10759,7 +10759,7 @@ impl<'a> PointInstancer<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_angular_velocities(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -10797,7 +10797,7 @@ impl<'a> PointInstancer<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_ids(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<i64>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("ids", time, crate::value::read_int64_array_shared)
@@ -10831,7 +10831,7 @@ impl<'a> PointInstancer<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_invisible_ids(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<i64>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("invisibleIds", time, crate::value::read_int64_array_shared)
@@ -10860,7 +10860,7 @@ impl<'a> PointInstancer<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_orientations(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<[f32; 4]>>, ::layerstack::ArrayReadError> {
         self.try_read_value("orientations", time, crate::value::read_quath_array)
     }
@@ -10893,7 +10893,7 @@ impl<'a> PointInstancer<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_orientationsf(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 4]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("orientationsf", time, crate::value::read_quatf_array_shared)
@@ -10927,7 +10927,7 @@ impl<'a> PointInstancer<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_positions(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("positions", time, crate::value::read_float3_array_shared)
@@ -10961,7 +10961,7 @@ impl<'a> PointInstancer<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_proto_indices(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<i32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("protoIndices", time, crate::value::read_int_array_shared)
@@ -11009,7 +11009,7 @@ impl<'a> PointInstancer<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_scales(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("scales", time, crate::value::read_float3_array_shared)
@@ -11043,7 +11043,7 @@ impl<'a> PointInstancer<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_velocities(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("velocities", time, crate::value::read_float3_array_shared)
@@ -11876,7 +11876,7 @@ impl<'a> Points<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_ids(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<i64>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("ids", time, crate::value::read_int64_array_shared)
@@ -11910,7 +11910,7 @@ impl<'a> Points<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_widths(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<f32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("widths", time, crate::value::read_float_array_shared)
@@ -12425,7 +12425,7 @@ impl<'a> TetMesh<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_surface_face_vertex_indices(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[i32; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -12467,7 +12467,7 @@ impl<'a> TetMesh<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_tet_vertex_indices(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[i32; 4]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -13187,7 +13187,7 @@ impl<'a> Xformable<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_xform_op_order(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<&'a str>>, ::layerstack::ArrayReadError> {
         self.try_read_value("xformOpOrder", time, |v, t| {
             crate::value::read_array(v, t, crate::value::read_token)

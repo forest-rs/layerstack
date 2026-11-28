@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Owned asset values and their authoring anchors; hosts own lookup and loading.
+use crate::Scene;
 use crate::diagnostic::{Describe, Names, with_store};
-use crate::{Scene, Time};
 use alloc::string::{String, ToString};
+use layerstack::Time;
 use layerstack::{AssetResolver, PropertyKind, PropertyPath, Provenance, Value};
 
 /// A composed asset spelling with its winning authored source. IDs belong to

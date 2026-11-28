@@ -10,12 +10,13 @@
 //! <https://openusd.org/release/api/class_usd_geom_primvar.html>
 //! <https://openusd.org/release/api/class_usd_geom_point_instancer.html>
 use core::num::NonZeroUsize;
+use layerstack::Time;
 use layerstack::{
     EditTarget, InMemoryStore, Layer, LayerId, ListOp, LiveStage, PropertyPath, PropertySpec,
     PropertyType, StageOptions, TargetPath, Value, Variability,
 };
 use layerstack_schemas::{
-    BindingCache, BindingOptions, MaterialPurpose, Scene, SchemaEdit, Time,
+    BindingCache, BindingOptions, MaterialPurpose, Scene, SchemaEdit,
     point_instancer::InstanceTransformOptions,
     primvar::Primvar,
     usd_geom::{GeomSubset, GeomSubsetElementType, Mesh, PointInstancer},

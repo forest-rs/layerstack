@@ -4,9 +4,10 @@
 //! Explicit point-hull bounds after deformation, separate from USD extents.
 use super::{SkelError, SkinningQuery, invalid};
 use crate::{
-    Time, XformCache,
+    XformCache,
     bounds::{BoundingBox, Range3d},
 };
+use layerstack::Time;
 pub(super) fn range(points: &[[f32; 3]]) -> Result<Range3d, SkelError> {
     let mut range = Range3d::default();
     for (element, p) in points.iter().enumerate() {

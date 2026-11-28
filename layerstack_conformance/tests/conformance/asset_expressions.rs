@@ -38,6 +38,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use layerstack::Time;
 use layerstack::edit::{EditTarget, Transaction};
 use layerstack::stage::flatten::{FlattenRequirements, LossPolicy};
 use layerstack::value_clips::ClipIssueKind;
@@ -51,7 +52,7 @@ use layerstack_conformance::{
     workspace_root,
 };
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     assets::{AssetAnchorError, AssetReference},
 };
 use serde_json::{Map, Value as Json, json};

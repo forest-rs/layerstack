@@ -3,13 +3,13 @@
 
 //! Independent notification and computed-query observers over host-owned scenes.
 
+use layerstack::Time;
 use layerstack::{
     ChangeHistoryError, EditTarget, InMemoryStore, LayerId, LiveStage, PropertyPath, StageOptions,
     Transaction, Value,
 };
 use layerstack_conformance::{usda_real::load_entry_usda, workspace_root};
 use layerstack_schemas::{
-    Time,
     bounds::BoundsOptions,
     retained::{Query, QueryAnswer, QueryCause, RetainedQueries},
 };

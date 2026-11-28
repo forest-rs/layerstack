@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Retained animated morph targets with no skeleton or joint influences.
+use layerstack::Time;
 use layerstack::{
     AssetResolveError, AssetResolver, InMemoryStore, LayerId, LiveStage, PathInterner,
     ResolvedAsset, StageOptions, TokenInterner,
 };
-use layerstack_schemas::{Scene, Time, skel::BlendShapeCache};
+use layerstack_schemas::{Scene, skel::BlendShapeCache};
 use std::sync::Arc;
 struct NoAssets;
 impl AssetResolver for NoAssets {

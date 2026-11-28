@@ -106,7 +106,7 @@ impl<'a> LODDistanceHeuristic<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_blend_thresholds(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<f32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -169,7 +169,7 @@ impl<'a> LODDistanceHeuristic<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_thresholds(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<f32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("thresholds", time, crate::value::read_float_array_shared)
@@ -1057,7 +1057,7 @@ impl<'a> LODScreenSizeHeuristic<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_blend_thresholds(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<f32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -1109,7 +1109,7 @@ impl<'a> LODScreenSizeHeuristic<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_extent(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("extent", time, crate::value::read_float3_array_shared)
@@ -1151,7 +1151,7 @@ impl<'a> LODScreenSizeHeuristic<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_thresholds(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<f32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("thresholds", time, crate::value::read_float_array_shared)

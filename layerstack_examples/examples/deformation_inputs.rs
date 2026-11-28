@@ -6,12 +6,13 @@
 //! submitted-frame palettes belong to the renderer, independently of cache time.
 //! The buffers preserve USD row-vector `f64` matrices. A real backend chooses its
 //! own packing, precision, resources and shader conventions.
+use layerstack::Time;
 use layerstack::{
     AssetResolveError, AssetResolver, InMemoryStore, LayerId, LiveStage, PathId, PathInterner,
     ResolvedAsset, StageOptions, TokenInterner,
 };
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     skel::{DeformationInputs, SkelCache, SkelError, SkinningBindingInputs},
 };
 use std::{collections::HashMap, sync::Arc};

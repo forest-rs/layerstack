@@ -4,7 +4,7 @@
 use super::{capture, types::*};
 use crate::{
     BindingCache, MeshSites, Scene, XformCache,
-    shading::{MaterialNetworkCache, MaterialNetworkSample},
+    shading::network::{MaterialNetworkCache, MaterialNetworkSample},
 };
 use alloc::{
     collections::{BTreeMap, BTreeSet},

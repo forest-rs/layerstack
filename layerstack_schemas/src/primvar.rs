@@ -12,7 +12,8 @@
 //! use std::sync::Arc;
 //! use layerstack::{EditTarget, InMemoryStore, Layer, LayerId, LiveStage,
 //!     PropertyType, StageOptions, Value};
-//! use layerstack_schemas::{PrimView, Scene, SchemaEdit, Time, usd_geom::{Mesh, Xform}};
+//! use layerstack::Time;
+//! use layerstack_schemas::{PrimView, Scene, SchemaEdit, usd_geom::{Mesh, Xform}};
 //! let mut store = InMemoryStore::default();
 //! let layer = LayerId(1);
 //! store.insert_layer(Layer::new(layer));
@@ -42,7 +43,7 @@
 //! ```
 use crate::diagnostic::{Describe, Names, with_store};
 use crate::{
-    MetadataError, PrimEdit, PrimView, Scene, SchemaEdit, Time,
+    MetadataError, PrimEdit, PrimView, Scene, SchemaEdit,
     usd_geom::{PointBased, PointBasedEdit},
 };
 use alloc::{
@@ -52,6 +53,7 @@ use alloc::{
     vec::Vec,
 };
 use core::ops::Range;
+use layerstack::Time;
 use layerstack::sort;
 use layerstack::{ArrayReadError, PathId, PropertyPath, PropertyType, TargetPath, Value};
 

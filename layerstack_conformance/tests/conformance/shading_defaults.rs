@@ -8,7 +8,7 @@ use layerstack::Time;
 use layerstack_schemas::{
     PrimView, Scene,
     shading::{
-        MaterialNetwork, MaterialTerminal, nodes::PreviewSurface,
+        MaterialTerminal, network::MaterialNetwork, nodes::PreviewSurface,
         preview_surface::PreviewSurfaceNetwork,
     },
     usd_shade::{Material, NodeDefApi},

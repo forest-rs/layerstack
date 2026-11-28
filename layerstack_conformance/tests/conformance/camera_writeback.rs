@@ -3,11 +3,12 @@
 
 //! Atomic camera writeback, native parent conversion and rollback.
 use crate::support::schema_scene as support;
+use layerstack::Time;
 use layerstack::{
     EditTarget, Layer, LayerId, PrimSpec, PropertySpec, PropertyType, SublayerEntry, Value,
 };
 use layerstack_schemas::{
-    Scene, SchemaEdit, Time, XformCache,
+    Scene, SchemaEdit, XformCache,
     camera::{CameraWriteError, ComputedCamera},
     usd_geom::{Camera, CameraEdit},
 };

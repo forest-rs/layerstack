@@ -6,11 +6,12 @@
 //! computes the value to author.
 
 use crate::{
-    SchemaEdit, Time,
+    SchemaEdit,
     bounds::Extent,
     usd_geom::{GeomModelApi, GeomModelApiEdit},
 };
 use alloc::{string::String, vec::Vec};
+use layerstack::Time;
 use layerstack::{PropertyType, Value};
 
 const EXTENTS_HINT: &str = "extentsHint";

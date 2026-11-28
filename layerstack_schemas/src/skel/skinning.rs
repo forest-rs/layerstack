@@ -7,12 +7,13 @@ use super::{
     inherited_target_with_root, invalid, read, tokens,
 };
 use crate::{
-    PrimView, Scene, Time, gf,
+    PrimView, Scene, gf,
     primvar::Primvar,
     usd_skel::{SkelRoot, Skeleton},
 };
 use alloc::{sync::Arc, vec, vec::Vec};
 use hashbrown::HashMap;
+use layerstack::Time;
 use layerstack::{PathId, PropertyPath, Specifier, TokenId, stage::PrototypeId};
 
 /// CPU deformation method authored by `primvars:skel:skinningMethod`.

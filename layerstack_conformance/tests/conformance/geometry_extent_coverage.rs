@@ -3,12 +3,13 @@
 
 //! Intrinsic providers for concrete point geometry and versioned shapes.
 
+use layerstack::Time;
 use layerstack::{
     EditTarget, InMemoryStore, Layer, LayerId, LiveStage, PathId, PrimSpec, PropertyPath,
     PropertySpec, StageOptions, Transaction, Value,
 };
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     bounds::{BoundsCache, BoundsError, BoundsOptions, Range3d},
 };
 use std::sync::Arc;

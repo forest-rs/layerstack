@@ -3,8 +3,9 @@
 
 //! Renderer-neutral typed groups preserve USD units and unresolved asset state.
 use crate::support::schema_scene as support;
+use layerstack::Time;
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     light::{DomePoleAxis, LightInputStatus, LightInputs, LightTextureFormat},
 };
 

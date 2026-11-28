@@ -6,8 +6,9 @@ use super::{
     InfluenceInterpolation, InfluenceShapeError, JointInfluences, SkelError, SkinningMethod,
     SkinningQuery, invalid, read,
 };
-use crate::{PrimView, Time, gf, primvar::Primvar};
+use crate::{PrimView, gf, primvar::Primvar};
 use alloc::vec::Vec;
+use layerstack::Time;
 
 /// Owned resolved geometry-binding values at one explicit time.
 /// Indices are flattened and address the binding's joint order, not necessarily

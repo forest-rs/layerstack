@@ -3,12 +3,13 @@
 
 //! Animated mesh hulls are explicit and retain reductions independently of world transforms.
 use crate::support::schema_scene as support;
+use layerstack::Time;
 use layerstack::{
     LayerId, PropertyPath, Value,
     edit::{EditTarget, Transaction},
 };
 use layerstack_schemas::{
-    Scene, Time, XformCache,
+    Scene, XformCache,
     bounds::Range3d,
     skel::{BlendShapeCache, SkelCache, SkinningQuery},
 };

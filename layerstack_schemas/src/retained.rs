@@ -9,11 +9,12 @@
 //! no threads, callbacks, execution graph or hidden scheduling are involved.
 
 use crate::{
-    PrimView, Scene, SchemaEdit, Time, XformCacheStats,
+    PrimView, Scene, SchemaEdit, XformCacheStats,
     bounds::{BoundingBox, BoundsCache, BoundsError, BoundsOptions, BoundsStats},
     shading::{ValueSourceKind, ValueSources},
 };
 use alloc::{collections::BTreeMap, vec::Vec};
+use layerstack::Time;
 use layerstack::{
     Applied, ChangeCursor, ChangeHistoryError, Changes, EditError, EditTarget, LayerId, LayerStore,
     LiveStage, PathId, PropertyField, PropertyPath, Provenance, StageOptions, Transaction, Value,

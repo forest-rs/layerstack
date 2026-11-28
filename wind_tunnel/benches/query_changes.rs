@@ -3,12 +3,13 @@
 
 //! Cost of cache maintenance for a precise, unrelated property edit.
 use criterion::{Criterion, criterion_group, criterion_main};
+use layerstack::Time;
 use layerstack::{
     Changes, InMemoryStore, Layer, LayerId, PrimSpec, PropertyField, PropertyFieldChange,
     PropertyPath, Stage, StageOptions,
 };
 use layerstack_schemas::{
-    Scene, Time, XformCache,
+    Scene, XformCache,
     bounds::{BoundsCache, BoundsOptions},
 };
 use std::{hint::black_box, sync::Arc};

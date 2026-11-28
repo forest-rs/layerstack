@@ -20,7 +20,7 @@ use super::{
 use crate::diagnostic::{Describe, Names as Words, with_store};
 use crate::{ExtentsHintError, edit::CannotEdit};
 use crate::{
-    PrimView, Scene, SchemaEdit, Time, XformCache,
+    PrimView, Scene, SchemaEdit, XformCache,
     bounds::{BoundsCache, BoundsError, BoundsOptions, Extent},
     extent::ExtentError,
     gf,
@@ -31,6 +31,7 @@ use crate::{
 use alloc::{string::String, sync::Arc, vec, vec::Vec};
 use core::ops::{Bound, RangeBounds};
 use hashbrown::HashMap;
+use layerstack::Time;
 use layerstack::edit::{Address, EditTarget};
 use layerstack::sort;
 use layerstack::{

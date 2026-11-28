@@ -29,12 +29,13 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use layerstack::Time;
 use layerstack::{PathId, Stage, StageOptions};
 use layerstack_conformance::matrices::{TOLERANCE, relative_error};
 use layerstack_conformance::usda_real::load_entry_usda;
 use layerstack_conformance::workspace_root;
 use layerstack_schemas::usd_geom::{Imageable, ImageablePurpose, Xformable};
-use layerstack_schemas::{Scene, Time, XformCache};
+use layerstack_schemas::{Scene, XformCache};
 use serde::Deserialize;
 
 const ORACLE: &str = include_str!("../../fixtures/xform/oracle.json");

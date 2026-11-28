@@ -101,7 +101,7 @@ impl<'a> RenderPass<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_command(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::layerstack::StringArray>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("command", time, crate::value::read_string_array_shared)
@@ -680,7 +680,7 @@ impl<'a> RenderSettings<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_included_purposes(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<&'a str>>, ::layerstack::ArrayReadError> {
         self.try_read_value("includedPurposes", time, |v, t| {
             crate::value::read_array(v, t, crate::value::read_token)
@@ -706,7 +706,7 @@ impl<'a> RenderSettings<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_material_binding_purposes(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<&'a str>>, ::layerstack::ArrayReadError> {
         self.try_read_value("materialBindingPurposes", time, |v, t| {
             crate::value::read_array(v, t, crate::value::read_token)

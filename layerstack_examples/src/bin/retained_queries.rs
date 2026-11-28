@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Retain geometry and shading queries through an authored edit and its undo.
+use layerstack::Time;
 use layerstack::{
     EditTarget, InMemoryStore, Layer, LayerId, LiveStage, PropertyType, StageOptions, Value,
 };
 use layerstack_schemas::{
-    Time,
     bounds::BoundsOptions,
     retained::{Query, RetainedQueries},
     usd_geom::{Cube, Xform},

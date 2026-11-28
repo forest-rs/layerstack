@@ -271,10 +271,8 @@ fn retarget_and_undo_preserve_source_and_dependency_evidence() {
 
 #[test]
 fn authored_providers_are_not_evaluated_until_a_time_is_requested() {
-    use layerstack_schemas::{
-        Time,
-        shading::{Port, ValueSourceKind},
-    };
+    use layerstack::Time;
+    use layerstack_schemas::shading::{Port, ValueSourceKind};
     let mut loaded = load_entry_usda(
         &workspace_root().join("layerstack_conformance/fixtures/shading/scene.usda"),
     );

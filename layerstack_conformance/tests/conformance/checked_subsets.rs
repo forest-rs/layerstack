@@ -4,12 +4,13 @@
 //! Checked topology and subset queries retain deferred source errors.
 
 use crate::support::schema_scene as support;
+use layerstack::Time;
 use layerstack::{
     ArrayReadError, DeferredArraySource, EditTarget, InMemoryStore, LayerId, LiveStage,
     PropertyPath, TypedArray, Value,
 };
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     subset::{MeshTopologyError, SubsetError, SubsetProblemKind},
     usd_geom::{GeomSubsetElementType as Element, Imageable, Mesh},
 };

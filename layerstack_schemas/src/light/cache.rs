@@ -6,8 +6,9 @@ use super::{
     LightCaptureError, LightInput, LightInputs, LightListError, LightListMode, LightListStats,
     LightValue,
 };
-use crate::{Scene, Time, XformCache};
+use crate::{Scene, XformCache};
 use alloc::{collections::BTreeMap, string::String, vec::Vec};
+use layerstack::Time;
 use layerstack::{Changes, PathId, PropertyField, TargetPath};
 
 /// Cache-local component revisions. Compare only within the same cache instance.

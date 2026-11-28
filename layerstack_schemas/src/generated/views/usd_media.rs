@@ -251,7 +251,7 @@ impl<'a> AuthorshipApi<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_contact(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::layerstack::StringArray>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -281,7 +281,7 @@ impl<'a> AuthorshipApi<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_copyright_owner(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::layerstack::StringArray>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -328,7 +328,7 @@ impl<'a> AuthorshipApi<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_creator(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::layerstack::StringArray>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -392,7 +392,7 @@ impl<'a> AuthorshipApi<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_inputs(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::layerstack::StringArray>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(

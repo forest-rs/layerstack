@@ -435,7 +435,7 @@ pub enum SceneError {
         /// Requested material.
         prim: PathId,
         /// Request failure.
-        source: crate::shading::MaterialCaptureError,
+        source: crate::shading::network::MaterialCaptureError,
     },
 }
 impl SceneError {

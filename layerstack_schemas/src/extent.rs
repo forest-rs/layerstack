@@ -10,10 +10,11 @@ pub use providers::{
 };
 
 use crate::{
-    PrimView, Scene, Time,
+    PrimView, Scene,
     bounds::{Extent, Range3d},
     usd_geom::PointBased,
 };
+use layerstack::Time;
 use layerstack::{PathId, TokenInterner, Value};
 
 impl PointBased<'_> {

@@ -17,9 +17,10 @@
 )]
 mod support;
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+use layerstack::Time;
 use layerstack::{EditTarget, Transaction, Value};
 use layerstack_schemas::{
-    GeneratedMesh, Scene, Time,
+    GeneratedMesh, Scene,
     bounds::{BoundsCache, BoundsOptions},
 };
 use std::{

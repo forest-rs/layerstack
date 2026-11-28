@@ -9,12 +9,13 @@
 //! geometry revisions explicit and records provider inputs for invalidation.
 //! <https://openusd.org/release/api/boundable_compute_extent_8h.html>
 //! <https://openusd.org/release/api/class_usd_geom_b_box_cache.html>
+use layerstack::Time;
 use layerstack::{
     EditTarget, InMemoryStore, Layer, LayerId, LiveStage, PropertySpec, PropertyType,
     SchemaDefinition, SchemaRegistry, Specifier, StageOptions, Transaction, Value,
 };
 use layerstack_schemas::{
-    Domain, Scene, Time,
+    Domain, Scene,
     bounds::{BoundsCache, BoundsOptions, Range3d},
     extent::{ExtentContext, ExtentError, ExtentProvider, ExtentProviders},
     value,

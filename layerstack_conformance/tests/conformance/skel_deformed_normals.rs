@@ -3,12 +3,13 @@
 
 //! Combined normal deformation, corner expansion and independent retained work.
 use crate::support::schema_scene as support;
+use layerstack::Time;
 use layerstack::{
     InMemoryStore, LayerId, PathId, PropertyPath, Value,
     edit::{EditTarget, Transaction},
 };
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     skel::{
         SkelCache, SkinningQuery, skin_face_varying_normals_with_method, skin_normals_with_method,
     },

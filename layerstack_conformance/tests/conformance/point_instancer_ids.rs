@@ -11,9 +11,10 @@
 //! one `SchemaEdit`, and the root layer's `inactiveIds` list operation,
 //! `invisibleIds` default and samples and the computed masks must match.
 use crate::support::schema_scene as support;
+use layerstack::Time;
 use layerstack::{FieldValue, InMemoryStore, LayerId, ListOp, LiveStage, PathId, edit::EditTarget};
 use layerstack_schemas::{
-    Scene, SchemaEdit, Time,
+    Scene, SchemaEdit,
     usd_geom::{PointInstancer, PointInstancerEdit},
     value::read_int64_array,
 };

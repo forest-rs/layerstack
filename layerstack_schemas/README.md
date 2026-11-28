@@ -114,7 +114,7 @@ domain after a prepared document reload, explicitly discard the consumer's
 inventory and call `observer.clear()` before its next update. Old handles remain
 retired and previously captured shared data stays owned by its holders.
 
-`shading::MaterialNetworkCache::get` retains an immutable upstream network for a
+`shading::network::MaterialNetworkCache::get` retains an immutable upstream network for a
 selected material terminal and ordered render contexts. Typed ports, forwarding,
 constant origins, decode failures and asset authoring anchors remain inspectable.
 Separate topology, parameter and authored-resource revisions describe the USD

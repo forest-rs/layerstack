@@ -3,9 +3,10 @@
 
 //! Snapshot-owned semantic labels compared with OpenUSD.
 
+use layerstack::Time;
 use layerstack::{Stage, StageOptions};
 use layerstack_conformance::{usda_real::load_entry_usda, workspace_root};
-use layerstack_schemas::{LabelInterval, LabelQueryError, LabelsQuery, Scene, Time};
+use layerstack_schemas::{LabelInterval, LabelQueryError, LabelsQuery, Scene};
 use serde::Deserialize;
 use std::sync::Arc;
 

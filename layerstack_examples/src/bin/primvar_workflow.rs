@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Author primvars, inspect index animation, and reuse parent inheritance sets.
+use layerstack::Time;
 use layerstack::{
     EditTarget, InMemoryStore, Layer, LayerId, LiveStage, PropertyType, StageOptions, Value,
 };
 use layerstack_schemas::{
-    PrimView, Scene, SchemaEdit, Time,
+    PrimView, Scene, SchemaEdit,
     primvar::Primvar,
     usd_geom::{Mesh, Xform},
 };

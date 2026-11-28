@@ -5,8 +5,9 @@
 
 use super::{ConnectedSources, ShaderSources, ValueSources, shading_kind};
 use crate::diagnostic::{Describe, Names, with_store};
-use crate::{CannotEdit, MetadataError, PrimEdit, PrimView, Scene, SchemaEdit, Time};
+use crate::{CannotEdit, MetadataError, PrimEdit, PrimView, Scene, SchemaEdit};
 use alloc::{format, string::String, vec::Vec};
+use layerstack::Time;
 use layerstack::{
     LayerStore, ListOp, ListPosition, PathId, PropertyPath, PropertyType, TargetPath, Value,
 };

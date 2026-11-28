@@ -166,11 +166,10 @@ pub struct Document {
     ///
     /// Spec: AOUSD Core §10.3.1 (sublayers), §7.6.1 (layer spec fields).
     pub sublayers: Vec<SubLayer>,
-    /// Ordered layer relocates, as absolute prim paths, or `None` when the
-    /// layer authors no relocates; `Some` with no entries writes an empty
-    /// `relocates = {}`. An empty target removes the source prim. Spec:
-    /// AOUSD Core §7.6.1.2.4, §16.2.18.5.
-    pub relocates: Option<Vec<(String, String)>>,
+    /// Ordered layer relocates, or `None` when the layer authors no
+    /// relocates; `Some` with no entries writes an empty `relocates = {}`.
+    /// Spec: AOUSD Core §7.6.1.2.4, §16.2.18.5.
+    pub relocates: Option<Vec<Relocate>>,
     /// Root prims, in order.
     pub prims: Vec<Prim>,
 }
@@ -181,7 +180,8 @@ impl Document {
         Self::default()
     }
 
-    /// Serializes the document as USDA text.
+    /// Serializes the document as USDA text. To append to a `String` or
+    /// another sink, use [`Self::write_usda_to`].
     ///
     /// # Errors
     ///
@@ -190,23 +190,10 @@ impl Document {
     /// match its value, or an asset path cannot be quoted. Nothing is
     /// written in that case.
     pub fn to_usda(&self) -> Result<String, WriteError> {
-        let mut out = String::new();
-        self.write_usda(&mut out)?;
-        Ok(out)
-    }
-
-    /// Serializes the document as USDA text into `out`.
-    ///
-    /// Validation runs before anything is written, so on error `out` is left
-    /// unchanged.
-    ///
-    /// # Errors
-    ///
-    /// See [`Self::to_usda`].
-    pub fn write_usda(&self, out: &mut String) -> Result<(), WriteError> {
         self.validate_text()?;
-        Writer::new(out).document(self, text_version(self));
-        Ok(())
+        let mut out = String::new();
+        Writer::new(&mut out).document(self, text_version(self));
+        Ok(out)
     }
 
     /// Serializes the document as USDA text into `sink`, a piece at a time,
@@ -267,20 +254,14 @@ impl Document {
             validate_asset_path(&sublayer.asset_path, "/")?;
             validate_layer_offset(sublayer.offset, "/")?;
         }
-        for (source, target) in self.relocates.iter().flatten() {
-            for path in [source, target].into_iter().filter(|p| !p.is_empty()) {
+        for relocate in self.relocates.iter().flatten() {
+            for path in core::iter::once(&relocate.source).chain(&relocate.target) {
                 if validate_prim_path(path, "/#relocates").is_err() || path == "/" {
                     return Err(WriteError::InvalidArcPath {
                         path: "/#relocates".into(),
                         target: path.clone(),
                     });
                 }
-            }
-            if source.is_empty() {
-                return Err(WriteError::InvalidArcPath {
-                    path: "/#relocates".into(),
-                    target: source.clone(),
-                });
             }
         }
         validate_order(self.prim_order.as_deref(), "/", is_identifier)?;
@@ -1079,6 +1060,30 @@ impl LayerOffset {
 impl Default for LayerOffset {
     fn default() -> Self {
         Self::IDENTITY
+    }
+}
+
+/// A layer relocate (`relocates = { </From>: </To> }`): opinions authored
+/// for the prim at `source` compose at `target` instead.
+///
+/// Spec: AOUSD Core §7.6.1.2.4 (`layerRelocates`), §16.2.18.5.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Relocate {
+    /// The absolute prim path whose opinions move.
+    pub source: String,
+    /// The absolute prim path they move to, or `None` (written `<>`) to
+    /// remove the source prim from namespace.
+    pub target: Option<String>,
+}
+
+impl Relocate {
+    /// A relocate of `source` to `target`, or of `source` out of namespace
+    /// when `target` is `None`.
+    pub fn new(source: impl Into<String>, target: Option<String>) -> Self {
+        Self {
+            source: source.into(),
+            target,
+        }
     }
 }
 
@@ -3072,11 +3077,11 @@ impl Writer<'_> {
             }
             if let Some(relocates) = &doc.relocates {
                 self.out.push_str("    relocates = {\n");
-                for (i, (source, target)) in relocates.iter().enumerate() {
+                for (i, relocate) in relocates.iter().enumerate() {
                     self.indent(2);
-                    self.path(source);
+                    self.path(&relocate.source);
                     self.out.push_str(": ");
-                    self.path(target);
+                    self.path(relocate.target.as_deref().unwrap_or(""));
                     // `, ` after each pair but the last, as `_WriteRelocates`
                     // writes it (`pxr/usd/sdf/fileIO_Common.cpp`).
                     if i + 1 < relocates.len() {

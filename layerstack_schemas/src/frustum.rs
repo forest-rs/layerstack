@@ -9,10 +9,52 @@
 //! (`GfFrustum::GetReferencePlaneDepth`); orthographic windows are in scene
 //! units. Normalized window points run from `(-1, -1)` at the lower left to
 //! `(1, 1)` at the upper right.
-use super::{CameraError, ray::Ray};
-use crate::{bounds::BoundingBox, gf};
+//!
+//! The camera ([`crate::camera::ComputedCamera::prepare_frustum`]) and level
+//! of detail ([`crate::lod`]) share it, so it is here with either the
+//! `usd-geom` or the `usd-lod` feature. Culling bounding boxes and
+//! triangles, and picking rays, take the `usd-geom` feature as well.
+use crate::gf;
+#[cfg(feature = "usd-geom")]
+use crate::{bounds::BoundingBox, camera::Ray};
 
 type Matrix = [[f64; 4]; 4];
+
+/// Why a [`PreparedFrustum`] could not be built.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FrustumError {
+    /// The window is not finite, or has no area.
+    InvalidWindow,
+    /// The near/far interval is not finite or empty, or a perspective
+    /// frustum's near distance is not positive.
+    InvalidClippingRange,
+    /// The placement is not finite or singular, or its planes are not
+    /// finite.
+    InvalidTransform,
+    /// A projection matrix is neither perspective nor orthographic.
+    InvalidProjection,
+}
+
+impl core::fmt::Display for FrustumError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::InvalidWindow => "invalid frustum: the window is not finite or has no area",
+            Self::InvalidClippingRange => {
+                "invalid frustum: the near/far interval is not finite or empty, or a \
+                 perspective near distance is not positive"
+            }
+            Self::InvalidTransform => {
+                "invalid frustum: the placement is not finite, or is singular"
+            }
+            Self::InvalidProjection => {
+                "invalid frustum: the projection matrix is neither perspective nor orthographic"
+            }
+        })
+    }
+}
+
+impl core::error::Error for FrustumError {}
 
 /// How a frustum projects eye space onto its window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,16 +91,16 @@ pub struct Perspective {
 
 /// A world-to-eye transform and its inverse, from a conformed placement.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct ConformedView {
-    pub(super) view: Matrix,
-    pub(super) view_inverse: Matrix,
+pub(crate) struct ConformedView {
+    pub(crate) view: Matrix,
+    pub(crate) view_inverse: Matrix,
 }
 
 /// Conform a camera-to-world transform as
 /// `GfFrustum::SetPositionAndRotationFromMatrix`: flip a left-handed basis's
 /// first row, orthonormalize, divide out a homogeneous `w`, and keep only the
 /// rotation and translation. `None` for a nonfinite or singular transform.
-pub(super) fn conform(camera_to_world: &Matrix) -> Option<ConformedView> {
+pub(crate) fn conform(camera_to_world: &Matrix) -> Option<ConformedView> {
     if camera_to_world.iter().flatten().any(|v| !v.is_finite()) {
         return None;
     }
@@ -95,7 +137,7 @@ pub(super) fn conform(camera_to_world: &Matrix) -> Option<ConformedView> {
     Some(ConformedView { view, view_inverse })
 }
 
-pub(super) fn transform_point(point: [f64; 3], matrix: &Matrix) -> [f64; 3] {
+pub(crate) fn transform_point(point: [f64; 3], matrix: &Matrix) -> [f64; 3] {
     core::array::from_fn(|j| {
         point[0] * matrix[0][j] + point[1] * matrix[1][j] + point[2] * matrix[2][j] + matrix[3][j]
     })
@@ -106,7 +148,7 @@ fn transform_dir(dir: [f64; 3], matrix: &Matrix) -> [f64; 3] {
 }
 
 /// `GfFrustum::ComputeProjectionMatrix` with OpenGL `[-1,1]` depth.
-pub(super) fn projection_matrix(
+pub(crate) fn projection_matrix(
     window: [f64; 4],
     clipping_range: [f64; 2],
     projection: FrustumProjection,
@@ -137,7 +179,7 @@ pub(super) fn projection_matrix(
 
 /// `GfFrustum::ComputeCorners`: near then far, each lower-left, lower-right,
 /// upper-left, upper-right.
-pub(super) fn corners(
+pub(crate) fn corners(
     view_inverse: &Matrix,
     window: [f64; 4],
     clipping_range: [f64; 2],
@@ -163,7 +205,7 @@ pub(super) fn corners(
 
 /// Six normalized inward world-space planes: left, right, bottom, top, near,
 /// far, in `GfFrustum`'s order.
-pub(super) fn planes(
+pub(crate) fn planes(
     view: &Matrix,
     window: [f64; 4],
     clipping_range: [f64; 2],
@@ -209,12 +251,13 @@ fn signed_distance(plane: &[f64; 4], point: [f64; 3]) -> f64 {
 }
 
 #[inline]
-pub(super) fn contains_planes(planes: &[[f64; 4]; 6], point: [f64; 3]) -> bool {
+pub(crate) fn contains_planes(planes: &[[f64; 4]; 6], point: [f64; 3]) -> bool {
     planes.iter().all(|p| signed_distance(p, point) >= 0.)
 }
 
+#[cfg(feature = "usd-geom")]
 #[inline]
-pub(super) fn intersects_planes(planes: &[[f64; 4]; 6], bound: &BoundingBox) -> bool {
+pub(crate) fn intersects_planes(planes: &[[f64; 4]; 6], bound: &BoundingBox) -> bool {
     planes.iter().all(|plane| {
         (0..8).any(|corner| {
             let point = core::array::from_fn(|i| {
@@ -238,8 +281,8 @@ const FAR_BIT: u32 = 1 << 5;
 /// world-space culling and picking queries, as `GfFrustum` with its planes
 /// cached.
 ///
-/// Prepare from a [`super::ComputedCamera`] with
-/// [`super::ComputedCamera::prepare_frustum`], or build one directly with
+/// Prepare from a [`crate::camera::ComputedCamera`] with
+/// [`crate::camera::ComputedCamera::prepare_frustum`], or build one directly with
 /// [`Self::new`] or [`Self::from_perspective`]. It owns its planes and
 /// matrices without scene borrows or allocations, and does not observe camera,
 /// time or scene changes: prepare again after such changes. Additional
@@ -257,7 +300,7 @@ pub struct PreparedFrustum {
 
 impl PreparedFrustum {
     /// Prepare from an already conformed view, as a camera holds it.
-    pub(super) fn from_view(
+    pub(crate) fn from_view(
         view: ConformedView,
         window: [f64; 4],
         clipping_range: [f64; 2],
@@ -282,21 +325,21 @@ impl PreparedFrustum {
     ///
     /// # Errors
     ///
-    /// [`CameraError::InvalidTransform`] for a nonfinite or singular
-    /// transform; [`CameraError::InvalidAttribute`] for a nonfinite or empty
-    /// window, a nonfinite or empty near/far interval, or a perspective near
-    /// distance that is not positive. OpenUSD accepts these and computes
-    /// unusable planes.
+    /// [`FrustumError::InvalidTransform`] for a nonfinite or singular
+    /// transform; [`FrustumError::InvalidWindow`] for a nonfinite or empty
+    /// window; [`FrustumError::InvalidClippingRange`] for a nonfinite or
+    /// empty near/far interval, or a perspective near distance that is not
+    /// positive. OpenUSD accepts these and computes unusable planes.
     #[doc(alias = "SetPositionAndRotationFromMatrix")]
     pub fn new(
         camera_to_world: &Matrix,
         window: [f64; 4],
         clipping_range: [f64; 2],
         projection: FrustumProjection,
-    ) -> Result<Self, CameraError> {
+    ) -> Result<Self, FrustumError> {
         let [l, b, r, t] = window;
         if window.iter().any(|v| !v.is_finite()) || l >= r || b >= t {
-            return Err(CameraError::InvalidAttribute("window"));
+            return Err(FrustumError::InvalidWindow);
         }
         let [n, f] = clipping_range;
         if !n.is_finite()
@@ -304,12 +347,12 @@ impl PreparedFrustum {
             || n >= f
             || (projection == FrustumProjection::Perspective && n <= 0.)
         {
-            return Err(CameraError::InvalidAttribute("clippingRange"));
+            return Err(FrustumError::InvalidClippingRange);
         }
-        let view = conform(camera_to_world).ok_or(CameraError::InvalidTransform)?;
+        let view = conform(camera_to_world).ok_or(FrustumError::InvalidTransform)?;
         let frustum = Self::from_view(view, window, clipping_range, projection);
         if frustum.planes.iter().flatten().any(|v| !v.is_finite()) {
-            return Err(CameraError::InvalidTransform);
+            return Err(FrustumError::InvalidTransform);
         }
         Ok(frustum)
     }
@@ -327,7 +370,7 @@ impl PreparedFrustum {
         camera_to_world: &Matrix,
         axis: FieldOfViewAxis,
         perspective: Perspective,
-    ) -> Result<Self, CameraError> {
+    ) -> Result<Self, FrustumError> {
         let aspect = if perspective.aspect_ratio == 0. {
             1.
         } else {
@@ -357,21 +400,21 @@ impl PreparedFrustum {
     ///
     /// # Errors
     ///
-    /// [`CameraError::InvalidAttribute`]`("projection")` when `[2][3]` is not
+    /// [`FrustumError::InvalidProjection`] when `[2][3]` is not
     /// within `1e-6` of `-1` (perspective) or `0` (orthographic), where
-    /// OpenUSD warns and proceeds; [`CameraError::InvalidTransform`] for a
+    /// OpenUSD warns and proceeds; [`FrustumError::InvalidTransform`] for a
     /// singular view; otherwise as [`Self::new`].
     #[doc(alias = "SetFromViewAndProjectionMatrix")]
     pub fn from_view_and_projection(
         view: &Matrix,
         projection: &Matrix,
-    ) -> Result<Self, CameraError> {
+    ) -> Result<Self, FrustumError> {
         let p = projection;
         let perspective = p[2][3] < -0.5;
         let expected = if perspective { -1. } else { 0. };
         let error = (p[2][3] - expected).abs();
         if error.is_nan() || error >= 1e-6 {
-            return Err(CameraError::InvalidAttribute("projection"));
+            return Err(FrustumError::InvalidProjection);
         }
         let width = 2. / p[0][0];
         let height = 2. / p[1][1];
@@ -395,7 +438,7 @@ impl PreparedFrustum {
         };
         let (camera_to_world, det) = gf::inverse(view);
         if det == 0. || !det.is_finite() {
-            return Err(CameraError::InvalidTransform);
+            return Err(FrustumError::InvalidTransform);
         }
         let window = [
             center[0] - 0.5 * width,
@@ -502,8 +545,9 @@ impl PreparedFrustum {
     /// `GfFrustum::Intersects(GfBBox3d)`. Rejects a box wholly outside any
     /// primary plane; crossing boxes can be false positives. Empty bounds
     /// do not intersect. Uses the same transformed-corner test as
-    /// [`super::ComputedCamera::intersects_world_bound`], without rebuilding
+    /// [`crate::camera::ComputedCamera::intersects_world_bound`], without rebuilding
     /// the planes.
+    #[cfg(feature = "usd-geom")]
     #[must_use]
     #[doc(alias = "Intersects")]
     pub fn intersects_world_bound(&self, bound: &BoundingBox) -> bool {
@@ -565,6 +609,7 @@ impl PreparedFrustum {
     /// the corner pick rays (one when every vertex is between near and far,
     /// all four otherwise) hitting it. A degenerate triangle is tested by its
     /// edges only.
+    #[cfg(feature = "usd-geom")]
     #[must_use]
     #[doc(alias = "Intersects")]
     pub fn intersects_triangle(&self, [p0, p1, p2]: [[f64; 3]; 3]) -> bool {
@@ -604,6 +649,7 @@ impl PreparedFrustum {
     }
 
     /// `GfFrustum::_ComputePickRayOffsetToNearPlane`.
+    #[cfg(feature = "usd-geom")]
     fn offset_pick_ray(&self, from: [f64; 3], direction: [f64; 3]) -> Ray {
         let near = self.clipping_range[0];
         let from = core::array::from_fn(|i| from[i] + near * direction[i]);
@@ -619,13 +665,14 @@ impl PreparedFrustum {
     /// `near` along it (on the sphere of radius `near`, not the near plane).
     /// An orthographic ray runs along the view direction from the window
     /// point and, as OpenUSD offsets it twice, starts at eye depth `2 * near`.
+    #[cfg(feature = "usd-geom")]
     #[must_use]
     #[doc(alias = "ComputePickRay")]
     pub fn pick_ray(&self, window_point: [f64; 2]) -> Ray {
         let [x, y] = self.window_point(window_point);
         match self.projection {
             FrustumProjection::Perspective => {
-                self.offset_pick_ray([0.; 3], super::ray::normalized([x, y, -1.]))
+                self.offset_pick_ray([0.; 3], crate::camera::normalized([x, y, -1.]))
             }
             FrustumProjection::Orthographic => {
                 self.offset_pick_ray([x, y, -self.clipping_range[0]], [0., 0., -1.])
@@ -637,13 +684,14 @@ impl PreparedFrustum {
     /// `GfFrustum::ComputePickRay(GfVec3d)`, starting `near` along it from
     /// the eye (perspective) or at eye depth `near` (orthographic). Its
     /// direction is unit length, or zero for the eye position itself.
+    #[cfg(feature = "usd-geom")]
     #[must_use]
     #[doc(alias = "ComputePickRay")]
     pub fn pick_ray_through(&self, world_point: [f64; 3]) -> Ray {
         let eye = transform_point(world_point, &self.view);
         match self.projection {
             FrustumProjection::Perspective => {
-                self.offset_pick_ray([0.; 3], super::ray::normalized(eye))
+                self.offset_pick_ray([0.; 3], crate::camera::normalized(eye))
             }
             FrustumProjection::Orthographic => {
                 self.offset_pick_ray([eye[0], eye[1], 0.], [0., 0., -1.])
@@ -714,7 +762,7 @@ impl PreparedFrustum {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "usd-geom"))]
 mod tests {
     use super::{FieldOfViewAxis, FrustumProjection, Perspective, PreparedFrustum};
     use crate::gf;
@@ -794,7 +842,7 @@ mod tests {
             malformed[2][3] = -0.25;
             assert_eq!(
                 PreparedFrustum::from_view_and_projection(&gf::IDENTITY, &malformed).unwrap_err(),
-                super::CameraError::InvalidAttribute("projection")
+                super::FrustumError::InvalidProjection
             );
         }
     }

@@ -38,7 +38,7 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 
 /// `GfVec3d::GetNormalized`: divides by the length, or by
 /// `GF_MIN_VECTOR_LENGTH` when the length is not above it.
-pub(super) fn normalized(v: [f64; 3]) -> [f64; 3] {
+pub(crate) fn normalized(v: [f64; 3]) -> [f64; 3] {
     let length = libm::sqrt(dot(v, v));
     let divisor = if length > MIN_VECTOR_LENGTH {
         length

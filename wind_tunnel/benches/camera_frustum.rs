@@ -22,7 +22,8 @@ use layerstack::{
 use layerstack_schemas::{
     Scene, XformCache,
     bounds::{BoundingBox, Range3d},
-    camera::{ComputedCamera, PreparedFrustum},
+    camera::ComputedCamera,
+    frustum::PreparedFrustum,
     usd_geom::Camera,
 };
 use std::{hint::black_box, sync::Arc, time::Duration};

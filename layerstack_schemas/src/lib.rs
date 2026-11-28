@@ -459,6 +459,8 @@ mod common_xform;
 mod coord_sys;
 mod diagnostic;
 mod edit;
+#[cfg(any(feature = "usd-geom", feature = "usd-lod"))]
+pub mod frustum;
 mod metadata;
 #[cfg(feature = "usd")]
 pub mod validation;

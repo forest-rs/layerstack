@@ -290,10 +290,10 @@ pub(crate) fn read(pxr: &Path, source: &Path) -> Result<Model, String> {
             .iter()
             .chain(&read.lower_diagnostics)
             .chain(&emitted.diagnostics)
-            .map(|d| d.message.clone())
+            .map(ToString::to_string)
             .collect();
         if !diagnostics.is_empty() {
-            return Err(format!("{}: {diagnostics:?}", path.display()));
+            return Err(format!("{}: {}", path.display(), diagnostics.join("; ")));
         }
 
         let mut declared = Vec::new();

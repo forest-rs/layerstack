@@ -421,7 +421,11 @@ fn unresolved_sublayers_and_reading_errors_are_reported() {
     );
     std::fs::write(&source, "#usda 1.0\nclass \"A\" {").unwrap();
     let error = compile(&source, &CompileOptions::new()).unwrap_err();
-    assert!(matches!(error, CompileError::Read { .. }), "{error:?}");
+    let CompileError::Read { message, .. } = &error else {
+        panic!("{error:?}");
+    };
+    // The parser's own sentence, not a `Debug` dump of the diagnostic.
+    assert_eq!(message, "USDA parse error at bytes 21..21: expected `}`");
     let error = compile(&directory.0.join("missing.usda"), &CompileOptions::new()).unwrap_err();
     assert!(matches!(error, CompileError::Read { .. }), "{error:?}");
 }

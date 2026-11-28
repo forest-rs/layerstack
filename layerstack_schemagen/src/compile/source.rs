@@ -85,7 +85,7 @@ impl SchemaStage {
         if let Some(diagnostic) = report.diagnostics.iter().find(|d| d.diagnostic.is_error()) {
             return Err(CompileError::Read {
                 layer: self.identifier(diagnostic.layer),
-                message: format!("{:?}", diagnostic.diagnostic),
+                message: diagnostic.diagnostic.to_string(),
             });
         }
         Ok(())

@@ -1598,3 +1598,44 @@ fn io_text_streams_into_io_writers_and_keeps_their_error() {
     );
     assert_eq!(full.take_error().unwrap().to_string(), "device full");
 }
+
+/// A layer value converts to the writer value saving it writes: tokens as
+/// text, each value with its own type, dictionaries entry by entry.
+#[test]
+fn layer_values_convert_to_writer_values() {
+    let tokens = TokenInterner::default();
+    let leaf = tokens.intern("leaf");
+    let convert = |value: &LayerValue| Value::from_layer_value(value, &tokens);
+    assert_eq!(
+        convert(&LayerValue::Token(leaf)),
+        Ok(Value::Token("leaf".into()))
+    );
+    assert_eq!(
+        convert(&LayerValue::TimeCode(24.0)),
+        Ok(Value::TimeCode(24.0))
+    );
+    assert_eq!(
+        convert(&LayerValue::Array(vec![LayerValue::Vec3f([1.0, 2.0, 3.0])])),
+        Ok(Value::Float3Array(vec![[1.0, 2.0, 3.0]].into()))
+    );
+    let typed = LayerValue::TypedArray(layerstack::TypedArray::from(vec![leaf, leaf]));
+    assert_eq!(
+        convert(&typed),
+        Ok(Value::TokenArray(vec!["leaf".into(), "leaf".into()]))
+    );
+    let entries = vec![(
+        Arc::from("kind"),
+        FieldValue::Value(LayerValue::Token(leaf)),
+    )];
+    assert_eq!(
+        convert(&LayerValue::Dictionary(entries)),
+        Ok(Value::Dictionary(vec![(
+            "kind".into(),
+            Value::Token("leaf".into())
+        )]))
+    );
+    assert!(matches!(
+        convert(&LayerValue::Null),
+        Err(LayerSaveError::Unsupported { .. })
+    ));
+}

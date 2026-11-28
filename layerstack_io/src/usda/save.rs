@@ -478,6 +478,36 @@ impl fmt::Display for Invalid {
     }
 }
 
+impl Value {
+    /// The writer value for `value`, a value read from or authored on a
+    /// layer, as saving the layer writes it in metadata or a dictionary:
+    /// tokens as their text, and each value with its own type (a
+    /// `timecode` stays [`Value::TimeCode`], an array is typed by its
+    /// elements). A deferred array is decoded first.
+    ///
+    /// # Errors
+    ///
+    /// [`LayerSaveError::Unsupported`] for a value USDA cannot write on
+    /// its own ([`layerstack::Value::Null`], an opaque value, a path, an
+    /// empty array with no element type), and
+    /// [`LayerSaveError::ArrayRead`] for a deferred array that does not
+    /// decode.
+    ///
+    /// Spec: AOUSD Core §6.2–§6.3 (value types).
+    pub fn from_layer_value(
+        value: &LayerValue,
+        tokens: &TokenInterner,
+    ) -> Result<Self, LayerSaveError> {
+        let paths = PathInterner::default();
+        Lowering {
+            tokens,
+            paths: &paths,
+            skip_empty_entries: false,
+        }
+        .value(value, Site::Metadata, "")
+    }
+}
+
 struct Lowering<'a> {
     tokens: &'a TokenInterner,
     paths: &'a PathInterner,

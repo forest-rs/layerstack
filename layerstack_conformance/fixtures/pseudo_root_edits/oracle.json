@@ -135,6 +135,40 @@
   },
   {
    "edit": {
+    "key": "comment",
+    "op": "set_metadata",
+    "string": "Raked on Sundays"
+   },
+   "name": "set_metadata_comment",
+   "sdf": {
+    "accepted": true,
+    "changed": true,
+    "field": "Raked on Sundays",
+    "prim_fields": [],
+    "reads_back": true,
+    "root_prim_order": [
+     "Rock",
+     "Garden"
+    ]
+   },
+   "usd": {
+    "accepted": true,
+    "changed": true,
+    "field": "Raked on Sundays",
+    "prim_fields": [],
+    "reads_back": true,
+    "root_prim_order": [
+     "Rock",
+     "Garden"
+    ],
+    "root_prims": [
+     "Rock",
+     "Garden"
+    ]
+   }
+  },
+  {
+   "edit": {
     "key": "kind",
     "op": "set_metadata",
     "token": "component"

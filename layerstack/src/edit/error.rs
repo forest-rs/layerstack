@@ -162,15 +162,16 @@ pub enum Rejection {
     ReservedField(TokenId),
     /// The edit addresses the pseudo-root (`/`) or a property path on it.
     /// The pseudo-root spec holds a layer's metadata and root prims, and
-    /// no prim fields (other than the root prim order) or properties:
-    /// author layer metadata with
-    /// [`Transaction::set_layer_metadata`](super::Transaction::set_layer_metadata).
+    /// no prim fields (other than the root prim order) or properties.
+    /// Setting or clearing a metadata field registered on layers there
+    /// writes the layer's metadata, as
+    /// [`Transaction::set_layer_metadata`](super::Transaction::set_layer_metadata)
+    /// does; a field registered only for prims is rejected.
     ///
     /// OpenUSD rejects these edits too (`UsdStage::_SetMetadata`,
     /// `_CanEditInfoOnSpec`, `SdfPrimSpec::_ValidateEdit`,
-    /// `SdfAttributeSpec::New`), except that `UsdPrim::SetMetadata` and
-    /// `ClearMetadata` on the pseudo-root write a field registered on
-    /// layers as layer metadata.
+    /// `SdfAttributeSpec::New`), and writes a field registered on layers
+    /// set or cleared on the pseudo-root as layer metadata.
     ///
     /// Spec: AOUSD Core §5.1 (the pseudo-root), §7.6.1 (layer metadata).
     PseudoRoot,

@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Capture lighting, inspect readiness, and update engine-owned GPU staging data.
+use layerstack::Time;
 use layerstack::{
     AssetResolveError, AssetResolver, EditTarget, InMemoryStore, Layer, LayerId, LiveStage,
     PathInterner, ResolvedAsset, StageOptions, TargetPath, TokenInterner,
 };
 use layerstack_schemas::{
-    MembershipCache, Scene, SchemaEdit, Time,
+    MembershipCache, Scene, SchemaEdit,
     affine::AffineFactors,
     light::{LightCache, LightInputs, LightListMode},
     usd_lux::{DomeLight, ShadowApi, ShapingApi, SphereLight},

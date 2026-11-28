@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Shared motion sample anchoring; composed value resolution stays in Stage.
-use crate::{PrimView, Scene, Time};
+use crate::{PrimView, Scene};
 use alloc::vec::Vec;
+use layerstack::Time;
 use layerstack::sort;
 use layerstack::{Opinions, TokenInterner, Value};
 

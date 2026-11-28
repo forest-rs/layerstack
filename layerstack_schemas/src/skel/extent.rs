@@ -15,12 +15,13 @@ use layerstack::PathId;
 
 use super::{SkelError, SkeletonQuery, skinning::inherited_property};
 use crate::{
-    PrimView, Scene, Time, XformCache,
+    PrimView, Scene, XformCache,
     bounds::{BoundingBox, Range3d},
     extent::{ExtentContext, ExtentError},
     gf,
     usd_skel::{SkelRoot, Skeleton},
 };
+use layerstack::Time;
 
 /// The extent of the `Skeleton` at `context.prim()`: its joint pivots in
 /// skeleton space, posed at the requested time. A skeleton that cannot be

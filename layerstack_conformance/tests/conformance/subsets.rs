@@ -3,8 +3,9 @@
 
 //! Subset family and mesh checks against reference behavior and malformed storage.
 use crate::support::schema_scene as support;
+use layerstack::Time;
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     subset::{MeshTopologyError, validate_mesh_topology},
     usd_geom::{GeomSubsetElementType as Element, Imageable},
 };

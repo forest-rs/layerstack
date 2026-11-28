@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Authored-extent bounds compared with OpenUSD, including oriented matrices.
+use layerstack::Time;
 use layerstack::{Stage, StageOptions};
 use layerstack_conformance::{usda_real::load_entry_usda, workspace_root};
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     bounds::{BoundingBox, BoundsCache, BoundsOptions},
     usd_geom::ImageablePurpose,
 };

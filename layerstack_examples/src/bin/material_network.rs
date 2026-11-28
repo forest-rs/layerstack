@@ -3,12 +3,13 @@
 
 //! Retain a textured Preview Surface graph and observe parameter-only changes.
 //! Shader execution, texture anchoring/loading and rendering stay with the host.
+use layerstack::Time;
 use layerstack::{
     EditTarget, InMemoryStore, LayerId, LiveStage, NoAssets, StageOptions, Transaction, Value,
 };
 use layerstack_schemas::{
-    Scene, Time,
-    shading::{MaterialNetworkCache, MaterialTerminal},
+    Scene,
+    shading::{MaterialTerminal, network::MaterialNetworkCache},
 };
 use std::sync::Arc;
 

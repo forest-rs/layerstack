@@ -9,11 +9,12 @@
 
 use crate::diagnostic::{Describe, Names, with_store};
 use crate::{
-    SchemaEdit, Time,
+    SchemaEdit,
     assets::AssetReference,
     usd_shade::{NodeDefApi, NodeDefApiEdit, NodeDefApiImplementationSource},
 };
 use alloc::{format, string::String, sync::Arc, vec::Vec};
+use layerstack::Time;
 use layerstack::{PathId, PropertyKind, PropertyType, Value};
 
 const ID: &str = "info:id";

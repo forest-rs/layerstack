@@ -3,10 +3,11 @@
 
 //! ID edits retain list strength, source identity and array ownership.
 use crate::support::schema_scene as support;
+use layerstack::Time;
 use layerstack::entries;
 use layerstack::{EditTarget, FieldValue, Layer, LayerId, ListOp, PrimSpec, Value};
 use layerstack_schemas::{
-    Scene, SchemaEdit, Time,
+    Scene, SchemaEdit,
     usd_geom::{PointInstancer, PointInstancerEdit},
 };
 const INSTANCER: &str = r#"#usda 1.0

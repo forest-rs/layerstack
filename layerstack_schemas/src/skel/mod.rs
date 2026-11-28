@@ -11,9 +11,10 @@
 
 use crate::diagnostic::{Describe, Names, with_store};
 use crate::{
-    PrimView, Scene, Time, gf,
+    PrimView, Scene, gf,
     usd_skel::{SkelAnimation, SkelBindingApi, Skeleton},
 };
+use layerstack::Time;
 mod authoring;
 pub use authoring::{DecomposeError, RigidInfluenceError, decompose_joint_transforms};
 mod bake;

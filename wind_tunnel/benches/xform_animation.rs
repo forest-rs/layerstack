@@ -7,8 +7,9 @@ mod selection_scene;
 #[path = "support/xform_scene.rs"]
 mod xform_scene;
 use criterion::{Criterion, criterion_group, criterion_main};
+use layerstack::Time;
 use layerstack::{EditTarget, PropertyPath, Transaction, Value};
-use layerstack_schemas::{Scene, Time, XformCache, XformSelection};
+use layerstack_schemas::{Scene, XformCache, XformSelection};
 use std::{
     hint::black_box,
     time::{Duration, Instant},

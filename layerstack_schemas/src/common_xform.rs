@@ -7,10 +7,11 @@
 use crate::gf::{self, Matrix4, Rotation, decomposition};
 use crate::xform::{INVERT_PREFIX, RESET_XFORM_STACK, op_matrix};
 use crate::{
-    SchemaEdit, Time, XformOpPrecision, XformOpType,
+    SchemaEdit, XformOpPrecision, XformOpType,
     usd_geom::{Xformable, XformableEdit},
 };
 use alloc::{string::String, vec::Vec};
+use layerstack::Time;
 use layerstack::{PropertyKind, Value};
 
 /// The order in which a common transform applies its Euler rotations.

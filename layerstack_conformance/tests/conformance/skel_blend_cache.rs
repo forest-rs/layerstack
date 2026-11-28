@@ -3,12 +3,13 @@
 
 //! Retained morph-only geometry, independent of skeleton definitions.
 use crate::support::schema_scene as support;
+use layerstack::Time;
 use layerstack::{
     LayerId, PropertyPath, Value,
     edit::{EditTarget, Transaction},
 };
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     skel::{BlendShapeCache, SkelCache, skin_points_in_place},
 };
 fn source() -> String {

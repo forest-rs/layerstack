@@ -3,8 +3,9 @@
 
 //! Sparse composed motion anchoring and fixed-base shutter samples.
 use crate::support::schema_scene as support;
+use layerstack::Time;
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     point_instancer::{InstanceTransformOptions, PointInstancerError},
     usd_geom::PointInstancer,
 };

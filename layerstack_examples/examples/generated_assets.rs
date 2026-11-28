@@ -7,9 +7,10 @@
 //! The optional output directory receives the three authored USDA layers.
 #[path = "support/generated_assets.rs"]
 mod support;
+use layerstack::Time;
 use layerstack::{EditTarget, Transaction, Value};
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     bounds::{BoundsCache, BoundsOptions},
     usd_geom::Mesh,
 };

@@ -7,10 +7,11 @@
 )]
 use super::*;
 use crate::{
-    BindingCache, BindingOptions, MaterialPurpose, PrimView, Scene, Time, XformCache,
+    BindingCache, BindingOptions, MaterialPurpose, PrimView, Scene, XformCache,
     usd_physics::{PhysicsMassApi, PhysicsMaterialApi, PhysicsRigidBodyApi},
 };
 use alloc::vec::Vec;
+use layerstack::Time;
 use layerstack::{PathId, Value};
 
 struct Authored {

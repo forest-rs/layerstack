@@ -4,9 +4,10 @@
 //! Explicit host extent evaluation. Geometry and external revisions remain host-owned.
 
 use crate::diagnostic::{Describe, Names, with_store};
-use crate::{PrimView, Scene, Time, bounds::Range3d};
+use crate::{PrimView, Scene, bounds::Range3d};
 use alloc::{sync::Arc, vec::Vec};
 use hashbrown::HashMap;
+use layerstack::Time;
 use layerstack::{
     ArrayReadError, LayerStore, PathId, PropertyPath, SchemaRegistry, TokenId, TokenInterner, Value,
 };

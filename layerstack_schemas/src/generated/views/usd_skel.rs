@@ -103,7 +103,7 @@ impl<'a> BlendShape<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_normal_offsets(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -132,7 +132,7 @@ impl<'a> BlendShape<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_offsets(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("offsets", time, crate::value::read_float3_array_shared)
@@ -157,7 +157,7 @@ impl<'a> BlendShape<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_point_indices(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<i32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("pointIndices", time, crate::value::read_int_array_shared)
@@ -394,7 +394,7 @@ impl<'a> SkelAnimation<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_blend_shapes(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<&'a str>>, ::layerstack::ArrayReadError> {
         self.try_read_value("blendShapes", time, |v, t| {
             crate::value::read_array(v, t, crate::value::read_token)
@@ -433,7 +433,7 @@ impl<'a> SkelAnimation<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_blend_shape_weights(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<f32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -462,7 +462,7 @@ impl<'a> SkelAnimation<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_joints(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<&'a str>>, ::layerstack::ArrayReadError> {
         self.try_read_value("joints", time, |v, t| {
             crate::value::read_array(v, t, crate::value::read_token)
@@ -497,7 +497,7 @@ impl<'a> SkelAnimation<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_rotations(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 4]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("rotations", time, crate::value::read_quatf_array_shared)
@@ -526,7 +526,7 @@ impl<'a> SkelAnimation<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_scales(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<[f32; 3]>>, ::layerstack::ArrayReadError> {
         self.try_read_value("scales", time, crate::value::read_half3_array)
     }
@@ -559,7 +559,7 @@ impl<'a> SkelAnimation<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_translations(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("translations", time, crate::value::read_float3_array_shared)
@@ -1041,7 +1041,7 @@ impl<'a> SkelBindingApi<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_joint_indices(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<i32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -1086,7 +1086,7 @@ impl<'a> SkelBindingApi<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_joint_weights(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<f32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value(
@@ -1146,7 +1146,7 @@ impl<'a> SkelBindingApi<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_blend_shapes(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<&'a str>>, ::layerstack::ArrayReadError> {
         self.try_read_value("skel:blendShapes", time, |v, t| {
             crate::value::read_array(v, t, crate::value::read_token)
@@ -1186,7 +1186,7 @@ impl<'a> SkelBindingApi<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_joints(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<&'a str>>, ::layerstack::ArrayReadError> {
         self.try_read_value("skel:joints", time, |v, t| {
             crate::value::read_array(v, t, crate::value::read_token)
@@ -1757,7 +1757,7 @@ impl<'a> Skeleton<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_bind_transforms(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<[[f64; 4]; 4]>>, ::layerstack::ArrayReadError> {
         self.try_read_value("bindTransforms", time, crate::value::read_matrix4d_array)
     }
@@ -1781,7 +1781,7 @@ impl<'a> Skeleton<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_joint_names(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<&'a str>>, ::layerstack::ArrayReadError> {
         self.try_read_value("jointNames", time, |v, t| {
             crate::value::read_array(v, t, crate::value::read_token)
@@ -1807,7 +1807,7 @@ impl<'a> Skeleton<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_joints(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<&'a str>>, ::layerstack::ArrayReadError> {
         self.try_read_value("joints", time, |v, t| {
             crate::value::read_array(v, t, crate::value::read_token)
@@ -1831,7 +1831,7 @@ impl<'a> Skeleton<'a> {
     /// Checked array read at `time`; deferred decode errors remain distinct from missing values.
     pub fn try_rest_transforms(
         &self,
-        time: crate::Time,
+        time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<[[f64; 4]; 4]>>, ::layerstack::ArrayReadError> {
         self.try_read_value("restTransforms", time, crate::value::read_matrix4d_array)
     }

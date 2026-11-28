@@ -3,8 +3,9 @@
 
 //! Composed animation introspection and rigid deformation helpers.
 use super::{SkelError, compose, invalid, length, read, tokens};
-use crate::{PrimView, Time, usd_skel::SkelAnimation};
+use crate::{PrimView, usd_skel::SkelAnimation};
 use alloc::vec::Vec;
+use layerstack::Time;
 use layerstack::{Attribute, PropertyPath};
 const TRS: [&str; 3] = ["translations", "rotations", "scales"];
 

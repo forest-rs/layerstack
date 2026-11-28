@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Author an interface input and inspect the value supplying a shader input.
+use layerstack::Time;
 use layerstack::{
     InMemoryStore, Layer, LayerId, LiveStage, PropertyType, StageOptions, Value, edit::EditTarget,
 };
 use layerstack_schemas::{
-    Scene, SchemaEdit, Time,
+    Scene, SchemaEdit,
     shading::{Port, ValueSourceKind},
     usd_shade::{Material, Shader},
 };

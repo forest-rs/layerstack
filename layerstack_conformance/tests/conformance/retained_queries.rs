@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Retained queries remain equivalent to fresh domain computations across edits.
+use layerstack::Time;
 use layerstack::{
     EditTarget, InMemoryStore, LayerId, PathId, PropertyPath, Stage, StageOptions, Transaction,
     Value,
 };
 use layerstack_conformance::{usda_real::load_entry_usda, workspace_root};
 use layerstack_schemas::{
-    Scene, Time, XformCache,
+    Scene, XformCache,
     bounds::{BoundsCache, BoundsOptions},
     retained::{Query, QueryAnswer, QuerySession},
 };

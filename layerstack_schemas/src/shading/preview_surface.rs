@@ -8,7 +8,7 @@
 //! image lookup/decoding, color conversion, filtering, lighting and GPU execution.
 //! AOUSD Core §12.3–12.4; OpenUSD `usdShaders/shaders/*.glslfx` and `shaderDefs.usda`.
 use super::network::{MaterialConstant, MaterialNode, MaterialPort, MaterialValueOrigin};
-use super::{MaterialNetwork, ValueSourceKind};
+use super::{ValueSourceKind, network::MaterialNetwork};
 use crate::assets::AssetReference;
 use alloc::{boxed::Box, string::String, sync::Arc, vec::Vec};
 use layerstack::{PathId, PropertyPath, Provenance, Value};

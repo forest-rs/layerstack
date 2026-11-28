@@ -7,9 +7,10 @@ use super::normals::{NormalMatrix, inverse_transpose};
 use super::skinning::{SkinningDefinition, SkinningInputs};
 use super::{BlendShapeContribution, DeformationInputs, DeformationRevisions, SkinningMethod};
 use super::{SkelError, SkeletonDefinition, SkinningQuery, invalid, read, skin_points_in_place};
-use crate::{PrimView, Scene, Time, gf, usd_skel::Skeleton};
+use crate::{PrimView, Scene, gf, usd_skel::Skeleton};
 use alloc::{sync::Arc, vec::Vec};
 use hashbrown::{HashMap, HashSet};
+use layerstack::Time;
 use layerstack::{Changes, PathId, PropertyPath, TargetPath};
 
 /// Cumulative retained evaluator work counters. Clearing entries does not reset

@@ -4,11 +4,12 @@
 //! Cached authored-extent queries, and a changed leaf propagated to the root.
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+use layerstack::Time;
 use layerstack::{
     InMemoryStore, Layer, LayerId, PrimSpec, PropertySpec, Stage, StageOptions, Value,
 };
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     bounds::{BoundsCache, BoundsOptions},
 };
 use std::{hint::black_box, sync::Arc};

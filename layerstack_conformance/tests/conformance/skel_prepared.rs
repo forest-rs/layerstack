@@ -3,12 +3,13 @@
 
 //! Retained renderer inputs share palettes and expose explicit upload revisions.
 use crate::support::schema_scene as support;
+use layerstack::Time;
 use layerstack::{
     InMemoryStore, LayerId, ListOp, PathId, PropertyPath, TargetPath, Value,
     edit::{EditTarget, Transaction},
 };
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     skel::{
         DeformationRevisions, SkelCache, SkelError, SkinningMethod, SkinningQuery,
         apply_blend_shape_in_place, skin_points_with_method,

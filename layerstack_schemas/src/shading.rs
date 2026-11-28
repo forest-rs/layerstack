@@ -35,10 +35,6 @@ pub use ports::{
 pub mod network;
 /// Bounded standard Preview Surface handoff without shader execution.
 pub mod preview_surface;
-pub use network::{
-    MaterialCaptureError, MaterialNetwork, MaterialNetworkCache, MaterialNetworkSample,
-    MaterialRevisions,
-};
 
 use crate::{
     PrimView, Scene, SchemaEdit,

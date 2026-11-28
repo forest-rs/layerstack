@@ -13,7 +13,7 @@ use reduction::{MIN_CHILDREN, Reduction};
 
 use crate::diagnostic::{Describe, Names, with_store};
 use crate::{
-    Time, gf,
+    gf,
     imageable::{PurposeInfo, PurposeInputs, Visibility, local_visibility},
     usd_geom::ImageablePurpose,
     view::{PrimView, Scene},
@@ -21,6 +21,7 @@ use crate::{
 };
 use alloc::{boxed::Box, vec, vec::Vec};
 use hashbrown::{HashMap, HashSet};
+use layerstack::Time;
 use layerstack::{LayerStore, PathId};
 
 /// An axis-aligned double-precision range. A reversed axis denotes emptiness.

@@ -3,9 +3,10 @@
 
 //! Inherited motion settings through arbitrary prim types against OpenUSD.
 
+use layerstack::Time;
 use layerstack::{Stage, StageOptions};
 use layerstack_conformance::{usda_real::load_entry_usda, workspace_root};
-use layerstack_schemas::{Scene, Time, usd_geom::MotionApi};
+use layerstack_schemas::{Scene, usd_geom::MotionApi};
 use serde::Deserialize;
 use std::sync::Arc;
 

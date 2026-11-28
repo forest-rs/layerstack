@@ -6,13 +6,14 @@
 //! and `UsdGeomMesh::ValidateTopology`. Composition follows AOUSD Core §12.
 use crate::diagnostic::{Describe, Names, with_store};
 use crate::{
-    PrimView, Time,
+    PrimView,
     usd_geom::{
         GeomSubset as Subset, GeomSubsetElementType as SubsetElementType, GprimOrientation,
         Imageable, Mesh, MeshSubdivisionScheme,
     },
 };
 use alloc::{collections::BTreeSet, format, string::String, sync::Arc, vec::Vec};
+use layerstack::Time;
 use layerstack::sort;
 use layerstack::{ArrayReadError, LayerStore, PathId, PropertyPath, TokenInterner, Value};
 

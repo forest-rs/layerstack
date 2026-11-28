@@ -1057,10 +1057,8 @@ fn accessors(
     if *is_array {
         let _ = writeln!(
             getters,
-            "    /// Checked array read at `time`; deferred decode errors remain distinct from missing values.\n    pub fn try_{name}(&self, time: {}::Time) -> Result<Option<{}>, ::layerstack::ArrayReadError> {{ self.try_read_value({usd:?}, time, {}) }}\n",
-            cx.target.schemas(),
-            ty.read,
-            ty.read_fn
+            "    /// Checked array read at `time`; deferred decode errors remain distinct from missing values.\n    pub fn try_{name}(&self, time: ::layerstack::Time) -> Result<Option<{}>, ::layerstack::ArrayReadError> {{ self.try_read_value({usd:?}, time, {}) }}\n",
+            ty.read, ty.read_fn
         );
     }
     let mut setters = setter(

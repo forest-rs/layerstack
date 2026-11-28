@@ -7,7 +7,8 @@
 
 use layerstack::{PathId, TokenInterner, Value};
 
-use crate::{PrimView, Scene, Time, usd_geom::MotionApi};
+use crate::{PrimView, Scene, usd_geom::MotionApi};
+use layerstack::Time;
 
 impl Scene<'_> {
     fn inherited_motion<T: Copy>(

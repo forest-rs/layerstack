@@ -3,12 +3,13 @@
 
 //! Camera frusta, picking and shutter-sampled instance transforms, without a
 //! graphics backend.
+use layerstack::Time;
 use layerstack::{
     AssetResolveError, AssetResolver, InMemoryStore, LayerId, LiveStage, PathInterner,
     ResolvedAsset, StageOptions, TokenInterner,
 };
 use layerstack_schemas::{
-    Scene, Time, XformCache,
+    Scene, XformCache,
     bounds::{BoundingBox, Range3d},
     point_instancer::InstanceTransformOptions,
     usd_geom::{Camera, PointInstancer},

@@ -5,7 +5,7 @@
 use super::ShaderIdSelection;
 use crate::diagnostic::{Describe, Names, with_store};
 use crate::{
-    PrimView, Scene, Time, XformCache,
+    PrimView, Scene, XformCache,
     imageable::Visibility,
     shading::{PortKind, ShadingDependency, ValueSourceKind, ValueSources},
     usd_geom::Imageable,
@@ -16,6 +16,7 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
+use layerstack::Time;
 use layerstack::sort;
 use layerstack::{PathId, PropertyPath, PropertyType, Provenance, TargetPath, Value};
 

@@ -4,8 +4,9 @@
 //! Sparse local-cache queries and namespace invalidation in a populated scene.
 
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
+use layerstack::Time;
 use layerstack::{InMemoryStore, Layer, LayerId, PrimSpec, Stage, StageOptions};
-use layerstack_schemas::{Scene, Time, XformCache};
+use layerstack_schemas::{Scene, XformCache};
 use std::{hint::black_box, sync::Arc};
 
 fn bench(c: &mut Criterion) {

@@ -3,11 +3,12 @@
 
 //! Retain textured native/point instances and consume independent component deltas.
 //! Geometry and material graphs stay owned across edits; rendering belongs to the host.
+use layerstack::Time;
 use layerstack::{
     EditTarget, InMemoryStore, LayerId, LiveStage, NoAssets, StageOptions, Transaction, TypedArray,
     Value,
 };
-use layerstack_schemas::{Time, scene_records::SceneObserver};
+use layerstack_schemas::scene_records::SceneObserver;
 use std::sync::Arc;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

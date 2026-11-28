@@ -8,7 +8,6 @@
 //! time offsets and interpolation follow AOUSD Core §12.3–12.5.
 use crate::diagnostic::{Describe, Names, with_store};
 use crate::{
-    Time,
     bounds::{BoundsCache, BoundsError, BoundsOptions, Extent, Range3d},
     gf,
     motion_sampling::{aligned, anchor, rate},
@@ -17,6 +16,7 @@ use crate::{
 use alloc::{boxed::Box, collections::BTreeSet, sync::Arc, vec::Vec};
 use core::num::NonZeroUsize;
 use hashbrown::HashSet;
+use layerstack::Time;
 use layerstack::sort;
 use layerstack::{
     FieldValue, LayerStore, ListOp, MetadataTarget, OpinionValue, PathId, TargetPath,

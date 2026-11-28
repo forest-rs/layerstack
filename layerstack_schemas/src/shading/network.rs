@@ -14,7 +14,7 @@ use super::{
 };
 use crate::diagnostic::{Describe, Names, with_store};
 use crate::{
-    PrimView, Scene, Time,
+    PrimView, Scene,
     assets::AssetReference,
     usd_shade::{Material, NodeDefApiImplementationSource},
 };
@@ -24,6 +24,7 @@ use alloc::{
     sync::Arc,
     vec::Vec,
 };
+use layerstack::Time;
 use layerstack::sort;
 use layerstack::{
     ArrayReadError, AttributeQuery, Changes, LayerStore, PathId, PrimSnapshot, PropertyPath,

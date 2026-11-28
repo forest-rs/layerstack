@@ -3,7 +3,8 @@
 
 //! Ordinary point motion against the C++ reference and shared sparse motion sources.
 use crate::support::schema_scene as support;
-use layerstack_schemas::{Scene, Time, point_motion::PointMotionError, usd_geom::PointBased};
+use layerstack::Time;
+use layerstack_schemas::{Scene, point_motion::PointMotionError, usd_geom::PointBased};
 use serde::Deserialize;
 #[derive(Deserialize)]
 struct Oracle {

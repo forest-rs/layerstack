@@ -10,12 +10,13 @@
 //! `ComputeExtentAtTime` on it for comparison.
 
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
+use layerstack::Time;
 use layerstack::{
     FieldValue, InMemoryStore, Layer, LayerId, ListOp, PathId, PrimSpec, PropertySpec,
     PropertyType, Stage, StageOptions, TargetPath, Value, edit::EditTarget,
 };
 use layerstack_schemas::{
-    Scene, SchemaEdit, Time,
+    Scene, SchemaEdit,
     point_instancer::{InstanceTransform, InstanceTransformOptions},
     usd_geom::{PointInstancer, PointInstancerEdit},
     value::{

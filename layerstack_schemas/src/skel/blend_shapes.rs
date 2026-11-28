@@ -6,9 +6,10 @@ use super::{
     SkelError, SkelProblem, SkelProblemReason, SkeletonQuery, SkinningQuery, invalid, length, read,
     tokens,
 };
-use crate::{PrimView, Scene, Time, usd_skel::BlendShape};
+use crate::{PrimView, Scene, usd_skel::BlendShape};
 use alloc::{string::String, sync::Arc, vec, vec::Vec};
 use hashbrown::HashSet;
+use layerstack::Time;
 use layerstack::sort;
 use layerstack::{PathId, TargetPath};
 

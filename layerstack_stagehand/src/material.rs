@@ -40,7 +40,7 @@
 //!   rotated by `rotation` degrees counter-clockwise, plus `translation`.
 //!
 //! The record is built from the material's captured network
-//! (`layerstack_schemas::shading::MaterialNetwork`), which follows the
+//! (`layerstack_schemas::shading::network::MaterialNetwork`), which follows the
 //! surface output through the render contexts asked for and the universal
 //! one (`UsdShadeMaterial::ComputeSurfaceSource`), and every connection
 //! through node graphs and interface inputs
@@ -62,7 +62,7 @@ pub use layerstack_schemas::shading::preview_surface::{
     TextureChannel, TextureColorSpace, TextureWrap,
 };
 use layerstack_schemas::shading::{
-    MaterialNetwork, MaterialTerminal, ShadingDependency, ShadingIssue,
+    MaterialTerminal, ShadingDependency, ShadingIssue, network::MaterialNetwork,
 };
 
 /// How deep a surface input's expression may nest: a guard against a

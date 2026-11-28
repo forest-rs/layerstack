@@ -3,7 +3,8 @@
 
 //! Animation introspection follows sparse composition and dense masking.
 use crate::support::schema_scene as support;
-use layerstack_schemas::{Scene, Time, usd_skel::SkelAnimation};
+use layerstack::Time;
+use layerstack_schemas::{Scene, usd_skel::SkelAnimation};
 const BASE: &str = r#"#usda 1.0
 def SkelAnimation "Base" {
     uniform token[] joints = ["a", "b"]

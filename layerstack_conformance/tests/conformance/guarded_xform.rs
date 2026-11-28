@@ -3,13 +3,14 @@
 
 //! Compound transform authoring and its rejection boundary.
 
+use layerstack::Time;
 use layerstack::{
     AuthoringInspectionError, InMemoryStore, Layer, LayerId, LiveStage, PrimSpec,
     PropertyDeclaration, PropertyKind, PropertySpec, PropertyType, StageOptions, SublayerEntry,
     Value, Variability, edit::EditTarget,
 };
 use layerstack_schemas::{
-    MatrixXformError, Scene, SchemaEdit, Time, XformCache,
+    MatrixXformError, Scene, SchemaEdit, XformCache,
     usd_geom::{Mesh, XformableEdit},
 };
 use std::sync::Arc;

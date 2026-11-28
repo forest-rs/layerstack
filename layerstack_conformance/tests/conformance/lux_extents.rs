@@ -3,9 +3,10 @@
 
 //! Intrinsic light bounds compared with C++, including time and invalidation.
 use crate::support::schema_scene as support;
+use layerstack::Time;
 use layerstack::{EditTarget, InterpolationType, LayerId, PropertyPath, Transaction, Value};
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     bounds::{BoundsCache, BoundsError, BoundsOptions},
 };
 use serde::Deserialize;

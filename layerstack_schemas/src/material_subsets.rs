@@ -6,7 +6,7 @@
 use crate::diagnostic::{Describe, Names, with_store};
 use crate::{
     BindingCache, BindingOptions, BoundMaterial, MaterialPurpose, PrimEdit, PrimView, Scene,
-    SchemaEdit, Time,
+    SchemaEdit,
     subset::{
         SubsetAuthoringError, SubsetError, SubsetFamilyType, SubsetProblem, SubsetProblemKind,
         SubsetValidation,
@@ -15,6 +15,7 @@ use crate::{
     usd_shade::MaterialBindingApiEdit,
 };
 use alloc::{string::String, sync::Arc, vec::Vec};
+use layerstack::Time;
 use layerstack::{ArrayReadError, PathId, PropertyPath};
 
 /// The family name of subsets that bind materials.

@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Port authoring preserves layered opinions and authored-state undo.
+use layerstack::Time;
 use layerstack::{
     InMemoryStore, Layer, LayerId, LiveStage, PropertyPath, PropertyType, StageOptions, Value,
     edit::EditTarget,
 };
 use layerstack_schemas::{
-    Scene, SchemaEdit, Time,
+    Scene, SchemaEdit,
     shading::{Port, PortEdit, PortError, PortKind, ValueSourceKind},
     usd_shade::{Material, Shader},
 };

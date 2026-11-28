@@ -6,9 +6,10 @@ use super::{
     BlendShapeContribution, BlendShapeQuery, SkelError, cache::Dependencies, inherited_target,
     invalid, length, read, tokens,
 };
-use crate::{PrimView, Scene, Time};
+use crate::{PrimView, Scene};
 use alloc::{string::String, vec::Vec};
 use hashbrown::{HashMap, HashSet};
+use layerstack::Time;
 use layerstack::{Changes, PathId};
 
 /// Borrowed morph definitions and mapped animation weights at an explicit time.

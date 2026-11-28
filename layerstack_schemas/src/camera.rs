@@ -4,12 +4,13 @@
 //! Explicit sampled camera math without render resources or clip-space adapters.
 use crate::diagnostic::{Describe, Names, with_store};
 use crate::{
-    PrimView, Time, XformCache,
+    PrimView, XformCache,
     bounds::BoundingBox,
     gf,
     usd_geom::{Camera, CameraProjection},
 };
 use alloc::vec::Vec;
+use layerstack::Time;
 use layerstack::{TokenInterner, Value};
 
 mod frustum;

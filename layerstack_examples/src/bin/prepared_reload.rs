@@ -5,12 +5,13 @@
 //! Host budgets/renderer resources remain outside USD; package resolution and
 //! the winning authoring layer come from the document and composed USD values.
 
+use layerstack::Time;
 use layerstack::{InMemoryStore, LayerId, StageOptions};
 use layerstack_io::{
     AssetBytes, IoError, IoErrorKind, OpenOptions, PreparedReload, ReloadPolicy, StageDocument,
     Storage,
 };
-use layerstack_schemas::{Scene, Time, assets::AssetReference, usd_geom::Mesh};
+use layerstack_schemas::{Scene, assets::AssetReference, usd_geom::Mesh};
 use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Debug)]

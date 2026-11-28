@@ -76,7 +76,7 @@
 //! `as_slice()` or explicitly copy with `as_ref().clone()` for a mutable vector.
 //! Half and matrix representation conversions still materialize vectors.
 //! Slice setters copy; `_owned` and `_shared` setters transfer numeric buffers.
-//! Array getters also offer `try_*` methods taking [`Time`]: `Ok(None)` means
+//! Array getters also offer `try_*` methods taking [`Time`](layerstack::Time): `Ok(None)` means
 //! absent, blocked or incompatible, while `Err` preserves retained decode failure.
 //! Geometry importers can use `Primvar::validated_values` to consume indexed
 //! data directly and `PointInstancer::prepare_instance_transforms` for bounded
@@ -225,7 +225,7 @@
 //! # Transforms, visibility and purpose
 //!
 //! With `usd-geom`, the views compute what `UsdGeom` defines to inherit
-//! down namespace, as OpenUSD computes it, at a [`Time`] (the default
+//! down namespace, as OpenUSD computes it, at a [`Time`](layerstack::Time) (the default
 //! time, or a time code with linear or held interpolation):
 //!
 //! - `Xformable::local_transform`: the product of the prim's
@@ -296,7 +296,8 @@
 //! use layerstack::edit::EditTarget;
 //! use layerstack::{InMemoryStore, Layer, LayerId, LiveStage, StageOptions};
 //! use layerstack_schemas::usd_geom::{ImageablePurpose, Scope, Sphere};
-//! use layerstack_schemas::{Scene, SchemaEdit, Time, Visibility, XformCache};
+//! use layerstack::Time;
+//! use layerstack_schemas::{Scene, SchemaEdit, Visibility, XformCache};
 //!
 //! let mut store = InMemoryStore::default();
 //! store.insert_layer(Layer::new(LayerId(1)));
@@ -339,7 +340,7 @@
 //! resolve recursively, matched with OpenUSD's collection predicates
 //! ([`CollectionPredicates`]: `isa`, `hasAPI`, `kind`, `model`, `group`,
 //! `variant`, `specifier`, `abstract`, `defined`), with kinds from the
-//! scene's [`KindRegistry`]. [`MembershipQuery::included_paths`] lists every
+//! scene's [`KindRegistry`](kind::KindRegistry). [`MembershipQuery::included_paths`] lists every
 //! member. [`MembershipQuery::to_path_expression`] exports the collection for
 //! use in another expression. [`ExpressionEvaluator`] matches it against a scene.
 //! [`MembershipIndex`] answers the reverse question, which collections on
@@ -571,11 +572,9 @@ pub use generated::views::*;
 pub use generated::{Domain, OPENUSD_VERSION};
 #[cfg(feature = "usd-geom")]
 pub use imageable::{PurposeInfo, PurposeInputs, Visibility, VisibilityInputs};
-pub use kind::KindRegistry;
 #[cfg(feature = "usd-semantics")]
 pub use labels::{LabelInterval, LabelQueryError, LabelsQuery};
 pub use layer_batch::{BatchApi, BatchError, BatchPrim, LayerBatch};
-pub use layerstack::Time;
 #[cfg(all(feature = "usd-geom", feature = "usd-shade"))]
 pub use material_subsets::{MaterialBindingSubset, MaterialBindingSubsets, MaterialSubsetError};
 #[cfg(feature = "usd-geom")]

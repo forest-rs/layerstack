@@ -26,13 +26,14 @@ use crate::support::scratch::scratch_dir;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use layerstack::Time;
 use layerstack::edit::EditTarget;
 use layerstack::{InMemoryStore, Layer, LayerId, LiveStage, PathId, StageOptions};
 use layerstack::{PropertySpec, Value};
 use layerstack_conformance::matrices::agree;
 use layerstack_schemas::usd_geom::{Xform, Xformable, XformableEdit};
 use layerstack_schemas::{
-    Scene, SchemaEdit, Time, XformOpError, XformOpPrecision as P, XformOpType as T, XformOpValue,
+    Scene, SchemaEdit, XformOpError, XformOpPrecision as P, XformOpType as T, XformOpValue,
 };
 use serde::Deserialize;
 use serde_json::{Value as Json, json};

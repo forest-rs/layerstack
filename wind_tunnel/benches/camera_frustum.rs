@@ -15,11 +15,12 @@ use criterion::{
     BenchmarkGroup, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main,
     measurement::WallTime,
 };
+use layerstack::Time;
 use layerstack::{
     InMemoryStore, Layer, LayerId, PrimSpec, PropertySpec, Stage, StageOptions, Value,
 };
 use layerstack_schemas::{
-    Scene, Time, XformCache,
+    Scene, XformCache,
     bounds::{BoundingBox, Range3d},
     camera::{ComputedCamera, PreparedFrustum},
     usd_geom::Camera,

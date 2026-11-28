@@ -21,9 +21,10 @@ use crate::usd_geom::{
     Imageable, ImageableEdit, ImageablePurpose, ImageableVisibility, VisibilityApi,
 };
 use crate::{
-    SchemaEdit, Time,
+    SchemaEdit,
     view::{PrimView, Scene},
 };
+use layerstack::Time;
 
 /// A computed visibility.
 ///
@@ -33,7 +34,8 @@ use crate::{
 /// ```
 /// use std::sync::Arc;
 /// use layerstack::{EditTarget, InMemoryStore, Layer, LayerId, LiveStage, StageOptions};
-/// use layerstack_schemas::{Scene, SchemaEdit, Time, Visibility,
+/// use layerstack::Time;
+/// use layerstack_schemas::{Scene, SchemaEdit, Visibility,
 ///     usd_geom::{Imageable, ImageableVisibility, MotionApi, Xform}};
 /// let mut store = InMemoryStore::default();
 /// let layer = LayerId(1);
@@ -527,7 +529,8 @@ mod tests {
 
     use super::{Imageable, ImageableEdit, Visibility};
     use crate::usd_geom::{ImageableVisibility, Mesh, Xform};
-    use crate::{Scene, SchemaEdit, Time};
+    use crate::{Scene, SchemaEdit};
+    use layerstack::Time;
 
     #[test]
     fn make_visible_reveals_only_the_prim() {

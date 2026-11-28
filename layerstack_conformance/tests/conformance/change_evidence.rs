@@ -75,8 +75,9 @@ fn referenced_values_and_undo_report_composed_properties() {
 
 #[test]
 fn precise_unrelated_edits_preserve_geometry_caches() {
+    use layerstack::Time;
     use layerstack_schemas::{
-        Scene, Time, XformCache,
+        Scene, XformCache,
         bounds::{BoundsCache, BoundsOptions},
     };
     use std::sync::Arc;

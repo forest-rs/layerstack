@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Geometry-driven extents compared with OpenUSD's boundable API.
+use layerstack::Time;
 use layerstack::{Stage, StageOptions};
 use layerstack_conformance::{usda_real::load_entry_usda, workspace_root};
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     bounds::{BoundsCache, BoundsError, BoundsOptions},
 };
 use serde::Deserialize;

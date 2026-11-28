@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Common stack authoring agrees with C++ and remains an undoable source edit.
+use layerstack::Time;
 use layerstack::{InMemoryStore, Layer, LayerId, LiveStage, StageOptions, edit::EditTarget};
 use layerstack_conformance::matrices;
 use layerstack_schemas::{
-    CommonTransform, RotationOrder, Scene, SchemaEdit, Time, XformOpPrecision as P,
-    XformOpType as T,
+    CommonTransform, RotationOrder, Scene, SchemaEdit, XformOpPrecision as P, XformOpType as T,
     usd_geom::{Xform, Xformable, XformableEdit},
 };
 use serde::Deserialize;

@@ -15,8 +15,9 @@
 //! for one that raises a coding error), so a refusal here compares as
 //! empty.
 use crate::support::schema_scene as support;
+use layerstack::Time;
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     bounds::Extent,
     point_instancer::{InstanceTransform, InstanceTransformOptions},
     usd_geom::PointInstancer,

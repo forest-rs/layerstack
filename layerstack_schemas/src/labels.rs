@@ -3,9 +3,10 @@
 
 //! Taxonomy discovery and snapshot-owned semantic label queries.
 
-use crate::{PrimView, Scene, Time, usd_semantics::SemanticsLabelsApi};
+use crate::{PrimView, Scene, usd_semantics::SemanticsLabelsApi};
 use alloc::{collections::BTreeMap, string::String, vec::Vec};
 use layerstack::PathId;
+use layerstack::Time;
 use layerstack::sort;
 
 /// An interval of numeric stage times for label queries.
@@ -115,7 +116,8 @@ enum QueryTime {
 ///
 /// ```
 /// use layerstack::PathId;
-/// use layerstack_schemas::{LabelsQuery, Scene, Time};
+/// use layerstack::Time;
+/// use layerstack_schemas::{LabelsQuery, Scene};
 /// # fn labels(scene: Scene<'_>, path: PathId) {
 /// let mut query = LabelsQuery::new(scene, "role", Time::at(10.0)).unwrap();
 /// let inherited = query.inherited_labels(path);

@@ -3,12 +3,13 @@
 
 //! DQS kernels, bindings and retained palettes match OpenUSD 26.8.
 use crate::support::schema_scene as support;
+use layerstack::Time;
 use layerstack::{
     LayerId, PropertyPath, Value,
     edit::{EditTarget, Transaction},
 };
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     skel::{
         InfluenceInterpolation, JointInfluences, SkelCache, SkelError, SkinningMethod,
         SkinningQuery, rigid_skinning_transform_with_method, skin_normals_in_place_with_method,

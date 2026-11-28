@@ -3,9 +3,10 @@
 
 //! Engine lighting capture and recovery through public APIs.
 use crate::support::schema_scene as support;
+use layerstack::Time;
 use layerstack::{EditTarget, InterpolationType, LayerId, PropertyPath, Transaction, Value};
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     light::{LightCache, LightListMode, LightShape},
 };
 fn set(

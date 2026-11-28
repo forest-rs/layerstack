@@ -9,7 +9,7 @@
 
 use crate::view::forwarded_targets;
 use crate::{
-    PrimView, Scene, Time,
+    PrimView, Scene,
     assets::AssetReference,
     usd_render::{
         RenderProduct, RenderProductProductType, RenderSettings, RenderSettingsBase,
@@ -17,6 +17,7 @@ use crate::{
     },
 };
 use alloc::{collections::BTreeMap, sync::Arc, vec::Vec};
+use layerstack::Time;
 use layerstack::{PathId, PropertyKind, PropertyPath, TargetPath, Value};
 
 /// Extra render configuration: an authored value or ordered target paths.

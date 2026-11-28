@@ -22,6 +22,7 @@
 
 use std::sync::Arc;
 
+use layerstack::Time;
 use layerstack::edit::EditTarget;
 use layerstack::{
     InMemoryStore, Layer, LayerId, LiveStage, StageOptions, SublayerEntry, TargetPath,
@@ -31,7 +32,7 @@ use layerstack_schemas::usd_geom::{
     Gprim, ImageablePurpose, Mesh, MeshEdit, MeshSubdivisionScheme, Xform, XformEdit,
 };
 use layerstack_schemas::usd_lux::SphereLight;
-use layerstack_schemas::{Scene, SchemaEdit, Time, XformOpPrecision, XformOpType};
+use layerstack_schemas::{Scene, SchemaEdit, XformOpPrecision, XformOpType};
 
 fn main() {
     // The shot layer (1) is the root; the base layer (2) is its weaker

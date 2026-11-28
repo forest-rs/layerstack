@@ -3,12 +3,13 @@
 
 //! Retained deformation matches fresh queries after times, edits and undo.
 use crate::support::schema_scene as support;
+use layerstack::Time;
 use layerstack::{
     InMemoryStore, LayerId, ListOp, LiveStage, PathId, PropertyPath, TargetPath, Value,
     edit::{EditTarget, Transaction},
 };
 use layerstack_schemas::{
-    Scene, Time,
+    Scene,
     skel::{SkelCache, SkelError, SkinningQuery},
 };
 const ID: [[f64; 4]; 4] = [

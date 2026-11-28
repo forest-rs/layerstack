@@ -86,12 +86,15 @@ impl core::error::Error for StageMetadataError {}
 
 impl Stage {
     /// Whether a meaningful authored or registered fallback value exists.
-    pub fn has_metadata(&self, key: TokenId, store: &dyn LayerStore) -> bool {
+    pub fn has_metadata(&self, key: impl NameArg, store: &dyn LayerStore) -> bool {
         self.layer_metadata(key, store).is_some()
     }
     /// Whether the root or unmuted primary session layer authors this field.
     /// This excludes registered fallback values and session sublayers.
-    pub fn has_authored_metadata(&self, key: TokenId, store: &dyn LayerStore) -> bool {
+    pub fn has_authored_metadata(&self, key: impl NameArg, store: &dyn LayerStore) -> bool {
+        let Some(key) = key.token(store.tokens()) else {
+            return false;
+        };
         core::iter::once(self.root_layer())
             .chain(core::iter::once(
                 self.session_layer().filter(|l| !self.is_layer_muted(*l)),
@@ -113,7 +116,7 @@ impl Stage {
     /// returns whatever the entry holds.
     pub fn metadata_dict_key(
         &self,
-        key: TokenId,
+        key: impl NameArg,
         key_path: &str,
         store: &dyn LayerStore,
     ) -> Option<FieldValue> {
@@ -130,7 +133,7 @@ impl Stage {
     /// Whether the composed dictionary contains the key path.
     pub fn has_metadata_dict_key(
         &self,
-        key: TokenId,
+        key: impl NameArg,
         key_path: &str,
         store: &dyn LayerStore,
     ) -> bool {
@@ -139,11 +142,11 @@ impl Stage {
     /// Whether a key path is authored in the root or unmuted primary session layer.
     pub fn has_authored_metadata_dict_key(
         &self,
-        key: TokenId,
+        key: impl NameArg,
         key_path: &str,
         store: &dyn LayerStore,
     ) -> bool {
-        let Ok(keys) = dictionary_keys(key_path) else {
+        let (Some(key), Ok(keys)) = (key.token(store.tokens()), dictionary_keys(key_path)) else {
             return false;
         };
         core::iter::once(self.root_layer())
@@ -174,30 +177,23 @@ impl Stage {
     }
     /// Whether both endpoints of the stage's time range are authored.
     pub fn has_authored_time_code_range(&self, store: &dyn LayerStore) -> bool {
-        ["startTimeCode", "endTimeCode"].iter().all(|name| {
-            store
-                .tokens()
-                .lookup(name)
-                .is_some_and(|key| self.has_authored_metadata(key, store))
-        })
+        ["startTimeCode", "endTimeCode"]
+            .into_iter()
+            .all(|name| self.has_authored_metadata(name, store))
     }
     /// Authored or registered color-configuration asset. No color processing is performed.
     pub fn color_configuration(&self, store: &dyn LayerStore) -> Option<Value> {
-        self.layer_metadata(store.tokens().lookup("colorConfiguration")?, store)
+        self.layer_metadata("colorConfiguration", store)
     }
     /// Authored or registered color-management-system token.
     pub fn color_management_system(&self, store: &dyn LayerStore) -> Option<TokenId> {
-        match self.layer_metadata(store.tokens().lookup("colorManagementSystem")?, store)? {
+        match self.layer_metadata("colorManagementSystem", store)? {
             Value::Token(v) => Some(v),
             _ => None,
         }
     }
     fn metadata_double(&self, name: &str, fallback: f64, store: &dyn LayerStore) -> f64 {
-        match store
-            .tokens()
-            .lookup(name)
-            .and_then(|key| self.layer_metadata(key, store))
-        {
+        match self.layer_metadata(name, store) {
             Some(Value::Double(v)) => v,
             _ => fallback,
         }
@@ -451,6 +447,41 @@ mod tests {
 
     use super::*;
     use crate::{InMemoryStore, Layer, SpecPath, SublayerEntry, edit::Rejection};
+
+    #[test]
+    fn layer_metadata_reads_take_names_as_text() {
+        let mut store = InMemoryStore::default();
+        let root = LayerId(1);
+        let comment = store.tokens().intern("comment");
+        let mut layer = Layer::new(root);
+        layer.set_metadata(comment, Value::String("written".into()));
+        store.insert_layer(layer);
+        let stage = Stage::compose(&mut store, root, StageOptions::default());
+
+        assert_eq!(
+            stage.layer_metadata("comment", &store),
+            stage.layer_metadata(comment, &store),
+        );
+        assert!(stage.has_authored_metadata("comment", &store));
+        assert!(
+            stage.has_metadata("upAxis", &store),
+            "a registered fallback"
+        );
+        // The typed reads read the fallback by name as well.
+        assert!(stage.color_configuration(&store).is_some());
+        assert_eq!(
+            stage.color_configuration(&store),
+            stage.layer_metadata("colorConfiguration", &store)
+        );
+        // A name the store never interned names no field; reading it
+        // interns nothing.
+        let interned = store.tokens().len();
+        assert_eq!(stage.layer_metadata("neverInterned", &store), None);
+        assert!(!stage.has_metadata("neverInterned", &store));
+        assert!(!stage.has_authored_metadata("neverInterned", &store));
+        assert!(!stage.has_metadata_dict_key("neverInterned", "a:b", &store));
+        assert_eq!(store.tokens().len(), interned);
+    }
 
     #[test]
     fn geometry_metrics_use_checked_stage_layers_and_registered_types() {

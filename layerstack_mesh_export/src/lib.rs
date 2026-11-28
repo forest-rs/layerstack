@@ -50,7 +50,7 @@
 //! [`Scene::to_usda`] writes one *authored* layer through
 //! [`layerstack_io::usda::writer`]; nothing is composed or flattened, and the
 //! composition kernel is not involved. [`Scene::to_usdc`] writes the same
-//! layer in the binary crate format ([`layerstack_io::usdc::writer`]).
+//! layer in the binary crate format ([`layerstack_io::usdc::write_document`]).
 //! [`Scene::to_usdz`] is a separate packaging step
 //! ([`layerstack_io::usdz::write_usdz`]): the layer becomes the package's first
 //! file, followed by the caller's files (e.g. textures), and every asset

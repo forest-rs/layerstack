@@ -17,6 +17,7 @@
 //! [`Layer`]: layerstack::Layer
 //! [`PrimSpec`]: layerstack::PrimSpec
 
+use layerstack::entries;
 use alloc::borrow::Cow;
 use alloc::boxed::Box;
 use alloc::format;
@@ -28,14 +29,12 @@ use core::hash::Hash;
 use hashbrown::HashSet;
 use layerstack::doc::{
     FieldEntry, FieldValue, Layer, LayerId, LayerOffset, PrimSpec, Reference, ReferenceSource,
-    Specifier, SublayerEntry, Value, VariantSets, VariantSpec, get_field_mut, set_field_vec,
-};
+    Specifier, SublayerEntry, Value, VariantSets, VariantSpec};
 use layerstack::interner::{TokenId, TokenInterner};
 use layerstack::listop::ListOp;
 use layerstack::path::{Path, PathId, PathInterner, PropertyPath, TargetPath};
 use layerstack::property::{
-    PropertyEntry, PropertyKind, PropertySpec, Variability, property_entry,
-};
+    PropertyEntry, PropertyKind, PropertySpec, Variability};
 use layerstack::spec_path::VariantSelectionSite;
 use layerstack::variable_expression::is_expression;
 use layerstack::{
@@ -547,7 +546,7 @@ impl<'a> EmitCtx<'a> {
                 ast::LayerMeta::Doc(doc) => {
                     // Spec: AOUSD Core §7.6.1.5.1 (`documentation`).
                     let key = self.tokens.intern("documentation");
-                    set_field_vec(
+                    entries::set_field(
                         layer.metadata_fields_mut(),
                         key,
                         FieldValue::Value(Value::String(Arc::from(&**doc))),
@@ -830,7 +829,7 @@ impl<'a> EmitCtx<'a> {
                             spec.active = Some(b);
                         }
                         Some((_, FieldValue::Value(Value::Bool(b)))) => spec.instanceable = Some(b),
-                        Some((key, value)) => set_field_vec(&mut spec.fields, key, value),
+                        Some((key, value)) => entries::set_field(&mut spec.fields, key, value),
                         None => {}
                     }
                 }
@@ -878,12 +877,12 @@ impl<'a> EmitCtx<'a> {
                 // Spec: AOUSD Core §7.6.2.4.4 (`kind: token`).
                 let key = self.tokens.intern("kind");
                 let val = self.tokens.intern(kind);
-                set_field_vec(fields, key, FieldValue::Value(Value::Token(val)));
+                entries::set_field(fields, key, FieldValue::Value(Value::Token(val)));
             }
             ast::PrimMeta::Doc(doc) => {
                 // Spec: AOUSD Core §7.6.2.5.4 (`documentation`).
                 let key = self.tokens.intern("documentation");
-                set_field_vec(
+                entries::set_field(
                     fields,
                     key,
                     FieldValue::Value(Value::String(Arc::from(&**doc))),
@@ -934,7 +933,7 @@ impl<'a> EmitCtx<'a> {
                 field_list_op_is_empty(&value),
             );
         }
-        match get_field_mut(fields, &key) {
+        match entries::field_mut(fields, key) {
             Some(existing) if value.is_list_op() => {
                 if !set_field_list_op(existing, entry.op, value) {
                     self.diagnostics.push(Diagnostic::error(
@@ -947,7 +946,7 @@ impl<'a> EmitCtx<'a> {
                 }
             }
             Some(existing) => *existing = value,
-            None => set_field_vec(fields, key, value),
+            None => entries::set_field(fields, key, value),
         }
     }
 
@@ -1371,7 +1370,7 @@ impl<'a> EmitCtx<'a> {
         span: Span,
         kind: PropertyKind,
     ) -> Option<&'p mut PropertySpec> {
-        let spec = property_entry(properties, name_tok, kind);
+        let spec = entries::property_or_insert(properties, name_tok, kind);
         if spec.kind == kind {
             return Some(spec);
         }
@@ -2562,7 +2561,7 @@ fn set_fields(metadata: &mut SharedVec<FieldEntry>, fields: Vec<FieldEntry>) {
         return;
     }
     for entry in fields {
-        set_field_vec(metadata.make_mut(), entry.name, entry.value);
+        entries::set_field(metadata.make_mut(), entry.name, entry.value);
     }
 }
 
@@ -2939,18 +2938,16 @@ mod tests {
     use crate::usda::parser::parse_cst;
 
     use alloc::vec;
-
-    use layerstack::doc::get_field;
-    use layerstack::property::{PropertyEntry, PropertySpec, Variability, get_property};
+    use layerstack::property::{PropertyEntry, PropertySpec, Variability};
 
     /// The authored attribute default of `name`.
     fn attr_default<'a>(properties: &'a [PropertyEntry], name: &TokenId) -> Option<&'a Value> {
-        get_property(properties, *name)?.default.as_ref()
+        entries::property(properties, *name)?.default.as_ref()
     }
 
     /// The authored property `name`.
     fn prop<'a>(properties: &'a [PropertyEntry], name: &TokenId) -> &'a PropertySpec {
-        get_property(properties, *name).expect("property authored")
+        entries::property(properties, *name).expect("property authored")
     }
     use layerstack::interner::TokenInterner;
     use layerstack::path::PathInterner;
@@ -3147,7 +3144,7 @@ def \"A\" {
         assert_eq!(samples, &[(1.0, expression("B"))][..]);
         let custom_data = tokens.intern("customData");
         let Some(FieldValue::Value(Value::Dictionary(entries))) =
-            get_field(&spec.fields, &custom_data)
+            entries::field(&spec.fields, custom_data)
         else {
             panic!("customData");
         };
@@ -4034,7 +4031,7 @@ def Scope "D" (
         let spec = result.layer.prim(card_id).expect("card prim");
 
         let api_tok = tokens.intern("apiSchemas");
-        let field = get_field(&spec.fields, &api_tok).expect("apiSchemas field");
+        let field = entries::field(&spec.fields, api_tok).expect("apiSchemas field");
         match field {
             FieldValue::TokenListOp(listop) => {
                 assert!(listop.explicit.is_none(), "should not be explicit");
@@ -4076,7 +4073,7 @@ def \"A\" (
         let a_id = _paths.lookup(&a_path).expect("/A");
         let spec = result.layer.prim(a_id).unwrap();
         let cd_tok = tokens.intern("customData");
-        let field = get_field(&spec.fields, &cd_tok).expect("customData field");
+        let field = entries::field(&spec.fields, cd_tok).expect("customData field");
         match field {
             FieldValue::Value(Value::Dictionary(entries)) => {
                 assert_eq!(entries.len(), 2);
@@ -4107,7 +4104,7 @@ def \"A\" (
         let a_id = _paths.lookup(&a_path).expect("/A");
         let spec = result.layer.prim(a_id).unwrap();
         let cd_tok = tokens.intern("customData");
-        let field = get_field(&spec.fields, &cd_tok).expect("customData field");
+        let field = entries::field(&spec.fields, cd_tok).expect("customData field");
         match field {
             FieldValue::Value(Value::Dictionary(entries)) => {
                 assert_eq!(entries.len(), 1);
@@ -4962,7 +4959,7 @@ def \"A\" (
         );
         let group = tokens.intern("group");
         assert_eq!(
-            get_field(&branch.fields, &tokens.intern("kind")),
+            entries::field(&branch.fields, tokens.intern("kind")),
             Some(&FieldValue::Value(Value::Token(group)))
         );
         let mode = prop(&branch.properties, &tokens.intern("mode"));

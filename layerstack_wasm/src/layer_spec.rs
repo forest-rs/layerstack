@@ -20,12 +20,13 @@
 //! §12.4 (list ops).
 
 use alloc::{vec, vec::Vec};
+use layerstack::entries;
 
 use layerstack::{
     FieldEntry, FieldValue, InMemoryStore, Layer, LayerId, ListOp, Path, PathId, PrimSpec,
     PropertyKind, PropertySpec, Reference, ReferenceSource, ReferenceTarget, SparseListOp,
     Specifier, TokenId, TokenInterner, Value, Variability, VariantSelections, VariantSets,
-    VariantSpec, get_field,
+    VariantSpec,
 };
 
 use crate::{error::Error, stage::Stage, value, wire::Wire};
@@ -148,7 +149,7 @@ fn authored<T: 'static>(op: &SparseListOp<T>) -> Option<&ListOp<T>> {
 
 /// The plain value of the field `name` among `fields`.
 fn field<'a>(fields: &'a [FieldEntry], name: &str, tokens: &TokenInterner) -> Option<&'a Value> {
-    get_field(fields, &tokens.lookup(name)?)?.as_value()
+    entries::field(fields, tokens.lookup(name)?)?.as_value()
 }
 
 /// The text of a field holding a token or a string (`kind`,
@@ -340,7 +341,7 @@ impl Stage {
         let instanceable = spec.flag("instanceable", tokens);
         let api_schemas = tokens
             .lookup("apiSchemas")
-            .and_then(|key| get_field(spec.fields(), &key))
+            .and_then(|key| entries::field(spec.fields(), key))
             .and_then(|value| match value {
                 FieldValue::TokenListOp(op) => Some(&**op),
                 _ => None,

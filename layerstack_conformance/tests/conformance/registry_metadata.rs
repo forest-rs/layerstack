@@ -18,6 +18,7 @@
     reason = "samples narrow JSON numbers to their declared types"
 )]
 
+use layerstack::entries;
 use std::collections::BTreeMap;
 
 use layerstack::{
@@ -398,12 +399,9 @@ fn spec_fields<'a>(
         "attribute" | "relationship" => {
             let name = if spec == "attribute" { "a" } else { "r" };
             let prim = &layer.prims()[&prim];
-            &layerstack::property::get_property(
-                &prim.properties,
-                store.tokens().lookup(name).unwrap(),
-            )
-            .unwrap()
-            .metadata
+            &entries::property(&prim.properties, store.tokens().lookup(name).unwrap())
+                .unwrap()
+                .metadata
         }
         other => panic!("no kind of spec {other}"),
     }
@@ -474,7 +472,7 @@ fn metadata_statements_read_and_save_as_openusd_reads_and_writes_them() {
         let layer = &read.emitted.layer;
         let key = store.tokens().intern(field);
         let prim = store.path("/P");
-        let value = layerstack::doc::get_field(spec_fields(layer, &store, prim, &case.spec), &key);
+        let value = entries::field(spec_fields(layer, &store, prim, &case.spec), key);
         if case.absent {
             assert!(value.is_none(), "{what}");
             continue;

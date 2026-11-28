@@ -98,6 +98,7 @@ pub use report::{
 pub use verify::{FlattenVerification, Mismatch, MismatchKind, SkipReason, Skipped, VerifiedScope};
 
 use super::prototypes::PrototypeId;
+use crate::entries;
 use crate::sort;
 use crate::target_translation::{is_relational, replace_relational_prefix};
 
@@ -292,7 +293,7 @@ impl Stage {
                         *strong = crate::combine_dictionaries(strong, weak);
                     }
                 }
-                crate::doc::set_field_vec(&mut metadata, entry.name, entry.value);
+                entries::set_field(&mut metadata, entry.name, entry.value);
             }
         }
         for entry in &metadata {

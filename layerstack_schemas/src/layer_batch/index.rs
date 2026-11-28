@@ -98,13 +98,15 @@ impl<'a> Declarations<'a> {
         schemas: &'a SchemaRegistry,
         tokens: &'a TokenInterner,
     ) {
-        let Some((schema, definition, instance)) = schemas.applied_definition(entry, tokens) else {
+        let Some(applied) = schemas.applied_schema(entry, tokens) else {
             return;
         };
+        let Some(definition) = schemas.schema_definition(applied.schema) else {
+            return;
+        };
+        let (schema, instance) = (applied.schema, applied.instance);
         if let Some(instance) = instance {
-            self.instances
-                .entry((schema, tokens.intern(instance)))
-                .or_insert(rank);
+            self.instances.entry((schema, instance)).or_insert(rank);
         }
         if self.families.insert(schema) {
             for (slot, property) in definition.properties().iter().enumerate() {
@@ -195,9 +197,13 @@ impl ApiMemberships {
         schemas: &SchemaRegistry,
         tokens: &TokenInterner,
     ) {
-        let Some((_, definition, instance)) = schemas.applied_definition(entry, tokens) else {
+        let Some(applied) = schemas.applied_schema(entry, tokens) else {
             return;
         };
+        let Some(definition) = schemas.schema_definition(applied.schema) else {
+            return;
+        };
+        let instance = applied.instance.map(|instance| tokens.resolve(instance));
         for &api in definition.applied_schemas() {
             let api = match instance {
                 None => api,

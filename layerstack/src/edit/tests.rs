@@ -1,6 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use crate::entries;
 use alloc::{boxed::Box, string::ToString, vec, vec::Vec};
 
 use super::*;
@@ -330,11 +331,7 @@ fn values_map_into_the_target_layer() {
     edit.apply(&mut store).expect("applies");
     let rock = store.path("/Rock");
     let written = |store: &InMemoryStore| {
-        crate::doc::get_field(
-            &store.layers[&ROCK].prim(rock).unwrap().fields,
-            &custom_data,
-        )
-        .cloned()
+        entries::field(&store.layers[&ROCK].prim(rock).unwrap().fields, custom_data).cloned()
     };
     assert_eq!(written(&store), Some(FieldValue::Value(layer_value)));
     let rock_spec = spec(&mut store, "/Rock");
@@ -1978,7 +1975,7 @@ fn applied_schemas_are_prepended_once_and_undo_exactly() {
     let at = |path| EditTarget::for_layer(ROCK).prim(path);
     let list = |store: &InMemoryStore, path| {
         store.layers[&ROCK].prims.get(&path).and_then(|spec| {
-            match crate::doc::get_field(&spec.fields, &api_schemas) {
+            match entries::field(&spec.fields, api_schemas) {
                 Some(FieldValue::TokenListOp(list)) => Some((**list).clone()),
                 _ => None,
             }

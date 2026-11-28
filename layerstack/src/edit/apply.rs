@@ -11,6 +11,7 @@
 //! Each restoring step is [`Guarded`] by the step it undoes: it applies
 //! only while its slot still holds what that step wrote.
 
+use crate::entries;
 use crate::sort;
 use alloc::{boxed::Box, sync::Arc, vec::Vec};
 use hashbrown::HashMap;
@@ -32,7 +33,7 @@ use crate::{
     interner::TokenId,
     listop::{ListOp, resolve_list_chain},
     path::{PathId, PathInterner, TargetPath},
-    property::{PropertyEntry, PropertyKind, PropertySpec, PropertyType, get_property},
+    property::{PropertyEntry, PropertyKind, PropertySpec, PropertyType},
     schema::{PropertyDefinition, SchemaKind},
     spec_path::{SpecPath, VariantSelectionSite},
     stage::Stage,
@@ -738,7 +739,7 @@ impl PropertyValueEdit {
     pub(crate) fn property<'a>(&self, store: &'a dyn LayerStore) -> Option<&'a PropertySpec> {
         let loc = Loc::of(&self.path);
         let spec = spec_at(store.layer(self.layer)?, &loc)?;
-        get_property(spec.properties(), self.name)
+        entries::property(spec.properties(), self.name)
     }
 }
 
@@ -2206,7 +2207,7 @@ fn apply_op(
             }
             ensure(store, id, &loc, journal)?;
             let properties = properties_at(store, id, &loc)?;
-            if get_property(properties, name).is_some() {
+            if entries::property(properties, name).is_some() {
                 return Err(Rejection::SpecExists(path));
             }
             let index = properties.len();
@@ -2349,7 +2350,7 @@ fn apply_op(
             let index = match property {
                 Some(name) => {
                     let spec = spec_at(layer(store, id)?, &loc)
-                        .and_then(|spec| get_property(spec.properties(), name))
+                        .and_then(|spec| entries::property(spec.properties(), name))
                         .ok_or(Rejection::NoSuchSpec(path.clone()))?;
                     field_index(&spec.metadata, *key)
                 }
@@ -2388,7 +2389,7 @@ fn apply_op(
                 return Ok(());
             };
             let fields = match property {
-                Some(name) => match get_property(spec.properties(), name) {
+                Some(name) => match entries::property(spec.properties(), name) {
                     Some(spec) => spec.metadata.as_slice(),
                     None => return Ok(()),
                 },
@@ -2534,7 +2535,8 @@ fn attribute_at<'a>(
     name: TokenId,
     path: &SpecPath,
 ) -> Result<Option<&'a PropertySpec>, Rejection> {
-    let property = spec_at(layer(store, id)?, loc).and_then(|s| get_property(s.properties(), name));
+    let property =
+        spec_at(layer(store, id)?, loc).and_then(|s| entries::property(s.properties(), name));
     match property {
         Some(spec) if spec.kind != PropertyKind::Attribute => {
             Err(Rejection::NotAnAttribute(path.clone()))
@@ -2657,7 +2659,7 @@ fn planned_definition(
         other => other,
     };
     let lists = specs.iter().filter_map(|spec| {
-        let field = crate::doc::get_field(spec.fields(), &api_schemas?);
+        let field = entries::field(spec.fields(), api_schemas?);
         match field {
             Some(FieldValue::TokenListOp(list)) => Some(&**list),
             _ => None,
@@ -2794,7 +2796,7 @@ fn add_applied_schema(
     let id = at.layer();
     ensure(store, id, &loc, journal)?;
     let spec = spec_at(layer(store, id)?, &loc).ok_or(Rejection::NoSuchSpec(path.clone()))?;
-    let mut list = match crate::doc::get_field(spec.fields(), &key) {
+    let mut list = match entries::field(spec.fields(), key) {
         Some(FieldValue::TokenListOp(list)) => (**list).clone(),
         _ => ListOp::default(),
     };
@@ -2881,7 +2883,7 @@ fn edit_target_list(
     let (_, loc, name) = property_address(store, at)?;
     let target = map_target(store, at, target)?;
     let authored = spec_at(layer(store, at.layer())?, &loc)
-        .and_then(|spec| get_property(spec.properties(), name))
+        .and_then(|spec| entries::property(spec.properties(), name))
         .and_then(|spec| spec.targets.clone())
         .unwrap_or_default();
     let edited = prim_fields::edit_list(*authored, target, position);
@@ -2909,7 +2911,7 @@ fn write_targets(
     let (path, loc, name) = property_address(store, at)?;
     let id = at.layer();
     let existing = spec_at(layer(store, id)?, &loc)
-        .and_then(|spec| get_property(spec.properties(), name))
+        .and_then(|spec| entries::property(spec.properties(), name))
         .map(|spec| spec.targets.is_some());
     match (existing, targets) {
         (Some(_), Some(_)) | (Some(true), None) => journal.run(

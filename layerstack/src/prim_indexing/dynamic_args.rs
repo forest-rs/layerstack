@@ -21,10 +21,11 @@
 //! `PcpCompareSiblingPayloadNodeStrength` in `pxr/usd/pcp/strengthOrdering.cpp`.
 //! AOUSD Core §10.4 (strength ordering).
 
+use crate::entries;
 use alloc::{collections::BTreeSet, vec::Vec};
 
 use crate::{
-    doc::{FieldValue, LayerId, LayerStore, Value, get_field},
+    doc::{FieldValue, LayerId, LayerStore, Value},
     interner::TokenId,
     path::PathId,
     prim_index::ArcKind,
@@ -153,7 +154,7 @@ impl<'a> State<'_, 'a> {
         for (_, layer, spec) in site::specs(store, stack, path) {
             self.sites.insert((layer, path.prim_path()));
             let value = match self.key {
-                Key::Field(Some(field)) => match get_field(spec.fields(), &field) {
+                Key::Field(Some(field)) => match entries::field(spec.fields(), field) {
                     Some(FieldValue::Value(value)) => Some(value.clone()),
                     _ => None,
                 },

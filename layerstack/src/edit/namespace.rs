@@ -8,6 +8,7 @@
 //! OpenUSD: `UsdNamespaceEditor` validates all required layer edits before
 //! changing specs and repairs relationship targets and attribute connections.
 
+use crate::entries;
 use crate::sort;
 use alloc::{boxed::Box, sync::Arc, vec::Vec};
 use core::fmt;
@@ -900,7 +901,7 @@ fn inactive_prim(stage: &Stage, store: &dyn LayerStore, prim: PathId) -> bool {
                 return prim.active;
             }
             active
-                .and_then(|key| crate::doc::get_field(spec.fields(), &key))
+                .and_then(|key| entries::field(spec.fields(), key))
                 .and_then(|field| match field {
                     FieldValue::Value(Value::Bool(value)) => Some(*value),
                     _ => None,

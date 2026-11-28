@@ -12,6 +12,7 @@
 //! the calls through `ShaderEdit` and `PortEdit`.
 
 use crate::support::schema_scene as support;
+use layerstack::entries;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -167,7 +168,7 @@ fn dictionaries(store: &InMemoryStore) -> BTreeMap<String, Json> {
     let path = store.path("/Look/S");
     let spec = layer.prim(path).unwrap();
     let mut found = BTreeMap::new();
-    if let Some(FieldValue::Value(value)) = layerstack::get_field(&spec.fields, &key) {
+    if let Some(FieldValue::Value(value)) = entries::field(&spec.fields, key) {
         found.insert("/Look/S".to_owned(), json(value));
     }
     for entry in &spec.properties {

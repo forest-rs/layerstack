@@ -5,6 +5,7 @@
 
 use crate::diagnostic::{Describe, Names, with_store};
 use core::fmt;
+use layerstack::entries;
 use layerstack::sort;
 
 use alloc::{string::String, vec::Vec};
@@ -958,7 +959,7 @@ impl<'s> SchemaEdit<'s> {
                 })?
                 .fields
         };
-        layerstack::get_field(fields, &name).cloned()
+        entries::field(fields, name).cloned()
     }
 
     #[cfg(feature = "usd-geom")]
@@ -2009,7 +2010,7 @@ impl<'s> SchemaEdit<'s> {
                     None => prim.fields.as_slice(),
                 }
             };
-            match layerstack::get_field(fields, &key)? {
+            match entries::field(fields, key)? {
                 FieldValue::Value(value @ Value::Dictionary(_)) => Some(value.clone()),
                 _ => None,
             }

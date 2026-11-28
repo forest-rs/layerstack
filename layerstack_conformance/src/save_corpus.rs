@@ -29,6 +29,7 @@
 //! the saved layer must compose as the expected layer does, in this
 //! workspace ([`composed`]) and in OpenUSD.
 
+use layerstack::entries;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -478,7 +479,7 @@ pub fn cases() -> Vec<SaveCase> {
                 let limits = layer.tokens.intern("limits");
                 let spec = layer.property("/Widget.exedra:size");
                 let Some(FieldValue::Value(Value::Dictionary(entries))) =
-                    layerstack::doc::get_field_mut(spec.metadata.make_mut(), &limits)
+                    entries::field_mut(spec.metadata.make_mut(), limits)
                 else {
                     panic!("limits dictionary");
                 };
@@ -666,7 +667,7 @@ pub fn cases() -> Vec<SaveCase> {
                 let inactive = layer.tokens.intern("inactiveIds");
                 let spec = layer.prim("/Swarm");
                 let Some(FieldValue::Int64ListOp(op)) =
-                    layerstack::doc::get_field_mut(&mut spec.fields, &inactive)
+                    entries::field_mut(&mut spec.fields, inactive)
                 else {
                     panic!("inactiveIds list op");
                 };
@@ -709,7 +710,7 @@ pub fn cases() -> Vec<SaveCase> {
             edit: |layer| {
                 let height = layer.tokens.intern("height");
                 let summer = layer.variant("/Forest/Oak", &[("season", "summer")]);
-                layerstack::property::get_property_mut(&mut summer.properties, height)
+                entries::property_mut(&mut summer.properties, height)
                     .expect("summer height")
                     .default = Some(Value::Double(5.0));
             },
@@ -736,7 +737,7 @@ pub fn cases() -> Vec<SaveCase> {
                         ("finish", "rough"),
                     ],
                 );
-                layerstack::property::get_property_mut(&mut inner.properties, dust)
+                entries::property_mut(&mut inner.properties, dust)
                     .expect("inner dust")
                     .default = Some(Value::Int(30));
             },

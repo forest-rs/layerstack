@@ -4,6 +4,7 @@
 //! Stage options govern registered USDA metadata through every reader lifecycle.
 
 use super::*;
+use layerstack::entries;
 use layerstack::{FieldValue, MetadataDefinition, MetadataTarget, Value};
 
 fn setup(files: &[(&str, &str)]) -> (Memory, InMemoryStore, StageOptions) {
@@ -40,9 +41,9 @@ fn scale(layer: &Layer, store: &InMemoryStore, path: &str) -> FieldValue {
         .collect();
     let path = layerstack::Path::root().join(&segments);
     let path = store.paths().lookup(&path).unwrap();
-    layerstack::doc::get_field(
+    entries::field(
         &layer.prims()[&path].fields,
-        &store.tokens().lookup("hostScale").unwrap(),
+        store.tokens().lookup("hostScale").unwrap(),
     )
     .unwrap()
     .clone()

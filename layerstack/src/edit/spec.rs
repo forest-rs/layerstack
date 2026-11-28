@@ -11,14 +11,15 @@
 //! (`/Rock{shape=jagged}{size=big}`), that branch's variant spec. This
 //! module turns a [`SpecPath`] into that storage location.
 
+use crate::entries;
 use alloc::vec::Vec;
 
 use crate::doc::VariantSelections;
 use crate::{
-    doc::{FieldEntry, FieldValue, Layer, PrimSpec, Value, VariantSets, VariantSpec, get_field},
+    doc::{FieldEntry, FieldValue, Layer, PrimSpec, Value, VariantSets, VariantSpec},
     interner::TokenId,
     path::{PathId, PathInterner},
-    property::{PropertyEntry, PropertySpec, PropertyType, get_property},
+    property::{PropertyEntry, PropertySpec, PropertyType},
     spec_path::{SpecPath, VariantSelectionSite},
 };
 
@@ -403,7 +404,7 @@ impl Layer {
     #[must_use]
     pub fn property_at(&self, path: &SpecPath) -> Option<&PropertySpec> {
         let loc = Loc::of(path);
-        get_property(spec_at(self, &loc)?.properties(), path.property()?)
+        entries::property(spec_at(self, &loc)?.properties(), path.property()?)
     }
 
     /// Returns the metadata field `key` authored on the prim, variant or
@@ -415,8 +416,8 @@ impl Layer {
         let loc = Loc::of(path);
         let spec = spec_at(self, &loc)?;
         match path.property() {
-            Some(name) => get_property(spec.properties(), name)?.metadata(key),
-            None => get_field(spec.fields(), &key),
+            Some(name) => entries::property(spec.properties(), name)?.metadata(key),
+            None => entries::field(spec.fields(), key),
         }
     }
 

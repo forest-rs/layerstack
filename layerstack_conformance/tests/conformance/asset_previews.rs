@@ -4,6 +4,7 @@
 //! `AssetPreviewsAPI` default thumbnails and an asset's default previews
 //! against OpenUSD 26.11.
 use crate::support::schema_scene as support;
+use layerstack::entries;
 use layerstack::{
     FieldValue, InMemoryStore, LayerId, PathId, StageOptions, Value, edit::EditTarget,
 };
@@ -77,7 +78,7 @@ fn thumbnail(scene: Scene<'_>, prim: PathId) -> Option<String> {
 
 fn local_asset_info(store: &InMemoryStore, prim: PathId) -> Option<Json> {
     let spec = store.layer(LayerId(1)).unwrap().prim(prim)?;
-    match layerstack::get_field(&spec.fields, &store.tokens().lookup("assetInfo")?)? {
+    match entries::field(&spec.fields, store.tokens().lookup("assetInfo")?)? {
         FieldValue::Value(value) => Some(to_json(value)),
         other => panic!("unexpected assetInfo {other:?}"),
     }

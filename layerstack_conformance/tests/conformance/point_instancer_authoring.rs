@@ -3,6 +3,7 @@
 
 //! ID edits retain list strength, source identity and array ownership.
 use crate::support::schema_scene as support;
+use layerstack::entries;
 use layerstack::{EditTarget, FieldValue, Layer, LayerId, ListOp, PrimSpec, Value};
 use layerstack_schemas::{
     Scene, SchemaEdit, Time,
@@ -203,7 +204,7 @@ fn variant_id_edits_read_only_the_mapped_target_site() {
         .unwrap()
         .variant_spec_at(&variant, store.paths())
         .unwrap();
-    let Some(FieldValue::Int64ListOp(op)) = layerstack::get_field(&branch.fields, &inactive) else {
+    let Some(FieldValue::Int64ListOp(op)) = entries::field(&branch.fields, inactive) else {
         panic!("variant-local inactive list")
     };
     assert_eq!(

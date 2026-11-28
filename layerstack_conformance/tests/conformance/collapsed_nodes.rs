@@ -29,15 +29,14 @@
 //! `_AddArc` in `pxr/usd/pcp/primIndex.cpp`, which skips a site already in
 //! the graph only for class-based arcs (`skipDuplicateNodes`).
 
-use std::collections::BTreeMap;
-
-use layerstack::property::get_property_mut;
+use layerstack::entries;
 use layerstack::{LayerId, ListOp, LiveStage, PathId, Stage, StageOptions, Time, Value};
 use layerstack_conformance::{
     usda_real::{LoadedStage, load_entry_usda},
     workspace_root,
 };
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 /// Every source of the prim at `path`, strongest first; `None` when the
 /// stage does not compose it.
@@ -356,7 +355,7 @@ fn edits_to_a_shared_site_recompose_every_occurrence() {
             .layer_mut(source)
             .and_then(|layer| layer.prim_mut(prim))
             .expect("prim spec");
-        get_property_mut(&mut spec.properties, name)
+        entries::property_mut(&mut spec.properties, name)
             .expect("property")
             .default = Some(Value::Int(value));
         live.notify_layer_prim_edits(source, &[prim]);

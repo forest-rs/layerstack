@@ -72,11 +72,7 @@
 //!
 //! The test prints the per-cause tally and the list of exact matches.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
-use std::path::PathBuf;
-
-use layerstack::property::get_property;
+use layerstack::entries;
 use layerstack::spec_path::VariantSelectionSite;
 use layerstack::{
     LayerId, LayerStack, PropertyEntry, PropertyPath, SpecComponent, SpecPath, Stage, StageOptions,
@@ -88,6 +84,9 @@ use layerstack_conformance::{
     usda_real::{LoadedStage, load_entry_usda},
     workspace_root,
 };
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::path::PathBuf;
 
 fn assets_dir() -> PathBuf {
     workspace_root()
@@ -241,7 +240,7 @@ enum Authored {
 
 fn property_default(properties: &[PropertyEntry], name: TokenId) -> Authored {
     // A declaration without a default (`custom double x`) authors no value.
-    match get_property(properties, name).and_then(|spec| spec.default.as_ref()) {
+    match entries::property(properties, name).and_then(|spec| spec.default.as_ref()) {
         Some(value) => Authored::Default(value.clone()),
         None => Authored::NoDefault,
     }

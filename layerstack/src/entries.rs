@@ -1,12 +1,21 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Lookups over the storage representation of a spec's fields and
-//! properties (`Vec<FieldEntry>`, `Vec<PropertyEntry>`), shared with this
-//! repository's format crates. They are public only with the
-//! `unstable-internals` feature and follow no semver promise: read specs
-//! through [`crate::PrimSpec::field`], [`crate::PrimSpec::property`] and
-//! [`crate::PropertySpec::metadata`].
+//! Operations on the field and property lists specs store: the public
+//! `fields` and `properties` of [`PrimSpec`](crate::PrimSpec) and
+//! [`VariantSpec`](crate::VariantSpec), a layer's
+//! [`metadata_fields_mut`](crate::Layer::metadata_fields_mut) and a
+//! property's `metadata`.
+//!
+//! A list holds at most one entry of a name, in authored order: setting an
+//! existing name replaces its value in place, and a new name goes at the
+//! end. Readers and writers that build a list in pieces, as the format
+//! readers do, use these; one spec at a time reads and writes through its
+//! own methods ([`PrimSpec::field`](crate::PrimSpec::field),
+//! [`PrimSpec::set_property`](crate::PrimSpec::set_property),
+//! [`PropertySpec::metadata`]), which keep the same rules.
+//!
+//! Spec: AOUSD Core §7.4 (metadata fields), §7.6 (spec fields).
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -15,11 +24,9 @@ use crate::doc::{FieldEntry, FieldValue};
 use crate::interner::TokenId;
 use crate::property::{PropertyEntry, PropertyKind, PropertySpec};
 
-/// Inserts or replaces a field in a `Vec<FieldEntry>` by name.
-///
-/// If a field with the given name already exists, its value is replaced in
-/// place. Otherwise a new entry is appended.
-pub fn set_field_vec(fields: &mut Vec<FieldEntry>, name: TokenId, value: FieldValue) {
+/// Sets the field `name` to `value`: replaces its value in place, or
+/// appends it when the list has no field of that name.
+pub fn set_field(fields: &mut Vec<FieldEntry>, name: TokenId, value: FieldValue) {
     if let Some(entry) = fields.iter_mut().find(|e| e.name == name) {
         entry.value = value;
     } else {
@@ -27,56 +34,55 @@ pub fn set_field_vec(fields: &mut Vec<FieldEntry>, name: TokenId, value: FieldVa
     }
 }
 
-/// Returns a shared reference to the value of a field, if present.
-pub fn get_field<'a>(fields: &'a [FieldEntry], name: &TokenId) -> Option<&'a FieldValue> {
-    fields.iter().find(|e| &e.name == name).map(|e| &e.value)
+/// The value of the field `name`, if the list has one.
+#[must_use]
+pub fn field(fields: &[FieldEntry], name: TokenId) -> Option<&FieldValue> {
+    fields.iter().find(|e| e.name == name).map(|e| &e.value)
 }
 
-/// Returns a mutable reference to the value of a field, if present.
-pub fn get_field_mut<'a>(
-    fields: &'a mut [FieldEntry],
-    name: &TokenId,
-) -> Option<&'a mut FieldValue> {
+/// The value of the field `name` mutably, if the list has one.
+#[must_use]
+pub fn field_mut(fields: &mut [FieldEntry], name: TokenId) -> Option<&mut FieldValue> {
     fields
         .iter_mut()
-        .find(|e| &e.name == name)
+        .find(|e| e.name == name)
         .map(|e| &mut e.value)
 }
 
-/// Inserts a field only if no entry with the same name exists.
+/// Appends the field `name` with `value` unless the list has one already,
+/// which keeps its value.
 pub fn insert_field_if_absent(fields: &mut Vec<FieldEntry>, name: TokenId, value: FieldValue) {
     if !fields.iter().any(|e| e.name == name) {
         fields.push(FieldEntry { name, value });
     }
 }
 
-/// Removes a field by name, returning its value.
+/// Removes the field `name`, returning its value; the other fields keep
+/// their order.
 pub fn remove_field(fields: &mut Vec<FieldEntry>, name: TokenId) -> Option<FieldValue> {
     let index = fields.iter().position(|e| e.name == name)?;
     Some(fields.remove(index).value)
 }
 
-/// Returns the property named `name`, if present.
+/// The property `name`, if the list has one.
 #[must_use]
-pub fn get_property(properties: &[PropertyEntry], name: TokenId) -> Option<&PropertySpec> {
+pub fn property(properties: &[PropertyEntry], name: TokenId) -> Option<&PropertySpec> {
     properties.iter().find(|e| e.name == name).map(|e| &*e.spec)
 }
 
-/// Returns the property named `name` mutably, if present.
+/// The property `name` mutably, if the list has one. A spec shared with
+/// another list is copied first, so the other list does not change.
 #[must_use]
-pub fn get_property_mut(
-    properties: &mut [PropertyEntry],
-    name: TokenId,
-) -> Option<&mut PropertySpec> {
+pub fn property_mut(properties: &mut [PropertyEntry], name: TokenId) -> Option<&mut PropertySpec> {
     properties
         .iter_mut()
         .find(|e| e.name == name)
         .map(|e| Arc::make_mut(&mut e.spec))
 }
 
-/// Inserts or replaces the property named `name`, keeping the position of a
-/// replaced property (authored order).
-pub fn set_property_vec(properties: &mut Vec<PropertyEntry>, name: TokenId, spec: PropertySpec) {
+/// Sets the property `name` to `spec`: replaces a property of that name in
+/// place, keeping its position, or appends it.
+pub fn set_property(properties: &mut Vec<PropertyEntry>, name: TokenId, spec: PropertySpec) {
     if let Some(existing) = properties.iter_mut().find(|entry| entry.name == name) {
         existing.spec = Arc::new(spec);
     } else {
@@ -87,9 +93,10 @@ pub fn set_property_vec(properties: &mut Vec<PropertyEntry>, name: TokenId, spec
     }
 }
 
-/// Returns the property named `name`, creating an empty spec of `kind` (see
-/// [`PropertySpec::of_kind`]) at the end of the list when absent.
-pub fn property_entry(
+/// The property `name` mutably, appending an empty spec of `kind`
+/// ([`PropertySpec::of_kind`]) when the list has none. A property of that
+/// name keeps its kind, which may differ from `kind`.
+pub fn property_or_insert(
     properties: &mut Vec<PropertyEntry>,
     name: TokenId,
     kind: PropertyKind,
@@ -107,7 +114,8 @@ pub fn property_entry(
     Arc::make_mut(&mut properties[index].spec)
 }
 
-/// Removes the property named `name`, returning its spec.
+/// Removes the property `name`, returning its spec; the other properties
+/// keep their order.
 pub fn remove_property(properties: &mut Vec<PropertyEntry>, name: TokenId) -> Option<PropertySpec> {
     let index = properties.iter().position(|e| e.name == name)?;
     Some(Arc::unwrap_or_clone(properties.remove(index).spec))

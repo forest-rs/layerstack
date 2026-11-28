@@ -45,6 +45,26 @@
 //! primvar's own topology (seams and hard edges), so equal values at
 //! distinct indices are never merged.
 //!
+//! A generator that also publishes its geometry into a stage
+//! ([`MeshPublication`](layerstack_schemas::MeshPublication)) exports the
+//! same snapshot with [`Mesh::from_generated`], which borrows its points
+//! and primvar values.
+//!
+//! [`Scene`], [`Mesh`], [`Material`], [`PointInstancer`], [`Primvar`] and
+//! [`Xform`] describe what to write; `layerstack_schemas` has views of the
+//! same names for what a stage holds. A program that uses both names this
+//! crate's types by its path:
+//!
+//! ```
+//! use layerstack_mesh_export as export;
+//! use layerstack_schemas::usd_geom::Mesh;
+//!
+//! let points = [[0.0_f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+//! let triangle = export::Mesh::new("Tri", &points[..], export::Faces::triangles(&[0, 1, 2]));
+//! # let _: Option<Mesh<'_>> = None;
+//! # let _ = triangle;
+//! ```
+//!
 //! # Outputs and profile
 //!
 //! [`Scene::to_usda`] writes one *authored* layer through
@@ -255,6 +275,7 @@ extern crate alloc;
 mod author;
 mod build;
 mod error;
+mod generated;
 mod instance;
 mod instancer;
 mod material;
@@ -265,6 +286,7 @@ mod transform;
 
 pub use author::MeshAuthorError;
 pub use error::{ExportError, InstancerProblem, MaterialProblem, MeshProblem};
+pub use generated::{GeneratedMeshError, UnsupportedPrimvar};
 pub use instance::Instance;
 pub use instancer::{
     INSTANCE_ID, INSTANCE_NAMES, OrientationPrecision, PROTOTYPES_SCOPE, PointInstancer,

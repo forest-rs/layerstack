@@ -10,7 +10,8 @@
 //! renderer resources. AOUSD Core §6.3, §12.3–12.5; OpenUSD `usdLod` queries.
 
 mod projection;
-pub use projection::{LodFrustum, LodProjection, ProjectionMethod};
+use crate::frustum::PreparedFrustum;
+pub use projection::ProjectionMethod;
 
 use crate::{
     PrimView, Scene, gf,
@@ -38,7 +39,10 @@ pub enum LodError {
     InvalidHysteresis,
     /// A runtime transform is nonfinite or is not affine.
     InvalidTransform,
-    /// Frustum parameters do not define a finite, nondegenerate view.
+    /// The frustum's window is not finite or has no area, or its near/far
+    /// interval is not finite or empty, or a perspective near distance is
+    /// not positive: a [`PreparedFrustum::narrowed`] to a zero `size`, for
+    /// instance.
     InvalidFrustum,
     /// An unknown projection method cannot be evaluated.
     UnsupportedProjection,
@@ -68,7 +72,7 @@ impl core::fmt::Display for LodError {
                 f.write_str("invalid LOD input: a transform is not finite, or not affine")
             }
             Self::InvalidFrustum => f.write_str(
-                "invalid LOD input: the frustum parameters make no finite view of any size",
+                "invalid LOD input: the frustum's window or near/far interval makes no view of any size",
             ),
             Self::UnsupportedProjection => {
                 f.write_str("invalid LOD input: the projection method is not one it evaluates")
@@ -229,12 +233,12 @@ impl ScreenSizeHeuristicQuery {
     /// preserving size as an object slides through the sides of the frustum.
     pub fn compute_screen_size(
         &self,
-        frustum: &LodFrustum,
+        frustum: &PreparedFrustum,
         transform: &LodMatrix,
     ) -> Result<f64, LodError> {
         self.validate()?;
         validate_transform(transform)?;
-        frustum.validate()?;
+        validate_frustum(frustum)?;
         let Some(extent) = self.extent.filter(|e| !empty(e)) else {
             return Ok(0.);
         };
@@ -250,7 +254,7 @@ impl ScreenSizeHeuristicQuery {
     /// Returns the next metric and LOD decision, with optional caller-owned state.
     pub fn evaluate(
         &self,
-        frustum: &LodFrustum,
+        frustum: &PreparedFrustum,
         transform: &LodMatrix,
         hysteresis: Option<LodHysteresis>,
     ) -> Result<LodDecision, LodError> {
@@ -263,6 +267,23 @@ impl ScreenSizeHeuristicQuery {
             index: self.compute_lod(size)?,
         })
     }
+}
+
+/// Checks what [`PreparedFrustum::new`] checks, which a frustum made
+/// another way ([`PreparedFrustum::narrowed`]) may not meet.
+fn validate_frustum(frustum: &PreparedFrustum) -> Result<(), LodError> {
+    let [l, b, r, t] = frustum.window();
+    let [n, f] = frustum.clipping_range();
+    let perspective = frustum.projection() == crate::frustum::FrustumProjection::Perspective;
+    if [l, b, r, t, n, f].iter().any(|v| !v.is_finite())
+        || l >= r
+        || b >= t
+        || n >= f
+        || (perspective && n <= 0.)
+    {
+        return Err(LodError::InvalidFrustum);
+    }
+    Ok(())
 }
 
 fn read<'a, T>(

@@ -3,8 +3,9 @@
 
 //! Frustum picking and intersection against `GfFrustum`, pinned by
 //! `scripts/frustum_oracle.py`.
-use layerstack_schemas::camera::{
-    CameraError, FieldOfViewAxis, FrustumProjection, Perspective, PreparedFrustum, Ray,
+use layerstack_schemas::camera::Ray;
+use layerstack_schemas::frustum::{
+    FieldOfViewAxis, FrustumError, FrustumProjection, Perspective, PreparedFrustum,
 };
 use serde::Deserialize;
 
@@ -306,16 +307,16 @@ fn invalid_frustum_inputs_error_instead_of_preparing_unusable_planes() {
     singular[1] = [0.; 4];
     assert_eq!(
         PreparedFrustum::new(&singular, window, [1., 10.], perspective).unwrap_err(),
-        CameraError::InvalidTransform
+        FrustumError::InvalidTransform
     );
     assert_eq!(
         PreparedFrustum::new(&identity, [1., -1., 1., 1.], [1., 10.], perspective).unwrap_err(),
-        CameraError::InvalidAttribute("window")
+        FrustumError::InvalidWindow
     );
     for range in [[0., 10.], [10., 1.], [1., f64::INFINITY]] {
         assert_eq!(
             PreparedFrustum::new(&identity, window, range, perspective).unwrap_err(),
-            CameraError::InvalidAttribute("clippingRange")
+            FrustumError::InvalidClippingRange
         );
     }
     // Orthographic frusta may start at or behind the eye, as OpenUSD's do.

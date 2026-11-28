@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use super::*;
+use crate::frustum::FrustumProjection;
 use alloc::vec;
 fn distance() -> DistanceHeuristicQuery {
     DistanceHeuristicQuery {
@@ -23,13 +24,8 @@ fn screen(method: ProjectionMethod) -> ScreenSizeHeuristicQuery {
         blend_thresholds: vec![0.20, 0.05],
     }
 }
-fn frustum(projection: LodProjection) -> LodFrustum {
-    LodFrustum {
-        projection,
-        view_matrix: gf::IDENTITY,
-        window: [-1., -1., 1., 1.],
-        clipping_range: [1., 100.],
-    }
+fn frustum(projection: FrustumProjection) -> PreparedFrustum {
+    PreparedFrustum::new(&gf::IDENTITY, [-1., -1., 1., 1.], [1., 100.], projection).unwrap()
 }
 #[test]
 fn transition_edges_blends_and_missing_blends() {
@@ -96,7 +92,7 @@ fn distance_uses_local_clamp_and_singular_center_fallback() {
 #[test]
 fn projected_extent_near_clip_side_motion_and_complete_rejection() {
     let query = screen(ProjectionMethod::Extent);
-    let f = frustum(LodProjection::Perspective);
+    let f = frustum(FrustumProjection::Perspective);
     // OpenUSD fixture: cube occupies [0,3] x [0,3] x [-6,-3]. Area=9/36.
     assert!(
         (query
@@ -132,7 +128,7 @@ fn projected_extent_near_clip_side_motion_and_complete_rejection() {
             .abs()
             < 1e-12
     );
-    let orthographic = frustum(LodProjection::Orthographic);
+    let orthographic = frustum(FrustumProjection::Orthographic);
     assert_eq!(
         query.compute_screen_size(&orthographic, &gf::translate([0., 0., -4.5])),
         Ok(2.25)
@@ -141,7 +137,7 @@ fn projected_extent_near_clip_side_motion_and_complete_rejection() {
 #[test]
 fn projected_sphere_uses_euclidean_distance_and_diagonal_radius() {
     let query = screen(ProjectionMethod::Sphere);
-    let f = frustum(LodProjection::Perspective);
+    let f = frustum(FrustumProjection::Perspective);
     let expected = core::f64::consts::PI * 6.75 / (24.75 * 4.);
     assert!(
         (query
@@ -276,4 +272,42 @@ fn capture_samples_uniform_settings_at_requested_time() {
     assert_eq!(sampled.thresholds, [0.8]);
     assert_eq!(sampled.blend_thresholds, [0.7]);
     assert_eq!(&*sampled.domain, "sampled");
+}
+/// A frustum is placed by its camera-to-world transform: moving the camera
+/// back is the same as moving the object forward.
+#[test]
+fn a_placed_frustum_measures_as_the_object_moved_the_other_way() {
+    for method in [ProjectionMethod::Extent, ProjectionMethod::Sphere] {
+        let query = screen(method);
+        let back = PreparedFrustum::new(
+            &gf::translate([0.5, 0., 2.]),
+            [-1., -1., 1., 1.],
+            [1., 100.],
+            FrustumProjection::Perspective,
+        )
+        .unwrap();
+        let placed = query
+            .compute_screen_size(&back, &gf::translate([1.5, 1.5, -4.5]))
+            .unwrap();
+        let moved = query
+            .compute_screen_size(
+                &frustum(FrustumProjection::Perspective),
+                &gf::translate([1.0, 1.5, -6.5]),
+            )
+            .unwrap();
+        assert!(
+            (placed - moved).abs() < 1e-12,
+            "{method:?}: {placed} {moved}"
+        );
+    }
+}
+/// A frustum narrowed to nothing has no view to measure in.
+#[test]
+fn a_frustum_with_no_window_is_refused() {
+    let query = screen(ProjectionMethod::Sphere);
+    let empty = frustum(FrustumProjection::Perspective).narrowed([0., 0.], [0., 0.]);
+    assert_eq!(
+        query.compute_screen_size(&empty, &gf::translate([1.5, 1.5, -4.5])),
+        Err(LodError::InvalidFrustum)
+    );
 }

@@ -13,11 +13,12 @@ use alloc::vec::Vec;
 use layerstack::Time;
 use layerstack::{TokenInterner, Value};
 
-mod frustum;
 mod ray;
 
-use frustum::{ConformedView, contains_planes, intersects_planes};
-pub use frustum::{FieldOfViewAxis, FrustumProjection, Perspective, PreparedFrustum};
+use crate::frustum::{
+    self, ConformedView, FrustumProjection, PreparedFrustum, contains_planes, intersects_planes,
+};
+pub(crate) use ray::normalized;
 pub use ray::{PlaneHit, Ray, RayInterval, TriangleHit};
 type Matrix = [[f64; 4]; 4];
 /// Invalid camera parameters or transform; computations return no partial camera.

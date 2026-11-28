@@ -542,7 +542,7 @@ fn mixed_stronger_clip_advances_the_weaker_clip_query() {
         ),
         ("manifest.usda".into(), clip("float[] x")),
     ];
-    // Native26.08 reaches the second set at the stronger sparse upper
+    // Native 26.11 reaches the second set at the stronger sparse upper
     // endpoint, and both clip sets retain independent ordinal identities.
     check(
         &layers,

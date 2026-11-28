@@ -3218,7 +3218,7 @@ def Scope \"root\" {
         (alloc::string::String::from(&**s), r.diagnostics.len())
     }
 
-    /// Each literal reads, in OpenUSD 26.08 (`Sdf.Layer.ImportFromString`),
+    /// Each literal reads, in OpenUSD 26.11 (`Sdf.Layer.ImportFromString`),
     /// as the string beside it.
     #[test]
     fn string_escapes_evaluate_as_openusd_does() {

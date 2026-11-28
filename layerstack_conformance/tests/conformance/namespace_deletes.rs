@@ -1,7 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Prim and property deletes agree with OpenUSD 26.08's
+//! Prim and property deletes agree with OpenUSD 26.11's
 //! `UsdNamespaceEditor`.
 //!
 //! `scripts/namespace_deletes_oracle.py` opens
@@ -14,7 +14,7 @@
 //! the live stage must then match a fresh composition, and the inverse
 //! must restore every layer.
 //!
-//! OpenUSD 26.08 fails a verification in `Pcp_ForEachDependentNode` when
+//! OpenUSD 26.11 fails a verification in `Pcp_ForEachDependentNode` when
 //! deleting `/A` here (`/Watch` references `/A/Child` while `/A` has a
 //! variant set). Its expectation is what OpenUSD does with the same delete
 //! in a scene without the variant set: every spec of `/A` goes,

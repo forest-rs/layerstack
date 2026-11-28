@@ -11,7 +11,7 @@
 //! and visibility, purpose visibility (`VisibilityAPI`) and purpose
 //! authored at different depths, on non-`Imageable` prims, and through a
 //! reference (`asset.usda`). `scripts/xform_oracle.py` records what
-//! OpenUSD 26.08 computes for every prim, at the default time and at time
+//! OpenUSD 26.11 computes for every prim, at the default time and at time
 //! codes with linear and held interpolation, in `oracle.json`.
 //!
 //! Every value must agree: local transforms (and whether they reset the

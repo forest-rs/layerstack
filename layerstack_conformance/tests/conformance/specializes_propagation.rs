@@ -4,7 +4,7 @@
 //! Differential tests for specializes nodes propagated to the root of the
 //! prim index.
 //!
-//! `fixtures/specializes_propagation/oracle.json` records what OpenUSD 26.08
+//! `fixtures/specializes_propagation/oracle.json` records what OpenUSD 26.11
 //! composes from `fixtures/specializes_propagation/root.usda`
 //! (`scripts/specializes_propagation_oracle.py`, which also writes those
 //! layers). Layerstack must compose the same prims with the same ordered

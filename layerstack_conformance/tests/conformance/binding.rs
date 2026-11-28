@@ -12,7 +12,7 @@
 //! predicates, through references to other collections and a reference
 //! cycle, on `/Exprs` and `/Predicates`), bindings to a non-`Material`, a missing prim
 //! and through relationship forwarding, and overrides through a reference
-//! (`asset.usda`). `scripts/binding_oracle.py` records what OpenUSD 26.08
+//! (`asset.usda`). `scripts/binding_oracle.py` records what OpenUSD 26.11
 //! computes in `oracle.json`:
 //!
 //! - for every prim, purpose and legacy mode, `ComputeBoundMaterial`'s

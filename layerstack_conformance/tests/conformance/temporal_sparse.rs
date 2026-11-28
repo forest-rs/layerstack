@@ -4,7 +4,7 @@
 //! Differential tests for time-sampled array resolution.
 //!
 //! `tests/data/temporal_sparse.json` records OpenUSD's resolved values for
-//! each case (`scripts/temporal_sparse_oracle.py`, OpenUSD 26.08). Each case is
+//! each case (`scripts/temporal_sparse_oracle.py`, OpenUSD 26.11). Each case is
 //! a set of USDA layers; every query resolves one attribute at one time under
 //! held and under linear interpolation. Most cases compose sparse array edits;
 //! others pin how scalar samples hold or interpolate. Layerstack must

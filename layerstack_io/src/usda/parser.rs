@@ -3314,7 +3314,7 @@ def Xform "Root" (
         assert!(matches!(b.default, Some(Value::Int(1))));
     }
 
-    /// Name lists take one name or a non-empty list, as OpenUSD 26.08
+    /// Name lists take one name or a non-empty list, as OpenUSD 26.11
     /// (`Sdf.Layer.ImportFromString`) accepts them, for every list op form
     /// of `variantSets` and every `reorder` statement.
     #[test]
@@ -3435,7 +3435,7 @@ def Xform "Root" (
     }
 
     /// A property needs a name, and each `:` of a namespaced name a name
-    /// after it, as OpenUSD 26.08 (`Sdf.Layer.ImportFromString`) accepts
+    /// after it, as OpenUSD 26.11 (`Sdf.Layer.ImportFromString`) accepts
     /// property declarations.
     #[test]
     fn property_names_follow_openusd() {
@@ -3468,7 +3468,7 @@ def Xform "Root" (
         parse(&src).diagnostics.len()
     }
 
-    /// Each form is accepted or rejected as OpenUSD 26.08
+    /// Each form is accepted or rejected as OpenUSD 26.11
     /// (`Sdf.Layer.ImportFromString`) accepts or rejects it.
     #[test]
     fn array_edit_syntax_follows_openusd() {
@@ -3496,7 +3496,7 @@ def Xform "Root" (
 
     /// `;` separates statements as a line break does (AOUSD Core §16.2.10),
     /// as in the supplemental corpus's `primmetadata.usda` and `BasicOwner`.
-    /// OpenUSD 26.08 reads this text to the same specs.
+    /// OpenUSD 26.11 reads this text to the same specs.
     #[test]
     fn semicolons_separate_statements() {
         let src = "#usda 1.0\n(\n    owner = \"foo\"; startTimeCode = 1\n)\n\nover \"Sphere\" (\n    \
@@ -3577,7 +3577,7 @@ def Xform "Root" (
         }
     }
 
-    /// OpenUSD 26.08 rejects each of these with "Expected }": a word after
+    /// OpenUSD 26.11 rejects each of these with "Expected }": a word after
     /// a property is no property of its own, and `keep` is no list-op
     /// keyword. AOUSD Core §16.2.
     #[test]
@@ -3604,7 +3604,7 @@ def Xform "Root" (
         }
     }
 
-    /// What OpenUSD 26.08 accepts around a property's end: another
+    /// What OpenUSD 26.11 accepts around a property's end: another
     /// property on the next line or after `;`, metadata opening on the
     /// property's line, a trailing comment, and an unknown type name (a
     /// type name is any identifier to the parser).
@@ -3657,7 +3657,7 @@ def Xform "Root" (
         }
     }
 
-    /// OpenUSD 26.08 rejects a property's metadata opening on the next
+    /// OpenUSD 26.11 rejects a property's metadata opening on the next
     /// line ("Expected }"); a prim's may.
     #[test]
     fn property_metadata_opens_on_the_property_line() {

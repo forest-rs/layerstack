@@ -13,7 +13,7 @@ const ROOT: LayerId = LayerId(1);
 const ASSET: LayerId = LayerId(2);
 
 /// The kinds, as `UsdStage::GetObjectAtPath` with `IsActive` and
-/// `IsLoaded` tell them apart in OpenUSD 26.08 (checked against the C++
+/// `IsLoaded` tell them apart in OpenUSD 26.11 (checked against the C++
 /// library through `fixtures/dangling_targets` in the conformance crate).
 #[test]
 fn each_kind_of_target() {

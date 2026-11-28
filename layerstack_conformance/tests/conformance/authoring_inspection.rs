@@ -8,7 +8,7 @@
 //! default, a time sample or a spline through edit targets at local layers,
 //! reference, variant, inherit and relocation nodes, a culled site, an
 //! instance proxy's prototype and an unselected variant, what OpenUSD
-//! 26.08's `UsdAttribute::GetResolveInfo(time)` reports before and after the
+//! 26.11's `UsdAttribute::GetResolveInfo(time)` reports before and after the
 //! write at the default time and at time codes, and whether the written
 //! value is read afterwards (`scripts/authoring_inspection_oracle.py`, which
 //! also writes the layers). The attributes cover defaults, samples, value

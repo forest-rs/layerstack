@@ -362,7 +362,7 @@ impl<'a> StageView<'a> {
 /// Conversion is strict, as OpenUSD's typed `UsdAttribute::Get<T>` is: a
 /// value of another type does not convert (an `f32` attribute does not read
 /// as `f64`). Which opinion is converted depends on the time, as in OpenUSD
-/// 26.08: at [`Time::Default`](crate::Time::Default) a default that does
+/// 26.11: at [`Time::Default`](crate::Time::Default) a default that does
 /// not convert is skipped for a weaker one (or the schema fallback) that
 /// does, while at a time code the strongest source is selected first and a
 /// value that does not convert reads as nothing. The
@@ -960,7 +960,7 @@ mod tests {
     }
 
     /// A namespace holds the names inside it, not its own name, as OpenUSD
-    /// 26.08's `UsdPrim::GetAuthoredPropertiesInNamespace` returns
+    /// 26.11's `UsdPrim::GetAuthoredPropertiesInNamespace` returns
     /// `material:binding:collection:a` and `material:binding:preview` for
     /// `material:binding`, and not `material:binding` or
     /// `material:bindingFoo`.
@@ -1131,7 +1131,7 @@ mod tests {
 
     /// A relationship spec where the schema defines an attribute authors no
     /// value: the attribute reads the fallback, and its explanation says
-    /// so, as OpenUSD 26.08's `UsdAttribute::Get` and `GetResolveInfo` do.
+    /// so, as OpenUSD 26.11's `UsdAttribute::Get` and `GetResolveInfo` do.
     #[test]
     fn a_relationship_spec_on_a_schema_attribute_explains_the_fallback() {
         use crate::{PropertyDefinition, SchemaDefinition, SchemaRegistry, ValueSource};

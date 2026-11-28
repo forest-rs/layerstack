@@ -9,7 +9,7 @@
 //! a value through every setter on the second, with a [`SchemaEdit`]
 //! applied to a [`LiveStage`]. The saved layer is
 //! `fixtures/schema_views/scene.usda`; `scripts/schema_views_oracle.py`
-//! records what OpenUSD 26.08 reads from it in `oracle.json`: every
+//! records what OpenUSD 26.11 reads from it in `oracle.json`: every
 //! authored property's value at the default time and at time 2 on both
 //! prims (the authored value and the schema fallback), its
 //! `allowedTokens`, and every relationship's targets. Every getter must

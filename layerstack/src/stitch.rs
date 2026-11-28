@@ -62,7 +62,7 @@ impl core::error::Error for StitchError {}
 /// not recursively loaded layers. The model cannot distinguish an absent list
 /// from an authored empty list for these two fields.
 ///
-/// Matches OpenUSD 26.08's specifier exception: a weak `def`/`class` replaces
+/// Matches OpenUSD 26.11's specifier exception: a weak `def`/`class` replaces
 /// even a strong defining specifier; weak `over` leaves the strong one intact.
 /// This is the actual stitch utility behavior, not ordinary specifier composition.
 /// List-op legacy approximations are counted in the returned report.

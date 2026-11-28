@@ -8,7 +8,7 @@
 //! `lib.usda`'s `/Lib/Item`, whose `r` targets `</Lib/Item/Part>` and
 //! `</Lib/Other>`, and whose `x` connects to `</Lib/Other.y>`. The
 //! reference maps only `/Lib/Item` and what lies beneath it, so OpenUSD
-//! 26.08 composes `/Place.r` as `[/Place/Part]` and `/Place.x` with no
+//! 26.11 composes `/Place.r` as `[/Place/Part]` and `/Place.x` with no
 //! connections, without saying why. `/Override` authors its own explicit
 //! `r = </Place>`, which replaces the referenced opinion.
 //!

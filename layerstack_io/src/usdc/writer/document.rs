@@ -922,7 +922,7 @@ impl FieldType {
 ///
 /// `profilesInfo` is the one unregistered key: `UsdProfilesClaimsAPI`
 /// (`pxr/usd/usdProfiles/schema.usda`) documents it as prim metadata, but
-/// OpenUSD v26.08 registers no such field, so its text parser keeps the
+/// OpenUSD v26.11 registers no such field, so its text parser keeps the
 /// dictionary as an `SdfUnregisteredValue` and the crate carries the same.
 /// `ClaimsAPI` itself reads and writes the dictionary under `customData`;
 /// both spellings are transported as authored data, and nothing here adds,

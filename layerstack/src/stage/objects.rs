@@ -991,7 +991,7 @@ impl<'a> Attribute<'a> {
     /// effect, default or sampled; an array fallback is the weakest dense
     /// seed that sparse array edits compose over. Otherwise authored values
     /// resolve as without a schema ([`Self::authored_value`]). OpenUSD
-    /// 26.08 resolves no value after a block instead: the named divergences
+    /// 26.11 resolves no value after a block instead: the named divergences
     /// `default-time-block-hides-fallback` and `sampled-block-drops-fallback`
     /// (`docs/generic-sparse-composition.md`).
     ///

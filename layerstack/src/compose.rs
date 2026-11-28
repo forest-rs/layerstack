@@ -746,7 +746,7 @@ mod child_order_tests {
     /// child from a weaker spec's inferred list or reorder. Each case runs
     /// with every mix of explicit and inferred lists (an inferred list
     /// follows population order, so only a list in that order is inferred);
-    /// the expected orders are OpenUSD 26.08's, which always lists a
+    /// the expected orders are OpenUSD 26.11's, which always lists a
     /// layer's children.
     ///
     /// Spec: AOUSD Core §11 (stage population). OpenUSD:
@@ -1031,7 +1031,7 @@ mod instancing_tests {
 /// `defaultPrim` of their layer.
 ///
 /// Spec: AOUSD Core §7.6.1.2.3 (`defaultPrim`), §10.3.2.1 (references),
-/// §10.3.2.2 (payloads). Expectations follow OpenUSD 26.08; the conformance
+/// §10.3.2.2 (payloads). Expectations follow OpenUSD 26.11; the conformance
 /// crate's `default_prim` test replays the same cases from files.
 #[cfg(test)]
 mod default_prim_tests {

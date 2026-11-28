@@ -3,7 +3,7 @@
 
 //! Differential tests for sites reached more than once.
 //!
-//! `fixtures/collapsed_nodes/oracle.json` records what OpenUSD 26.08
+//! `fixtures/collapsed_nodes/oracle.json` records what OpenUSD 26.11
 //! composes from `fixtures/collapsed_nodes/root.usda`
 //! (`scripts/collapsed_nodes_oracle.py`, which also writes those layers).
 //! Layerstack must compose the same prims with the same ordered prim stacks,

@@ -314,7 +314,7 @@ mod tests {
     }
     #[test]
     fn suppressed_defaults_keep_the_authored_tolerance_anchor() {
-        // OpenUSD 26.08 sparse writer: close submissions do not replace the
+        // OpenUSD 26.11 sparse writer: close submissions do not replace the
         // last authored comparison value; their error must not accumulate.
         let (mut store, property, mut writer) = fixture();
         let mut transaction = Transaction::new();

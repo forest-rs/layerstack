@@ -42,7 +42,7 @@
 //! without layer offsets, which read as the identity offset.
 //!
 //! Value type 60 (`SdfAnimationBlock`) is not tied to a version: OpenUSD
-//! v26.08 writes it without raising the file version. It is read
+//! v26.11 writes it without raising the file version. It is read
 //! and written as [`layerstack::Value::AnimationBlock`].
 //!
 //! [`Value::TypedArrayEdit`]: layerstack::doc::Value::TypedArrayEdit

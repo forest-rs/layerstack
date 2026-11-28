@@ -579,7 +579,7 @@ impl<C> PatternMatcher<C> {
                 let size = segment.1 - segment.0;
                 // A segment starting with a bare predicate can be one
                 // element longer than the path's prefixes (`/A//{p}/*`
-                // against `/A`); it cannot match there. OpenUSD 26.08 reads
+                // against `/A`); it cannot match there. OpenUSD 26.11 reads
                 // before the first prefix instead (undefined behavior).
                 let Some(start) = end.checked_sub(size) else {
                     return MatchResult::varying(false);

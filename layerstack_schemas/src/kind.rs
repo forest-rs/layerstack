@@ -349,7 +349,7 @@ mod tests {
     use super::*;
     use alloc::vec;
 
-    /// OpenUSD 26.08's built-in hierarchy.
+    /// OpenUSD 26.11's built-in hierarchy.
     #[test]
     fn built_in_kinds_are_openusd_s() {
         let kinds = KindRegistry::openusd();

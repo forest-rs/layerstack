@@ -1,7 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Differential tests of the USDC reader against OpenUSD 26.08.
+//! Differential tests of the USDC reader against OpenUSD 26.11.
 //!
 //! The fixtures in `layerstack_conformance/fixtures/usdc_versions` were
 //! written by OpenUSD itself (see `generate.py` there), and `expected.json`
@@ -10,7 +10,7 @@
 //! default and at the recorded times.
 //!
 //! Spec: AOUSD Core §16.3 (crate format), §12 (value resolution); OpenUSD
-//! v26.08 `pxr/usd/sdf/crateFile.cpp` for crate versions after 0.12.
+//! v26.11 `pxr/usd/sdf/crateFile.cpp` for crate versions after 0.12.
 
 use std::path::PathBuf;
 
@@ -245,7 +245,7 @@ fn assert_matches_openusd(root: &str) {
     let mismatches = compare_with_openusd(root);
     assert!(
         mismatches.is_empty(),
-        "{root} differs from OpenUSD 26.08:\n{mismatches:#?}"
+        "{root} differs from OpenUSD 26.11:\n{mismatches:#?}"
     );
 }
 
@@ -674,7 +674,7 @@ fn array_edit_needs_crate_0_14() {
     );
 }
 
-/// Resolution differences from OpenUSD 26.08 that belong to other work.
+/// Resolution differences from OpenUSD 26.11 that belong to other work.
 /// Each is asserted by an ignored test below, so they stay visible.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum KnownDifference {
@@ -721,7 +721,7 @@ fn array_edits_match_openusd() {
     let (unexpected, _) = array_edit_mismatches(KnownDifference::SparseSampleInterpolation);
     assert!(
         unexpected.is_empty(),
-        "array edits differ from OpenUSD 26.08:\n{unexpected:#?}"
+        "array edits differ from OpenUSD 26.11:\n{unexpected:#?}"
     );
 }
 
@@ -752,9 +752,9 @@ fn array_edit_sample_interpolation_matches_openusd() {
 }
 
 #[test]
-#[ignore = "OpenUSD 26.08 resolves a sparse default over a blocked default to no \
+#[ignore = "OpenUSD 26.11 resolves a sparse default over a blocked default to no \
             value (default-time `MetadataValueComposer` path, \
-            `pxr/usd/usd/stage.cpp:7258`), yet composes a sparse sample over a \
+            `pxr/usd/usd/stage.cpp:7268`), yet composes a sparse sample over a \
             blocked sample onto the empty array; Layerstack composes both onto the \
             empty array or fallback."]
 fn array_edit_over_blocked_default_matches_openusd() {
@@ -767,7 +767,7 @@ fn array_edit_over_blocked_default_matches_openusd() {
 // ---------------------------------------------------------------------------
 
 /// `(prim, time, expected)` from `TestBasics` and `TestInterpolation` in
-/// OpenUSD v26.08 `pxr/usd/usd/testenv/testUsdAttributeArrayEdits.cpp`. The
+/// OpenUSD v26.11 `pxr/usd/usd/testenv/testUsdAttributeArrayEdits.cpp`. The
 /// test's session layer is `array_edits_strong.usdc` and its root layer is
 /// `array_edits_weak.usdc`; each stage of `TestBasics` is its own prim.
 /// `None` is the default time.

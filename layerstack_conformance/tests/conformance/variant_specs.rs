@@ -3,7 +3,7 @@
 
 //! Differential tests for variant sets nested in other branches.
 //!
-//! `fixtures/variant_specs/oracle.json` records what OpenUSD 26.08 composes
+//! `fixtures/variant_specs/oracle.json` records what OpenUSD 26.11 composes
 //! from `fixtures/variant_specs/root.usda` (`scripts/variant_specs_oracle.py`,
 //! which also writes those layers). Layerstack must compose the same prims,
 //! in the same child order, with the same ordered prim stacks and variant
@@ -223,7 +223,7 @@ fn values_match_openusd() {
 
 /// Two branches declaring the same nested sets in opposite orders do not
 /// interfere: each prim takes the opinion of the set its own branch lists
-/// first, as OpenUSD 26.08 does (`/Plain.thread = 1`, `/Twill.thread = 4`),
+/// first, as OpenUSD 26.11 does (`/Plain.thread = 1`, `/Twill.thread = 4`),
 /// and three sets in three orders likewise; `/Hem` ranks them by the
 /// sublayer its referencing context's expression variables select
 /// (`/Hem.stitch = 2`). The prim stacks are compared exactly by

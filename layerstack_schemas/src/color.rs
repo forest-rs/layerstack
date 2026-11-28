@@ -17,7 +17,7 @@ use crate::{
 use alloc::{sync::Arc, vec::Vec};
 use layerstack::{PathId, PropertyKind, PropertyPath, Time};
 
-/// Built-in color-space names accepted by OpenUSD 26.08 `GfColorSpace`.
+/// Built-in color-space names accepted by OpenUSD 26.11 `GfColorSpace`.
 pub const BUILTIN_COLOR_SPACES: &[&str] = &[
     "lin_ap1_scene",
     "lin_ap0_scene",

@@ -3,7 +3,7 @@
 
 //! Differential tests for the arc path of each source in a prim's graph.
 //!
-//! `fixtures/prim_index_graph/oracle.json` records what OpenUSD 26.08
+//! `fixtures/prim_index_graph/oracle.json` records what OpenUSD 26.11
 //! composes from `fixtures/prim_index_graph/root.usda`
 //! (`scripts/prim_index_graph_oracle.py`, which also writes those layers):
 //! for every prim, each source of its prim stack with the arc path of the

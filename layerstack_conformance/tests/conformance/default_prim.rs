@@ -3,7 +3,7 @@
 
 //! Differential tests for references and payloads that target `defaultPrim`.
 //!
-//! `tests/data/default_prim.json` records what OpenUSD 26.08 composes from
+//! `tests/data/default_prim.json` records what OpenUSD 26.11 composes from
 //! `tests/assets/default_prim/{usda,usdc}/root.*`
 //! (`scripts/default_prim_oracle.py`, which also writes those layers and
 //! checks that OpenUSD composes both formats identically). Layerstack must

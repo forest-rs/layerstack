@@ -5,7 +5,7 @@
 //!
 //! `fixtures/authoring_targets/oracle.json` records, for edit targets at a
 //! reference node of a prim and properties of its descendants, whether the
-//! descendant's OpenUSD 26.08 prim index holds a node at the target's site
+//! descendant's OpenUSD 26.11 prim index holds a node at the target's site
 //! and the value a resolve target "stronger than the edit target" finds
 //! (`scripts/authoring_targets_oracle.py`, which also writes the layers).
 //!

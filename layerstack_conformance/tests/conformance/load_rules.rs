@@ -3,7 +3,7 @@
 
 //! Differential tests for payload load rules.
 //!
-//! `fixtures/load_rules/oracle.json` records what OpenUSD 26.08's
+//! `fixtures/load_rules/oracle.json` records what OpenUSD 26.11's
 //! `UsdStageLoadRules` holds after sequences of `LoadWithDescendants`,
 //! `LoadWithoutDescendants`, `Unload` and `AddRule` edits, starting from all
 //! and from no payloads loaded (`scripts/load_rules_oracle.py`): the literal

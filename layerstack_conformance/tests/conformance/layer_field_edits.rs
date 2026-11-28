@@ -1,7 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Sublayer and relocates edits agree with OpenUSD 26.08, call by call.
+//! Sublayer and relocates edits agree with OpenUSD 26.11, call by call.
 //!
 //! `scripts/layer_field_edits_oracle.py` opens
 //! `fixtures/layer_field_edits/scene.usda` once per case and edits its root

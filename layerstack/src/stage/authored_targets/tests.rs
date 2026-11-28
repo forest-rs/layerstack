@@ -106,7 +106,7 @@ fn sublayers_read_as_authored() {
 /// A referenced layer's paths are in its own namespace: each prim that
 /// references it reads them mapped to its own namespace, a path outside
 /// the referenced prim is dropped, and a stronger explicit list replaces
-/// the referenced opinion. OpenUSD 26.08 gives the same `GetTargets` and
+/// the referenced opinion. OpenUSD 26.11 gives the same `GetTargets` and
 /// warns of `</Outside>` once per referencing prim (checked through
 /// `fixtures/layer_dangling_targets` in the conformance crate).
 #[test]

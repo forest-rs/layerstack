@@ -4480,7 +4480,7 @@ def \"A\" {
         (values, result.diagnostics.len())
     }
 
-    /// A number given for `bool` is true when nonzero, as OpenUSD 26.08
+    /// A number given for `bool` is true when nonzero, as OpenUSD 26.11
     /// reads it (`Sdf_ParserHelpers::_GetImpl<bool>`), in scalars, arrays
     /// and time samples.
     #[test]
@@ -4519,7 +4519,7 @@ def \"A\" {
         );
     }
 
-    /// Each number converts to the declared type as OpenUSD 26.08 converts
+    /// Each number converts to the declared type as OpenUSD 26.11 converts
     /// it (`GfNumericCast`): toward zero for integers, signed zero kept for
     /// floating point.
     #[test]
@@ -4562,7 +4562,7 @@ def \"A\" {
         assert_eq!(k.2.as_deref(), Some(&[(1.0, Value::Int(2))][..]));
     }
 
-    /// A value OpenUSD 26.08 rejects for the declared type (out of range,
+    /// A value OpenUSD 26.11 rejects for the declared type (out of range,
     /// not finite for an integer, or not a number) is reported and not
     /// imported; the other values and samples are kept.
     #[test]

@@ -6769,7 +6769,7 @@ mod tests {
     }
 
     /// `defaultPrim` tokens and the prim paths they name, as recorded from
-    /// OpenUSD 26.08's `SdfLayer::GetDefaultPrimAsPath` (an empty path there
+    /// OpenUSD 26.11's `SdfLayer::GetDefaultPrimAsPath` (an empty path there
     /// is `None` here).
     #[test]
     fn default_prim_path_matches_openusd() {

@@ -1,7 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! UDIM texture tiles are found and packaged as OpenUSD 26.08 finds and
+//! UDIM texture tiles are found and packaged as OpenUSD 26.11 finds and
 //! packages them.
 //!
 //! `scripts/udim_tiles_oracle.py` writes the layers and tiles of

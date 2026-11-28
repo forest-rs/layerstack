@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Dangling relationship targets, connections and collection paths
-//! against OpenUSD 26.08.
+//! against OpenUSD 26.11.
 //!
 //! `fixtures/dangling_targets/scene.usda` has 60 placements, each with six
 //! relationships and a connection into the terrain, the instanced plants

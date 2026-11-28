@@ -14,7 +14,7 @@ fn text(input: &str) -> String {
 }
 
 /// Text round trips as `SdfPathExpression::GetText` writes it; each pair
-/// was checked against OpenUSD 26.08.
+/// was checked against OpenUSD 26.11.
 #[test]
 fn text_matches_openusd() {
     for (input, expected) in [
@@ -128,7 +128,7 @@ fn text_matches_openusd() {
     }
 }
 
-/// Text OpenUSD 26.08 rejects.
+/// Text OpenUSD 26.11 rejects.
 #[test]
 fn ill_formed_text_is_rejected() {
     for input in [
@@ -489,7 +489,7 @@ fn linking_reports_why_it_fails() {
     assert!(PathExpression::nothing().matcher(&toy).unwrap().is_empty());
 
     // A final segment that starts with a bare predicate, matched against
-    // the pattern's prefix itself, is too short to match; OpenUSD 26.08
+    // the pattern's prefix itself, is too short to match; OpenUSD 26.11
     // reads before its path's first element there (undefined behavior).
     let store = InMemoryStore::default();
     let world = store.path("/World");

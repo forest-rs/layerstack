@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! `ImageableEdit::make_visible` and `make_invisible` author what OpenUSD
-//! 26.08's `UsdGeomImageable::MakeVisible` and `MakeInvisible` author, call
+//! 26.11's `UsdGeomImageable::MakeVisible` and `MakeInvisible` author, call
 //! by call.
 //!
 //! `scripts/make_visible_oracle.py` writes `fixtures/make_visible`, a root

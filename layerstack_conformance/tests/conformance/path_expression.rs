@@ -18,7 +18,7 @@
 //! `asset.usda`, referenced by `/Referencing`, give `%_` weaker opinions to
 //! compose over across layers and through a reference.
 //!
-//! `scripts/path_expression_oracle.py` records what OpenUSD 26.08
+//! `scripts/path_expression_oracle.py` records what OpenUSD 26.11
 //! computes in `oracle.json`:
 //!
 //! - `SdfPathExpression::GetText` of every text in its list, or that it

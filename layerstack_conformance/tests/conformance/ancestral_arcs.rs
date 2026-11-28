@@ -3,7 +3,7 @@
 
 //! Differential tests for arcs to subroot targets.
 //!
-//! `fixtures/ancestral_arcs/oracle.json` records what OpenUSD 26.08
+//! `fixtures/ancestral_arcs/oracle.json` records what OpenUSD 26.11
 //! composes from `fixtures/ancestral_arcs/root.usda`
 //! (`scripts/ancestral_arcs_oracle.py`, which also writes those layers).
 //! Layerstack must compose the same prims with the same ordered prim stacks

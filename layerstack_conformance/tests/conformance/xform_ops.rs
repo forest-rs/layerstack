@@ -9,7 +9,7 @@
 //! with one `SchemaEdit` applied to a `LiveStage`. The saved layer is
 //! `fixtures/xform_ops/scene.usda`; undo and redo restore it exactly.
 //! `scripts/xform_ops_oracle.py` records in `oracle.json` what OpenUSD
-//! 26.08 reads from it (`GetOrderedXformOps`, with each op's type,
+//! 26.11 reads from it (`GetOrderedXformOps`, with each op's type,
 //! precision and inversion, whether the prim resets the transform stack,
 //! and `GetLocalTransformation` at the default time and at time 5), and
 //! the contract of every authoring call the op API has: each call in the

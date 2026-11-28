@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Root-stack splits, reference/payload relocates, dependent overrides and
-//! direct-reference repairs match OpenUSD 26.08 `UsdNamespaceEditor`.
+//! direct-reference repairs match OpenUSD 26.11 `UsdNamespaceEditor`.
 //! AOUSD Core §8 and §10.3.2.6. Evidence is generated independently by
 //! `scripts/namespace_coordinated_oracle.py`; all inputs precede the native edit.
 

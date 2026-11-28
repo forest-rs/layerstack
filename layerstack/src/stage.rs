@@ -4280,7 +4280,7 @@ impl Stage {
     ///
     /// A strongest default block resolves the fallback (Core §12.3.6), as it
     /// does at numeric times (`Stage::resolve_value_at_time_with_schema`).
-    /// OpenUSD 26.08 resolves no value at the default time there: the named
+    /// OpenUSD 26.11 resolves no value at the default time there: the named
     /// divergence `default-time-block-hides-fallback`
     /// (`docs/generic-sparse-composition.md`, "Divergences From OpenUSD").
     ///
@@ -4731,7 +4731,7 @@ impl Stage {
     ///   in [`Stage::resolve_property_path_at_time`]; opinions hidden behind a
     ///   dense value or block are never evaluated.
     ///
-    /// OpenUSD 26.08 agrees except after a sampled block, where it resolves
+    /// OpenUSD 26.11 agrees except after a sampled block, where it resolves
     /// no value and composes stronger edits over the empty array: the named
     /// divergence `sampled-block-drops-fallback`
     /// (`docs/generic-sparse-composition.md`, "Divergences From OpenUSD").

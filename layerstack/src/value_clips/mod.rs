@@ -7,7 +7,7 @@
 //! property snapshots. Hosts own loading and availability; numeric queries do
 //! no I/O. Clip layers are raw sources: their arcs, variants and metadata are
 //! not composed. Default-time queries do not read clips. AOUSD Core §12.3;
-//! OpenUSD 26.08 `usd/clipSetDefinition.cpp`, `clipCache.cpp`, `clipSet.cpp`.
+//! OpenUSD 26.11 `usd/clipSetDefinition.cpp`, `clipCache.cpp`, `clipSet.cpp`.
 
 mod demand;
 mod eval;
@@ -1363,7 +1363,7 @@ fn entry_evaluation(
 
 /// Generated manifests retain only a spline mode/type annotation. Copying
 /// source knots would incorrectly turn them into manifest activation blocks.
-/// OpenUSD 26.08 `usd/clipSet.cpp::Usd_GenerateClipManifest`.
+/// OpenUSD 26.11 `usd/clipSet.cpp::Usd_GenerateClipManifest`.
 fn auto_manifest_declaration(spec: &PropertySpec, samples: bool) -> PropertySpec {
     // Declarations carry no source payload: avoid even a transient clone of
     // raw defaults, sample buffers, spline knots or unrelated metadata.

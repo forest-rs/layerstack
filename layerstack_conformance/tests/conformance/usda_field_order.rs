@@ -1,7 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! A layer saves as USDA in the order OpenUSD 26.08's text writer gives it,
+//! A layer saves as USDA in the order OpenUSD 26.11's text writer gives it,
 //! whatever order it was authored or read in, byte for byte.
 //!
 //! `scripts/usda_field_order_oracle.py` authors layers step by step in

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Direct connections, node graph tracing and material terminals against
-//! OpenUSD 26.08. The oracle calls the public C++ APIs through Python.
+//! OpenUSD 26.11. The oracle calls the public C++ APIs through Python.
 
 use layerstack::{PropertyPath, Stage, StageOptions};
 use layerstack_conformance::{usda_real::load_entry_usda, workspace_root};

@@ -57,8 +57,16 @@ impl fmt::Debug for Scene<'_> {
 impl<'a> Scene<'a> {
     /// The scene of `stage`, composed from `store`, with OpenUSD's kinds
     /// ([`KindRegistry::openusd`]).
+    ///
+    /// # Panics
+    ///
+    /// When `store` is not the store `stage` was composed from, as
+    /// [`Stage::view`] does.
     #[must_use]
+    #[track_caller]
     pub fn new(stage: &'a Stage, store: &'a dyn LayerStore) -> Self {
+        // Checks the store, once for every read through the scene.
+        let _ = stage.view(store);
         Self {
             stage,
             store,

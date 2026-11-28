@@ -199,6 +199,11 @@ impl Stage {
     /// full report, when the stage composes something `requirements` does
     /// not allow the flatten to lose.
     ///
+    /// # Panics
+    ///
+    /// When `store` is not the store the stage was composed from, as
+    /// [`Stage::view`] does.
+    ///
     /// Spec: AOUSD Core §11 (stage population), §12 (value resolution),
     /// §12.2.7 (layer metadata comes from the root layer).
     pub fn flatten(
@@ -209,6 +214,7 @@ impl Stage {
         id: LayerId,
         requirements: &FlattenRequirements,
     ) -> Result<Flattened, FlattenError> {
+        self.assert_store(store, "Stage::flatten");
         let root_layer = store
             .layer(root)
             .ok_or(FlattenError::MissingRootLayer(root))?;

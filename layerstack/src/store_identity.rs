@@ -31,6 +31,12 @@ impl StoreIdentity {
     pub(crate) fn shares_paths(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.paths, &other.paths)
     }
+    /// Whether `store` holds these token and path domains: `store.identity()
+    /// == *self`, without cloning the store's identity.
+    pub(crate) fn is_of(&self, store: &dyn crate::LayerStore) -> bool {
+        Arc::ptr_eq(&self.tokens, &store.tokens().affinity)
+            && Arc::ptr_eq(&self.paths, &store.paths().affinity)
+    }
     /// Says which of `other`'s interners differ from these, for diagnostics.
     pub(crate) fn differing_domains(&self, other: &Self) -> &'static str {
         match (self.shares_tokens(other), self.shares_paths(other)) {
@@ -83,6 +89,59 @@ mod tests {
         moved.tokens = TokenInterner::default();
         assert_ne!(before, moved.identity());
     }
+    /// Each read that takes a store refuses one holding other token and
+    /// path domains, in release builds too: its ids would name other
+    /// paths there.
+    #[test]
+    #[cfg_attr(target_os = "wasi", ignore = "WASI tests abort on a panic")]
+    fn reads_refuse_a_foreign_store() {
+        use crate::{Layer, LayerId, PrimSpec, Stage, StageOptions};
+        let mut store = InMemoryStore::default();
+        let path = store.path("/A");
+        let mut root = Layer::new(LayerId(1));
+        root.insert_prim(path, PrimSpec::def());
+        store.insert_layer(root);
+        let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
+        let foreign = InMemoryStore::default();
+        let panics = |read: &dyn Fn()| {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(read))
+                .expect_err("a foreign store is refused")
+                .downcast::<alloc::string::String>()
+                .map(|message| *message)
+                .unwrap()
+        };
+        assert!(stage.prim(path, &store).is_some());
+        assert_eq!(
+            panics(&|| {
+                let _ = stage.prim(path, &foreign);
+            }),
+            "Stage::prim: the store is not the one the stage was composed from \
+             (token and path interners differ)"
+        );
+        panics(&|| {
+            let _ = stage.view(&foreign);
+        });
+        panics(&|| {
+            let _ = stage.layer_metadata("comment", &foreign);
+        });
+        panics(&|| {
+            let _ = stage.default_prim(&foreign);
+        });
+        panics(&|| {
+            let _ = stage.flatten(
+                &mut InMemoryStore::default(),
+                &crate::NoAssets,
+                LayerId(1),
+                LayerId(2),
+                &crate::FlattenRequirements::default(),
+            );
+        });
+        // A snapshot keeps the ids but not the domains: still foreign.
+        panics(&|| {
+            let _ = stage.prim(path, &store.snapshot());
+        });
+    }
+
     #[test]
     fn apply_rejects_a_foreign_store_and_changes_nothing() {
         use crate::{

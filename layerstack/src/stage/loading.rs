@@ -404,6 +404,7 @@ impl super::Stage {
     /// authored metadata presence: a declared path may be absent from the stage.
     #[must_use]
     pub fn default_prim(&self, store: &dyn LayerStore) -> Option<PathId> {
+        self.assert_store(store, "Stage::default_prim");
         let path = store.layer(self.root_layer()?)?.default_prim?;
         let path = store.tokens().resolve(path).to_owned();
         let absolute = if path.starts_with('/') {
@@ -420,6 +421,7 @@ impl super::Stage {
     /// not name a populated prim. OpenUSD `UsdStage::HasDefaultPrim`.
     #[must_use]
     pub fn has_authored_default_prim(&self, store: &dyn LayerStore) -> bool {
+        self.assert_store(store, "Stage::has_authored_default_prim");
         self.root_layer()
             .and_then(|root| store.layer(root))
             .is_some_and(|l| l.default_prim.is_some())
@@ -430,6 +432,7 @@ impl super::Stage {
     /// Sublayer rates do not set the stage rate.
     #[must_use]
     pub fn time_codes_per_second(&self, store: &dyn LayerStore) -> f64 {
+        self.assert_store(store, "Stage::time_codes_per_second");
         self.root_layer().map_or(24.0, |root| {
             crate::LayerStackIdentifier {
                 root,
@@ -486,6 +489,7 @@ impl super::Stage {
     /// OpenUSD: `UsdStage::FindLoadable`.
     #[must_use]
     pub fn loadable_paths(&self, root: PathId, store: &dyn LayerStore) -> Vec<PathId> {
+        self.assert_store(store, "Stage::loadable_paths");
         let paths = store.paths();
         let root = paths.resolve(root);
         let mut out: Vec<_> = self
@@ -507,6 +511,7 @@ impl super::Stage {
     /// order ([`PathInterner::cmp_paths`]).
     #[must_use]
     pub fn loaded_payload_paths(&self, store: &dyn LayerStore) -> Vec<PathId> {
+        self.assert_store(store, "Stage::loaded_payload_paths");
         let paths = store.paths();
         let mut out: Vec<_> = self
             .loadable

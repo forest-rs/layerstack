@@ -2014,6 +2014,8 @@ impl LiveStage {
         source: PathId,
         store: &dyn LayerStore,
     ) -> Vec<PathId> {
+        self.stage
+            .assert_store(store, "LiveStage::composed_prims_for_source");
         let mut prims = self.prims_for_source(layer, source);
         store.paths().sort_paths(&mut prims, store.tokens());
         prims
@@ -2100,6 +2102,8 @@ impl LiveStage {
     /// `layer` recomposes. The set reflects the last composition.
     #[must_use]
     pub fn prims_using_default_prim(&self, layer: LayerId, store: &dyn LayerStore) -> Vec<PathId> {
+        self.stage
+            .assert_store(store, "LiveStage::prims_using_default_prim");
         let mut prims: Vec<PathId> = self
             .default_prim_dependents
             .get(&layer)
@@ -2640,8 +2644,7 @@ impl LiveStage {
     ///
     /// # Panics
     ///
-    /// In debug builds, when `store` is not that store, as
-    /// [`Stage::view`] does.
+    /// When `store` is not that store, as [`Stage::view`] does.
     #[must_use]
     #[track_caller]
     pub fn view<'a>(&'a self, store: &'a dyn LayerStore) -> crate::StageView<'a> {

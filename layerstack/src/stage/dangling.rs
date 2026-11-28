@@ -342,6 +342,7 @@ impl Stage {
         store: &dyn LayerStore,
         examples: usize,
     ) -> DanglingTargetReport {
+        self.assert_store(store, "Stage::dangling_targets");
         let paths = store.paths();
         let mut report = DanglingTargetReport::default();
         let mut groups: HashMap<(PropertyKind, TokenId), DanglingByName> = HashMap::new();

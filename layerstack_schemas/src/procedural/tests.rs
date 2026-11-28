@@ -94,10 +94,8 @@ fn bindings_and_detached_results_reject_foreign_domains_even_with_equal_ids() {
         binding.evaluate(&Scene::new(other_live.stage(), &other), Time::Default),
         Err(ProceduralError::DifferentStore)
     ));
-    assert!(matches!(
-        binding.evaluate(&Scene::new(live.stage(), &other), Time::Default),
-        Err(ProceduralError::DifferentStore)
-    ));
+    // A scene cannot pair `live`'s stage with `other`: `Scene::new`
+    // refuses a store the stage was not composed from.
     let result = binding
         .snapshot(&Scene::new(live.stage(), &store), Time::Default)
         .unwrap();

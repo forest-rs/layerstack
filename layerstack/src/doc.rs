@@ -4926,6 +4926,11 @@ pub trait LayerStore: MaybeSync {
     /// adding names preserves it; replacing either interner invalidates it.
     /// Adapters exposing these same interners share affinity. No layer content
     /// or generation is represented by this identity.
+    ///
+    /// Keep this provided method: a stage's reads compare the interners
+    /// [`Self::tokens`] and [`Self::paths`] return with the ones it was
+    /// composed with directly, so an identity reported otherwise would
+    /// make edits ([`crate::LiveStage::apply`]) and reads disagree.
     fn identity(&self) -> crate::StoreIdentity {
         crate::StoreIdentity {
             tokens: self.tokens().affinity.clone(),

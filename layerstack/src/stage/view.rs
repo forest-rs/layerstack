@@ -64,20 +64,39 @@ impl Stage {
     ///
     /// # Panics
     ///
-    /// In debug builds, when `store` is not the store the stage was
-    /// composed from ([`Stage::store_identity`]): its ids would name other
-    /// names and paths there. Release builds do not check.
+    /// When `store` is not the store the stage was composed from
+    /// ([`Stage::store_identity`]): its ids would name other names and
+    /// paths there, so every answer read through it would be wrong. Every
+    /// read that takes a store checks this, in every build; the check
+    /// compares two pointers.
     #[must_use]
     #[track_caller]
     #[inline]
     pub fn view<'a>(&'a self, store: &'a dyn LayerStore) -> StageView<'a> {
-        debug_assert!(
-            self.store_identity()
-                .is_none_or(|identity| *identity == store.identity()),
-            "Stage::view: the store is not the one the stage was composed from"
-        );
+        self.assert_store(store, "Stage::view");
         StageView { stage: self, store }
     }
+
+    /// Panics, naming `method`, when `store` does not hold the token and
+    /// path domains the stage was composed with.
+    #[track_caller]
+    #[inline]
+    pub(crate) fn assert_store(&self, store: &dyn LayerStore, method: &str) {
+        if let Some(identity) = self.store_identity()
+            && !identity.is_of(store)
+        {
+            foreign_store(identity, store, method);
+        }
+    }
+}
+
+#[cold]
+#[track_caller]
+fn foreign_store(identity: &crate::StoreIdentity, store: &dyn LayerStore, method: &str) -> ! {
+    panic!(
+        "{method}: the store is not the one the stage was composed from ({})",
+        identity.differing_domains(&store.identity())
+    )
 }
 
 /// Keeps the argument traits closed: their implementations are the ones

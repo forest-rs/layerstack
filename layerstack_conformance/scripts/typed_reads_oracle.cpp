@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 // Typed UsdAttribute::Get<T> is not Python's VtValue-returning Get().
-// Recorded with OpenUSD 26.08. Build with an installed OpenUSD:
+// Recorded with OpenUSD 26.11. Build with an installed OpenUSD:
 // c++ -std=c++17 typed_reads_oracle.cpp -I "$USD_PREFIX/include" \
 //     -L "$USD_PREFIX/lib" -lusd_ms -o typed_reads_oracle
 // Run with fixtures/typed_reads/scene.usda; stdout is oracle.json.

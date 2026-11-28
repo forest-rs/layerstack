@@ -1153,7 +1153,7 @@ fn crate_fixtures_compose_like_their_usda_copies() {
     );
 }
 
-/// The targets OpenUSD 26.8 resolves for `properties` of fixture `name`,
+/// The targets OpenUSD 26.11 resolves for `properties` of fixture `name`,
 /// and the `(kind, prim)` of each composition error it reports.
 fn assert_targets_and_errors(
     name: &str,

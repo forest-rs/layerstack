@@ -5,7 +5,7 @@
 //! OpenUSD `Ts_SplineData::HasInnerLoops` and `ts/eval.cpp::_LoopResolver`.
 //!
 //! Queries describe the echoed curve, including its one-sided values and
-//! derivatives. OpenUSD 26.8 sometimes consults shadowed raw knots for exact
+//! derivatives. OpenUSD 26.11 sometimes consults shadowed raw knots for exact
 //! held incoming values or derivatives; these utilities use the effective
 //! curve consistently, matching evaluation after baking.
 use super::{Knot, SplineData, SplineQueryError, queries};
@@ -189,7 +189,7 @@ impl SplineData {
     /// Extrapolation loops remain authored. Evaluation uses bounded virtual
     /// windows and does not require this materialization step. Both sides of
     /// the first echoed knot receive the cycle offset, preserving runtime
-    /// evaluation even when the prototype start is dual-valued. OpenUSD 26.8's
+    /// evaluation even when the prototype start is dual-valued. OpenUSD 26.11's
     /// baking utility leaves that first incoming value unshifted.
     /// AOUSD Core §12.5; OpenUSD `TsSpline::BakeInnerLoops`.
     pub fn bake_inner_loops(&mut self, max_knots: usize) -> Result<usize, SplineQueryError> {

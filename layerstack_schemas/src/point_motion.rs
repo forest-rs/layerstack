@@ -132,7 +132,7 @@ fn compatible(time: Time, base: Time) -> bool {
 impl PointMotionInputs {
     /// Evaluates these arrays at `time`, retaining float32 vector rounding as in Gf.
     ///
-    /// OpenUSD 26.8 ignores the deprecated velocity-scale argument; inherited
+    /// OpenUSD 26.11 ignores the deprecated velocity-scale argument; inherited
     /// motion settings do not multiply this computation implicitly.
     /// Returns an error for incompatible times, array lengths or sample anchors.
     #[allow(

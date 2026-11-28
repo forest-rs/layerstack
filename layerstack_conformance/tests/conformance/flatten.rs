@@ -232,7 +232,7 @@ fn flatten_with(case: &Case, requirements: FlattenRequirements) -> Result<Flatte
     })
 }
 
-/// The `UsdGeom` schema properties the cases author, as OpenUSD 26.8
+/// The `UsdGeom` schema properties the cases author, as OpenUSD 26.11
 /// defines them (`pxr/usd/usdGeom/schema.usda`): `Imageable`'s `visibility`
 /// and uniform `purpose`, and `Xformable`'s uniform `xformOpOrder`.
 fn schemas(store: &mut InMemoryStore) -> SchemaRegistry {

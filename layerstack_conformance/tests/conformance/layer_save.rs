@@ -158,7 +158,7 @@ fn saved_explicit_empty_lists_block_weaker_opinions() {
 /// composes them, from both formats: `add` puts a new target at the back
 /// and leaves one the weaker list holds where it is, before the reorder
 /// moves the items it names, each with the items that follow it. OpenUSD
-/// 26.8 gives `[/Press/C, /Press/D, /Press/A, /Press/B]` and
+/// 26.11 gives `[/Press/C, /Press/D, /Press/A, /Press/B]` and
 /// `[/Press.a, /Press.b]`; were `add` an `append`, the connections would
 /// be `[/Press.b, /Press.a]`.
 ///

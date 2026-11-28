@@ -5439,7 +5439,7 @@ mod tests {
     #[test]
     fn property_names_sort_as_openusd_does() {
         // As `sorted(names, key=cmp_to_key(Tf.DictionaryStrcmp))` orders
-        // them in OpenUSD 26.8.
+        // them in OpenUSD 26.11.
         let mut names = vec!["b", "A", "a10", "a2", "_x", "a_b", "aB", "a:b", "a1b", "a"];
         names.sort_by(|a, b| dictionary_cmp(a, b));
         assert_eq!(

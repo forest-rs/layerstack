@@ -1,6 +1,6 @@
 # Render-spec comparison
 
-`oracle.json` records OpenUSD **26.8** (`PXR_VERSION=2608`) through the public
+`oracle.json` records OpenUSD **26.11** (`PXR_VERSION=2611`) through the public
 C++ `UsdRenderComputeSpec` and `UsdShadeMaterialBindingAPI::ComputeBoundMaterial`
 APIs. These are actual computations, not a Python translation of their algorithms.
 The render-spec computation is not exposed by the usd-core Python wheel.

@@ -1,6 +1,6 @@
 # Copyright 2026 the LayerStack Authors
 # SPDX-License-Identifier: Apache-2.0 OR MIT
-"""Generate native OpenUSD 26.08 coordinated namespace edit evidence.
+"""Generate native OpenUSD 26.11 coordinated namespace edit evidence.
 
 UsdNamespaceEditor owns root-stack edits and receives explicit dependent stages.
 Fixtures are captured before mutation; JSON records independently computed results.

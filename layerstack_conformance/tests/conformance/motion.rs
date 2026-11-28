@@ -55,7 +55,7 @@ fn inherited_motion_matches_openusd() {
     assert_eq!(scene.compute_velocity_scale(missing, Time::Default), 1.0);
     for mut expected in oracle.results {
         // AOUSD Core §12.3.6 and §16.2.16.3 preserve the schema fallback
-        // after sampled blocks. OpenUSD 26.8 instead fails the value read,
+        // after sampled blocks. OpenUSD 26.11 instead fails the value read,
         // so its inheritance walk reaches /Root. See the named divergence
         // `sampled-block-drops-fallback` in docs/generic-sparse-composition.md.
         if expected.path == "/Root/SampleBlock" && expected.time.is_some_and(|t| t < 3.0) {

@@ -221,7 +221,7 @@ impl SplineData {
     /// regions. At a dual-valued knot this uses its pre-value unless the preceding
     /// segment is held (previous value) or blocked (no value). Extrapolation loops
     /// preserve boundary sides, including finite inner-loop echoes. Inner loops
-    /// use the effective curve's left limit; OpenUSD 26.8 can instead consult
+    /// use the effective curve's left limit; OpenUSD 26.11 can instead consult
     /// shadowed knots at exact held boundaries. Invalid data errors.
     /// AOUSD Core §12.3.3, §12.5; OpenUSD `TsSpline::EvalPreValue`.
     pub fn evaluate_pre_value(&self, time: f64) -> Result<Option<f64>, SplineQueryError> {
@@ -273,7 +273,7 @@ impl SplineData {
     /// Regressive Bézier segments require containment; a
     /// vanishing interior time derivative returns `SingularDerivative`.
     /// Inner-loop derivatives use the echoed curve, consistently with baking;
-    /// OpenUSD 26.8 can instead use shadowed authored knots at loop boundaries.
+    /// OpenUSD 26.11 can instead use shadowed authored knots at loop boundaries.
     /// AOUSD Core §12.5; OpenUSD `ts/eval.cpp`.
     pub fn evaluate_derivative(&self, time: f64) -> Result<Option<f64>, SplineQueryError> {
         self.derivative(time, false)

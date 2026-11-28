@@ -62,7 +62,7 @@ def composed(path, weaker):
 
 
 def value_repr(value):
-    # OpenUSD 26.8 can return an unapplied PathExpressionArrayEdit from Get.
+    # OpenUSD 26.11 can return an unapplied PathExpressionArrayEdit from Get.
     # Its Python repr embeds an address. Keep that distinction explicit and
     # compare its application over an empty array; the authored snapshot above
     # separately compares the full edit program, including every instruction.

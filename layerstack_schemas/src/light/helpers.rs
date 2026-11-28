@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: LicenseRef-TOST-1.0
 
 //! Bounded `UsdLux` computations and transactional authoring helpers.
-//! AOUSD Core §6.3, §7.6.4.1.2, §12.3–12.5; OpenUSD 26.8 `UsdLux`.
+//! AOUSD Core §6.3, §7.6.4.1.2, §12.3–12.5; OpenUSD 26.11 `UsdLux`.
 
 use crate::diagnostic::{Describe, Names, with_store};
 use crate::{

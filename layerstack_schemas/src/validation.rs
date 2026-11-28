@@ -86,7 +86,7 @@ pub enum BuiltinRule {
     /// requested time. [`ValidationProblemKind::DisallowedToken`] names the
     /// value and the allowed set.
     ///
-    /// OpenUSD 26.8 has no such validator: `UsdValidation` registers none
+    /// OpenUSD 26.11 has no such validator: `UsdValidation` registers none
     /// that reads `allowedTokens`, and `UsdAttribute::Get` returns any
     /// authored token, so this rule is layerstack's own.
     AllowedTokens,

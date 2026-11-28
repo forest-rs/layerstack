@@ -203,7 +203,7 @@ mod tests {
         assert!(!is_multiple_apply_name_template("a:__INSTANCE_NAME__b"));
     }
 
-    /// The answers usd-core 26.8 gives for these identifiers.
+    /// The answers usd-core 26.11 gives for these identifiers.
     #[test]
     fn identifiers_follow_the_schema_registry() {
         for (id, family, version, allowed) in [

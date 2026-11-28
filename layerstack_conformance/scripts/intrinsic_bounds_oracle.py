@@ -89,7 +89,7 @@ for time in (None, 0.0, 1.0, 2.0, None):
         record = {"path": str(prim.GetPath()), "time": time, "bounds": bounds}
         if str(prim.GetPath()) == "/BlockedRadius" and time is None:
             # docs/generic-sparse-composition.md: AOUSD resolves the fallback;
-            # C++ 26.8 instead has no value at default time. Preserve its result.
+            # C++ 26.11 instead has no value at default time. Preserve its result.
             assert bounds is None
             record["divergence"] = "default-time-block-hides-fallback"
         if str(prim.GetPath()) == "/CubeChangingExtent" and time in (0.0, 1.0):

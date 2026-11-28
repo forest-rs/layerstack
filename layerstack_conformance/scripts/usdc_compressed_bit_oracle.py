@@ -13,7 +13,7 @@ default, `arrays.usda`, `compressed_bit.usdc` and `oracle.json`, which
 OpenUSD honours a value's compressed bit only for arrays of `int`,
 `uint`, `int64` and `uint64` and of `half`, `float` and `double`, and reads
 every other element type uncompressed whatever the bit says
-(`_ReadPossiblyCompressedArray`, `pxr/usd/sdf/crateFile.cpp:2178-2290`).
+(`_ReadPossiblyCompressedArray`, `pxr/usd/sdf/crateFile.cpp:2206-2318`).
 No OpenUSD writer sets the bit on those, but another writer may.
 
 The oracle makes such a file call by call: `SdfLayer::Export` of

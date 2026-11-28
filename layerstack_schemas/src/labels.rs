@@ -151,7 +151,7 @@ impl<'a> LabelsQuery<'a> {
     /// behavior for an empty interval, [`LabelInterval::new`] rejects it.
     /// Sampled blocks use the schema fallback empty label set under AOUSD
     /// Core §12.3.6/§16.2.16.3; labels from other times remain in the union.
-    /// OpenUSD26.8 instead discards the entire union after a sampled block
+    /// OpenUSD 26.11 instead discards the entire union after a sampled block
     /// (`sampled-block-drops-fallback`).
     ///
     /// # Errors

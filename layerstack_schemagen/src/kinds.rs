@@ -368,7 +368,7 @@ mod tests {
         }
     }
 
-    /// OpenUSD 26.8's `KindRegistry` registers forward and unknown bases
+    /// OpenUSD 26.11's `KindRegistry` registers forward and unknown bases
     /// and refuses invalid names, non-object entries, non-string bases and
     /// built-in kinds, going on with the rest.
     #[test]

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 """Record atomic namespace editing results with OpenUSD's UsdNamespaceEditor.
 
-Run with a Python environment providing pxr (tested with OpenUSD 26.08).
+Run with a Python environment providing pxr (tested with OpenUSD 26.11).
 Writes small reproducible USDA scenes and JSON expectations beside the harness.
 """
 from pathlib import Path

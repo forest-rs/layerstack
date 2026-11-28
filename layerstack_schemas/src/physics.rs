@@ -127,7 +127,7 @@ impl<'a> PhysicsCollisionGroup<'a> {
 /// Resolves authored group filters, inversion and merge names at default time.
 /// A filter on either group disables the pair in both directions. Merged
 /// groups contribute all their filters, including authored empty merge names
-/// (OpenUSD 26.8 behavior). Inversion allows only the listed merged groups.
+/// (OpenUSD 26.11 behavior). Inversion allows only the listed merged groups.
 /// Default traversal excludes abstract/undefined subtrees and instance proxies.
 /// Invalid targets return an error without exposing a partial table.
 #[doc(alias = "UsdPhysicsCollisionGroup::ComputeCollisionGroupTable")]

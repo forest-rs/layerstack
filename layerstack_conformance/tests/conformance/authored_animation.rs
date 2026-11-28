@@ -263,7 +263,7 @@ rows = []
 def query(fn, time):
     try: return fn(time)
     except Tf.ErrorException:
-        # OpenUSD 26.8's left derivative hits an internal verification for a
+        # OpenUSD 26.11's left derivative hits an internal verification for a
         # loopBoundaryTime that names no knot. Its value query is blocked.
         assert spline.EvalPreValue(time) is None or spline.Eval(time) is None
         return None

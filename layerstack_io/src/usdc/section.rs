@@ -368,7 +368,7 @@ impl PathTable {
 /// before an element below a property (a target `[/C]`, a mapper
 /// `.mapper[/C]` or a relational attribute `.d`, which carry their own
 /// punctuation), `/` otherwise; OpenUSD rebuilds paths with
-/// `SdfPath::AppendElementToken` (`pxr/usd/sdf/crateFile.cpp:4037`), so
+/// `SdfPath::AppendElementToken` (`pxr/usd/sdf/crateFile.cpp:4076`), so
 /// `/A{v=x}B.attr` and `/A.b[/C].d`.
 fn separator(parent: &str, element: &str, property: bool) -> &'static str {
     if property {
@@ -1182,7 +1182,7 @@ fn build_paths<I: Copy + Into<i64>>(
     }
 
     let corrupt = UsdcError::PathReconstruction;
-    // Like OpenUSD (`_ReadCompressedPaths`, `pxr/usd/sdf/crateFile.cpp:3935`),
+    // Like OpenUSD (`_ReadCompressedPaths`, `pxr/usd/sdf/crateFile.cpp:3974`),
     // the path indexes must be in range and distinct, and the jumps must stay
     // in the table. A valid encoding visits each entry once; a corrupt one
     // whose jumps overlap could revisit entries exponentially often.

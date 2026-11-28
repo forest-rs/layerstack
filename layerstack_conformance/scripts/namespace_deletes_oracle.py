@@ -102,7 +102,7 @@ def main():
             editor.DeletePropertyAtPath(target)
         else:
             editor.DeletePrimAtPath(target)
-        # OpenUSD 26.08 fails a verification in `Pcp_ForEachDependentNode`
+        # OpenUSD 26.11 fails a verification in `Pcp_ForEachDependentNode`
         # while checking some deletes; record that instead of a result.
         failed = False
         can_apply = False

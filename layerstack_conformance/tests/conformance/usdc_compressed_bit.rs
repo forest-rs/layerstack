@@ -12,7 +12,7 @@
 //! and lazy, must read the same text.
 //!
 //! OpenUSD 26.11: `_ReadPossiblyCompressedArray`,
-//! `pxr/usd/sdf/crateFile.cpp:2178-2290`. AOUSD Core §16.3.10.
+//! `pxr/usd/sdf/crateFile.cpp:2206-2318`. AOUSD Core §16.3.10.
 
 use std::path::PathBuf;
 

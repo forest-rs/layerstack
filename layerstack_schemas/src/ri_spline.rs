@@ -4,7 +4,7 @@
 //! Validation for deprecated OpenUSD `RiSplineAPI` dynamic namespaces.
 //!
 //! This module validates authored spline records; it does not evaluate curves.
-//! OpenUSD 26.8 `UsdRiSplineAPI::Validate`; AOUSD Core §12.3 (typed values).
+//! OpenUSD 26.11 `UsdRiSplineAPI::Validate`; AOUSD Core §12.3 (typed values).
 use crate::diagnostic::{Describe, Names, with_store};
 use crate::{PrimView, Scene};
 use alloc::{format, string::String, vec::Vec};

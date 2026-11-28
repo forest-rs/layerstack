@@ -2980,7 +2980,7 @@ impl<'a, 'b> AssembleCtx<'a, 'b> {
     ///
     /// The field holds a payload list op from crate 0.8. Earlier files hold
     /// a single `SdfPayload`, which is an explicit list of that payload, or
-    /// no payload when empty (`pxr/usd/sdf/crateFile.cpp:393`); OpenUSD
+    /// no payload when empty (`pxr/usd/sdf/crateFile.cpp:403`); OpenUSD
     /// still writes one payload with an identity layer offset that way while
     /// the file needs no later version.
     ///

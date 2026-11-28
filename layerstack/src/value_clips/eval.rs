@@ -1213,9 +1213,10 @@ mod tests {
     }
     #[test]
     fn spline_gap_left_limit_uses_preceding_reversed_mapping_section() {
-        // Pinned OpenUSD26.8: a gap beginning at a reversed-to-forward mapping
+        // OpenUSD 26.08: a gap beginning at a reversed-to-forward mapping
         // knot approaches the source knot from the right, so its pre-value -10
-        // is not used. Native values at external10/15/19 are 0/5/9.
+        // is not used. Native values at external10/15/19 are 0/5/9. OpenUSD
+        // 26.11 starts the gap at the pre-value instead: -10/0/8.
         let mut a = (*spline_clip(0., 10.).unwrap()).clone();
         a.spline.as_mut().unwrap().knots[0].pre_value = Some(-10.);
         let p = PreparedClipProperty::new_spline(

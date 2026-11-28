@@ -306,7 +306,7 @@ pub(crate) fn compute_intrinsic(
         ([number("radius")? as f32; 3], &["radius"])
     } else if scene.is_a(path, "Plane") {
         // Resolve varying dimensions at the requested time (AOUSD Core
-        // §12.3–12.5). OpenUSD 26.8's Plane plugin omits time on these reads;
+        // §12.3–12.5). OpenUSD 26.11's Plane plugin omits time on these reads;
         // its static formula still supplies the numerical extent contract.
         let half_width = (number("width")? * 0.5) as f32;
         let half_length = (number("length")? * 0.5) as f32;

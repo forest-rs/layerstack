@@ -3,7 +3,7 @@
 
 //! Volume field bindings and particle attribute selection.
 //!
-//! OpenUSD: `UsdVolVolume` and `UsdVolParticleField3DGaussianSplat` in 26.8.
+//! OpenUSD: `UsdVolVolume` and `UsdVolParticleField3DGaussianSplat` in 26.11.
 //! Field data decoding and rendering belong to the caller. Composition is
 //! provided by the core (AOUSD Core §12.2–12.5).
 
@@ -265,7 +265,7 @@ impl crate::usd_vol::ParticleField3DGaussianSplat<'_> {
     /// Each channel is selected independently, and float wins when both have data.
     /// Later populated samples do not override an empty first float sample.
     ///
-    /// This unifies the token and attribute overloads of OpenUSD 26.8's
+    /// This unifies the token and attribute overloads of OpenUSD 26.11's
     /// `UsesFloatPositions`, `UsesFloatOrientations`, `UsesFloatScales`,
     /// `UsesFloatOpacities` and `UsesFloatRadianceCoefficients`. Value resolution
     /// remains the stage's (AOUSD Core §12.3, §12.5).

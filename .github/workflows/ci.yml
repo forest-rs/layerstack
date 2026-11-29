@@ -131,6 +131,12 @@ jobs:
       - name: cargo fmt
         run: cargo fmt --all --check
 
+      # `cargo fmt` does not reach a module declared inside a macro
+      # (`layerstack_io`'s `internal_mod!`), nor the fuzz crate, which is a
+      # workspace of its own; rustfmt given every file does.
+      - name: rustfmt (every tracked file)
+        run: git ls-files -z '*.rs' | xargs -0 rustfmt --check --edition 2024
+
       - name: Install Taplo
         uses: uncenter/setup-taplo@b18c8c8302695fe63d6853bc004006215ac52b91 # v2
         with:

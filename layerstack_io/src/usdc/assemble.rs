@@ -13,12 +13,12 @@
 //! [`Layer`]: layerstack::doc::Layer
 //! [`PrimSpec`]: layerstack::doc::PrimSpec
 
-use layerstack::entries;
 use alloc::borrow::Cow;
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use layerstack::entries;
 use layerstack::parallel::Threads;
 use layerstack::sort;
 
@@ -26,12 +26,12 @@ use hashbrown::{HashMap, HashSet};
 
 use layerstack::doc::{
     FieldValue, Layer, LayerId, LayerOffset, PrimSpec, Reference, Specifier, SublayerEntry, Value,
-    VariantSets, VariantSpec};
+    VariantSets, VariantSpec,
+};
 use layerstack::interner::{TokenId, TokenInterner};
 use layerstack::listop::ListOp;
 use layerstack::path::{Path, PathId, PathInterner, PropertyPath, TargetPath};
-use layerstack::property::{
-    PropertyEntry, PropertyKind, PropertySpec, Variability};
+use layerstack::property::{PropertyEntry, PropertyKind, PropertySpec, Variability};
 use layerstack::spec_path::VariantSelectionSite;
 use layerstack::variable_expression::is_expression;
 use layerstack::{ArrayEdit, ArrayEditOp, ArrayEditOperand, ArrayIndex};
@@ -1712,7 +1712,11 @@ impl<'a, 'b> AssembleCtx<'a, 'b> {
         for (field_name, value) in fields {
             if *field_name == "connectionPaths" || *field_name == "targetPaths" {
                 let listop = self.convert_connection_value(value)?;
-                let spec = entries::property_or_insert(&mut prim.properties, name_tok, PropertyKind::Attribute);
+                let spec = entries::property_or_insert(
+                    &mut prim.properties,
+                    name_tok,
+                    PropertyKind::Attribute,
+                );
                 if spec.targets.is_none() {
                     spec.targets = Some(Box::new(listop));
                 }
@@ -2217,12 +2221,13 @@ impl<'a, 'b> AssembleCtx<'a, 'b> {
                     .filter(|(_, v)| unheld_kind(v).is_none())
                     .map(|(k, v)| {
                         let entry = match v {
-                            CrateValue::ListOp(listop) if listop.op_type == ValueType::TokenListOp => {
+                            CrateValue::ListOp(listop)
+                                if listop.op_type == ValueType::TokenListOp =>
+                            {
                                 FieldValue::from(self.convert_token_listop(listop))
                             }
-                            CrateValue::ListOp(listop) => {
-                                scalar_entry_list_op(listop).unwrap_or(FieldValue::Value(Value::Null))
-                            }
+                            CrateValue::ListOp(listop) => scalar_entry_list_op(listop)
+                                .unwrap_or(FieldValue::Value(Value::Null)),
                             v => FieldValue::Value(self.convert_crate_value(v)),
                         };
                         (Arc::from(k.as_str()), entry)
@@ -2390,9 +2395,9 @@ impl<'a, 'b> AssembleCtx<'a, 'b> {
         Ok(match cv {
             CrateValue::ListOp(listop) => {
                 let converted = match listop.op_type {
-                    ValueType::TokenListOp => Some(FieldValue::from(
-                        self.convert_token_listop(listop),
-                    )),
+                    ValueType::TokenListOp => {
+                        Some(FieldValue::from(self.convert_token_listop(listop)))
+                    }
                     ValueType::PathListOp => match self.convert_target_listop(listop) {
                         Ok(converted) => Some(FieldValue::PathListOp(Box::new(converted))),
                         Err(error) => {
@@ -2481,7 +2486,9 @@ impl<'a, 'b> AssembleCtx<'a, 'b> {
                     self.report(
                         spec_path,
                         Some(field),
-                        alloc::format!("unsupported: dictionary entry `{key}` holds {kind}, which is not read"),
+                        alloc::format!(
+                            "unsupported: dictionary entry `{key}` holds {kind}, which is not read"
+                        ),
                     )?;
                 }
                 Some(FieldValue::Value(self.convert_crate_value(cv)))
@@ -2502,8 +2509,7 @@ impl<'a, 'b> AssembleCtx<'a, 'b> {
         field: &str,
         statements: &str,
     ) -> Result<Option<FieldValue>, UsdcError> {
-        let read =
-            crate::usda::metadata_from_text(field, statements, self.tokens, self.paths);
+        let read = crate::usda::metadata_from_text(field, statements, self.tokens, self.paths);
         if read.is_none() {
             self.report(
                 spec_path,
@@ -3687,7 +3693,11 @@ fn unheld_kind(value: &CrateValue) -> Option<&'static str> {
 /// Collects into `found`, by key path (`a/b` for entry `b` of entry `a`),
 /// the entries of `value`, a dictionary, and of the dictionaries it holds,
 /// that [`unheld_kind`] names, with what they hold.
-fn unheld_entries(value: &CrateValue, prefix: &mut String, found: &mut Vec<(String, &'static str)>) {
+fn unheld_entries(
+    value: &CrateValue,
+    prefix: &mut String,
+    found: &mut Vec<(String, &'static str)>,
+) {
     let CrateValue::Dictionary(entries) = value else {
         return;
     };
@@ -4084,7 +4094,9 @@ def "Other" {}
     /// (AOUSD Core §7.6.2.3.3). Reusing its fieldset must preserve that fact.
     #[test]
     fn shared_prim_fieldset_preserves_authored_empty_inherits() {
-        use crate::usdc::writer::{ListOp as CrateOp, Spec, SpecForm as Form, Value as V, write_crate};
+        use crate::usdc::writer::{
+            ListOp as CrateOp, Spec, SpecForm as Form, Value as V, write_crate,
+        };
         let child = |path| {
             Spec::new(path, Form::Prim)
                 .with_field("specifier", V::Specifier(Specifier::Def))
@@ -4149,7 +4161,8 @@ def "Other" {}
         ])
         .unwrap();
         let (tokens, paths) = (TokenInterner::default(), PathInterner::default());
-        let read = crate::usdc::read_usdc(&bytes, LayerId(1), &tokens, &paths, &mut NoAssets).unwrap();
+        let read =
+            crate::usdc::read_usdc(&bytes, LayerId(1), &tokens, &paths, &mut NoAssets).unwrap();
         assert!(read.diagnostics.is_empty(), "{:?}", read.diagnostics);
         let layer = &read.layer;
         let value = |value: Value| Some(FieldValue::Value(value));
@@ -4174,7 +4187,10 @@ def "Other" {}
         assert_eq!(field("words"), value(Value::array(words)));
         assert_eq!(
             field("info"),
-            value(Value::Dictionary(alloc::vec![("k".into(), Value::Int(1).into())]))
+            value(Value::Dictionary(alloc::vec![(
+                "k".into(),
+                Value::Int(1).into()
+            )]))
         );
     }
 
@@ -4204,7 +4220,8 @@ def "Other" {}
         ])
         .unwrap();
         let (tokens, paths) = (TokenInterner::default(), PathInterner::default());
-        let read = crate::usdc::read_usdc(&bytes, LayerId(1), &tokens, &paths, &mut NoAssets).unwrap();
+        let read =
+            crate::usdc::read_usdc(&bytes, LayerId(1), &tokens, &paths, &mut NoAssets).unwrap();
         let p = paths.intern(Path::parse_absolute("/P", &tokens).unwrap());
         let prim = read.layer.prims().get(&p).unwrap();
         let g = tokens.intern("g");
@@ -4259,7 +4276,8 @@ def "Other" {}
         ])
         .unwrap();
         let (tokens, paths) = (TokenInterner::default(), PathInterner::default());
-        let read = crate::usdc::read_usdc(&bytes, LayerId(1), &tokens, &paths, &mut NoAssets).unwrap();
+        let read =
+            crate::usdc::read_usdc(&bytes, LayerId(1), &tokens, &paths, &mut NoAssets).unwrap();
         assert!(read.diagnostics.is_empty(), "{:?}", read.diagnostics);
         let layer = &read.layer;
         assert_eq!(layer.default_prim(), Some(tokens.intern("A")));
@@ -4355,7 +4373,8 @@ def "Other" {}
     fn unavailable_assets_keep_their_arcs_deferred() {
         let bytes = chunked_file(8);
         let (tokens, paths) = (TokenInterner::default(), PathInterner::default());
-        let read = crate::usdc::read_usdc(&bytes, LayerId(1), &tokens, &paths, &mut Unavailable).unwrap();
+        let read =
+            crate::usdc::read_usdc(&bytes, LayerId(1), &tokens, &paths, &mut Unavailable).unwrap();
         let p3 = paths
             .lookup(&Path::parse_absolute("/P3", &tokens).unwrap())
             .unwrap();
@@ -4517,8 +4536,7 @@ def "Other" {}
     fn a_layer_without_arc_fields_is_noted_as_authoring_none() {
         let read = |source: &str| {
             let (tokens, paths) = (TokenInterner::default(), PathInterner::default());
-            let text =
-                crate::usda::read_usda(source, LayerId(1), &tokens, &paths, &mut NoAssets);
+            let text = crate::usda::read_usda(source, LayerId(1), &tokens, &paths, &mut NoAssets);
             let bytes = crate::usdc::save_usdc(&text.emitted.layer, &tokens, &paths).unwrap();
             let read =
                 crate::usdc::read_usdc(&bytes, LayerId(1), &tokens, &paths, &mut NoAssets).unwrap();

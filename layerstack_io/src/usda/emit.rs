@@ -17,7 +17,6 @@
 //! [`Layer`]: layerstack::Layer
 //! [`PrimSpec`]: layerstack::PrimSpec
 
-use layerstack::entries;
 use alloc::borrow::Cow;
 use alloc::boxed::Box;
 use alloc::format;
@@ -25,16 +24,17 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::hash::Hash;
+use layerstack::entries;
 
 use hashbrown::HashSet;
 use layerstack::doc::{
     FieldEntry, FieldValue, Layer, LayerId, LayerOffset, PrimSpec, Reference, ReferenceSource,
-    Specifier, SublayerEntry, Value, VariantSets, VariantSpec};
+    Specifier, SublayerEntry, Value, VariantSets, VariantSpec,
+};
 use layerstack::interner::{TokenId, TokenInterner};
 use layerstack::listop::ListOp;
 use layerstack::path::{Path, PathId, PathInterner, PropertyPath, TargetPath};
-use layerstack::property::{
-    PropertyEntry, PropertyKind, PropertySpec, Variability};
+use layerstack::property::{PropertyEntry, PropertyKind, PropertySpec, Variability};
 use layerstack::spec_path::VariantSelectionSite;
 use layerstack::variable_expression::is_expression;
 use layerstack::{
@@ -47,7 +47,9 @@ use smallvec::SmallVec;
 use crate::usda::Span;
 use crate::usda::ast;
 use crate::usda::diagnostic::Diagnostic;
-use crate::usda::lower::{PropertyTail, anchor_bracketed, has_prim_variant_selection, split_property_tail};
+use crate::usda::lower::{
+    PropertyTail, anchor_bracketed, has_prim_variant_selection, split_property_tail,
+};
 use crate::usda::metadata::{MetadataRejection, MetadataValueError};
 use crate::usda::numeric::{convert_scalar, dimensioned_value, element_type_hint};
 use crate::usda::writer::is_identifier;
@@ -1013,10 +1015,13 @@ impl<'a> EmitCtx<'a> {
         if let Some(field) = field {
             let value_type = field.value_type();
             let tokens = self.tokens;
-            let converted =
-                crate::usda::metadata::typed(&entry.value, entry.op, value_type, tokens, &mut |value| {
-                    self.convert_metadata_value(value, "dictionary")
-                });
+            let converted = crate::usda::metadata::typed(
+                &entry.value,
+                entry.op,
+                value_type,
+                tokens,
+                &mut |value| self.convert_metadata_value(value, "dictionary"),
+            );
             return match converted {
                 // OpenUSD's parser sets no list of a registered field that
                 // names an item twice, and reports nothing: the statement is
@@ -2786,7 +2791,9 @@ const DISPLAY_UNITS: &[&str] = &[
 /// element types.
 fn set_field_list_op(existing: &mut FieldValue, kind: ast::ListOpKind, value: FieldValue) -> bool {
     match (existing, value) {
-        (FieldValue::TokenListOp(a), FieldValue::TokenListOp(b)) => set_statement(Arc::make_mut(a), kind, Arc::unwrap_or_clone(b)),
+        (FieldValue::TokenListOp(a), FieldValue::TokenListOp(b)) => {
+            set_statement(Arc::make_mut(a), kind, Arc::unwrap_or_clone(b));
+        }
         (FieldValue::StringListOp(a), FieldValue::StringListOp(b)) => set_statement(a, kind, *b),
         (FieldValue::IntListOp(a), FieldValue::IntListOp(b)) => set_statement(a, kind, *b),
         (FieldValue::UIntListOp(a), FieldValue::UIntListOp(b)) => set_statement(a, kind, *b),
@@ -4853,9 +4860,7 @@ def \"A\" (
         let geom = tokens.intern("GeomModelAPI");
         assert_eq!(
             spec.field(tokens.intern("apiSchemas")),
-            Some(&FieldValue::from(ListOp::explicit(vec![
-                geom
-            ])))
+            Some(&FieldValue::from(ListOp::explicit(vec![geom])))
         );
     }
 

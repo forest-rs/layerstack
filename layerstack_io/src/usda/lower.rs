@@ -2005,9 +2005,8 @@ pub(crate) fn split_property_tail(text: &str) -> Option<(&str, &str, PropertyTai
     let ends = match parts.as_slice() {
         [Name(_)] => return None,
         [Name(_), Bracket, Name(_)] => PropertyTail::RelationalAttribute,
-        [Name(_), Name("mapper"), Bracket] | [Name(_), Bracket, Name(_), Name("mapper"), Bracket] => {
-            PropertyTail::Mapper
-        }
+        [Name(_), Name("mapper"), Bracket]
+        | [Name(_), Bracket, Name(_), Name("mapper"), Bracket] => PropertyTail::Mapper,
         _ => PropertyTail::Other,
     };
     Some((prim, tail, ends))
@@ -2172,7 +2171,9 @@ impl PathGrammar<'_> {
         });
         let at = self.blanks(self.must_byte(self.blanks(at), b'=')?);
         let at = self.byte(at, b'.').unwrap_or(at);
-        let at = self.chars_while(at, |c| crate::usda::ident::is_continue(c) || c == '|' || c == '-');
+        let at = self.chars_while(at, |c| {
+            crate::usda::ident::is_continue(c) || c == '|' || c == '-'
+        });
         let at = self.blanks(self.must_byte(self.blanks(at), b'}')?);
         Ok(Some(at))
     }
@@ -3466,7 +3467,12 @@ def Scope \"root\" {
         // are target paths, mapper arguments and expressions.
         for (path, prim, tail, ends) in [
             ("/A.b[/C].d", "/A", "b[/C].d", RelationalAttribute),
-            ("/A/B.b[/C.d[/E].f].g:h", "/A/B", "b[/C.d[/E].f].g:h", RelationalAttribute),
+            (
+                "/A/B.b[/C.d[/E].f].g:h",
+                "/A/B",
+                "b[/C.d[/E].f].g:h",
+                RelationalAttribute,
+            ),
             ("/A.b[/C].mapper", "/A", "b[/C].mapper", RelationalAttribute),
             ("/A.b[/C{v=x}].d", "/A", "b[/C{v=x}].d", RelationalAttribute),
             ("/A.b.mapper[/C]", "/A", "b.mapper[/C]", Mapper),
@@ -3477,7 +3483,11 @@ def Scope \"root\" {
             ("/A.b[/C].d[/E]", "/A", "b[/C].d[/E]", Other),
             ("/A.b[/C].d.expression", "/A", "b[/C].d.expression", Other),
         ] {
-            assert_eq!(split_property_tail(path), Some((prim, tail, ends)), "{path}");
+            assert_eq!(
+                split_property_tail(path),
+                Some((prim, tail, ends)),
+                "{path}"
+            );
         }
         for path in ["/A", "/A.b", "/A.b:c", "/A{v=.x}"] {
             assert_eq!(split_property_tail(path), None, "{path}");

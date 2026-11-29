@@ -584,7 +584,9 @@ pub(crate) fn array_len(rep: &RawValueRep, data: &[u8], version: CrateVersion) -
     if offset == 0 {
         return Some(0);
     }
-    array_header(data, offset, version).ok().map(|(count, _)| count)
+    array_header(data, offset, version)
+        .ok()
+        .map(|(count, _)| count)
 }
 
 /// Decodes one field with the same validation and budget as the public decoder,
@@ -1128,7 +1130,14 @@ fn read_integer_array(
     element_size: usize,
     budget: &mut DecodeBudget,
 ) -> Result<Vec<i64>, UsdcError> {
-    read_integer_array_as(rep, data, version, element_size, budget, core::convert::identity)
+    read_integer_array_as(
+        rep,
+        data,
+        version,
+        element_size,
+        budget,
+        core::convert::identity,
+    )
 }
 
 fn read_integer_array_as<T>(
@@ -1229,11 +1238,7 @@ fn honours_compression(rep: &RawValueRep, version: CrateVersion) -> bool {
 ///   read and discarded (`_ArrayValueHandlerBase::UnpackArray`);
 /// - before 0.7.0 the count is a `uint32` (`_ReadUncompressedArray` and
 ///   both `_ReadPossiblyCompressedArray` overloads).
-fn array_header(
-    data: &[u8],
-    off: usize,
-    version: CrateVersion,
-) -> Result<(u64, usize), UsdcError> {
+fn array_header(data: &[u8], off: usize, version: CrateVersion) -> Result<(u64, usize), UsdcError> {
     let mut pos = off;
     // 0.5.0 dropped the rank along with adding compressed integer arrays.
     if !version.has(CrateVersion::COMPRESSED_INTEGER_ARRAYS) {
@@ -3715,8 +3720,8 @@ mod tests {
         ] {
             let sections = sections_with(version);
             let decode = |rep: &RawValueRep, data: &[u8]| {
-                let value = decode_value(rep, data, &sections)
-                    .unwrap_or_else(|e| panic!("{version}: {e}"));
+                let value =
+                    decode_value(rep, data, &sections).unwrap_or_else(|e| panic!("{version}: {e}"));
                 let CrateValue::Array(items) = value else {
                     panic!("{version}: {value:?} is not an array");
                 };
@@ -3830,7 +3835,13 @@ mod tests {
         for bits in 0..=u16::MAX {
             let [lo, hi] = bits.to_le_bytes();
             let rep = inlined(ValueType::Half, [lo, hi, 0, 0]);
-            match decode_float(&rep, &[], CrateVersion::NEWEST_READABLE, ValueType::Half, &mut DecodeBudget::with_limit(1)) {
+            match decode_float(
+                &rep,
+                &[],
+                CrateVersion::NEWEST_READABLE,
+                ValueType::Half,
+                &mut DecodeBudget::with_limit(1),
+            ) {
                 Ok(CrateValue::Half(read)) => assert_eq!(read, bits, "{bits:#06x}"),
                 other => panic!("expected Half, got {other:?}"),
             }

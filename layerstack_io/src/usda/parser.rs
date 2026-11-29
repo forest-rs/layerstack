@@ -63,8 +63,10 @@ pub(crate) fn parse_for_read<'a>(
     source: &'a str,
     import: crate::usda::emit::LayerImport<'a>,
 ) -> crate::usda::read::ReadResult {
-    let mut parser =
-        Parser::<false>::with_tokens(source, crate::usda::token_source::TokenSource::streaming(source));
+    let mut parser = Parser::<false>::with_tokens(
+        source,
+        crate::usda::token_source::TokenSource::streaming(source),
+    );
     parser.read = Some(Box::new(ReadMode {
         lowering: LowerCtx::new(source, true),
         layer: import,
@@ -239,7 +241,10 @@ struct Parser<'a, const LOSSLESS: bool> {
 
 impl<'a, const LOSSLESS: bool> Parser<'a, LOSSLESS> {
     fn new(source: &'a str, tokens: Vec<Token>) -> Self {
-        Self::with_tokens(source, crate::usda::token_source::TokenSource::eager(tokens))
+        Self::with_tokens(
+            source,
+            crate::usda::token_source::TokenSource::eager(tokens),
+        )
     }
 
     fn with_tokens(source: &'a str, tokens: crate::usda::token_source::TokenSource<'a>) -> Self {
@@ -674,7 +679,10 @@ impl<'a, const LOSSLESS: bool> Parser<'a, LOSSLESS> {
             if self.peek() == Some(TokenKind::Ident) && self.current_text() == "reorder" {
                 self.parse_reorder_statement();
                 if let Some(read) = &mut self.read {
-                    let node = self.builder.tree().node(crate::usda::cst::NodeId(first as u32));
+                    let node = self
+                        .builder
+                        .tree()
+                        .node(crate::usda::cst::NodeId(first as u32));
                     read.root_order = Some(read.lowering.lower_name_list_from_reorder(node));
                 }
                 self.expect_statement_end(true, None);
@@ -1423,7 +1431,10 @@ impl<'a, const LOSSLESS: bool> Parser<'a, LOSSLESS> {
                 && !read.in_variant
                 && first < self.builder.node_count()
             {
-                let node = self.builder.tree().node(crate::usda::cst::NodeId(first as u32));
+                let node = self
+                    .builder
+                    .tree()
+                    .node(crate::usda::cst::NodeId(first as u32));
                 if node.kind() != SyntaxKind::PrimDef
                     && let Some(child) = read.lowering.lower_child(node)
                 {
@@ -2155,7 +2166,10 @@ impl<'a, const LOSSLESS: bool> Parser<'a, LOSSLESS> {
                     .expect("read mode")
                     .layer
                     .arrays()
-                    .insert(crate::usda::read::PreparedKey::new(attribute, sample), array);
+                    .insert(
+                        crate::usda::read::PreparedKey::new(attribute, sample),
+                        array,
+                    );
                 return;
             }
         }
@@ -2178,7 +2192,10 @@ impl<'a, const LOSSLESS: bool> Parser<'a, LOSSLESS> {
                     .expect("read mode")
                     .layer
                     .arrays()
-                    .insert(crate::usda::read::PreparedKey::new(attribute, sample), tuple);
+                    .insert(
+                        crate::usda::read::PreparedKey::new(attribute, sample),
+                        tuple,
+                    );
                 return;
             }
         }

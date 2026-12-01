@@ -500,6 +500,13 @@ fn parse_usda(
     // Spec: AOUSD Core §16.2 (USDA is UTF-8); OpenUSD 26.11 refuses a
     // `.usda` asset that begins with a byte order mark before parsing it
     // (`SdfUsdaFileFormat::_ReadFromAsset`, `pxr/usd/sdf/usdaFileFormat.cpp`).
+    if crate::usda::too_large(data.len()) {
+        return Err(UsdzError::LayerRead {
+            member: Arc::from(name),
+            layer: layer_id,
+            cause: crate::usda::too_large_error(data.len()),
+        });
+    }
     if let Some(mark) = crate::usda::ByteOrderMark::find(data) {
         return Err(UsdzError::LayerRead {
             member: Arc::from(name),

@@ -171,14 +171,14 @@
 internal_mod!(
     #[allow(
         clippy::cast_possible_truncation,
-        reason = "USDA files >4GB are unrealistic; u32 spans are intentional"
+        reason = "u32 spans; sources past `MAX_SOURCE_LEN` are rejected before lexing"
     )]
     lexer
 );
 
 #[allow(
     clippy::cast_possible_truncation,
-    reason = "USDA files >4GB are unrealistic; u32 spans are intentional"
+    reason = "u32 spans; sources past `MAX_SOURCE_LEN` are rejected before lexing"
 )]
 mod span;
 pub use span::{Span, TextPosition};
@@ -190,7 +190,7 @@ use layerstack::ident;
 internal_mod!(
     #[allow(
         clippy::cast_possible_truncation,
-        reason = "USDA files >4GB are unrealistic; u32 spans are intentional"
+        reason = "u32 spans; sources past `MAX_SOURCE_LEN` are rejected before lexing"
     )]
     cst
 );
@@ -198,7 +198,7 @@ internal_mod!(
 internal_mod!(
     #[allow(
         clippy::cast_possible_truncation,
-        reason = "USDA files >4GB are unrealistic; u32 spans are intentional"
+        reason = "u32 spans; sources past `MAX_SOURCE_LEN` are rejected before lexing"
     )]
     parser
 );
@@ -206,7 +206,7 @@ internal_mod!(
 internal_mod!(
     #[allow(
         clippy::cast_possible_truncation,
-        reason = "USDA files >4GB are unrealistic; u32 spans are intentional"
+        reason = "u32 spans; sources past `MAX_SOURCE_LEN` are rejected before lexing"
     )]
     lower
 );
@@ -227,6 +227,25 @@ mod read;
 mod token_source;
 pub use emit::{EmitResult, metadata_from_text};
 pub use read::{ReadResult, ReadStats, read_usda, read_usda_with_registry};
+
+/// The longest USDA source, in bytes, the reader takes: 4 GiB less two.
+/// Its spans address bytes with `u32` offsets, and the one-based column
+/// of a single-line source's end ([`TextPosition`]) is one past its
+/// length, so a longer source would wrap them. [`read_usda`] rejects a
+/// longer source before lexing it, with an error diagnostic, and a
+/// document read of one fails with
+/// [`LayerReadError::UsdaTooLarge`](crate::LayerReadError::UsdaTooLarge).
+pub const MAX_SOURCE_LEN: usize = u32::MAX as usize - 1;
+
+/// Whether a source of `len` bytes is longer than [`MAX_SOURCE_LEN`].
+pub(crate) fn too_large(len: usize) -> bool {
+    len > MAX_SOURCE_LEN
+}
+
+/// The error of a source of `len` bytes, longer than [`MAX_SOURCE_LEN`].
+pub(crate) fn too_large_error(len: usize) -> crate::LayerReadError {
+    crate::LayerReadError::UsdaTooLarge { len }
+}
 
 pub mod save;
 pub use save::{save_usda, save_usda_to};

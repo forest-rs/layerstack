@@ -18,6 +18,13 @@ pub enum LayerReadError {
     ByteOrderMark(crate::usda::ByteOrderMark),
     /// The member's extension does not identify a supported USD layer format.
     UnsupportedFormat,
+    /// USDA text longer than
+    /// [`usda::MAX_SOURCE_LEN`](crate::usda::MAX_SOURCE_LEN), which the
+    /// reader's `u32` byte offsets cannot address; it is not lexed.
+    UsdaTooLarge {
+        /// The source's length in bytes.
+        len: usize,
+    },
 }
 
 impl fmt::Display for LayerReadError {
@@ -27,6 +34,11 @@ impl fmt::Display for LayerReadError {
             Self::InvalidUtf8(error) => write!(f, "USDA is not UTF-8: {error}"),
             Self::ByteOrderMark(mark) => write!(f, "USDA layer: {mark}"),
             Self::UnsupportedFormat => f.write_str("unsupported layer format"),
+            Self::UsdaTooLarge { len } => write!(
+                f,
+                "USDA source of {len} bytes is longer than the {} bytes the reader addresses",
+                crate::usda::MAX_SOURCE_LEN
+            ),
         }
     }
 }
@@ -37,7 +49,7 @@ impl core::error::Error for LayerReadError {
             Self::Usdc(error) => Some(error),
             Self::InvalidUtf8(error) => Some(error),
             Self::ByteOrderMark(mark) => Some(mark),
-            Self::UnsupportedFormat => None,
+            Self::UnsupportedFormat | Self::UsdaTooLarge { .. } => None,
         }
     }
 }

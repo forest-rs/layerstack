@@ -189,30 +189,109 @@ pub struct Evaluation {
     pub value: Option<ExpressionValue>,
     /// The errors found while parsing or evaluating, in order; empty on
     /// success.
-    pub errors: Vec<String>,
+    pub errors: Vec<ExpressionError>,
     /// Every variable the evaluation looked up, including those of
     /// variables whose values are expressions and those `defined` tests.
     pub used_variables: BTreeSet<String>,
 }
 
 impl Evaluation {
-    /// The value as a string: `Ok(None)` for no value, an error for a value
-    /// of another type or a failed evaluation (the errors, joined).
+    /// The value as a string: `Ok(None)` for no value, the errors for a
+    /// failed evaluation, or an [`ExpressionErrorKind::TypeMismatch`] for
+    /// a value of another type.
     ///
     /// Composition takes asset paths and variant selections this way.
-    /// OpenUSD: `SdfVariableExpression::EvaluateTyped<std::string>` and
-    /// `Pcp_EvaluateVariableExpression`, which joins the errors with `"; "`.
-    pub fn into_string(self) -> Result<Option<String>, String> {
+    /// OpenUSD: `SdfVariableExpression::EvaluateTyped<std::string>`.
+    ///
+    /// # Errors
+    ///
+    /// The evaluation's errors, or the type mismatch.
+    pub fn into_string(self) -> Result<Option<String>, Vec<ExpressionError>> {
         match self.value {
-            _ if !self.errors.is_empty() => Err(self.errors.join("; ")),
+            _ if !self.errors.is_empty() => Err(self.errors),
             None => Ok(None),
             Some(ExpressionValue::String(s)) => Ok(Some(s)),
-            Some(other) => Err(format!(
-                "Expression evaluated to '{}' but expected 'string'",
-                other.type_name()
-            )),
+            Some(other) => Err(vec![ExpressionError::new(
+                ExpressionErrorKind::TypeMismatch,
+                format!(
+                    "Expression evaluated to '{}' but expected 'string'",
+                    other.type_name()
+                ),
+            )]),
         }
     }
+}
+
+/// Why a variable expression did not parse or evaluate: what kind of
+/// failure, and OpenUSD's words for it.
+///
+/// OpenUSD reports these as strings (`SdfVariableExpression::GetErrors`,
+/// `SdfVariableExpression::Result::errors`); the message is the text it
+/// reports, so the two can be compared.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub struct ExpressionError {
+    /// What kind of failure.
+    pub kind: ExpressionErrorKind,
+    /// The failure in OpenUSD's words (`No value for variable 'NAME'`).
+    pub message: String,
+}
+
+impl ExpressionError {
+    /// An error of `kind`, described by `message`.
+    fn new(kind: ExpressionErrorKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+        }
+    }
+}
+
+impl core::fmt::Display for ExpressionError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl core::error::Error for ExpressionError {}
+
+/// What kind of failure an [`ExpressionError`] is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub enum ExpressionErrorKind {
+    /// The text does not parse; the message names the character.
+    Syntax,
+    /// A call names a function the language does not define.
+    UnknownFunction,
+    /// A function is called with a number of arguments it does not take.
+    Arity,
+    /// A variable is not set and has no fallback.
+    UndefinedVariable,
+    /// A variable's expression value refers back to itself.
+    CircularVariable,
+    /// A variable's value has a type expressions do not hold.
+    UnsupportedVariableType,
+    /// A value has the wrong type: a function argument, a list element, a
+    /// value substituted into a string, or the result.
+    TypeMismatch,
+    /// An index is outside its list or string.
+    IndexOutOfRange,
+    /// A function this implementation parses but does not evaluate
+    /// (`matches_regex`).
+    UnsupportedFunction,
+}
+
+/// Joins `errors` as OpenUSD reports them together, with `"; "`
+/// (`Pcp_EvaluateVariableExpression`).
+pub(crate) fn join_errors(errors: &[ExpressionError]) -> String {
+    let mut out = String::new();
+    for (i, error) in errors.iter().enumerate() {
+        if i > 0 {
+            out.push_str("; ");
+        }
+        out.push_str(&error.message);
+    }
+    out
 }
 
 /// A parsed variable expression.
@@ -224,7 +303,7 @@ impl Evaluation {
 #[derive(Clone, Debug)]
 pub struct VariableExpression {
     source: String,
-    root: Result<Node, Vec<String>>,
+    root: Result<Node, Vec<ExpressionError>>,
 }
 
 impl VariableExpression {
@@ -252,7 +331,7 @@ impl VariableExpression {
 
     /// The errors found while parsing; empty for a valid expression.
     #[must_use]
-    pub fn errors(&self) -> &[String] {
+    pub fn errors(&self) -> &[ExpressionError] {
         match &self.root {
             Ok(_) => &[],
             Err(errors) => errors,
@@ -424,7 +503,7 @@ impl<'a> Parser<'a> {
 
     /// `` '`' body '`' ``; anything after the closing backtick is ignored,
     /// as OpenUSD's grammar does not require the end of input.
-    fn expression(mut self) -> Result<Node, Vec<String>> {
+    fn expression(mut self) -> Result<Node, Vec<ExpressionError>> {
         let parsed = (|| {
             if !self.eat("`") {
                 return Err(("Expressions must begin with '`'".into(), self.pos));
@@ -437,8 +516,12 @@ impl<'a> Parser<'a> {
             }
             Ok(body)
         })();
-        let syntax =
-            parsed.map_err(|(message, at)| vec![format!("{message} at character {at}")])?;
+        let syntax = parsed.map_err(|(message, at)| {
+            vec![ExpressionError::new(
+                ExpressionErrorKind::Syntax,
+                format!("{message} at character {at}"),
+            )]
+        })?;
         build(syntax).map_err(|error| vec![error])
     }
 
@@ -796,11 +879,12 @@ fn hex_value(c: u8) -> u8 {
 /// A fixed-arity function checks its arity before its arguments, a
 /// variadic one its minimum; OpenUSD reports the first such error
 /// (`FunctionNodeCreator` in `variableExpressionParser.cpp`).
-fn build(syntax: Syntax) -> Result<Node, String> {
+fn build(syntax: Syntax) -> Result<Node, ExpressionError> {
     let (name, args) = match syntax {
         Syntax::Node(node) => return Ok(node),
         Syntax::List(elements) => {
-            let built: Vec<Result<Node, String>> = elements.into_iter().map(build).collect();
+            let built: Vec<Result<Node, ExpressionError>> =
+                elements.into_iter().map(build).collect();
             if let Some(error) = built
                 .iter()
                 .rev()
@@ -818,7 +902,12 @@ fn build(syntax: Syntax) -> Result<Node, String> {
         "not" | "len" => &[1],
         "and" | "or" => &[],
         "defined" => &[],
-        _ => return Err(format!("Unknown function {name}")),
+        _ => {
+            return Err(ExpressionError::new(
+                ExpressionErrorKind::UnknownFunction,
+                format!("Unknown function {name}"),
+            ));
+        }
     };
     let minimum = match name.as_str() {
         "and" | "or" => Some(2),
@@ -827,20 +916,21 @@ fn build(syntax: Syntax) -> Result<Node, String> {
     };
     match minimum {
         Some(min) if args.len() < min => {
-            return Err(format!(
-                "Function '{name}' requires at least {min} arguments."
+            return Err(ExpressionError::new(
+                ExpressionErrorKind::Arity,
+                format!("Function '{name}' requires at least {min} arguments."),
             ));
         }
         None if !fixed.contains(&args.len()) => {
-            return Err(format!(
-                "Function '{name}' does not take {} arguments.",
-                args.len()
+            return Err(ExpressionError::new(
+                ExpressionErrorKind::Arity,
+                format!("Function '{name}' does not take {} arguments.", args.len()),
             ));
         }
         _ => {}
     }
     // Every argument is built; the last error wins.
-    let built: Vec<Result<Node, String>> = args.into_iter().map(build).collect();
+    let built: Vec<Result<Node, ExpressionError>> = args.into_iter().map(build).collect();
     if let Some(error) = built.iter().rev().find_map(|arg| arg.as_ref().err()) {
         return Err(error.clone());
     }
@@ -872,7 +962,7 @@ fn build(syntax: Syntax) -> Result<Node, String> {
 // ── Evaluation ──────────────────────────────────────────────────────────
 
 /// The result of evaluating a node: a value or no value, or errors.
-type Eval = Result<Option<ExpressionValue>, Vec<String>>;
+type Eval = Result<Option<ExpressionValue>, Vec<ExpressionError>>;
 
 struct Context<'v> {
     variables: &'v ExpressionVariables,
@@ -889,17 +979,21 @@ impl Context<'_> {
     fn variable(&mut self, name: &str) -> Option<Eval> {
         if self.stack.iter().any(|entry| entry == name) {
             let chain: Vec<String> = self.stack.iter().map(|s| format!("'{s}'")).collect();
-            return Some(Err(vec![format!(
-                "Encountered circular variable substitutions: [{}, '{name}']",
-                chain.join(", ")
+            return Some(Err(vec![ExpressionError::new(
+                ExpressionErrorKind::CircularVariable,
+                format!(
+                    "Encountered circular variable substitutions: [{}, '{name}']",
+                    chain.join(", ")
+                ),
             )]));
         }
         self.used.insert(name.to_string());
         let value = self.variables.get(name)?;
         Some(match value {
             VariableValue::None => Ok(None),
-            VariableValue::Unsupported(type_name) => Err(vec![format!(
-                "Variable '{name}' has unsupported type {type_name}"
+            VariableValue::Unsupported(type_name) => Err(vec![ExpressionError::new(
+                ExpressionErrorKind::UnsupportedVariableType,
+                format!("Variable '{name}' has unsupported type {type_name}"),
             )]),
             VariableValue::Value(ExpressionValue::String(s)) if is_expression(s) => {
                 let expression = VariableExpression::parse(s);
@@ -912,7 +1006,10 @@ impl Context<'_> {
                     }
                     Err(errors) => Err(errors
                         .iter()
-                        .map(|error| format!("{error} (in variable '{name}')"))
+                        .map(|error| ExpressionError {
+                            kind: error.kind,
+                            message: format!("{} (in variable '{name}')", error.message),
+                        })
                         .collect()),
                 }
             }
@@ -922,7 +1019,7 @@ impl Context<'_> {
 }
 
 /// Collects the errors of `results`, in order.
-fn errors_of<'r>(results: impl IntoIterator<Item = &'r Eval>) -> Vec<String> {
+fn errors_of<'r>(results: impl IntoIterator<Item = &'r Eval>) -> Vec<ExpressionError> {
     results
         .into_iter()
         .filter_map(|result| result.as_ref().err())
@@ -936,7 +1033,7 @@ fn both(
     ctx: &mut Context<'_>,
     a: &Node,
     b: &Node,
-) -> Result<[Option<ExpressionValue>; 2], Vec<String>> {
+) -> Result<[Option<ExpressionValue>; 2], Vec<ExpressionError>> {
     let (a, b) = (a.evaluate(ctx), b.evaluate(ctx));
     match (a, b) {
         (Ok(a), Ok(b)) => Ok([a, b]),
@@ -944,8 +1041,14 @@ fn both(
     }
 }
 
-fn function_error(name: &str, message: &str) -> Vec<String> {
-    vec![format!("{name}: {message}")]
+/// The error of the function `name` with an argument of the wrong type.
+fn function_error(name: &str, message: &str) -> Vec<ExpressionError> {
+    function_error_of(ExpressionErrorKind::TypeMismatch, name, message)
+}
+
+/// The error of the function `name`, of `kind`.
+fn function_error_of(kind: ExpressionErrorKind, name: &str, message: &str) -> Vec<ExpressionError> {
+    vec![ExpressionError::new(kind, format!("{name}: {message}"))]
 }
 
 impl Node {
@@ -960,7 +1063,10 @@ impl Node {
                 // OpenUSD 26.11: `VariableNode::Evaluate`.
                 None => match fallback {
                     Some(fallback) => fallback.evaluate(ctx),
-                    None => Err(vec![format!("No value for variable '{name}'")]),
+                    None => Err(vec![ExpressionError::new(
+                        ExpressionErrorKind::UndefinedVariable,
+                        format!("No value for variable '{name}'"),
+                    )]),
                 },
             },
             Self::List(elements) => evaluate_list(ctx, elements),
@@ -986,7 +1092,8 @@ impl Node {
             }
             Self::MatchesRegex(search_in, pattern) => {
                 both(ctx, search_in, pattern)?;
-                Err(function_error(
+                Err(function_error_of(
+                    ExpressionErrorKind::UnsupportedFunction,
                     "matches_regex",
                     "regular expressions are not supported",
                 ))
@@ -1064,9 +1171,12 @@ fn evaluate_string(ctx: &mut Context<'_>, parts: &[Part]) -> Eval {
                 Some(Ok(None)) => {}
                 Some(Ok(Some(ExpressionValue::String(s)))) => out.push_str(&s),
                 Some(Ok(Some(other))) => {
-                    return Err(vec![format!(
-                        "String value required for substituting variable '{name}', got {}.",
-                        other.type_name()
+                    return Err(vec![ExpressionError::new(
+                        ExpressionErrorKind::TypeMismatch,
+                        format!(
+                            "String value required for substituting variable '{name}', got {}.",
+                            other.type_name()
+                        ),
                     )]);
                 }
             },
@@ -1117,8 +1227,9 @@ fn evaluate_list(ctx: &mut Context<'_>, elements: &[Node]) -> Eval {
             (_, other) => Err(type_name(other.as_ref())),
         };
         if let Err(found) = pushed {
-            errors.push(format!(
-                "Unexpected value of type {found} in list at element {i}"
+            errors.push(ExpressionError::new(
+                ExpressionErrorKind::TypeMismatch,
+                format!("Unexpected value of type {found} in list at element {i}"),
             ));
         }
     }
@@ -1265,7 +1376,13 @@ fn contains(search_in: Option<&ExpressionValue>, search_for: Option<&ExpressionV
 ///
 /// OpenUSD: `AtNode::Evaluate`.
 fn at(source: Option<&ExpressionValue>, index: i64) -> Eval {
-    let out_of_range = || Err(function_error("at", "Index out of range"));
+    let out_of_range = || {
+        Err(function_error_of(
+            ExpressionErrorKind::IndexOutOfRange,
+            "at",
+            "Index out of range",
+        ))
+    };
     let normalize = |len: usize| -> Option<usize> {
         let len = i64::try_from(len).ok()?;
         let index = if index < 0 { index + len } else { index };
@@ -1300,9 +1417,12 @@ fn at(source: Option<&ExpressionValue>, index: i64) -> Eval {
 
 #[cfg(test)]
 mod tests {
-    use alloc::{string::String, vec::Vec};
+    use alloc::{string::String, vec, vec::Vec};
 
-    use super::{ExpressionValue, ExpressionVariables, VariableExpression, VariableValue};
+    use super::{
+        ExpressionError, ExpressionErrorKind, ExpressionValue, ExpressionVariables,
+        VariableExpression, VariableValue,
+    };
 
     /// An expected value.
     enum Want {
@@ -1594,7 +1714,8 @@ mod tests {
                     .map(String::as_str)
                     .eq(used.iter().copied())
             });
-            if result.value != want.value() || result.errors != *errors || !used_ok {
+            let messages: Vec<&str> = result.errors.iter().map(|e| e.message.as_str()).collect();
+            if result.value != want.value() || messages != *errors || !used_ok {
                 failures.push(alloc::format!("{source}: {result:?}"));
             }
         }
@@ -1607,7 +1728,10 @@ mod tests {
         assert!(!expression.is_valid());
         assert_eq!(
             expression.errors(),
-            ["Variables must be a C identifier at character 3"]
+            [ExpressionError::new(
+                ExpressionErrorKind::Syntax,
+                "Variables must be a C identifier at character 3"
+            )]
         );
         assert!(VariableExpression::parse("`'a'`").is_valid());
         // Calls nested past the limit are an error, not a stack overflow.
@@ -1620,7 +1744,10 @@ mod tests {
         );
         assert_eq!(
             VariableExpression::parse(&nested(super::MAX_CALL_DEPTH + 1)).errors(),
-            ["Functions nest too deeply at character 261"]
+            [ExpressionError::new(
+                ExpressionErrorKind::Syntax,
+                "Functions nest too deeply at character 261"
+            )]
         );
         assert!(super::is_expression("`a`"));
         assert!(!super::is_expression("``"));
@@ -1635,12 +1762,45 @@ mod tests {
         assert_eq!(eval("`None`"), Ok(None));
         assert_eq!(
             eval("`${INT}`"),
-            Err("Expression evaluated to 'int' but expected 'string'".into())
+            Err(vec![ExpressionError::new(
+                ExpressionErrorKind::TypeMismatch,
+                "Expression evaluated to 'int' but expected 'string'"
+            )])
         );
+        let undefined = |name: &str| {
+            ExpressionError::new(
+                ExpressionErrorKind::UndefinedVariable,
+                alloc::format!("No value for variable '{name}'"),
+            )
+        };
         assert_eq!(
             eval("`eq(${UNDEF}, ${UNDEF2})`"),
-            Err("No value for variable 'UNDEF'; No value for variable 'UNDEF2'".into())
+            Err(vec![undefined("UNDEF"), undefined("UNDEF2")])
         );
+    }
+
+    /// Each error says what kind of failure it is, beside OpenUSD's words.
+    #[test]
+    fn errors_have_kinds() {
+        let s = |s: &str| VariableValue::Value(ExpressionValue::String(s.into()));
+        let mut vars = ExpressionVariables::new();
+        vars.insert("LOOP", s("`${LOOP}`"));
+        let kinds = |source: &str| -> Vec<ExpressionErrorKind> {
+            VariableExpression::parse(source)
+                .evaluate(&vars)
+                .errors
+                .iter()
+                .map(|error| error.kind)
+                .collect()
+        };
+        assert_eq!(kinds("`nope(1)`"), [ExpressionErrorKind::UnknownFunction]);
+        assert_eq!(kinds("`not(1, 2)`"), [ExpressionErrorKind::Arity]);
+        assert_eq!(kinds("`${LOOP}`"), [ExpressionErrorKind::CircularVariable]);
+        assert_eq!(
+            kinds("`at([1], 4)`"),
+            [ExpressionErrorKind::IndexOutOfRange]
+        );
+        assert_eq!(kinds("`not(1)`"), [ExpressionErrorKind::TypeMismatch]);
     }
 
     #[test]
@@ -1650,7 +1810,10 @@ mod tests {
         assert_eq!(result.value, None);
         assert_eq!(
             result.errors,
-            ["matches_regex: regular expressions are not supported"]
+            [ExpressionError::new(
+                ExpressionErrorKind::UnsupportedFunction,
+                "matches_regex: regular expressions are not supported"
+            )]
         );
     }
 

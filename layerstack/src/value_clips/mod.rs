@@ -110,8 +110,8 @@ pub enum ClipIssueKind {
         layer: LayerId,
         /// The expression as authored, backticks included.
         expression: alloc::string::String,
-        /// The evaluation errors, joined with `"; "`.
-        error: alloc::string::String,
+        /// Why it failed to parse or evaluate, in order.
+        errors: Vec<crate::variable_expression::ExpressionError>,
     },
 }
 /// Structured preparation diagnostic; other independent sets remain usable.
@@ -774,19 +774,19 @@ impl Catalog {
                 Some(reads),
             ) {
                 Ok(evaluated) => evaluated.map(Arc::from),
-                Err(error) => {
-                    failures.push((alloc::string::String::from(expression), error));
+                Err(errors) => {
+                    failures.push((alloc::string::String::from(expression), errors));
                     None
                 }
             },
         );
-        for (expression, error) in failures {
+        for (expression, errors) in failures {
             self.issue(
                 &set.definition,
                 ClipIssueKind::AssetExpression {
                     layer,
                     expression,
-                    error,
+                    errors,
                 },
             );
         }

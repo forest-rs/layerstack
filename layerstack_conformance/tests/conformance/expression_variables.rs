@@ -251,7 +251,7 @@ fn errors_match_openusd() {
                 }
                 .to_string(),
                 error.expression.clone(),
-                error.error.clone(),
+                joined(&error.errors),
             ),
             other => {
                 let kind = match other {
@@ -416,7 +416,7 @@ fn expression_errors(stage: &Stage) -> BTreeSet<(String, String)> {
         .iter()
         .filter_map(|error| match error {
             CompositionError::VariableExpressionError(error) => {
-                Some((error.expression.clone(), error.error.clone()))
+                Some((error.expression.clone(), joined(&error.errors)))
             }
             _ => None,
         })
@@ -612,7 +612,12 @@ fn fallback_evaluation(expression: &str) -> serde_json::Value {
         Some(ExpressionValue::BoolList(l)) => l.into(),
         Some(ExpressionValue::EmptyList) => serde_json::Value::Array(Vec::new()),
     };
-    serde_json::json!({ "value": value, "errors": evaluation.errors })
+    let errors: Vec<&str> = evaluation
+        .errors
+        .iter()
+        .map(|error| error.message.as_str())
+        .collect();
+    serde_json::json!({ "value": value, "errors": errors })
 }
 
 /// Each fallback case evaluates as usd-core 26.11 evaluates it: the same
@@ -675,4 +680,13 @@ fn variable_fallbacks_match_openusd() {
     for ((expression, ours), theirs) in FALLBACK_CASES.iter().zip(&ours).zip(&theirs) {
         assert_eq!(ours, theirs, "{expression}");
     }
+}
+
+/// The messages of `errors` joined as OpenUSD joins them, with `"; "`.
+fn joined(errors: &[layerstack::variable_expression::ExpressionError]) -> String {
+    errors
+        .iter()
+        .map(|error| error.message.as_str())
+        .collect::<Vec<_>>()
+        .join("; ")
 }

@@ -60,7 +60,8 @@ use crate::{
     prim_index::{OpinionKey, PrimIndex},
     prim_index_graph::{NodeId, PrimIndexGraph, PrimNode},
     variable_expression::{
-        ExpressionValue, ExpressionVariables, VariableExpression, VariableValue, is_expression,
+        ExpressionError, ExpressionValue, ExpressionVariables, VariableExpression, VariableValue,
+        is_expression,
     },
 };
 
@@ -303,13 +304,13 @@ impl VariableReads {
 /// [`composed_variables`]), recording the variables it reads.
 ///
 /// Returns the string it evaluates to, `None` for no value or an empty
-/// string, or the errors joined.
+/// string, or the errors.
 pub(crate) fn evaluate(
     store: &dyn LayerStore,
     stacks: &[LayerStackIdentifier],
     expression: &str,
     reads: Option<&mut VariableReads>,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, Vec<ExpressionError>> {
     let variables = composed_variables(store, stacks);
     let evaluation = VariableExpression::parse(expression).evaluate(&variables);
     if let Some(reads) = reads {
@@ -338,7 +339,7 @@ pub(crate) struct ScopeFindings {
     pub(crate) reads: VariableReads,
     /// The expressions that failed: context, authoring layer, expression
     /// and error.
-    pub(crate) errors: Vec<(ExpressionContext, LayerId, String, String)>,
+    pub(crate) errors: Vec<(ExpressionContext, LayerId, String, Vec<ExpressionError>)>,
 }
 
 impl ExpressionScope {
@@ -475,20 +476,20 @@ impl<'a> ArcAnchor<'a> {
 }
 
 /// The error for `expression`, authored in `layer`, that failed to
-/// evaluate with `error`.
+/// evaluate with `errors`.
 pub(crate) fn expression_error(
     context: ExpressionContext,
     layer: LayerId,
     prim: Option<crate::path::PathId>,
     expression: &str,
-    error: String,
+    errors: Vec<ExpressionError>,
 ) -> crate::CompositionError {
     crate::CompositionError::VariableExpressionError(VariableExpressionError {
         prim,
         context,
         layer,
         expression: String::from(expression),
-        error,
+        errors,
     })
 }
 

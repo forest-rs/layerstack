@@ -291,6 +291,11 @@ describe("exporting", () => {
     assert.equal(packaged.bytes, null);
     assert.deepEqual(packaged.unresolved.map((use) => use.assetPath).sort(), ["./parts/ball.usda", "./sub.usda"]);
     assert.ok(packaged.unresolved.every((use) => use.layer === stage.root && use.identifier === "scene.usda" && use.reason.length > 0));
+    assert.deepEqual(
+      packaged.unresolved.map((use) => use.kind),
+      ["unavailable", "unavailable"],
+      "a layer the host has not supplied yet is unavailable, not missing",
+    );
   });
 
   it("names the layer of a variant not selected whose dependency keeps a package from being made", () => {
@@ -320,7 +325,7 @@ describe("exporting", () => {
       [[null, "fancy.usda", "./fancy.png"]],
       "a layer the stage does not hold is named, not handed out",
     );
-    assert.match(wanting.unresolved[0]!.reason, /^fancy\.png: the host has not supplied it yet/);
+    assert.equal(wanting.unresolved[0]!.kind, "unavailable");
     stage.supply("fancy.usda", text.encode('#usda 1.0\n(\n    defaultPrim = "Fancy"\n)\ndef Xform "Fancy" {\n    asset image = @./fancy.png@\n}\n'));
     stage.supply("fancy.png", new Uint8Array([1, 2, 3]));
     const packaged = stage.exportPackage();

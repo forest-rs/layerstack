@@ -226,7 +226,7 @@ export interface PackageWants {
  * can resolve it by supplying it: the module's storage says it was never
  * supplied, or its bytes were released after a read and are wanted again
  * (`identifier: the host has not supplied it yet`). `null` for any other
- * reason.
+ * reason. Only an `unavailable` dependency's reason names one.
  */
 export function suppliable(reason: string): string | null {
   const match = /^(.+?): the host(?: has not supplied it yet|'s bytes were released)/.exec(reason);
@@ -243,7 +243,7 @@ export function packageWants(unresolved: readonly UnpackagedAsset[]): PackageWan
   const tiles = new Set<string>();
   const left: UnpackagedAsset[] = [];
   for (const dependency of unresolved) {
-    const identifier = suppliable(dependency.reason);
+    const identifier = dependency.kind === "unavailable" ? suppliable(dependency.reason) : null;
     if (identifier === null) {
       left.push(dependency);
       continue;

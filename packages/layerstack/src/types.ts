@@ -2297,9 +2297,38 @@ export interface UnpackagedAsset {
   readonly identifier: string | null;
   /** The asset path as authored. */
   readonly assetPath: string;
-  /** Why it could not be packaged (not supplied yet, confirmed absent, ...). */
+  /** What kind of failure it is ({@link UnpackagedKind}). */
+  readonly kind: UnpackagedKind;
+  /** Why it could not be packaged, in words. */
   readonly reason: string;
 }
+
+/**
+ * What keeps a dependency out of a {@link Stage.exportPackage} package:
+ *
+ * - `notFound`: the asset (or a UDIM tile of it) does not exist.
+ * - `unavailable`: the host has not supplied it yet; supply it and export
+ *   again.
+ * - `failed`: it exists but could not be loaded.
+ * - `needsExpansion`: an asset expression, pattern or clip template the
+ *   host must expand first.
+ * - `notPermitted`: a file type a USDZ package may not hold.
+ * - `noUdimTiles`: no tile of a UDIM pattern exists.
+ * - `unpackageableUdimPattern`: a UDIM pattern no package member path can
+ *   spell.
+ * - `noTargets`: resolution produced nothing.
+ * - `other`: a case this package does not know yet.
+ */
+export type UnpackagedKind =
+  | "notFound"
+  | "unavailable"
+  | "failed"
+  | "needsExpansion"
+  | "notPermitted"
+  | "noUdimTiles"
+  | "unpackageableUdimPattern"
+  | "noTargets"
+  | "other";
 
 /** What {@link Stage.exportPackage} made. */
 export interface PackageResult {

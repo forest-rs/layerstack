@@ -6,7 +6,7 @@
 // lines a change touched, and USDA's tokens.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { Layer, UnpackagedAsset } from "@forest-rs/layerstack";
+import type { Layer, UnpackagedAsset, UnpackagedKind } from "@forest-rs/layerstack";
 import { fileName, fileNames, isPackage, isSaveKey, openConfirmation, packageWants, saveKeyOpens, sessionLayerReason, suppliable } from "../src/model/files.ts";
 import { drawnLine, lineChanges, MAX_LINE_CHARS } from "../src/model/layerText.ts";
 import { usdaTokens } from "../src/model/usdaSyntax.ts";
@@ -60,7 +60,7 @@ describe("a session layer", () => {
 
 describe("what a package asks of the host", () => {
   const layer = {} as Layer;
-  const unresolved = (assetPath: string, reason: string): UnpackagedAsset => ({ layer, identifier: "scene.usda", assetPath, reason });
+  const unresolved = (assetPath: string, kind: UnpackagedKind, reason: string): UnpackagedAsset => ({ layer, identifier: "scene.usda", assetPath, kind, reason });
 
   it("reads the identifier from a dependency the host has not supplied, or let go", () => {
     assert.equal(suppliable("textures/checker.png: the host has not supplied it yet"), "textures/checker.png");
@@ -70,9 +70,9 @@ describe("what a package asks of the host", () => {
 
   it("is each asset to fetch, every other tile of a UDIM set, and what no fetch resolves", () => {
     const wants = packageWants([
-      unresolved("./textures/checker.png", "textures/checker.png: the host has not supplied it yet"),
-      unresolved("./textures/tile.<UDIM>.png", "textures/tile.1001.png: the host has not supplied it yet"),
-      unresolved("./gone.png", "gone.png: the host confirmed this source absent"),
+      unresolved("./textures/checker.png", "unavailable", "textures/checker.png: the host has not supplied it yet"),
+      unresolved("./textures/tile.<UDIM>.png", "unavailable", "textures/tile.1001.png: the host has not supplied it yet"),
+      unresolved("./gone.png", "notFound", "gone.png: the host confirmed this source absent"),
     ]);
     assert.deepEqual(wants.fetch, ["textures/checker.png", "textures/tile.1001.png"]);
     assert.equal(wants.tiles.length, 99);

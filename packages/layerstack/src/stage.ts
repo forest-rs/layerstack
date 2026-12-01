@@ -83,6 +83,7 @@ import type {
   Opinion,
   PropertyFieldChange,
   PackageResult,
+  UnpackagedKind,
   ReleasedLayers,
   ReloadOptions,
   ReloadResult,
@@ -2762,10 +2763,11 @@ export class Stage implements Disposable {
       bytes,
       layers,
       assets,
-      unresolved: unresolved.map(([layer, assetPath, reason, identifier]) => ({
+      unresolved: unresolved.map(([layer, assetPath, kind, reason, identifier]) => ({
         layer: layer === null ? null : this.#layer(layer as bigint),
         identifier: (identifier ?? null) as string | null,
         assetPath: assetPath as string,
+        kind: kind as UnpackagedKind,
         reason: reason as string,
       })),
       omitted: omitted.map((id) => this.#layer(id)),

@@ -5,6 +5,7 @@
 
 use super::*;
 use layerstack::asset::{UdimPattern, normalize_asset_path};
+use layerstack::asset_dependencies::UnresolvedDependency;
 
 /// Files by relative path, resolved as OpenUSD's default resolver resolves
 /// them without search paths: `./` and `../` beside the anchor, a search
@@ -583,7 +584,13 @@ fn a_set_without_tiles_is_unresolved_and_prevents_a_plan() {
         panic!("{dependency:?}");
     };
     assert_eq!(
-        &**reason,
+        reason,
+        &UnresolvedDependency::NoUdimTiles {
+            pattern: "./none.<UDIM>.png".into()
+        }
+    );
+    assert_eq!(
+        reason.to_string(),
         "no UDIM tile 1001 through 1100 exists for ./none.<UDIM>.png"
     );
 }
@@ -669,8 +676,9 @@ fn a_tile_a_package_may_not_hold_leaves_its_set_unresolved() {
     assert!(prepared.plan().is_none());
     let targets = &prepared.report().dependencies[0].targets;
     assert!(
-        matches!(&targets[..], [layerstack::asset_dependencies::DependencyTarget::Unresolved(reason)]
-            if reason.contains("t.1001.tif") && reason.contains("not permitted")),
+        matches!(&targets[..], [layerstack::asset_dependencies::DependencyTarget::Unresolved(
+            UnresolvedDependency::NotPermitted { identifier }
+        )] if identifier.contains("t.1001.tif")),
         "{targets:?}"
     );
 }

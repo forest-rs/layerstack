@@ -675,7 +675,12 @@ def "Root" (
             && dependency.targets.iter().any(|target| {
                 matches!(
                     target,
-                    layerstack::asset_dependencies::DependencyTarget::Unresolved(_)
+                    layerstack::asset_dependencies::DependencyTarget::Unresolved(
+                        layerstack::asset_dependencies::UnresolvedDependency::Resolve {
+                            error: AssetResolveError::NotFound,
+                            ..
+                        }
+                    )
                 )
             })
     }));
@@ -3374,6 +3379,53 @@ fn saved_generations<B: Storage>(doc: &StageDocument<B>) -> Vec<(LayerId, u64)> 
         .iter()
         .filter_map(|(&id, record)| Some((id, record.saved?)))
         .collect()
+}
+
+/// An unresolved package dependency keeps the read's own account beside
+/// its kind: a layer that does not parse names itself and its first
+/// diagnostic.
+#[test]
+fn unresolved_package_dependencies_keep_the_reads_reason() {
+    let memory = Memory::with(&[
+        (
+            "root.usda",
+            "#usda 1.0\ndef \"Root\" (\n    variants = { string v = \"a\" }\n    prepend variantSets = \"v\"\n) {\n    variantSet \"v\" = {\n        \"a\" {}\n        \"b\" (references = @bad.usda@</X>) {}\n    }\n}\n",
+        ),
+        ("bad.usda", "#usda 1.0\ndef \"X\" {\n"),
+    ]);
+    let mut doc = StageDocument::open(memory, "root.usda", StageOptions::default()).unwrap();
+    let root = doc.stage.stage().root_layer().unwrap();
+    let package = doc
+        .prepare_package(
+            root,
+            "scene.usda",
+            PackagePreparationLimits::default(),
+            |_| PackageInclusion::Include,
+        )
+        .unwrap();
+    let reasons: Vec<_> = package
+        .report()
+        .dependencies
+        .iter()
+        .flat_map(|dependency| &dependency.targets)
+        .filter_map(|target| match target {
+            layerstack::asset_dependencies::DependencyTarget::Unresolved(reason) => Some(reason),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reasons.len(), 1, "{:?}", package.report());
+    let text = reasons[0].to_string();
+    assert!(text.starts_with("bad.usda: "), "{text}");
+    assert!(
+        matches!(
+            reasons[0],
+            layerstack::asset_dependencies::UnresolvedDependency::Resolve {
+                error: AssetResolveError::LoadError(_),
+                ..
+            }
+        ),
+        "{reasons:?}"
+    );
 }
 
 /// A member name longer than a ZIP name field holds is a limit of the

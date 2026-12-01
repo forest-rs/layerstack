@@ -52,7 +52,8 @@ impl FlattenVerification {
 /// each prim is compared: its declaration (kind, type, variability,
 /// `custom`), every metadata field, its targets or connections, its value
 /// at the default time, and its value at each of its sample times in stage
-/// time and at each of [`VerifiedScope::times`], interpolated linearly.
+/// time (on either stage: those of every opinion, and those value clips
+/// give) and at each of [`VerifiedScope::times`], interpolated linearly.
 /// Nothing else is: splines are compared through their values at those
 /// times only, the prototypes a flatten adds are compared through the
 /// instances that reference them, and the pseudo-root is not compared at
@@ -520,12 +521,7 @@ impl Verifier<'_> {
             }
         }
 
-        let mut names = source.authored_property_names(prim, store);
-        for name in source.clips.property_names(prim) {
-            if !names.contains(&name) {
-                names.push(name);
-            }
-        }
+        let names = super::flattened_property_names(source, prim, store);
         for &name in &names {
             self.property(prim, name, times);
         }
@@ -553,7 +549,7 @@ impl Verifier<'_> {
             });
             return;
         }
-        let Some(declaration) = source.resolve_property_declaration(prim, name) else {
+        let Some(declaration) = super::flattened_declaration(source, prim, name) else {
             return;
         };
         let Some(found) = flattened.resolve_property_declaration(prim, name) else {
@@ -620,8 +616,13 @@ impl Verifier<'_> {
         let got = self.resolved(flattened.resolve_property_path(property).map(|r| r.value));
         self.compare(&path, MismatchKind::Default, want, got);
 
+        // Each stage's effective grid adds the times value clips give,
+        // which no opinion authors; the opinions' own add the samples
+        // stronger ones mask.
         let mut at: Vec<f64> = sample_times(source, property);
         at.extend(sample_times(flattened, property));
+        at.extend(source.property_sample_times(prim, name));
+        at.extend(flattened.property_sample_times(prim, name));
         self.sample_times.extend(at.iter().copied());
         at.extend_from_slice(times);
         sort::sort_by(&mut at, f64::total_cmp);

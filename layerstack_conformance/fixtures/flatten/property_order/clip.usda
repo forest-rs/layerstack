@@ -1,0 +1,18 @@
+#usda 1.0
+
+over "Shape"
+{
+    token visibility.timeSamples = {
+        1: "invisible",
+        4: "inherited",
+    }
+    double zz.timeSamples = {
+        1: 5,
+    }
+    double b.timeSamples = {
+        1: 7,
+    }
+    float proxyPrim.timeSamples = {
+        1: 3,
+    }
+}

@@ -39,6 +39,14 @@
 //!   [`Stage::traverse`] skips (only [`Stage::traverse_all`] visits them),
 //!   are not written, as OpenUSD's flatten leaves them out too. Class prims
 //!   are written as classes.
+//! - A prim's property specs are written in its composed property order,
+//!   `reorder properties` applied to dictionary order
+//!   (`UsdPrim::GetProperties`), as OpenUSD's flatten creates them, so a
+//!   USDC file saved from either holds them in that order (USDA writers
+//!   sort them by name). They are the properties opinions author and the
+//!   schema properties only value clips give a value, in their place in
+//!   that order; a property only clips author that no schema defines is
+//!   not a property of the prim, and is not written.
 //! - An attribute keeps its composed type, variability and metadata. Its
 //!   `custom` is the weakest opinion's, as OpenUSD's flatten writes it,
 //!   although the stage reports a property custom when any opinion is
@@ -85,13 +93,6 @@
 //!
 //! - OpenUSD's flatten drops metadata no schema registers, which it cannot
 //!   set on a spec; this keeps it.
-//! - OpenUSD's flatten creates a prim's property specs in its composed
-//!   order, `reorder properties` applied (`UsdPrim::GetProperties`), so
-//!   its layer and a USDC file saved from it hold them in that order; this
-//!   writes them in name order (`TfDictionaryLessThan`), followed by those
-//!   only value clips author. Both keep `reorder properties`, so the two
-//!   layers compose the same property order, and both USDA writers sort
-//!   properties by name, so their USDA text does not differ.
 //!
 //! Spec: AOUSD Core §10 (composition arcs), §11 (stage population and
 //! instancing, §11.3.3), §12 (value resolution; §12.3.2.1 layer offsets).
@@ -156,6 +157,85 @@ const CLIP_FIELDS: &[&str] = &[
     "clipTemplateActiveOffset",
     "clipTimes",
 ];
+
+/// The properties of `prim` a flatten writes, in the order it writes them.
+///
+/// OpenUSD 26.11's `_CopyPrim` (`pxr/usd/usd/stage.cpp`) walks
+/// `UsdPrim::GetProperties`: the names the prim's definition and its
+/// specs give, in dictionary order with `reorder properties` applied
+/// (`UsdPrim::_GetPropertyNames` with `applyOrder`, `prim.cpp`). Of those
+/// it writes the ones a spec authors, or that have an authored value, which
+/// for a property no spec authors only value clips give, and only to an
+/// attribute: its `hasValue` asks nothing else. A property only clips
+/// author that the definition does not define as an attribute is not
+/// written: one it does not define is not a property of the prim there
+/// (nor here), and one it defines as a relationship is unauthored.
+///
+/// Spec: AOUSD Core §7.6.2.2.2 (`propertyChildren` order), §12.3.4 (value
+/// clips), §13.3.2.3 (the prim definition).
+fn flattened_property_names(stage: &Stage, prim: PathId, store: &dyn LayerStore) -> Vec<TokenId> {
+    let Some(index) = stage.prims.get(&prim) else {
+        return Vec::new();
+    };
+    let mut names: Vec<TokenId> = Stage::authored_names_of(index).collect();
+    // The definition's attributes, each looked up in the clip catalog by
+    // name: a prim's schemas define a few properties, the catalog holds
+    // every clip-provided property of the stage.
+    if stage.clips.applies_to(prim)
+        && let Some(definition) = stage.prim_definition_ref(prim)
+    {
+        for property in definition.iter_properties() {
+            let name = property.name;
+            if property.kind == PropertyKind::Attribute
+                && !names.contains(&name)
+                && stage.clips.has_prepared_property(prim, name)
+            {
+                names.push(name);
+            }
+        }
+    }
+    Stage::order_names_of(index, &mut names, store);
+    names
+}
+
+/// The schema definition of `name` when value clips author it on `prim`
+/// and the prim's definition defines it as an attribute: what a property
+/// no spec authors is written from (see [`flattened_property_names`]).
+fn clip_only_attribute(
+    stage: &Stage,
+    prim: PathId,
+    name: TokenId,
+) -> Option<&crate::schema::PropertyDefinition> {
+    if !stage.clips.has_prepared_property(prim, name) {
+        return None;
+    }
+    stage
+        .property_definition_ref(prim, name)
+        .filter(|definition| definition.kind == PropertyKind::Attribute)
+}
+
+/// The declaration a flatten writes property `name` of `prim` with: its
+/// composed declaration, or for an attribute only value clips author (see
+/// [`flattened_property_names`]), the declaration of the prim's schemas,
+/// as `_CopyProperty` declares it from the composed `UsdAttribute`.
+///
+/// Spec: AOUSD Core §12.2.2–§12.2.4 (declarations), §13.3.2.3.
+fn flattened_declaration(
+    stage: &Stage,
+    prim: PathId,
+    name: TokenId,
+) -> Option<super::PropertyDeclaration> {
+    if let Some(declaration) = stage.resolve_property_declaration(prim, name) {
+        return Some(declaration);
+    }
+    let definition = clip_only_attribute(stage, prim, name)?;
+    Some(super::PropertyDeclaration {
+        kind: definition.kind,
+        type_name: definition.type_name.clone(),
+        variability: definition.variability,
+        custom: false,
+    })
+}
 
 /// Maps paths beneath an instance onto the prototype that stands for it.
 #[derive(Clone, Copy)]
@@ -708,17 +788,7 @@ impl Flattener<'_> {
             }
         }
 
-        // In name order, not the `reorder properties` order: the prim spec
-        // keeps that order as its own field, as `UsdStage::Flatten`
-        // writes it (`UsdPrim::_GetPropertyNames` without `applyOrder`).
-        let mut names = self.stage.authored_names(source);
-        super::sort_property_names(&mut names, self.store.tokens());
-        for name in self.stage.clips.property_names(source) {
-            if !names.contains(&name) {
-                names.push(name);
-            }
-        }
-        for name in names {
+        for name in flattened_property_names(self.stage, source, &*self.store) {
             if let Some(property) = self.copy_property(source, name, remap) {
                 spec.properties.push(PropertyEntry {
                     name,
@@ -848,7 +918,7 @@ impl Flattener<'_> {
         remap: Option<Remap>,
     ) -> Option<PropertySpec> {
         let stage = self.stage;
-        let declaration = stage.resolve_property_declaration(prim, name)?;
+        let declaration = flattened_declaration(stage, prim, name)?;
         let opinions = stage
             .prims
             .get(&prim)?

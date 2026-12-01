@@ -3787,15 +3787,8 @@ impl Stage {
         names
     }
 
-    /// The names of the properties opinions of `prim` author, unsorted.
-    fn authored_names(&self, prim: PathId) -> Vec<TokenId> {
-        self.prims
-            .get(&prim)
-            .map(|index| Self::authored_names_of(index).collect())
-            .unwrap_or_default()
-    }
-
-    /// [`Self::authored_names`] of the prim whose index is `index`.
+    /// The names of the properties opinions of the prim whose index is
+    /// `index` author, unsorted.
     fn authored_names_of(index: &PrimIndex) -> impl Iterator<Item = TokenId> + '_ {
         index.property_names()
     }

@@ -1033,6 +1033,11 @@ impl Catalog {
     pub(crate) fn has_prepared_property(&self, prim: PathId, field: TokenId) -> bool {
         self.properties.contains_key(&(prim, field))
     }
+    /// Whether some clip set applies to `prim`, which
+    /// [`Self::has_prepared_property`] needs of any property of it.
+    pub(crate) fn applies_to(&self, prim: PathId) -> bool {
+        self.demands.contains_key(&prim)
+    }
 
     pub(crate) fn opinions(
         &self,
@@ -1165,14 +1170,6 @@ impl Catalog {
             });
         }
         Ok(out)
-    }
-    /// Prepared clip properties, including schema attributes absent from
-    /// static authored topology (`UsdStage::_CopyPrim`).
-    pub(crate) fn property_names(&self, prim: PathId) -> Vec<TokenId> {
-        self.properties
-            .keys()
-            .filter_map(|&(path, name)| (path == prim).then_some(name))
-            .collect()
     }
     /// The `(layer, prim path)` sites the clips of `prim` read, in no order.
     pub(crate) fn prim_sites(&self, prim: PathId) -> impl Iterator<Item = (LayerId, PathId)> + '_ {

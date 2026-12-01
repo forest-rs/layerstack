@@ -12,11 +12,16 @@ JOBS is a JSON list of jobs, each
 "fallbacks": {...}}`. For each job, OpenUSD opens `root` as a stage with
 the global variant fallbacks `fallbacks`, flattens it with
 `UsdStage::Flatten` (no source comment) and exports the result to
-`export`. OUT receives, per job:
+`export`, and also as USDC beside it (`export` with a `.usdc`
+extension). OUT receives, per job:
 
 - `openusd`: the layer OpenUSD's flatten writes, as `layer_dump` reads it;
 - `ours`: each layer in `flattened` (Layerstack's flatten of the same
   stage, saved as USDA and USDC), read the same way;
+- `openusd_property_orders`: the order of each prim spec's properties in
+  the USDC file of OpenUSD's flatten, which keeps the order its flatten
+  created them in (`property_orders`);
+- `property_orders`: the same of each layer in `flattened`;
 - `stage`: what the stage opened from `root` composes, as `stage_dump`
   reads it;
 - `openusd_reopened`: what OpenUSD's own flatten composes when OpenUSD
@@ -95,7 +100,9 @@ def fmt(value):
     return repr(value)
 
 
-def layer_dump(layer):
+def layer_dump(layer, properties=False):
+    """Every spec of `layer`, and with `properties` each prim spec's
+    property names in the layer's order."""
     specs = {}
 
     def visit(path):
@@ -112,6 +119,8 @@ def layer_dump(layer):
             entry[key] = value
         if isinstance(spec, Sdf.PrimSpec):
             entry["children"] = list(spec.nameChildren.keys())
+            if properties:
+                entry["properties"] = [p.name for p in spec.properties]
         specs[str(path)] = entry
 
     layer.Traverse(Sdf.Path.absoluteRootPath, visit)
@@ -123,6 +132,17 @@ def layer_dump(layer):
     prototypes = sorted(r for r in roots if r.startswith("Flattened_Prototype["))
     specs["/"]["children"] = prototypes + [r for r in roots if r not in prototypes]
     return specs
+
+
+def property_orders(layer):
+    """The property names of each prim spec of `layer` that has any, in the
+    layer's order. A USDC file keeps the order its specs were created in;
+    the USDA writers sort properties by name, so only USDC is compared."""
+    return {
+        path: entry["properties"]
+        for path, entry in layer_dump(layer, properties=True).items()
+        if entry.get("properties")
+    }
 
 
 def prototype_labels(specs):
@@ -209,8 +229,12 @@ def run(job):
     times = job.get("times", [])
     flat = stage.Flatten(False)
     flat.Export(job["export"])
+    usdc = re.sub(r"\.usda$", ".usdc", job["export"])
+    flat.Export(usdc)
     result = {
         "openusd": layer_dump(Sdf.Layer.FindOrOpen(job["export"])),
+        "openusd_property_orders": property_orders(Sdf.Layer.FindOrOpen(usdc)),
+        "property_orders": [],
         "stage": stage_dump(stage, times),
         "openusd_reopened": stage_dump(
             Usd.Stage.Open(Sdf.Layer.FindOrOpen(job["export"])), times),
@@ -222,8 +246,10 @@ def run(job):
         if layer is None:
             result["ours"].append(f"OpenUSD cannot open {path}")
             result["reopened"].append(None)
+            result["property_orders"].append(None)
             continue
         result["ours"].append(layer_dump(layer))
+        result["property_orders"].append(property_orders(layer))
         result["reopened"].append(stage_dump(Usd.Stage.Open(layer), times))
     return result
 

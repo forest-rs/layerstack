@@ -419,6 +419,7 @@ fn usdz_roundtrip_through_package_reader() {
         let layer = match profile {
             UsdzProfile::Generic => scene().to_usda().unwrap().into_bytes(),
             UsdzProfile::Arkit => scene().to_usdc().unwrap(),
+            other => panic!("no root layer export for {other:?}"),
         };
         assert_eq!(
             archive.entry_data(&archive.entries()[0]),

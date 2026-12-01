@@ -21,6 +21,7 @@ use crate::{CustomAttribute, ExportError, Instance, Material, Mesh, PointInstanc
 /// name a packaged file (`docs/spec_usdz.rst`, "Layout" and "Default
 /// Layer"). They differ in the root layer's format and the members allowed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum UsdzProfile {
     /// The generic USDZ profile: the root layer is USDA text
     /// (`scene.usda`), and members may be any file type the USDZ
@@ -69,6 +70,7 @@ impl UsdzProfile {
 /// (<https://openusd.org/dev/api/class_usd_geom_point_instancer.html>);
 /// scene graph instancing, AOUSD Core §11 and §5.1.14 (`instanceable`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Instancing {
     /// As `PointInstancer` prims: the most compact form, which OpenUSD and
     /// Hydra-based viewers draw.
@@ -130,6 +132,7 @@ impl StageSettings {
 
 /// A child of an [`Xform`].
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Node<'a> {
     /// A nested transform group.
     Xform(Xform<'a>),

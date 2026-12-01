@@ -68,12 +68,7 @@ cargo test --workspace --all-features
 - Prefer `rg` for code search.
 - Keep diffs small and reviewable; preserve existing style unless improving consistency.
 
-## Tickets / Issue Tracking / Plans
+## Where design lives
 
-This project uses `tk`, a CLI ticket system. Tickets live in `.tickets/` as markdown files and are committed alongside code. Run `tk help` for usage.
-
-## Creating tickets
-
-- Run `tk create` from within the owning crate directory (`crates/<crate>/`) so the ticket gets a crate-scoped prefix.
-- Include `-d` (description), `--design`, and `--acceptance` when the detail is known.
-- Use `tk link` and `tk dep` to connect related work.
+- Conventions, invariants, citations and design reasons go in rustdoc (module and item docs) and crate READMEs; why a change was made goes in its commit body.
+- No tickets, plan files or ADRs in the repository.

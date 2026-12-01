@@ -20,7 +20,7 @@ I/O, mesh generation, and rendering.
 use layerstack_mesh_export::{Faces, Mesh, Scene, StageSettings, UpAxis, Xform};
 
 let points = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
-let mesh = Mesh::new("Triangle", &points, Faces::Triangles(&[0, 1, 2]));
+let mesh = Mesh::new("Triangle", &points, Faces::triangles(&[0, 1, 2]));
 let scene = Scene::new(
     StageSettings::new(UpAxis::Z, 1.0),
     Xform::new("Root").with_mesh(mesh),
@@ -66,7 +66,8 @@ viewer renders every feature identically.
 
 See the [API guide and material/instancer examples](https://docs.rs/layerstack_mesh_export)
 and the [workspace examples](https://github.com/forest-rs/layerstack/tree/main/layerstack_examples).
-For direct authored-document control, use the USDA or USDC writer crates instead.
+For direct authored-document control, use `layerstack_io`'s USDA writer
+(`layerstack_io::usda::writer`) and `layerstack_io::usdc::write_document` instead.
 
 ## Release notes and license
 

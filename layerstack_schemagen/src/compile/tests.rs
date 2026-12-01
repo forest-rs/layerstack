@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use super::{CompileError, CompileOptions, Rule, compile};
+use super::{CompileError, CompileOptions, Rule, RustModuleError, compile};
 
 /// The base classes of OpenUSD's `usd/schema.usda`.
 const BASE: &str = r#"#usda 1.0
@@ -512,12 +512,12 @@ fn installing_fills_template_placeholders_and_keeps_edits() {
     assert!(error.to_string().contains("LibraryPath"), "{error}");
 }
 
-/// The message of the [`CompileError::Rust`] the Rust module of `classes`,
-/// a codeless library, fails with.
+/// The [`CompileError::Rust`] the Rust module of `classes`, a codeless
+/// library, fails with, in words.
 fn rust_error(classes: &str) -> String {
     let compiled = compile_text(&format!("{CODELESS}{classes}")).expect("the schema compiles");
     match compiled.rust_module() {
-        Err(CompileError::Rust { message }) => message,
+        Err(CompileError::Rust(error)) => error.to_string(),
         other => panic!("{classes}: {other:?}"),
     }
 }
@@ -761,6 +761,46 @@ fn rust_names_that_cannot_be_methods_or_types_fail() {
     assert!(message.contains("`ThingMode`"), "{message}");
 }
 
+/// A token enum whose allowed tokens collide is its own error, naming
+/// the property and the tokens, not an accessor an `apiName` could rename.
+#[test]
+fn token_enum_collisions_name_the_property_and_tokens() {
+    let rust = |property: &str| {
+        let compiled = compile_text(&format!(
+            "{CODELESS}class Thing \"Thing\" (inherits = </Typed>) {{\n    {property}\n}}\n"
+        ))
+        .expect("the schema compiles");
+        match compiled.rust_module() {
+            Err(CompileError::Rust(error)) => error,
+            other => panic!("{property}: {other:?}"),
+        }
+    };
+    assert_eq!(
+        rust("token mode (allowedTokens = [\"on\", \"other\"])"),
+        RustModuleError::TokenEnum {
+            schema: "Thing".into(),
+            property: "mode".into(),
+            token: "other".into(),
+            variant: "Other".into(),
+            other: None,
+        }
+    );
+    let error = rust("token mode (allowedTokens = [\"left_side\", \"leftSide\"])");
+    assert_eq!(
+        error,
+        RustModuleError::TokenEnum {
+            schema: "Thing".into(),
+            property: "mode".into(),
+            token: "leftSide".into(),
+            variant: "LeftSide".into(),
+            other: Some("left_side".into()),
+        }
+    );
+    let message = error.to_string();
+    assert!(message.contains("Thing.mode"), "{message}");
+    assert!(!message.contains("apiName"), "{message}");
+}
+
 #[test]
 fn rust_modules_build_only_on_openusd_domains() {
     let directory = Directory::new();
@@ -782,12 +822,16 @@ fn rust_modules_build_only_on_openusd_domains() {
         &CompileOptions::new().with_search_path(&directory.0),
     )
     .expect("usdGenSchema compiles a library on another");
-    let Err(CompileError::Rust { message }) = compiled.rust_module() else {
+    let Err(CompileError::Rust(error)) = compiled.rust_module() else {
         panic!("a Rust module of a library built on another");
     };
-    assert!(
-        message.contains("`Part` of the `other` library"),
-        "{message}"
+    assert_eq!(
+        error,
+        RustModuleError::UnsupportedLibrary {
+            schema: "Widget".into(),
+            name: "Part".into(),
+            library: "other".into(),
+        }
     );
 }
 
@@ -855,6 +899,12 @@ fn the_cli_names_the_flags_that_resolve_a_missing_sublayer() {
     // A plugin root that is not a directory is named by its flag.
     let absent = directory.0.join("absent");
     let error = cli(&["--plugin-root", absent.to_str().unwrap()]);
+    assert!(matches!(
+        CompileOptions::new()
+            .with_plugin_root(&absent)
+            .search_paths(),
+        Err(CompileError::PluginRoot { .. })
+    ));
     assert!(error.starts_with("--plugin-root "), "{error}");
     // With the right search path it compiles.
     let found = crate::run_with(

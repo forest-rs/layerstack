@@ -337,7 +337,7 @@ impl AssetResolver for FileResolver {
 
         // Read and parse.
         let source = std::fs::read_to_string(&resolved_path).map_err(|e| {
-            AssetResolveError::LoadError(Arc::from(format!(
+            AssetResolveError::Failed(Arc::from(format!(
                 "failed to read {}: {e}",
                 resolved_path.display()
             )))
@@ -353,7 +353,7 @@ impl AssetResolver for FileResolver {
             self.by_path.remove(&resolved_path);
             self.layer_paths.remove(&layer_id);
             self.layer_names.remove(&layer_id);
-            return Err(AssetResolveError::LoadError(Arc::from(format!(
+            return Err(AssetResolveError::Rejected(Arc::from(format!(
                 "{} is rejected: {}",
                 resolved_path.display(),
                 rejections(&emit_result.diagnostics).join("; ")

@@ -15,6 +15,7 @@ use std::fmt::Write as _;
 
 use layerstack::{PropertyKind, SchemaKind, TokenInterner, Value, Variability};
 
+use crate::compile::RustModuleError;
 use crate::emit::{header, module, origin_note};
 use crate::model::{Domain, Model, Property, Schema};
 
@@ -753,7 +754,7 @@ fn domain_file(
         origin_note(domain)
     );
     let schemas: Vec<&Schema> = domain.schemas.iter().collect();
-    let items = module_items(&cx, &schemas, table)?;
+    let items = module_items(&cx, &schemas, table).map_err(|error| error.to_string())?;
     let _ = write!(
         out,
         "use core::ops::Deref;\n\nuse layerstack::{{{}}};\n\nuse crate::{{{}}};\n{}",
@@ -762,6 +763,31 @@ fn domain_file(
         items.body
     );
     Ok(out)
+}
+
+/// Why the views of a module cannot be generated.
+#[derive(Debug)]
+pub(crate) enum ViewError {
+    /// An accessor or a value cannot be generated; the message names the
+    /// schema and property.
+    Accessor(String),
+    /// A failure the Rust module reports as its own kind.
+    Module(RustModuleError),
+}
+
+impl From<String> for ViewError {
+    fn from(message: String) -> Self {
+        Self::Accessor(message)
+    }
+}
+
+impl core::fmt::Display for ViewError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Accessor(message) => f.write_str(message),
+            Self::Module(error) => write!(f, "{error}"),
+        }
+    }
 }
 
 /// The views, edit handles and enums of a module, with the items they
@@ -781,7 +807,7 @@ pub(crate) fn module_items(
     cx: &Context<'_, '_>,
     schemas: &[&Schema],
     table: &mut TestTable,
-) -> Result<Items, String> {
+) -> Result<Items, ViewError> {
     let mut body = String::new();
     for schema in schemas {
         let text = match schema.kind {
@@ -882,7 +908,7 @@ fn accessors(
     property: &Property,
     view: &str,
     table: &mut TestTable,
-) -> Result<Accessors, String> {
+) -> Result<Accessors, ViewError> {
     let name = method_name(&schema.name, property);
     let mut brief = vec![doc_text(&property.doc)];
     let mut facts = format!(
@@ -1011,7 +1037,7 @@ fn accessors(
         });
     }
     let Some((_, is_array, zero)) = &property.value_type else {
-        return Err(format!("{}.{}: no value type", schema.name, property.name));
+        return Err(format!("{}.{}: no value type", schema.name, property.name).into());
     };
     let Some(mut ty) = rust_type_in(zero, *is_array, cx.target)
         .map_err(|e| format!("{}.{}: {e}", schema.name, property.name))?
@@ -1025,7 +1051,7 @@ fn accessors(
     let mut enum_path = None;
     if matches!(zero, Value::Token(_)) && !*is_array && !property.allowed_tokens.is_empty() {
         let enum_name = format!("{view}{}", pascal(&name));
-        enums = token_enum(cx, &enum_name, property)?;
+        enums = token_enum(cx, &schema.name, &enum_name, property)?;
         ty = RustType {
             read: enum_name.clone(),
             write: enum_name.clone(),
@@ -1139,26 +1165,32 @@ fn token_variant(token: &str) -> String {
 
 /// The enum of a property's `allowedTokens`, with `Other` for any token
 /// the schema does not list.
-fn token_enum(cx: &Context<'_, '_>, name: &str, property: &Property) -> Result<String, String> {
-    let mut variants = BTreeSet::new();
+fn token_enum(
+    cx: &Context<'_, '_>,
+    schema: &str,
+    name: &str,
+    property: &Property,
+) -> Result<String, ViewError> {
+    let mut variants = BTreeMap::new();
     let mut declared = String::new();
     let mut from = String::new();
     let mut to = String::new();
     for token in &property.allowed_tokens {
         let variant = token_variant(token);
+        let collision = |other: Option<&String>| {
+            ViewError::Module(RustModuleError::TokenEnum {
+                schema: schema.to_string(),
+                property: property.name.clone(),
+                token: token.clone(),
+                variant: variant.clone(),
+                other: other.cloned(),
+            })
+        };
         if variant == "Other" {
-            return Err(format!(
-                "{}: the allowed token {token:?} makes the variant `Other`, which stands \
-                 for unlisted tokens",
-                property.name
-            ));
+            return Err(collision(None));
         }
-        if !variants.insert(variant.clone()) {
-            return Err(format!(
-                "{}: two allowed tokens make the variant `{variant}`; usdGenSchema \
-                 requires token identifiers to map to exactly one token value",
-                property.name
-            ));
+        if let Some(other) = variants.insert(variant.clone(), token) {
+            return Err(collision(Some(other)));
         }
         // A token starting with a digit keeps usdGenSchema's leading `_`.
         let allow = if variant.starts_with('_') {
@@ -1212,7 +1244,7 @@ fn typed_view(
     cx: &Context<'_, '_>,
     schema: &Schema,
     table: &mut TestTable,
-) -> Result<String, String> {
+) -> Result<String, ViewError> {
     let index = cx.index;
     let view = type_name(&schema.name);
     let edit = format!("{view}Edit");
@@ -1378,7 +1410,7 @@ fn applied_view(
     schema: &Schema,
     multiple: bool,
     table: &mut TestTable,
-) -> Result<String, String> {
+) -> Result<String, ViewError> {
     let view = type_name(&schema.name);
     let edit = format!("{view}Edit");
     let mut getters = String::new();

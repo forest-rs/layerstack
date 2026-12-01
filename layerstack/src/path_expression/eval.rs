@@ -150,10 +150,7 @@ impl Predicates for NoPredicates {
     type Call = core::convert::Infallible;
 
     fn bind(&self, call: &PredicateCall) -> Result<Self::Call, PredicateBindError> {
-        Err(PredicateBindError::new(
-            &call.name,
-            "no predicates are defined",
-        ))
+        Err(PredicateBindError::unknown(&call.name))
     }
 
     fn evaluate(&self, call: &Self::Call, _: TargetPath) -> MatchResult {

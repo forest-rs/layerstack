@@ -46,10 +46,10 @@ impl Files {
         let path = base
             .join(asset)
             .canonicalize()
-            .map_err(|e| AssetResolveError::LoadError(format!("{asset}: {e}").into()))?;
+            .map_err(|e| AssetResolveError::Failed(format!("{asset}: {e}").into()))?;
         let location: Arc<str> = path
             .to_str()
-            .ok_or_else(|| AssetResolveError::LoadError("non-UTF-8 asset path".into()))?
+            .ok_or_else(|| AssetResolveError::Failed("non-UTF-8 asset path".into()))?
             .into();
         if let Some(&id) = self.ids.get(&path) {
             return Ok(ResolvedAsset {
@@ -63,10 +63,10 @@ impl Files {
         self.locations.insert(id, location.clone());
         let start = Instant::now();
         let data = std::fs::read(&path)
-            .map_err(|e| AssetResolveError::LoadError(format!("{}: {e}", path.display()).into()))?;
+            .map_err(|e| AssetResolveError::Failed(format!("{}: {e}", path.display()).into()))?;
         self.bytes += data.len();
         let fail = |message: String| {
-            AssetResolveError::LoadError(format!("{}: {message}", path.display()).into())
+            AssetResolveError::Rejected(format!("{}: {message}", path.display()).into())
         };
         let layer = if data.starts_with(b"PXR-USDC") {
             let result = layerstack_io::usdc::read_usdc(&data, id, tokens, paths, self)

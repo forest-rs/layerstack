@@ -303,6 +303,23 @@ fn selection_globs_match_openusd() {
         .expect("root");
     let prims: Vec<PathId> = stage.traverse(root).skip(1).collect();
     let display = |path: PathId| store.paths().display(path, store.tokens());
+    // A call of no predicate is unknown; one whose arguments do not fit is
+    // invalid.
+    let bind = |text: &str| {
+        let expression = PathExpression::parse(text).expect("parses");
+        match ExpressionEvaluator::new(&scene, &expression) {
+            Err(layerstack::path_expression::MatcherError::Predicate { error, .. }) => error,
+            other => panic!("{text}: {:?}", other.err()),
+        }
+    };
+    assert!(matches!(
+        bind("//{nosuch}"),
+        layerstack::path_expression::PredicateBindError::Unknown { .. }
+    ));
+    assert!(matches!(
+        bind("//{specifier(\"nothing\")}"),
+        layerstack::path_expression::PredicateBindError::InvalidArguments { .. }
+    ));
 
     let mut failures = Vec::new();
     let mut agreed = 0;

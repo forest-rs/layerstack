@@ -119,6 +119,16 @@ pub enum LayerStackFlattenError {
         /// Why it could not be read.
         error: ArrayReadError,
     },
+    /// An authored path expression does not parse, so whether it can be
+    /// consolidated cannot be told.
+    InvalidPathExpression {
+        /// The layer authoring it.
+        layer: LayerId,
+        /// The expression as authored.
+        expression: Arc<str>,
+        /// Why it does not parse.
+        error: crate::path_expression::ParseError,
+    },
 }
 impl LayerStackFlattenError {
     /// The error in words, its layers and names written with `store`, the
@@ -197,6 +207,15 @@ impl crate::diagnostic::Describe for LayerStackFlattenError {
                     names.layer(*layer)
                 )
             }
+            Self::InvalidPathExpression {
+                layer,
+                expression,
+                error,
+            } => write!(
+                f,
+                "the path expression {expression:?} authored in {} is invalid: {error}",
+                names.layer(*layer)
+            ),
         }
     }
 }
@@ -508,13 +527,16 @@ impl<F: FnMut(LayerId, &str) -> Option<String>> Context<'_, F> {
                 return Err(unsupported(layer, "deferred timecode retiming"));
             }
             Value::PathExpression(text) => {
-                if crate::path_expression::PathExpression::parse(text)
-                    .map_or(true, |expression| expression.contains_weaker_reference())
-                {
-                    return Err(unsupported(
-                        layer,
-                        "invalid or weaker-referencing path expressions",
-                    ));
+                let expression =
+                    crate::path_expression::PathExpression::parse(text).map_err(|error| {
+                        LayerStackFlattenError::InvalidPathExpression {
+                            layer,
+                            expression: text.clone(),
+                            error,
+                        }
+                    })?;
+                if expression.contains_weaker_reference() {
+                    return Err(unsupported(layer, "weaker-referencing path expressions"));
                 }
             }
             Value::TimeCode(time) => {
@@ -1330,6 +1352,45 @@ mod tests {
         let refs = &result.layer.prims[&path].references;
         assert!(refs.prepend.is_empty());
         assert_eq!(refs.delete, vec![arc]);
+    }
+
+    /// A path expression that does not parse is invalid; one that parses
+    /// but references a weaker opinion has no exact reduction.
+    #[test]
+    fn path_expressions_are_refused_by_why() {
+        let flatten = |text: &str| {
+            let mut store = InMemoryStore::default();
+            let path = store.path("/P");
+            let name = store.tokens().intern("e");
+            let mut layer = Layer::new(LayerId(1));
+            layer.insert_prim(
+                path,
+                PrimSpec::def().with_property(
+                    name,
+                    PropertySpec::typed_attribute(
+                        crate::PropertyType::parse("pathExpression").unwrap(),
+                    )
+                    .with_default(Value::PathExpression(Arc::from(text))),
+                ),
+            );
+            store.insert_layer(layer);
+            flatten_layer_stack(&store, LayerId(1).into(), LayerId(3), &mut |_, path| {
+                Some(path.into())
+            })
+            .unwrap_err()
+        };
+        assert!(matches!(
+            flatten("/A//("),
+            LayerStackFlattenError::InvalidPathExpression { layer: LayerId(1), expression, .. }
+                if &*expression == "/A//("
+        ));
+        assert_eq!(
+            flatten("%_ /A"),
+            LayerStackFlattenError::Unsupported {
+                layer: LayerId(1),
+                feature: "weaker-referencing path expressions"
+            }
+        );
     }
 
     #[test]

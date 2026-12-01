@@ -398,9 +398,18 @@ pub enum AssetResolveError {
     /// The asset path could not be found after exhausting all search paths
     /// and extension probing.
     NotFound,
-    /// The asset was located but could not be loaded (parse error, I/O
-    /// failure, unsupported format, etc.).
-    LoadError(Arc<str>),
+    /// The asset was located but does not read as a layer: malformed
+    /// bytes, or a reader that refuses it. The text says why.
+    Rejected(Arc<str>),
+    /// The asset is in a format, or a version of one, the resolver does
+    /// not read. The text says which.
+    Unsupported(Arc<str>),
+    /// Reading the asset would exceed a limit the host set. The text says
+    /// which.
+    LimitExceeded(Arc<str>),
+    /// The asset was located but could not be loaded for another reason:
+    /// storage failed, or the host's resolver did. The text says why.
+    Failed(Arc<str>),
     /// The resolver cannot supply the asset yet, but may later: a host
     /// fetching sources asynchronously has not received it. It is neither
     /// found nor missing. Importers keep such an arc deferred
@@ -415,7 +424,10 @@ impl fmt::Display for AssetResolveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotFound => f.write_str("not found"),
-            Self::LoadError(message) => write!(f, "could not be loaded: {message}"),
+            Self::Rejected(message) => write!(f, "is rejected: {message}"),
+            Self::Unsupported(message) => write!(f, "is not supported: {message}"),
+            Self::LimitExceeded(message) => write!(f, "exceeds a limit: {message}"),
+            Self::Failed(message) => write!(f, "could not be loaded: {message}"),
             Self::Unavailable => f.write_str("not available yet"),
         }
     }

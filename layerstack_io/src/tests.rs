@@ -1346,6 +1346,40 @@ fn read_failures_keep_their_typed_cause() {
     ));
 }
 
+/// A read failure reaches a resolver's caller as the matching
+/// `AssetResolveError`, not as text alone.
+#[test]
+fn read_failures_resolve_to_their_kind() {
+    let resolve = |kind| resolve_error(kind, "why");
+    assert_eq!(resolve(IoErrorKind::NotFound), AssetResolveError::NotFound);
+    assert_eq!(
+        resolve(IoErrorKind::Unavailable),
+        AssetResolveError::Unavailable
+    );
+    assert_eq!(
+        resolve(IoErrorKind::Rejected),
+        AssetResolveError::Rejected("why".into())
+    );
+    assert_eq!(
+        resolve(IoErrorKind::Unsupported),
+        AssetResolveError::Unsupported("why".into())
+    );
+    assert_eq!(
+        resolve(IoErrorKind::LimitExceeded),
+        AssetResolveError::LimitExceeded("why".into())
+    );
+    assert_eq!(
+        resolve(IoErrorKind::Storage),
+        AssetResolveError::Failed("why".into())
+    );
+    assert_eq!(
+        package_resolve_error(&usdz::UsdzError::MissingMember {
+            member: "a.usda".into()
+        }),
+        AssetResolveError::NotFound
+    );
+}
+
 #[test]
 fn encoding_a_layer_returns_the_bytes_an_export_writes() {
     let source =
@@ -3420,7 +3454,7 @@ fn unresolved_package_dependencies_keep_the_reads_reason() {
         matches!(
             reasons[0],
             layerstack::asset_dependencies::UnresolvedDependency::Resolve {
-                error: AssetResolveError::LoadError(_),
+                error: AssetResolveError::Rejected(_),
                 ..
             }
         ),

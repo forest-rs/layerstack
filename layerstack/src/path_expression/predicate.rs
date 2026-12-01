@@ -141,26 +141,57 @@ impl ArgValue {
 /// Why a predicate library did not bind a call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct PredicateBindError {
-    /// The function's name.
-    pub name: String,
-    /// Why, for a person.
-    pub reason: String,
+pub enum PredicateBindError {
+    /// The library has no function of the call's name.
+    Unknown {
+        /// The function's name.
+        name: String,
+    },
+    /// The function exists but its arguments do not fit it.
+    InvalidArguments {
+        /// The function's name.
+        name: String,
+        /// What does not fit, for a person.
+        reason: String,
+    },
 }
 
 impl fmt::Display for PredicateBindError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "cannot bind predicate `{}`: {}", self.name, self.reason)
+        match self {
+            Self::Unknown { name } => {
+                write!(f, "cannot bind predicate `{name}`: no such predicate")
+            }
+            Self::InvalidArguments { name, reason } => {
+                write!(f, "cannot bind predicate `{name}`: {reason}")
+            }
+        }
     }
 }
 
+impl core::error::Error for PredicateBindError {}
+
 impl PredicateBindError {
-    /// A bind error for the function `name`.
+    /// The library has no function `name`.
     #[must_use]
-    pub fn new(name: &str, reason: impl Into<String>) -> Self {
-        Self {
+    pub fn unknown(name: &str) -> Self {
+        Self::Unknown { name: name.into() }
+    }
+
+    /// The arguments of a call to `name` do not fit it, as `reason` says.
+    #[must_use]
+    pub fn invalid_arguments(name: &str, reason: impl Into<String>) -> Self {
+        Self::InvalidArguments {
             name: name.into(),
             reason: reason.into(),
+        }
+    }
+
+    /// The name of the function that did not bind.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Unknown { name } | Self::InvalidArguments { name, .. } => name,
         }
     }
 }

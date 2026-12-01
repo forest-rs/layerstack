@@ -78,8 +78,22 @@ pub struct ValidationExecutionFailure {
     pub rule: ValidatorId,
     /// Target on which the callback failed.
     pub target: ValidatorTarget,
-    /// Structured execution failure.
-    pub failure: ValidatorFailure,
+    /// Why the check did not complete.
+    pub failure: ExecutionFailure,
+}
+/// Why a validator's check did not complete
+/// ([`ValidationExecutionFailure::failure`]): the validator said so, or
+/// the context refused what it returned. The validator's codes are its
+/// own; the context's refusals are variants, so the two never share a
+/// code space.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ExecutionFailure {
+    /// The validator returned this failure.
+    Validator(ValidatorFailure),
+    /// The validator reported a finding at a time that is not finite; the
+    /// invocation's findings are discarded.
+    NonFiniteTime,
 }
 /// Caller-owned domain checks, registered explicitly into a validation context.
 ///
@@ -201,7 +215,7 @@ pub(super) fn run(
         out.failures.push(ValidationExecutionFailure {
             rule,
             target,
-            failure,
+            failure: ExecutionFailure::Validator(failure),
         });
         return;
     }
@@ -212,10 +226,7 @@ pub(super) fn run(
         out.failures.push(ValidationExecutionFailure {
             rule,
             target,
-            failure: ValidatorFailure {
-                code: Arc::from("validation:invalid-diagnostic-time"),
-                message: Arc::from("validator emitted a nonfinite diagnostic time"),
-            },
+            failure: ExecutionFailure::NonFiniteTime,
         });
         return;
     }

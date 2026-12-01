@@ -1074,9 +1074,8 @@ impl BoundsCache {
             }
             let range = result.map_err(failure)?;
             if !range.min.iter().chain(&range.max).all(|v| v.is_finite()) {
-                return Err(failure(crate::extent::ExtentError::Failed {
+                return Err(failure(crate::extent::ExtentError::NonFinite {
                     prim: path,
-                    message: "extent provider returned non-finite coordinates".into(),
                 }));
             }
             return Ok(Some((range, varying)));

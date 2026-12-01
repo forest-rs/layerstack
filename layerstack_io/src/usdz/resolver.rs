@@ -185,9 +185,9 @@ impl<'a, P: PackageAccess> UsdzResolver<'a, P> {
             Ok(selected) => selected,
             Err(error) if P::is_missing(&error) => return None,
             Err(error) => {
-                let message = Arc::from(alloc::format!("{error}"));
+                let resolve = resolve_failure::<P>(&error);
                 self.failure.get_or_insert(error);
-                return Some(Err(AssetResolveError::LoadError(message)));
+                return Some(Err(resolve));
             }
         };
         if let Some(resolved) = self.loaded_member(&selected.path) {
@@ -203,7 +203,7 @@ impl<'a, P: PackageAccess> UsdzResolver<'a, P> {
             let failure = UsdzError::LayerIdUnavailable {
                 member: name.clone(),
             };
-            let error = AssetResolveError::LoadError(Arc::from(alloc::format!("{failure}")));
+            let error = crate::package_resolve_error(&failure);
             self.failure.get_or_insert(failure.into());
             return Some(Err(error));
         };
@@ -219,12 +219,12 @@ impl<'a, P: PackageAccess> UsdzResolver<'a, P> {
         let parsed = match parse_layer_data(data, &name, layer_id, tokens, paths, self, options) {
             Ok(parsed) => parsed,
             Err(e) => {
-                let message = Arc::from(alloc::format!("{e}"));
+                let resolve = crate::package_resolve_error(&e);
                 // Parsers preserve unresolved arcs and continue, but a found
                 // member's decoding failure must reach the package caller.
                 // AOUSD Core §9.7: the member is part of this package read.
                 self.failure.get_or_insert(e.into());
-                return Some(Err(AssetResolveError::LoadError(message)));
+                return Some(Err(resolve));
             }
         };
 
@@ -307,9 +307,9 @@ impl<P: PackageAccess> AssetResolver for UsdzResolver<'_, P> {
         let root = match self.archive.search_root(&authoring) {
             Ok(root) => root,
             Err(error) => {
-                let message = Arc::from(alloc::format!("{error}"));
+                let resolve = resolve_failure::<P>(&error);
                 self.failure.get_or_insert(error);
-                return Err(AssetResolveError::LoadError(message));
+                return Err(resolve);
             }
         };
         let root = root.as_deref().unwrap_or(&self.member_paths[&self.root]);
@@ -562,6 +562,15 @@ fn member_diagnostics(
             diagnostic,
         })
         .collect()
+}
+
+/// The resolve error of a package access failure: by the package's own
+/// error, or [`AssetResolveError::Failed`] for the source's.
+fn resolve_failure<P: PackageAccess>(error: &P::Error) -> AssetResolveError {
+    match P::format_error(error) {
+        Some(error) => crate::package_resolve_error(error),
+        None => AssetResolveError::Failed(Arc::from(alloc::format!("{error}"))),
+    }
 }
 
 #[cfg(test)]

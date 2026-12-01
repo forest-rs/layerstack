@@ -30,6 +30,12 @@ pub enum ExtentError {
         /// Host-supplied diagnostic and recovery context.
         message: Arc<str>,
     },
+    /// The provider returned a range with a coordinate that is not
+    /// finite, which no bound can hold.
+    NonFinite {
+        /// Boundable being evaluated.
+        prim: PathId,
+    },
 }
 impl ExtentError {
     /// The error in words, its prim or property written as a path with
@@ -53,6 +59,11 @@ impl Describe for ExtentError {
                 "the extent provider failed for {}: {message}",
                 names.path(*prim)
             ),
+            Self::NonFinite { prim } => write!(
+                f,
+                "the extent provider returned non-finite coordinates for {}",
+                names.path(*prim)
+            ),
         }
     }
 }
@@ -65,7 +76,7 @@ impl core::error::Error for ExtentError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::Decode { error, .. } => Some(error),
-            Self::Failed { .. } => None,
+            Self::Failed { .. } | Self::NonFinite { .. } => None,
         }
     }
 }
@@ -484,6 +495,29 @@ mod tests {
         assert_eq!(f.query(&mut cache, root).unwrap().max, [6.; 3]);
         assert!(cache.extent_dependencies(f.shape).unwrap().time_varying);
         assert_eq!(f.calls.load(Ordering::Relaxed), 2);
+    }
+
+    /// A provider's range that is not finite is the library's refusal,
+    /// not the provider's failure.
+    #[test]
+    fn non_finite_ranges_are_refused_as_such() {
+        let mut f = Fixture::new(true);
+        let size = f.store.property_path("/Inputs.hostSize");
+        let mut cache = f.cache(false);
+        let mut infinite = Transaction::new();
+        infinite.set_default(
+            EditTarget::for_layer(LayerId(1)).property(size),
+            Value::Double(f64::INFINITY),
+        );
+        f.edit(&mut cache, &infinite);
+        let shape = f.shape;
+        assert!(matches!(
+            f.query(&mut cache, shape),
+            Err(BoundsError::ExtentProvider {
+                source: ExtentError::NonFinite { prim },
+                ..
+            }) if prim == shape
+        ));
     }
 
     #[test]

@@ -174,7 +174,7 @@ impl AssetResolver for UsdcFileResolver {
         // `.usd` names either format; the crate magic identifies binary files.
         let data = match ext {
             "usdc" | "usd" => std::fs::read(&resolved_path).map_err(|e| {
-                AssetResolveError::LoadError(Arc::from(format!(
+                AssetResolveError::Failed(Arc::from(format!(
                     "failed to read {}: {e}",
                     resolved_path.display()
                 )))
@@ -186,7 +186,7 @@ impl AssetResolver for UsdcFileResolver {
             "usdc" | "usd" if data.starts_with(b"PXR-USDC") => {
                 let result = layerstack_io::usdc::read_usdc(&data, layer_id, tokens, paths, self)
                     .map_err(|e| {
-                    AssetResolveError::LoadError(Arc::from(format!(
+                    AssetResolveError::Rejected(Arc::from(format!(
                         "failed to parse {}: {e}",
                         resolved_path.display()
                     )))
@@ -202,7 +202,7 @@ impl AssetResolver for UsdcFileResolver {
             }
             _ => {
                 // For non-USDC files (e.g. USDA references), return a stub.
-                Err(AssetResolveError::LoadError(Arc::from(format!(
+                Err(AssetResolveError::Unsupported(Arc::from(format!(
                     "unsupported file format for USDC resolver: {}",
                     resolved_path.display()
                 ))))

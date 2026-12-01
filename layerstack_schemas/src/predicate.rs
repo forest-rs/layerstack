@@ -113,7 +113,7 @@ impl<'a> CollectionPredicates<'a> {
 /// The value of a flag predicate's one parameter, `param`, defaulting to
 /// true, as `SdfPredicateLibrary` binds a `bool` parameter with a default.
 fn flag(call: &PredicateCall, param: &str) -> Result<bool, PredicateBindError> {
-    let error = |reason: &str| PredicateBindError::new(&call.name, reason);
+    let error = |reason: &str| PredicateBindError::invalid_arguments(&call.name, reason);
     if call.args.len() > 1 {
         return Err(error("takes at most 1 argument"));
     }
@@ -159,7 +159,7 @@ impl Predicates for CollectionPredicates<'_> {
     type Call = CollectionPredicate;
 
     fn bind(&self, call: &PredicateCall) -> Result<CollectionPredicate, PredicateBindError> {
-        let error = |reason: &str| PredicateBindError::new(&call.name, reason);
+        let error = |reason: &str| PredicateBindError::invalid_arguments(&call.name, reason);
         let bound = match call.name.as_str() {
             "abstract" => Bound::Abstract(flag(call, "isAbstract")?),
             "defined" => Bound::Defined(flag(call, "isDefined")?),
@@ -222,7 +222,7 @@ impl Predicates for CollectionPredicates<'_> {
                 }
                 Bound::Variant { exact, globs }
             }
-            _ => return Err(error("no such predicate")),
+            _ => return Err(PredicateBindError::unknown(&call.name)),
         };
         Ok(CollectionPredicate(bound))
     }

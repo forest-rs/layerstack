@@ -4124,7 +4124,10 @@ fn package_member(identifier: &str) -> &str {
 /// - `notFound`: the asset (or a UDIM tile of it) does not exist.
 /// - `unavailable`: the host has not supplied it yet; supply it and
 ///   export again.
-/// - `failed`: it exists but could not be loaded.
+/// - `rejected`: it exists but does not read as a layer.
+/// - `unsupported`: it is in a format or version that is not read.
+/// - `limitExceeded`: reading it would exceed a limit.
+/// - `failed`: it exists but could not be loaded otherwise.
 /// - `needsExpansion`: an asset expression, pattern or clip template the
 ///   host must expand first.
 /// - `notPermitted`: a file type a USDZ package may not hold.
@@ -4138,6 +4141,9 @@ fn unresolved_kind(reason: &UnresolvedDependency) -> &'static str {
     let resolve = |error: &AssetResolveError| match error {
         AssetResolveError::NotFound => "notFound",
         AssetResolveError::Unavailable => "unavailable",
+        AssetResolveError::Rejected(_) => "rejected",
+        AssetResolveError::Unsupported(_) => "unsupported",
+        AssetResolveError::LimitExceeded(_) => "limitExceeded",
         _ => "failed",
     };
     match reason {

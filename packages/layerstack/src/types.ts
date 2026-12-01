@@ -2309,7 +2309,10 @@ export interface UnpackagedAsset {
  * - `notFound`: the asset (or a UDIM tile of it) does not exist.
  * - `unavailable`: the host has not supplied it yet; supply it and export
  *   again.
- * - `failed`: it exists but could not be loaded.
+ * - `rejected`: it exists but does not read as a layer.
+ * - `unsupported`: it is in a format or version that is not read.
+ * - `limitExceeded`: reading it would exceed a limit.
+ * - `failed`: it exists but could not be loaded otherwise.
  * - `needsExpansion`: an asset expression, pattern or clip template the
  *   host must expand first.
  * - `notPermitted`: a file type a USDZ package may not hold.
@@ -2322,6 +2325,9 @@ export interface UnpackagedAsset {
 export type UnpackagedKind =
   | "notFound"
   | "unavailable"
+  | "rejected"
+  | "unsupported"
+  | "limitExceeded"
   | "failed"
   | "needsExpansion"
   | "notPermitted"

@@ -12,6 +12,8 @@ use alloc::{
 };
 use core::fmt::Write as _;
 
+use hashbrown::{HashMap, HashSet};
+
 use super::{FindingKind, FlattenReport, Loss, ObjectPath, Transformation};
 use crate::{
     doc::{FieldValue, LayerStore, Value},
@@ -56,7 +58,9 @@ impl FlattenVerification {
 /// give) and at each of [`VerifiedScope::times`], interpolated linearly.
 /// Nothing else is: splines are compared through their values at those
 /// times only, the prototypes a flatten adds are compared through the
-/// instances that reference them, and the pseudo-root is not compared at
+/// instances that reference them (what the report records of a prim it
+/// wrote a prototype from holds for that prim in every instance sharing
+/// the prototype), and the pseudo-root is not compared at
 /// all: neither the layer metadata (`documentation`, `defaultPrim`, ...)
 /// nor the order of the root prims. An asset path the report records as
 /// anchored ([`Transformation::AssetPathAnchored`]) is expected anchored,
@@ -214,6 +218,7 @@ impl Stage {
             tokens: store.tokens(),
             store,
             prototypes: report.prototypes().map(String::from).collect(),
+            written_from: written_from(self, store, report),
             skips: skips(report),
             anchors: anchors(report),
             declarations: declarations(report),
@@ -250,6 +255,40 @@ impl Stage {
         verifier.out.scope.sample_times = sample_times.len();
         verifier.out
     }
+}
+
+/// Each instance the flatten wrote as an instance of a shared prototype,
+/// by the instance whose descendants it wrote that prototype from: the
+/// first of those sharing it, as `Flattener::find_prototypes` takes it.
+/// Expanded instances are written from themselves.
+fn written_from(
+    stage: &Stage,
+    store: &dyn LayerStore,
+    report: &FlattenReport,
+) -> HashMap<PathId, PathId> {
+    let shared: HashSet<String> = report
+        .findings
+        .iter()
+        .filter(|finding| {
+            matches!(
+                finding.kind,
+                FindingKind::Transformed(Transformation::InstanceShared { .. })
+            )
+        })
+        .map(|finding| finding.path.to_string())
+        .collect();
+    let (paths, tokens) = (store.paths(), store.tokens());
+    stage
+        .prototypes()
+        .flat_map(|prototype| {
+            let first = prototype.instances()[0];
+            prototype
+                .instances()
+                .iter()
+                .map(move |&instance| (instance, first))
+        })
+        .filter(|(instance, _)| shared.contains(&paths.display(*instance, tokens)))
+        .collect()
 }
 
 /// The asset paths the report records as anchored, by object path.
@@ -312,6 +351,9 @@ struct Verifier<'a> {
     paths: &'a PathInterner,
     tokens: &'a TokenInterner,
     prototypes: Vec<String>,
+    /// Each instance, by the instance whose descendants the flatten wrote
+    /// its prototype from: the first of those sharing it.
+    written_from: HashMap<PathId, PathId>,
     skips: Vec<(String, SkipReason)>,
     /// Each object's anchored asset paths: as authored, and as written.
     anchors: Vec<(String, Arc<str>, Arc<str>)>,
@@ -328,6 +370,51 @@ struct Verifier<'a> {
 impl Verifier<'_> {
     fn display(&self, path: PathId) -> String {
         self.paths.display(path, self.tokens)
+    }
+
+    /// The prim the flatten wrote `prim` from, by whose path the report
+    /// records what it did to it: `prim` itself, unless it lies in an
+    /// instance whose prototype the flatten wrote from another instance
+    /// sharing it, whose prim at the same place it is then, and so on
+    /// while that prim lies in such an instance in turn: in
+    /// `/ShotB/Nested/Child`, with `/ShotB` sharing the prototype written
+    /// from `/ShotA` and `/ShotA/Nested` the one written from `/First`,
+    /// `/First/Child`. The removed clip schedule of a prototype's prim,
+    /// say, is recorded only there.
+    fn written_from(&self, prim: PathId) -> PathId {
+        let mut current = prim;
+        // Each step moves to an earlier instance of a prototype; the
+        // bound only guards against a cycle.
+        for _ in 0..=self.written_from.len() {
+            let next = self.written_from_once(current);
+            if next == current {
+                break;
+            }
+            current = next;
+        }
+        current
+    }
+
+    /// One step of [`Self::written_from`]: `prim` under the instance its
+    /// nearest instance above was written from.
+    fn written_from_once(&self, prim: PathId) -> PathId {
+        let full = self.paths.resolve(prim);
+        let mut ancestor = full.parent();
+        while let Some(path) = ancestor {
+            let instance = self.paths.lookup(&path);
+            if let Some(&first) = instance.and_then(|i| self.written_from.get(&i)) {
+                if Some(first) == instance {
+                    return prim;
+                }
+                let Some(suffix) = full.strip_prefix(&path) else {
+                    return prim;
+                };
+                let mapped = self.paths.resolve(first).join(suffix);
+                return self.paths.lookup(&mapped).unwrap_or(prim);
+            }
+            ancestor = path.parent();
+        }
+        prim
     }
 
     fn is_prototype(&self, path: &str) -> bool {
@@ -498,7 +585,9 @@ impl Verifier<'_> {
             self.compare(&path, MismatchKind::Metadata { field }, want, got);
         }
 
-        let skipped_prim = self.skip_reason(&path);
+        // What the report records of `prim` is recorded by this path.
+        let written = self.display(self.written_from(prim));
+        let skipped_prim = self.skip_reason(&written);
         if let Some(reason) = skipped_prim {
             self.out.scope.skipped.push(Skipped {
                 path: ObjectPath::from_composed(&path),
@@ -506,14 +595,14 @@ impl Verifier<'_> {
             });
         } else {
             for key in metadata_keys(source, flattened, prim) {
-                if self.baked_clip_schedules.contains(&path)
+                if self.baked_clip_schedules.contains(&written)
                     && super::CLIP_FIELDS.contains(&self.tokens.resolve(key))
                 {
                     continue;
                 }
                 self.out.scope.metadata_fields += 1;
                 let want = self.resolved(
-                    self.expected(&path, source.resolve_value(prim, key).map(|r| r.value)),
+                    self.expected(&written, source.resolve_value(prim, key).map(|r| r.value)),
                 );
                 let got = self.resolved(flattened.resolve_value(prim, key).map(|r| r.value));
                 let field = String::from(self.tokens.resolve(key));
@@ -541,8 +630,12 @@ impl Verifier<'_> {
     fn property(&mut self, prim: PathId, name: TokenId, times: &[f64]) {
         let property = PropertyPath::new(prim, name);
         let path = property.display(self.paths, self.tokens);
+        // What the report records of the property is recorded by this
+        // path (see `written_from`).
+        let written =
+            PropertyPath::new(self.written_from(prim), name).display(self.paths, self.tokens);
         let (source, flattened) = (self.source, self.flattened);
-        if let Some(reason) = self.skip_reason(&path) {
+        if let Some(reason) = self.skip_reason(&written) {
             self.out.scope.skipped.push(Skipped {
                 path: ObjectPath::from_composed(&path),
                 reason,
@@ -564,7 +657,7 @@ impl Verifier<'_> {
         self.out.scope.properties += 1;
         let mut declaration = declaration;
         for (declared, custom, variability) in &self.declarations {
-            if *declared == path {
+            if *declared == written {
                 declaration.custom = *custom;
                 if let Some(variability) = variability {
                     declaration.variability = *variability;
@@ -582,7 +675,7 @@ impl Verifier<'_> {
             self.out.scope.metadata_fields += 1;
             let want = self.resolved(
                 self.expected(
-                    &path,
+                    &written,
                     source
                         .resolve_property_metadata(prim, name, key)
                         .map(|r| r.value),
@@ -610,7 +703,7 @@ impl Verifier<'_> {
 
         self.out.scope.values += 1;
         let want = self.resolved(self.expected(
-            &path,
+            &written,
             source.resolve_property_path(property).map(|r| r.value),
         ));
         let got = self.resolved(flattened.resolve_property_path(property).map(|r| r.value));
@@ -634,10 +727,13 @@ impl Verifier<'_> {
                     .resolve_property_path_at_time(property, Time::at(time))
                     .map(|r| r.value)
             };
-            let (want, got) = (self.expected_value(&path, value(source)), value(flattened));
+            let (want, got) = (
+                self.expected_value(&written, value(source)),
+                value(flattened),
+            );
             // A retimed spline is evaluated at mapped times, which may round
             // differently.
-            let retimed = self.retimed_splines.contains(&path);
+            let retimed = self.retimed_splines.contains(&written);
             if !(retimed && close(want.as_ref(), got.as_ref())) {
                 let (want, got) = (self.value(want), self.value(got));
                 self.compare(&path, MismatchKind::ValueAt { time }, want, got);

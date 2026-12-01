@@ -1,0 +1,35 @@
+#usda 1.0
+
+# Four instances share one prototype whose child authors a clip schedule:
+# `First`, `Second`, and the `Nested` of `ShotA` and of `ShotB`, which
+# share a prototype of their own. The flattened prototype is written from
+# `First`, without the schedule, and the one `ShotA` and `ShotB` share
+# from `ShotA`; the children of the others compose their clips' values
+# from it just the same.
+def Xform "First" (
+    instanceable = true
+    references = @./asset.usda@</Asset>
+)
+{
+}
+
+def Xform "Second" (
+    instanceable = true
+    references = @./asset.usda@</Asset>
+)
+{
+}
+
+def Xform "ShotA" (
+    instanceable = true
+    references = @./outer.usda@</Outer>
+)
+{
+}
+
+def Xform "ShotB" (
+    instanceable = true
+    references = @./outer.usda@</Outer>
+)
+{
+}

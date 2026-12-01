@@ -513,7 +513,11 @@ impl PathPattern {
         out
     }
 
+    /// Writes the text after what `out` holds, as if alone: OpenUSD
+    /// writes each pattern into its own string, so a `~` or an operator
+    /// before it does not count as a path element (`~*` is not `~/*`).
     fn write(&self, out: &mut String, lossless: bool) {
+        let start = out.len();
         if self.prefix.is_reflexive() {
             if self
                 .components
@@ -534,7 +538,7 @@ impl PathPattern {
             }
             if i + 1 == count && self.is_property {
                 out.push('.');
-            } else if !out.is_empty() && !out.ends_with('/') {
+            } else if out.len() > start && !out.ends_with('/') {
                 out.push('/');
             }
             out.push_str(&component.text);

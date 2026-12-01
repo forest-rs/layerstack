@@ -68,10 +68,10 @@ Generate a downstream shader module without an OpenUSD installation:
 cargo run -p layerstack_schemagen -- --shader-defs shaders/shaderDefs.usda --out src/nodes.rs
 ```
 
-`--check` verifies the existing output without writing. Relative sublayers and
-references compose before ports are collected, including inherited inputs.
-Missing assets, composition errors, unsupported types and Rust name collisions
-fail generation. Shader libraries declare `def Shader` prims with `info:id`.
+The CLI formats the module with `rustfmt`, which must be on `PATH`, and
+`--check` verifies the existing output without writing. Relative sublayers and references compose before ports
+are collected, including inherited inputs. Missing assets, composition errors,
+unsupported types and Rust name collisions fail generation. Shader libraries declare `def Shader` prims with `info:id`.
 
 Build scripts can call `generate_shader_library`, write its result into
 `OUT_DIR`, and expose it with a `#[path = "..."] pub mod nodes` declaration.

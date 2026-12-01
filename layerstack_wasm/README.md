@@ -20,8 +20,9 @@ explains where a value comes from. Failures carry a stable dotted code
 (`io.unavailable`, `path.invalid`).
 
 Edits arrive as an `EditBatch` the wrapper fills from its plain-data `Edit[]`,
-and `Stage::apply` lowers it to one atomic `layerstack::Transaction` on the
-target, loading what the edits ask for that the host supplied. The target is
+and `Stage::apply` lowers it to one atomic `layerstack::Transaction` on a
+layer of the stage's layer stack, loading what the edits ask for that the
+host supplied. The `applyTarget` export applies it through any edit target:
 a layer of the stage's layer stack, a local variant, or an arc of a composed
 prim, such as the reference an opinion comes through: the stage mints each
 as a record and finds it again in the prim's current composition when it is

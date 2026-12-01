@@ -141,7 +141,8 @@ impl core::error::Error for GeneratedSchemaError {}
 /// [`SchemaDefinition::overrides`]; every other property's authored default
 /// is its fallback. Property metadata is retained except fields that OpenUSD
 /// excludes from runtime schema fallbacks (`customData`, composition arcs,
-/// children, clips, time samples, splines, and connection/target paths).
+/// `active`, `instanceable`, `specifier`, `kind`, children, clips, time
+/// samples, splines, and connection/target paths).
 ///
 /// # Errors
 ///

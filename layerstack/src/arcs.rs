@@ -4,10 +4,10 @@
 //! Composition arc helpers.
 //!
 //! This module provides small helpers for composing arc-specific data such as
-//! variant selections and reference lists.
+//! reference and payload lists.
 //!
-//! The reference and payload resolvers take an `anchor`: the root layer of
-//! the layer stack containing the site whose arcs they resolve. Each internal
+//! The reference and payload resolvers take an `anchor` naming the root layer
+//! of the layer stack containing the site whose arcs they resolve. Each internal
 //! arc they return targets that layer stack (see [`anchor_internal_arcs`]).
 //!
 //! Spec: AOUSD Core §10 (composition arcs), including variants (§10.5) and references.

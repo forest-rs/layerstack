@@ -129,9 +129,13 @@ pub fn apply_to_value(
     apply_in_place(edit, &mut value, property_type).then_some(value)
 }
 
-/// Applies a sparse edit to either array representation, retaining unique
-/// native allocations. Shared buffers copy once before mutation. Incompatible
-/// literal kinds preserve the legacy heterogeneous-array behavior.
+/// Applies a sparse edit to either array representation. A numeric buffer
+/// is copy-on-write: a uniquely owned one is edited in place and keeps its
+/// allocation while the result fits its capacity, and a shared one is
+/// copied once. On WebAssembly the edited elements are gathered into a
+/// temporary vector first, then copied into a uniquely owned buffer. Token
+/// and string edits build a new buffer. Incompatible literal kinds preserve
+/// the legacy heterogeneous-array behavior.
 pub fn apply_in_place(
     edit: &ArrayEdit,
     value: &mut Value,

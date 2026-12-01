@@ -38,13 +38,15 @@ use crate::live_stage::OPINION_EDIT;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct ArcDependency {
-    /// The prim that authored the arc (or the arc target, for inherits).
+    /// The site prim the arc reads opinions from: the referenced, payloaded,
+    /// inherited or specialized prim, not the prim that authored the arc.
     pub source: PathId,
     /// The composed prim that received opinions through this arc.
     pub target: PathId,
     /// Which arc type introduced this dependency.
     pub arc_kind: ArcKind,
-    /// The layer providing the referenced opinions.
+    /// The root layer of the layer stack the arc reads opinions from; the
+    /// opinions may come from any layer of that stack.
     pub layer: LayerId,
 }
 

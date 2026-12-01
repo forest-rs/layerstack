@@ -163,7 +163,7 @@ impl LayerStack {
     /// ([`SublayerEntry::is_expression`]) is evaluated with the expression
     /// variables of `root` ([`crate::Layer::expression_variables`]),
     /// whichever layer of the stack authors it, and resolved relative to
-    /// that layer ([`LayerStore::asset_layer`]); one that evaluates to
+    /// that layer ([`LayerStore::asset_availability`]); one that evaluates to
     /// nothing is skipped. This is the stack as the stage's root layer
     /// stack, or opened on its own; composition gathers a stack reached
     /// through arcs with the variables of the stacks referencing it too.
@@ -214,12 +214,13 @@ impl LayerStack {
     /// ([`SublayerEntry::is_expression`]) is evaluated with the expression
     /// variables composed along `chain`, a stronger layer stack's variables
     /// overriding a weaker one's, whichever layer of the stack authors it,
-    /// and resolved relative to that layer ([`LayerStore::asset_layer`]).
-    /// So one root layer reached from two contexts may gather two different
-    /// stacks. One that evaluates to nothing is skipped, one that fails to
-    /// evaluate is reported as a
-    /// [`CompositionError::VariableExpressionError`], and one that does not
-    /// resolve as an [`UnresolvedSublayer`].
+    /// and resolved relative to that layer
+    /// ([`LayerStore::asset_availability`]). So one root layer reached from
+    /// two contexts may gather two different stacks. One that evaluates to
+    /// nothing is skipped, one that fails to evaluate is reported as a
+    /// [`CompositionError::VariableExpressionError`], one the store reports
+    /// missing as an [`UnresolvedSublayer`], and one it has no answer for is
+    /// requested.
     ///
     /// OpenUSD: `PcpLayerStack::_BuildLayerStack`
     /// (`pxr/usd/pcp/layerStack.cpp`) evaluates with the layer stack's

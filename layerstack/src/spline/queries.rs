@@ -379,7 +379,7 @@ impl SplineData {
     }
     /// Whether any curved Bézier segment has a negative time derivative.
     /// This tests actual regression, without OpenUSD authoring-mode padding.
-    /// Hermite curves never regress in time. Invalid/looped descriptions error.
+    /// Hermite curves never regress in time. Invalid descriptions error.
     pub fn has_regressive_tangents(&self) -> Result<bool, SplineQueryError> {
         validate(self)?;
         Ok(self.default_curve_type == CurveType::Bezier

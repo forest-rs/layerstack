@@ -44,6 +44,8 @@ Full documentation at https://github.com/orium/cargo-rdme -->
 [`variable_expression`]: https://docs.rs/layerstack/latest/layerstack/variable_expression/index.html
 [`edit`]: https://docs.rs/layerstack/latest/layerstack/edit/index.html
 [`StageOptions::schemas`]: https://docs.rs/layerstack/latest/layerstack/struct.StageOptions.html#structfield.schemas
+[`StageOptions::threads`]: https://docs.rs/layerstack/latest/layerstack/struct.StageOptions.html#structfield.threads
+[`StageOptions::executor`]: https://docs.rs/layerstack/latest/layerstack/struct.StageOptions.html#structfield.executor
 [`Stage::prim_definition`]: https://docs.rs/layerstack/latest/layerstack/struct.Stage.html#method.prim_definition
 [`Stage::explain_property_value`]: https://docs.rs/layerstack/latest/layerstack/struct.Stage.html#method.explain_property_value
 [`EditTarget`]: https://docs.rs/layerstack/latest/layerstack/struct.EditTarget.html
@@ -166,10 +168,10 @@ identities to persist or exchange between unrelated stores.
 
 This crate owns in-memory composition, not file I/O, geometry evaluation, or
 material interpretation. Companion crates in the [repository][repo] provide
-USDA and USDC readers/writers, USDZ packaging, mesh export, and generated OpenUSD
-schema views with transform, bounds and shading queries.
-[`layerstack_io`](https://docs.rs/layerstack_io) adds retained stage documents
-with host-owned storage, explicit saving and reload policies. Applications supply
+file I/O, mesh export, and generated OpenUSD schema views with transform,
+bounds and shading queries. [`layerstack_io`](https://docs.rs/layerstack_io)
+holds the USDA and USDC readers/writers and USDZ packaging, and adds retained
+stage documents with host-owned storage, explicit saving and reload policies. Applications supply
 their own domain behavior.
 
 Assets reach composition through one of three seams, by when the host
@@ -230,7 +232,8 @@ weak cache entries do not retain obsolete contributor payloads.
 
 Requires **Rust 1.89** or later. The default feature set is empty, and the crate
 uses `no_std` with `alloc` (a global allocator is required). The optional `std`
-feature currently adds no composition capabilities.
+feature lets composition run on several threads ([`StageOptions::threads`],
+[`StageOptions::executor`]), and so requires a [`LayerStore`] to be `Sync`.
 
 <!-- cargo-rdme end -->
 

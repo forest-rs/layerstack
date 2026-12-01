@@ -45,7 +45,7 @@ use core::{fmt, ops};
 
 /// A [`ListOp`] kept out of line, allocated only once it is authored: a
 /// spec's list ops are mostly empty, and an empty one is a null pointer
-/// here rather than six empty vectors.
+/// here rather than an inline op of empty lists.
 ///
 /// It reads as the [`ListOp`] it holds, an empty one when none is
 /// authored. [`Self::make_mut`] allocates the op to author into;

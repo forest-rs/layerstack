@@ -4,11 +4,14 @@
 //! Shared homogeneous numeric and text buffers, independent of USD type
 //! aliases.
 //!
-//! Each buffer keeps native elements together: numbers and token ids in one
-//! vector, strings in one text buffer ([`StringArray`]). Cloning shares the
-//! buffer;
-//! editing calls `Arc::make_mut`, retaining its allocation when uniquely
-//! owned and copying once when another value still owns the old snapshot.
+//! Each buffer keeps native elements together: numbers in one vector, token
+//! ids in one slice, strings in one text buffer ([`StringArray`]). Cloning
+//! shares the buffer. Editing a numeric buffer is copy-on-write
+//! (`Arc::make_mut`): a uniquely owned buffer is edited in place, keeping
+//! its allocation while the result fits its capacity, and one another value
+//! still owns is copied once. On WebAssembly the edited elements are
+//! gathered into a temporary vector first, then copied into a uniquely
+//! owned buffer. Editing token or string elements builds a new buffer.
 //! `Arc<Vec<T>>` deliberately retains spare capacity for sparse insertions
 //! and removals. Typed slices borrow the native elements without expanding
 //! them into `Value` records. Type aliases remain on `PropertyType`.

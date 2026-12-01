@@ -220,16 +220,31 @@ fn references_resolve_with_cycles_as_nothing() {
         [
             ReferenceProblem::Missing {
                 from: String::from("leaf"),
-                reference: PathExpression::parse("%:gone").unwrap().references()[0].clone(),
+                reference: PathExpression::parse("%:gone")
+                    .unwrap()
+                    .references()
+                    .next()
+                    .unwrap()
+                    .clone(),
             },
             ReferenceProblem::Cycle {
                 from: String::from("mid"),
-                reference: PathExpression::parse("%:top").unwrap().references()[0].clone(),
+                reference: PathExpression::parse("%:top")
+                    .unwrap()
+                    .references()
+                    .next()
+                    .unwrap()
+                    .clone(),
                 target: String::from("top"),
             },
             ReferenceProblem::Missing {
                 from: String::from("leaf"),
-                reference: PathExpression::parse("%:gone").unwrap().references()[0].clone(),
+                reference: PathExpression::parse("%:gone")
+                    .unwrap()
+                    .references()
+                    .next()
+                    .unwrap()
+                    .clone(),
             },
         ]
     );
@@ -524,4 +539,190 @@ fn nesting_is_limited() {
         |depth: usize| format!("/A{{{}x{}}}", "(x and ".repeat(depth), ")".repeat(depth));
     assert!(PathExpression::parse(&predicates(MAX_DEPTH - 1)).is_ok());
     assert!(PathExpression::parse(&predicates(MAX_DEPTH + 1)).is_err());
+}
+
+/// Levels of nesting, and operands in a chain, for the stack-safety
+/// tests: far past what recursing once per level fits in
+/// [`on_small_stack`]'s stack.
+const DEEP: usize = 100_000;
+
+/// Runs `test` on a 256 KiB stack, which recursing once per level of a
+/// [`DEEP`] expression would overflow. WASI runs tests without threads, so
+/// there it runs on the test's own stack.
+fn on_small_stack(test: impl FnOnce() + Send + 'static) {
+    #[cfg(not(target_os = "wasi"))]
+    std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(test)
+        .expect("a test thread")
+        .join()
+        .expect("the test passes");
+    #[cfg(target_os = "wasi")]
+    test();
+}
+
+fn pattern(text: &str) -> PathExpression {
+    PathExpression::parse(text).expect(text)
+}
+
+/// Sets the predicate of component `index` of `expression`, one pattern.
+fn set_predicate(expression: &mut PathExpression, index: usize, predicate: PredicateExpression) {
+    let Some(ExpressionNode::Pattern(pattern)) = expression.nodes.front_mut() else {
+        panic!("{expression:?} is not a pattern");
+    };
+    pattern.components[index].predicate = Some(predicate);
+}
+
+/// `/A0 + (/A1 + (... + /An))`: each operand on the left of the rest, as
+/// building an expression from the end does.
+fn right_nested(n: usize) -> PathExpression {
+    let mut expression = pattern(&format!("/A{n}"));
+    for i in (0..n).rev() {
+        expression = PathExpression::op(SetOp::Union, pattern(&format!("/A{i}")), expression);
+    }
+    expression
+}
+
+/// Expressions built by the constructors at any depth and length clone,
+/// compare, write, link, match and drop without recursing.
+#[test]
+fn constructed_expressions_are_stack_safe() {
+    on_small_stack(|| {
+        let right = right_nested(DEEP);
+        let mut left = pattern("/A0");
+        for i in 1..=DEEP {
+            left = PathExpression::op(SetOp::Union, left, pattern(&format!("/A{i}")));
+        }
+        // `~(/A0 & ~(/A1 & ~(...)))`: complements between the levels.
+        let mut complements = pattern("/B");
+        for _ in 0..DEEP {
+            complements = PathExpression::complement(PathExpression::op(
+                SetOp::Intersection,
+                pattern("/A0"),
+                complements,
+            ));
+        }
+        assert_eq!(right.clone(), right);
+        assert_ne!(right, left);
+        assert_eq!(right.patterns().count(), DEEP + 1);
+        let text = right.text();
+        assert!(text.starts_with("/A0 + (/A1 + (/A2"), "{}", &text[..40]);
+        assert!(text.ends_with(&format!("/A{DEEP}{}", ")".repeat(DEEP - 1))));
+        assert_eq!(right.lossless_text(), text);
+        assert!(left.text().ends_with(&format!(" + /A{DEEP}")));
+        assert!(complements.text().starts_with("~(/A0 & ~(/A0 & ~("));
+
+        let store = InMemoryStore::default();
+        let toy = Toy(&store);
+        let paths = [
+            TargetPath::Prim(store.path("/A7")),
+            TargetPath::Prim(store.path(&format!("/A{DEEP}"))),
+            TargetPath::Prim(store.path("/B")),
+            TargetPath::Prim(store.path("/C")),
+        ];
+        for (expression, expected) in [
+            (&right, [true, true, false, false]),
+            (&left, [true, true, false, false]),
+            // An even number of complements: `/A0 & ~(/A0 & ...)` is
+            // nothing, so the outermost complement is everything.
+            (&complements, [true, true, true, true]),
+        ] {
+            let matcher = expression.matcher(&toy).expect("complete");
+            let mut searcher = matcher.searcher();
+            for (path, expected) in paths.iter().zip(expected) {
+                assert_eq!(matcher.matches(&toy, &store, *path).value, expected);
+                assert_eq!(searcher.next(&toy, &store, *path).value, expected);
+            }
+        }
+    });
+}
+
+/// Substituting references builds nesting as deep as the chain of
+/// expressions it splices in, without recursing; resolving a chain of
+/// named references does not recurse either.
+#[test]
+fn substitution_is_stack_safe() {
+    on_small_stack(|| {
+        // `/A0 + %_` over `/A1 + %_` over ... : the right-nested union.
+        let mut composed = PathExpression::weaker();
+        for i in (0..=DEEP).rev() {
+            let strong = pattern(&format!("/A{i} + %_"));
+            composed = strong.resolve_references(&mut |_| core::mem::take(&mut composed));
+        }
+        let composed = composed.compose_over(&PathExpression::nothing());
+        assert_eq!(composed, right_nested(DEEP));
+        assert!(!composed.compose_over(&pattern("/B")).contains_references());
+
+        /// `%:c<i>` names `/P<i> + %:c<i+1>`, to `c<DEEP>`.
+        struct Chain;
+        impl ReferenceResolver for Chain {
+            type Key = usize;
+            fn resolve(
+                &mut self,
+                _: &usize,
+                reference: &ExpressionReference,
+            ) -> Option<(usize, PathExpression)> {
+                let i: usize = reference.name().strip_prefix('c')?.parse().ok()?;
+                let next = if i < DEEP {
+                    format!("/P{i} + %:c{}", i + 1)
+                } else {
+                    format!("/P{i}")
+                };
+                Some((i, PathExpression::parse(&next).ok()?))
+            }
+        }
+        let resolved = pattern("%:c0").resolve_complete(usize::MAX, &mut Chain);
+        assert!(resolved.problems.is_empty());
+        assert_eq!(resolved.referenced.len(), DEEP + 1);
+        assert!(resolved.expression.is_complete());
+        assert_eq!(resolved.expression.patterns().count(), DEEP + 1);
+        assert!(resolved.expression.text().starts_with("/P0 + (/P1 + (/P2"));
+    });
+}
+
+/// Predicate expressions built at any depth write, link and run without
+/// recursing.
+#[test]
+fn constructed_predicates_are_stack_safe() {
+    on_small_stack(|| {
+        let even = || {
+            PredicateExpression::call(PredicateCall {
+                kind: CallKind::Bare,
+                name: "even".into(),
+                args: Vec::new(),
+            })
+        };
+        // `not (even and not (even and ...))`, and a long `or` chain.
+        let mut nested = even();
+        for _ in 0..DEEP {
+            nested = !PredicateExpression::op(PredicateOp::And, even(), nested);
+        }
+        let mut chain = even();
+        for _ in 0..DEEP {
+            chain = PredicateExpression::op(PredicateOp::Or, chain, !even());
+        }
+        assert!(nested.text().starts_with("not (even and not (even and"));
+        assert!(chain.text().ends_with(" or not even"));
+        assert_eq!(chain.calls().count(), DEEP + 1);
+        assert_eq!(nested.clone(), nested);
+
+        let store = InMemoryStore::default();
+        let toy = Toy(&store);
+        // On an even name, each level of `nested` negates the one inside;
+        // on an odd one, `not (even and ...)` holds.
+        let parity = DEEP.is_multiple_of(2);
+        for (predicate, on_even, on_odd) in [(nested, parity, true), (chain, true, true)] {
+            let mut expression = pattern("/*{even}");
+            set_predicate(&mut expression, 0, predicate);
+            let matcher = expression.matcher(&toy).expect("linked");
+            for (path, expected) in [("/AB", on_even), ("/ABC", on_odd)] {
+                let path = TargetPath::Prim(store.path(path));
+                assert_eq!(
+                    matcher.matches(&toy, &store, path).value,
+                    expected,
+                    "{path:?}"
+                );
+            }
+        }
+    });
 }

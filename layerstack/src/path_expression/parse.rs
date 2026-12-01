@@ -10,7 +10,7 @@
 //! Each rule returns `Ok(Some(_))` when it matches, `Ok(None)` when it does
 //! not (and the caller backtracks), and `Err` when the parse fails.
 
-use alloc::{borrow::ToOwned, boxed::Box, string::String, vec::Vec};
+use alloc::{borrow::ToOwned, string::String, vec::Vec};
 use core::fmt;
 
 use super::{
@@ -585,7 +585,7 @@ impl<'a> Parser<'a> {
             return Ok(None);
         };
         for _ in 0..nots {
-            atom = PredicateExpression::Not(Box::new(atom));
+            atom = !atom;
         }
         Ok(Some(atom))
     }
@@ -875,7 +875,7 @@ fn positional(value: ArgValue) -> PredicateArg {
 }
 
 fn call(kind: CallKind, name: &str, args: Vec<PredicateArg>) -> PredicateExpression {
-    PredicateExpression::Call(PredicateCall {
+    PredicateExpression::call(PredicateCall {
         kind,
         name: name.to_owned(),
         args,
@@ -967,7 +967,7 @@ fn reduce_pred(operands: &mut Vec<PredicateExpression>, op: PredicateOp) {
     let (Some(right), Some(left)) = (operands.pop(), operands.pop()) else {
         return;
     };
-    operands.push(PredicateExpression::Op(op, Box::new(left), Box::new(right)));
+    operands.push(PredicateExpression::op(op, left, right));
 }
 
 /// Parses path expression text (see [`PathExpression::parse`]).

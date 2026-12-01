@@ -32,7 +32,7 @@ use alloc::{
     vec::Vec,
 };
 
-use super::{Expr, PathExpression, RefPath};
+use super::{Atom, PathExpression, RefPath};
 use crate::{
     doc::{InterpolationType, LayerStore, Value},
     path::PathId,
@@ -220,7 +220,7 @@ fn map_atoms(
     map: &mut dyn FnMut(&[String]) -> Option<Vec<String>>,
 ) -> PathExpression {
     expr.rebuild(&mut |atom| match atom {
-        Expr::Pattern(mut pattern) => {
+        Atom::Pattern(mut pattern) => {
             if !pattern.prefix.absolute {
                 match relative {
                     Relative::Anchor(anchor) => {
@@ -249,7 +249,7 @@ fn map_atoms(
                 None => PathExpression::nothing(),
             }
         }
-        Expr::Reference(mut reference) => {
+        Atom::Reference(mut reference) => {
             let Some(path) = reference.path.take() else {
                 return PathExpression::reference(reference);
             };
@@ -276,7 +276,6 @@ fn map_atoms(
                 None => PathExpression::nothing(),
             }
         }
-        atom => PathExpression { root: Some(atom) },
     })
 }
 
@@ -525,11 +524,17 @@ pub(crate) fn fold(values: ChainValues<'_>, at_time: bool) -> Option<Fold> {
         contributors: Vec::from([position]),
         stopped_at: None,
     };
-    let Some(mut expr) = parse(text) else {
+    let Some(strongest) = parse(text) else {
         fold.value = Some(Value::PathExpression(text.clone()));
         return Some(fold);
     };
-    while expr.contains_weaker_reference() {
+    // The expressions to splice, strongest first: each one's `%_` take the
+    // next. An expression with `%_` keeps them when spliced in (it is not
+    // nothing or everything, so nothing simplifies it away), so the chain
+    // goes on exactly while the last expression in it has `%_`.
+    let mut more = strongest.contains_weaker_reference();
+    let mut chain = Vec::from([strongest]);
+    while more {
         let Some((position, weaker)) = values.next() else {
             break;
         };
@@ -548,9 +553,17 @@ pub(crate) fn fold(values: ChainValues<'_>, at_time: bool) -> Option<Fold> {
             break;
         };
         fold.contributors.push(position);
-        expr = expr.compose_over(&weaker);
+        more = weaker.contains_weaker_reference();
+        chain.push(weaker);
     }
-    let expr = expr.compose_over(&PathExpression::nothing());
+    // Splicing from the weakest up gives what splicing from the strongest
+    // down does, but moves each expression into the next stronger one
+    // once, where splicing down rebuilds the growing expression for every
+    // opinion. A `%_` the weakest leaves matches nothing.
+    let mut expr = PathExpression::nothing();
+    while let Some(stronger) = chain.pop() {
+        expr = stronger.compose_over_owned(expr);
+    }
     fold.value = Some(Value::PathExpression(Arc::from(expr.lossless_text())));
     Some(fold)
 }
@@ -856,6 +869,82 @@ mod tests {
     /// expression takes the expression fold; any other chain, a dense array
     /// or a spline over a weaker expression included, is left to ordinary
     /// resolution.
+    /// A chain of `n` opinions each splicing in the next (`/Ai + %_`)
+    /// folds in time linear in their total size: each opinion is spliced
+    /// once, not the growing expression rebuilt per opinion.
+    #[test]
+    fn long_chains_fold_in_linear_time() {
+        const N: usize = 20_000;
+        let values: ChainValues<'_> = (0..N)
+            .map(|i| {
+                let text = if i + 1 < N {
+                    alloc::format!("/A{i} + %_")
+                } else {
+                    alloc::format!("/A{i}")
+                };
+                (
+                    Some(i),
+                    Some(Cow::Owned(Value::PathExpression(Arc::from(text)))),
+                )
+            })
+            .collect();
+        let start = std::time::Instant::now();
+        let folded = fold(values, false).expect("a path expression query");
+        let elapsed = start.elapsed();
+        assert_eq!(folded.contributors.len(), N);
+        let Some(Value::PathExpression(text)) = folded.value else {
+            panic!("an expression");
+        };
+        assert_eq!(text.matches("/A").count(), N);
+        assert!(text.starts_with("/A0 + (/A1 + (/A2"));
+        assert!(text.ends_with(&alloc::format!(
+            "/A{} + /A{}{}",
+            N - 2,
+            N - 1,
+            ")".repeat(N - 2)
+        )));
+        // Quadratic folding took seconds here; linear takes milliseconds.
+        assert!(elapsed.as_secs() < 2, "{elapsed:?}");
+    }
+
+    /// Splicing a chain from the weakest up gives what composing it from
+    /// the strongest down does, simplifications and leftover `%_`
+    /// included.
+    #[test]
+    fn chains_fold_as_they_compose_from_the_strongest() {
+        let value = |text: &str| Some(Cow::Owned(Value::PathExpression(Arc::from(text))));
+        for chain in [
+            &["~%_", "~%_", "~/A"][..],
+            &["/A - %_", "// - %_", "/B"],
+            &["%_ %_", "/A + %_", "~%_", "/B"],
+            &["%_ & /A", "//", "/C"],
+            &["~%_", "%_"],
+            &["/A %_", "", "/B"],
+            &["%_ - %_", "~%_ + /A", "~/B"],
+            &["~(%_ & /A)", "~%_", "~%_", "~/Z"],
+        ] {
+            let values = chain
+                .iter()
+                .enumerate()
+                .map(|(i, text)| (Some(i), value(text)))
+                .collect();
+            let folded = fold(values, false).expect("a path expression query");
+            let mut composed = parse(chain[0]).unwrap();
+            for weaker in &chain[1..] {
+                if !composed.contains_weaker_reference() {
+                    break;
+                }
+                composed = composed.compose_over(&parse(weaker).unwrap());
+            }
+            let composed = composed.compose_over(&PathExpression::nothing());
+            assert_eq!(
+                folded.value,
+                Some(Value::PathExpression(Arc::from(composed.lossless_text()))),
+                "{chain:?}"
+            );
+        }
+    }
+
     #[test]
     fn only_expression_chains_fold() {
         use crate::{

@@ -9,19 +9,20 @@
 //! results' constancy.
 
 use alloc::{
-    boxed::Box,
     string::{String, ToString},
     vec::Vec,
 };
 use core::fmt;
+use core::ops::ControlFlow;
 
 use crate::doc::LayerStore;
 use crate::path::{Path, TargetPath};
 
 use super::glob::Glob;
+use super::prefix::{Stack, walk};
 use super::{
-    Expr, PathExpression, PathPattern, PredicateBindError, PredicateCall, PredicateExpression,
-    SetOp,
+    ExpressionNode, PathExpression, PathPattern, PredicateBindError, PredicateCall,
+    PredicateExpression, PredicateNode, PredicateOp, SetOp,
 };
 
 /// Whether a match result holds for every descendant of the matched path.
@@ -200,65 +201,100 @@ impl fmt::Display for MatcherError {
 #[cfg(feature = "std")]
 impl std::error::Error for MatcherError {}
 
-/// A predicate expression linked to bound calls.
+/// A step of a [`Program`].
 #[derive(Clone, Debug, PartialEq)]
-enum Program<C> {
+enum Step<C> {
+    /// Run a call; its value becomes the result.
     Call(C),
-    Not(Box<Self>),
-    And(Box<Self>, Box<Self>),
-    Or(Box<Self>, Box<Self>),
+    /// Negate the result.
+    Not,
+    /// After a left operand: a false result is the `and`'s; jump to the
+    /// step after the right operand.
+    And(usize),
+    /// After a left operand: a true result is the `or`'s; jump to the step
+    /// after the right operand.
+    Or(usize),
+}
+
+/// A predicate expression linked to bound calls: a flat list of steps,
+/// with `and` and `or` between their operands so they can skip the right
+/// one.
+///
+/// OpenUSD: `SdfPredicateProgram`, which marks the right operand's extent
+/// with `Open` and `Close` and scans for the `Close` to skip it.
+#[derive(Clone, Debug, PartialEq)]
+struct Program<C> {
+    steps: Vec<Step<C>>,
 }
 
 impl<C> Program<C> {
+    /// Links `expression` as `SdfLinkPredicateExpression` does.
     fn link<P: Predicates<Call = C>>(
         expression: &PredicateExpression,
         predicates: &P,
     ) -> Result<Self, PredicateBindError> {
-        Ok(match expression {
-            PredicateExpression::Call(call) => Self::Call(predicates.bind(call)?),
-            PredicateExpression::Not(operand) => {
-                Self::Not(Box::new(Self::link(operand, predicates)?))
-            }
-            PredicateExpression::Op(op, left, right) => {
-                let left = Box::new(Self::link(left, predicates)?);
-                let right = Box::new(Self::link(right, predicates)?);
-                match op {
-                    super::PredicateOp::Or => Self::Or(left, right),
-                    _ => Self::And(left, right),
+        let mut steps = Vec::new();
+        // The `And` and `Or` steps whose right operands are open.
+        let mut open = Vec::new();
+        let mut failed = None;
+        let _ = walk(&expression.nodes, PredicateNode::arity, &mut |step| {
+            match (step.node, step.done) {
+                (PredicateNode::Call(call), _) => match predicates.bind(call) {
+                    Ok(bound) => steps.push(Step::Call(bound)),
+                    Err(error) => {
+                        failed = Some(error);
+                        return ControlFlow::Break(());
+                    }
+                },
+                (PredicateNode::Not, 1) => steps.push(Step::Not),
+                (PredicateNode::Op(op), 1) => {
+                    open.push(steps.len());
+                    steps.push(match op {
+                        PredicateOp::Or => Step::Or(0),
+                        PredicateOp::And | PredicateOp::ImpliedAnd => Step::And(0),
+                    });
                 }
+                (PredicateNode::Op(_), 2) => {
+                    let end = steps.len();
+                    if let Some(Step::And(target) | Step::Or(target)) =
+                        open.pop().and_then(|at| steps.get_mut(at))
+                    {
+                        *target = end;
+                    }
+                }
+                _ => {}
             }
-        })
+            ControlFlow::Continue(())
+        });
+        match failed {
+            Some(error) => Err(error),
+            None => Ok(Self { steps }),
+        }
     }
 
     /// Runs the program as `SdfPredicateProgram::operator()` does: `and` and
     /// `or` short-circuit on the running value, and the result stays
     /// constant only while every call run was.
-    fn run(&self, result: &mut MatchResult, call: &mut impl FnMut(&C) -> MatchResult) {
-        match self {
-            Self::Call(c) => {
-                let other = call(c);
-                result.value = other.value;
-                if !other.is_constant() {
-                    result.constancy = Constancy::MayVaryOverDescendants;
+    fn run(&self, call: &mut impl FnMut(&C) -> MatchResult) -> MatchResult {
+        let mut result = MatchResult::constant(false);
+        let mut at = 0;
+        while let Some(step) = self.steps.get(at) {
+            at += 1;
+            match step {
+                Step::Call(c) => {
+                    let other = call(c);
+                    result.value = other.value;
+                    if !other.is_constant() {
+                        result.constancy = Constancy::MayVaryOverDescendants;
+                    }
                 }
-            }
-            Self::Not(operand) => {
-                operand.run(result, call);
-                result.value = !result.value;
-            }
-            Self::And(left, right) => {
-                left.run(result, call);
-                if result.value {
-                    right.run(result, call);
-                }
-            }
-            Self::Or(left, right) => {
-                left.run(result, call);
-                if !result.value {
-                    right.run(result, call);
-                }
+                Step::Not => result.value = !result.value,
+                Step::And(end) if !result.value => at = *end,
+                Step::Or(end) if result.value => at = *end,
+                Step::And(_) | Step::Or(_) => {}
             }
         }
+        result
     }
 }
 
@@ -755,47 +791,84 @@ impl SearchState {
     }
 }
 
-/// The set logic of an expression over its patterns, numbered left to
-/// right.
-#[derive(Clone, Debug, PartialEq)]
+/// A step of an expression's set logic over its patterns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Logic {
+    /// Match the pattern of this number (left to right); its result
+    /// becomes the result.
     Pattern(usize),
-    Not(Box<Self>),
-    Or(Box<Self>, Box<Self>),
-    And(Box<Self>, Box<Self>),
-    AndNot(Box<Self>, Box<Self>),
+    /// Complement the result.
+    Not,
+    /// After a left operand: a constant false result is the
+    /// intersection's, so jump to the step after the matching `Close`;
+    /// otherwise keep it, to combine with the right operand's.
+    And(usize),
+    /// After a left operand: a constant true result is the union's, as for
+    /// `And`.
+    Or(usize),
+    /// After a right operand: combine it with the kept left one.
+    Close,
+    /// `And`, a right operand of one pattern (complemented, for a
+    /// difference) and `Close` in one step: the usual shape of a chain
+    /// (`/A & /B - /C`), which keeps nothing.
+    AndPattern {
+        /// The right operand's pattern.
+        pattern: usize,
+        /// Whether to complement it.
+        complement: bool,
+    },
+    /// `Or`, a right operand of one pattern and `Close` in one step.
+    OrPattern(usize),
 }
 
-impl Logic {
-    /// Evaluates as `Sdf_PathExpressionEvalBase::_EvalExpr` does: a
-    /// constant deciding left operand skips the right, otherwise both
-    /// combine with their constancy.
-    fn eval(&self, pattern: &mut impl FnMut(usize) -> MatchResult) -> MatchResult {
-        match self {
-            Self::Pattern(index) => pattern(*index),
-            Self::Not(operand) => !operand.eval(pattern),
-            Self::Or(left, right) => {
-                let l = left.eval(pattern);
-                if l.value && l.is_constant() {
-                    l
+/// Evaluates `logic` as `Sdf_PathExpressionEvalBase::_EvalExpr` does: a
+/// constant deciding left operand skips the right, otherwise both combine
+/// with their constancy.
+fn eval_logic(logic: &[Logic], pattern: &mut impl FnMut(usize) -> MatchResult) -> MatchResult {
+    // The kept left operands of the open intersections and unions, as
+    // deep as right operands nest; a chain of patterns keeps none.
+    let mut kept = Stack::new((false, MatchResult::constant(false)));
+    let mut result = MatchResult::constant(false);
+    let mut at = 0;
+    while let Some(step) = logic.get(at) {
+        at += 1;
+        match *step {
+            Logic::Pattern(index) => result = pattern(index),
+            Logic::Not => result = !result,
+            Logic::And(end) | Logic::Or(end) => {
+                let and = matches!(step, Logic::And(_));
+                if result.value != and && result.is_constant() {
+                    at = end;
                 } else {
-                    l.or(right.eval(pattern))
+                    kept.push((and, result));
                 }
             }
-            Self::And(left, right) | Self::AndNot(left, right) => {
-                let l = left.eval(pattern);
-                if !l.value && l.is_constant() {
-                    return l;
+            Logic::AndPattern {
+                pattern: index,
+                complement,
+            } => {
+                if result.value || !result.is_constant() {
+                    let right = pattern(index);
+                    result = result.and(if complement { !right } else { right });
                 }
-                let r = right.eval(pattern);
-                l.and(if matches!(self, Self::AndNot(..)) {
-                    !r
-                } else {
-                    r
-                })
+            }
+            Logic::OrPattern(index) => {
+                if !result.value || !result.is_constant() {
+                    result = result.or(pattern(index));
+                }
+            }
+            Logic::Close => {
+                if let Some((and, left)) = kept.pop() {
+                    result = if and {
+                        left.and(result)
+                    } else {
+                        left.or(result)
+                    };
+                }
             }
         }
     }
+    result
 }
 
 /// A complete path expression linked with a predicate library: it matches
@@ -807,7 +880,7 @@ impl Logic {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PathMatcher<C> {
     patterns: Vec<PatternMatcher<C>>,
-    logic: Option<Logic>,
+    logic: Vec<Logic>,
 }
 
 impl<C> PathMatcher<C> {
@@ -820,41 +893,73 @@ impl<C> PathMatcher<C> {
                 expression: expression.text(),
             });
         }
+        // OpenUSD: `Sdf_MakePathExpressionEvalImpl`, which writes a union
+        // or intersection between its operands, and a difference as an
+        // intersection with the complement of its right operand.
         let mut patterns = Vec::new();
-        fn compile<C, P: Predicates<Call = C>>(
-            node: &Expr,
-            predicates: &P,
-            patterns: &mut Vec<PatternMatcher<C>>,
-        ) -> Result<Logic, MatcherError> {
-            Ok(match node {
-                Expr::Pattern(pattern) => {
-                    patterns.push(PatternMatcher::link(pattern, predicates)?);
-                    Logic::Pattern(patterns.len() - 1)
-                }
-                Expr::Reference(reference) => {
-                    return Err(MatcherError::Incomplete {
-                        expression: reference.to_string(),
-                    });
-                }
-                Expr::Complement(operand) => {
-                    Logic::Not(Box::new(compile(operand, predicates, patterns)?))
-                }
-                Expr::Op(op, left, right) => {
-                    let left = Box::new(compile(left, predicates, patterns)?);
-                    let right = Box::new(compile(right, predicates, patterns)?);
-                    match op {
-                        SetOp::ImpliedUnion | SetOp::Union => Logic::Or(left, right),
-                        SetOp::Intersection => Logic::And(left, right),
-                        SetOp::Difference => Logic::AndNot(left, right),
+        let mut logic = Vec::new();
+        // The `And` and `Or` steps whose right operands are open.
+        let mut open = Vec::new();
+        let mut failed = None;
+        let _ = walk(&expression.nodes, ExpressionNode::arity, &mut |step| {
+            match (step.node, step.done) {
+                (ExpressionNode::Pattern(pattern), _) => {
+                    logic.push(Logic::Pattern(patterns.len()));
+                    match PatternMatcher::link(pattern, predicates) {
+                        Ok(pattern) => patterns.push(pattern),
+                        Err(error) => {
+                            failed = Some(error);
+                            return ControlFlow::Break(());
+                        }
                     }
                 }
-            })
+                (ExpressionNode::Reference(reference), _) => {
+                    failed = Some(MatcherError::Incomplete {
+                        expression: reference.to_string(),
+                    });
+                    return ControlFlow::Break(());
+                }
+                (ExpressionNode::Complement, 1) => logic.push(Logic::Not),
+                (ExpressionNode::Op(op), 1) => {
+                    open.push(logic.len());
+                    logic.push(match op {
+                        SetOp::ImpliedUnion | SetOp::Union => Logic::Or(0),
+                        SetOp::Intersection | SetOp::Difference => Logic::And(0),
+                    });
+                }
+                (ExpressionNode::Op(op), 2) => {
+                    let complement = *op == SetOp::Difference;
+                    let Some(at) = open.pop() else {
+                        return ControlFlow::Continue(());
+                    };
+                    if let [Logic::And(_) | Logic::Or(_), Logic::Pattern(pattern)] = logic[at..] {
+                        logic.truncate(at);
+                        logic.push(match op {
+                            SetOp::ImpliedUnion | SetOp::Union => Logic::OrPattern(pattern),
+                            SetOp::Intersection | SetOp::Difference => Logic::AndPattern {
+                                pattern,
+                                complement,
+                            },
+                        });
+                        return ControlFlow::Continue(());
+                    }
+                    if complement {
+                        logic.push(Logic::Not);
+                    }
+                    logic.push(Logic::Close);
+                    let end = logic.len();
+                    if let Some(Logic::And(target) | Logic::Or(target)) = logic.get_mut(at) {
+                        *target = end;
+                    }
+                }
+                _ => {}
+            }
+            ControlFlow::Continue(())
+        });
+        match failed {
+            Some(error) => Err(error),
+            None => Ok(Self { patterns, logic }),
         }
-        let logic = expression
-            .root()
-            .map(|root| compile(root, predicates, &mut patterns))
-            .transpose()?;
-        Ok(Self { patterns, logic })
     }
 
     /// Whether it matches nothing, having no patterns.
@@ -874,12 +979,14 @@ impl<C> PathMatcher<C> {
         store: &dyn LayerStore,
         path: TargetPath,
     ) -> MatchResult {
-        let Some(logic) = &self.logic else {
+        if self.logic.is_empty() {
             return MatchResult::constant(false);
-        };
+        }
         let elements = Elements::new(store, path);
         let mut run = run_with(predicates);
-        logic.eval(&mut |index| self.patterns[index].matches(&elements, &mut run))
+        eval_logic(&self.logic, &mut |index| {
+            self.patterns[index].matches(&elements, &mut run)
+        })
     }
 
     /// A depth-first incremental search.
@@ -897,11 +1004,7 @@ impl<C> PathMatcher<C> {
 fn run_with<'p, P: Predicates>(
     predicates: &'p P,
 ) -> impl FnMut(&Program<P::Call>, TargetPath) -> MatchResult + 'p {
-    move |program, object| {
-        let mut result = MatchResult::constant(false);
-        program.run(&mut result, &mut |call| predicates.evaluate(call, object));
-        result
-    }
+    move |program, object| program.run(&mut |call| predicates.evaluate(call, object))
 }
 
 /// Matches paths in depth-first order, reusing what it learned about
@@ -928,9 +1031,10 @@ impl<C> Searcher<'_, C> {
         store: &dyn LayerStore,
         path: TargetPath,
     ) -> MatchResult {
-        let Some(logic) = &self.matcher.logic else {
+        let logic = &self.matcher.logic;
+        if logic.is_empty() {
             return MatchResult::constant(false);
-        };
+        }
         let elements = Elements::new(store, path);
         let depth = elements.len();
         if depth <= self.last_depth {
@@ -942,6 +1046,8 @@ impl<C> Searcher<'_, C> {
         let mut run = run_with(predicates);
         let patterns = &self.matcher.patterns;
         let states = &mut self.states;
-        logic.eval(&mut |index| patterns[index].next(&mut states[index], &elements, &mut run))
+        eval_logic(logic, &mut |index| {
+            patterns[index].next(&mut states[index], &elements, &mut run)
+        })
     }
 }

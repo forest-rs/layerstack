@@ -7,12 +7,15 @@
 //! OpenUSD: `pxr/usd/sdf/predicateExpression.h`.
 
 use alloc::{
-    boxed::Box,
+    collections::VecDeque,
     format,
     string::{String, ToString},
     vec::Vec,
 };
 use core::fmt;
+use core::ops::ControlFlow;
+
+use super::prefix::{Step, concat, walk};
 
 /// A logical operator of a predicate expression, tightest binding first.
 ///
@@ -29,15 +32,67 @@ pub enum PredicateOp {
 
 /// A predicate expression: calls combined with `not`, `and` and `or`.
 ///
+/// It is stored flat, as OpenUSD stores it: operators and calls in prefix
+/// order ([`PredicateExpression::nodes`]), so it can be any depth without
+/// recursion. Building one ([`PredicateExpression::call`], `!` for `not`,
+/// [`PredicateExpression::op`]) keeps the operands as given: `not not a`
+/// stays.
+///
 /// OpenUSD: `SdfPredicateExpression`.
+#[derive(Clone, PartialEq)]
+pub struct PredicateExpression {
+    /// Operators and calls in prefix order.
+    pub(super) nodes: VecDeque<PredicateNode>,
+}
+
+/// A node of a [`PredicateExpression`], as [`PredicateExpression::nodes`]
+/// lists them.
+///
+/// OpenUSD: `SdfPredicateExpression::Op`, with the call.
 #[derive(Clone, Debug, PartialEq)]
-pub enum PredicateExpression {
-    /// A call of a predicate function.
+pub enum PredicateNode {
+    /// A call: an operand.
     Call(PredicateCall),
-    /// `not operand`.
-    Not(Box<Self>),
-    /// A logical operation on two operands.
-    Op(PredicateOp, Box<Self>, Box<Self>),
+    /// `not`, followed by the nodes of its operand.
+    Not,
+    /// A binary operator, followed by the nodes of its left operand, then
+    /// those of its right.
+    Op(PredicateOp),
+}
+
+impl PredicateNode {
+    /// How many operands it takes.
+    pub(super) fn arity(&self) -> usize {
+        match self {
+            Self::Call(_) => 0,
+            Self::Not => 1,
+            Self::Op(_) => 2,
+        }
+    }
+
+    /// Binding strength for writing, tightest first, as
+    /// `SdfPredicateExpression::Op` orders its operators.
+    fn rank(&self) -> u8 {
+        match self {
+            Self::Call(_) => 0,
+            Self::Not => 1,
+            Self::Op(PredicateOp::ImpliedAnd) => 2,
+            Self::Op(PredicateOp::And) => 3,
+            Self::Op(PredicateOp::Or) => 4,
+        }
+    }
+}
+
+/// Whether the operator a walk is at is written in
+/// parentheses: under a tighter operator, or as the right operand of the
+/// same one, since operators associate to the left. OpenUSD: the
+/// `parenthesize` test of `GetText`.
+fn grouped(step: &Step<'_, PredicateNode>) -> bool {
+    let Some((parent, parent_done)) = step.parent else {
+        return false;
+    };
+    let rank = step.node.rank();
+    parent.rank() < rank || (parent.rank() == rank && parent_done == 1)
 }
 
 /// How a predicate call is written.
@@ -197,29 +252,43 @@ impl PredicateBindError {
 }
 
 impl PredicateExpression {
-    fn precedence(&self) -> Option<PredicateOp> {
-        match self {
-            Self::Op(op, ..) => Some(*op),
+    /// The expression of one call.
+    ///
+    /// OpenUSD: `SdfPredicateExpression::MakeCall`.
+    #[must_use]
+    pub fn call(call: PredicateCall) -> Self {
+        Self {
+            nodes: VecDeque::from([PredicateNode::Call(call)]),
+        }
+    }
+
+    /// `left op right`.
+    ///
+    /// OpenUSD: `SdfPredicateExpression::MakeOp`.
+    #[must_use]
+    pub fn op(op: PredicateOp, left: Self, right: Self) -> Self {
+        let mut nodes = concat(left.nodes, right.nodes);
+        nodes.push_front(PredicateNode::Op(op));
+        Self { nodes }
+    }
+
+    /// Its nodes in prefix order: each operator before the nodes of its
+    /// operands, a left operand's before the right's. Reversed, the list
+    /// is in postfix order with right operands first, which rebuilds the
+    /// expression with a stack: push each call, and let each operator pop
+    /// its left operand, then its right.
+    ///
+    /// OpenUSD: `SdfPredicateExpression::Walk` visits the same order.
+    pub fn nodes(&self) -> impl DoubleEndedIterator<Item = &PredicateNode> + ExactSizeIterator {
+        self.nodes.iter()
+    }
+
+    /// Its calls, left to right.
+    pub fn calls(&self) -> impl DoubleEndedIterator<Item = &PredicateCall> {
+        self.nodes.iter().filter_map(|node| match node {
+            PredicateNode::Call(call) => Some(call),
             _ => None,
-        }
-    }
-
-    /// Visits every call, left to right.
-    pub fn calls(&self) -> Vec<&PredicateCall> {
-        let mut out = Vec::new();
-        self.for_each_call(&mut |call| out.push(call));
-        out
-    }
-
-    fn for_each_call<'a>(&'a self, visit: &mut impl FnMut(&'a PredicateCall)) {
-        match self {
-            Self::Call(call) => visit(call),
-            Self::Not(operand) => operand.for_each_call(visit),
-            Self::Op(_, left, right) => {
-                left.for_each_call(visit);
-                right.for_each_call(visit);
-            }
-        }
+        })
     }
 
     /// The expression's text, as `SdfPredicateExpression::GetText` writes
@@ -231,35 +300,54 @@ impl PredicateExpression {
         out
     }
 
+    /// Writes the text; `lossless` writes arguments so they parse back to
+    /// the same types (see [`ArgValue`]).
     pub(crate) fn write(&self, out: &mut String, lossless: bool) {
-        match self {
-            Self::Call(call) => call.write(out, lossless),
-            Self::Not(operand) => {
-                // `not` is the tightest operator; only a binary operand
-                // needs parentheses.
-                out.push_str("not ");
-                operand.write_grouped(out, operand.precedence().is_some(), lossless);
-            }
-            Self::Op(op, left, right) => {
-                left.write_grouped(out, left.precedence().is_some_and(|p| p > *op), lossless);
-                out.push_str(match op {
+        let _ = walk(&self.nodes, PredicateNode::arity, &mut |step| {
+            let (node, done) = (step.node, step.done);
+            match node {
+                PredicateNode::Call(call) => call.write(out, lossless),
+                _ if done == 0 => {
+                    if grouped(&step) {
+                        out.push('(');
+                    }
+                    if *node == PredicateNode::Not {
+                        out.push_str("not ");
+                    }
+                }
+                PredicateNode::Op(op) if done == 1 => out.push_str(match op {
                     PredicateOp::ImpliedAnd => " ",
                     PredicateOp::And => " and ",
                     PredicateOp::Or => " or ",
-                });
-                right.write_grouped(out, right.precedence().is_some_and(|p| p >= *op), lossless);
+                }),
+                _ => {
+                    if done == node.arity() && grouped(&step) {
+                        out.push(')');
+                    }
+                }
             }
-        }
+            ControlFlow::Continue(())
+        });
     }
+}
 
-    fn write_grouped(&self, out: &mut String, grouped: bool, lossless: bool) {
-        if grouped {
-            out.push('(');
-        }
-        self.write(out, lossless);
-        if grouped {
-            out.push(')');
-        }
+impl core::ops::Not for PredicateExpression {
+    type Output = Self;
+
+    /// `not self`.
+    ///
+    /// OpenUSD: `SdfPredicateExpression::MakeNot`.
+    fn not(mut self) -> Self {
+        self.nodes.push_front(PredicateNode::Not);
+        self
+    }
+}
+
+impl fmt::Debug for PredicateExpression {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut text = String::new();
+        self.write(&mut text, true);
+        f.debug_tuple("PredicateExpression").field(&text).finish()
     }
 }
 

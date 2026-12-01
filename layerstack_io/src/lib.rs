@@ -2207,8 +2207,9 @@ impl<B: Storage> StageDocument<B> {
     /// [`IoErrorKind::Unsupported`] for content the format cannot hold, a
     /// `.usdz` target (a package needs [`Self::prepare_package`]), an
     /// unknown extension or a registered format that does not write;
-    /// [`IoErrorKind::Rejected`] for a layer that cannot
-    /// be written as it stands or a malformed `target`;
+    /// [`IoErrorKind::Rejected`] for a layer that cannot be written as it
+    /// stands (an attribute with no type, a list op mixing an explicit list
+    /// with edits, ...) or a malformed `target`;
     /// [`IoErrorKind::Decode`] for a retained array that fails to decode.
     pub fn encode_layer(&self, layer: &Layer, target: &str) -> Result<Vec<u8>, IoError> {
         let format = identifier_format(target, &self.formats).map_err(|e| e.at(target))?;

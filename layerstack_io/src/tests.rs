@@ -1195,17 +1195,36 @@ fn a_layer_that_cannot_be_written_keeps_its_typed_cause() {
         path: "/A.a".into(),
         problem: Invalid::MissingTypeName,
     };
-    for target in ["copy.usda", "copy.usdc"] {
-        let error = document.encode_layer(&layer, target).unwrap_err();
-        assert_eq!(error.code(), "io.rejected", "{target}");
-        let save = match error.cause() {
-            Some(IoCause::Save(save))
-            | Some(IoCause::UsdcWrite(usdc::UsdcWriteError::Save(save))) => save,
-            other => panic!("{target}: {other:?}"),
-        };
-        assert_eq!(save, &expected, "{target}");
-        assert!(core::error::Error::source(&error).is_some(), "{target}");
-    }
+    let rejected = |layer: &Layer, expected: &LayerSaveError| {
+        for target in ["copy.usda", "copy.usdc"] {
+            let error = document.encode_layer(layer, target).unwrap_err();
+            assert_eq!(error.code(), "io.rejected", "{target}");
+            let save = match error.cause() {
+                Some(IoCause::Save(save))
+                | Some(IoCause::UsdcWrite(usdc::UsdcWriteError::Save(save))) => save,
+                other => panic!("{target}: {other:?}"),
+            };
+            assert_eq!(save, expected, "{target}");
+            assert!(core::error::Error::source(&error).is_some(), "{target}");
+        }
+    };
+    rejected(&layer, &expected);
+
+    // A relationship with explicit and prepended targets at once.
+    let mut layer = document.store().layer(root).unwrap().clone();
+    let relationship = layerstack::PropertyPath::parse("/A.r", tokens, paths).unwrap();
+    let target = TargetPath::Prim(document.store().path("/A"));
+    let mut targets = layerstack::ListOp::explicit(vec![target]);
+    targets.prepend = vec![target];
+    layer.set_property(
+        relationship,
+        PropertySpec::relationship().with_targets(targets),
+    );
+    let expected = LayerSaveError::Invalid {
+        path: "/A.r".into(),
+        problem: Invalid::MixedListOp,
+    };
+    rejected(&layer, &expected);
 }
 
 #[test]

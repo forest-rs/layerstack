@@ -68,17 +68,16 @@
 //! [`usdc_document`] checks the whole layer before a writer runs and
 //! returns the first problem it finds, naming its source path:
 //!
-//! - [`LayerSaveError::Unsupported`]: untyped sparse array edits outside attributes;
-//!   list ops mixing an explicit list with
-//!   edits; path list-op metadata; and values the
-//!   writers have no representation for (`opaque`, and
-//!   arrays whose element type is not recorded, such as an empty array in
-//!   a dictionary);
+//! - [`LayerSaveError::Unsupported`]: untyped sparse array edits outside
+//!   attributes; path list-op metadata; and values the writers have no
+//!   representation for (`opaque`, and arrays whose element type is not
+//!   recorded, such as an empty array in a dictionary);
 //! - [`LayerSaveError::Invalid`]: a layer the file formats cannot hold as it
 //!   stands, such as a prim spec that no parent or variant lists among its
 //!   children, an attribute without a type, a relationship with time
-//!   samples, or a sublayer or arc into another layer built from a layer id
-//!   alone, with no authored asset path to write;
+//!   samples, a list op mixing an explicit list with edits, or a sublayer
+//!   or arc into another layer built from a layer id alone, with no
+//!   authored asset path to write;
 //! - [`LayerSaveError::Document`]: what the writers' shared validation rejects
 //!   (invalid identifiers, keys whose USDA syntax the writer does not produce, sample times that are not
 //!   finite and increasing, asset paths the formats cannot quote, arc
@@ -426,9 +425,6 @@ impl core::error::Error for LayerSaveError {
 pub enum Unsupported {
     /// A sparse array edit.
     ArrayEdit,
-    /// A list op that holds an explicit list and edits at once, which the
-    /// file formats cannot hold.
-    MixedListOp,
     /// List-op metadata of this kind (path list ops, which USDA metadata
     /// has no syntax for).
     ListOpMetadata(&'static str),
@@ -440,7 +436,6 @@ impl fmt::Display for Unsupported {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ArrayEdit => f.write_str("sparse array edits"),
-            Self::MixedListOp => f.write_str("a list op with an explicit list and edits"),
             Self::ListOpMetadata(kind) => write!(f, "{kind} metadata"),
             Self::Value(kind) => write!(f, "a {kind} value"),
         }
@@ -466,6 +461,11 @@ pub enum Invalid {
     /// A sublayer, or a reference or payload into another layer, records no
     /// authored asset path to write (it was built from a layer id alone).
     ArcWithoutAsset,
+    /// A list op that holds an explicit list and edits at once, which the
+    /// file formats cannot hold.
+    ///
+    /// Spec: AOUSD Core §12.4 (list ops).
+    MixedListOp,
 }
 
 impl fmt::Display for Invalid {
@@ -477,6 +477,7 @@ impl fmt::Display for Invalid {
             Self::RelationshipValue => "relationship holds a type or values",
             Self::PseudoRootOpinions => "pseudo-root spec holds prim opinions",
             Self::ArcWithoutAsset => "arc to another layer has no authored asset path",
+            Self::MixedListOp => "list op holds an explicit list and edits",
         })
     }
 }
@@ -1161,7 +1162,7 @@ impl<'l> Lowering<'l> {
             && op.add.is_empty()
             && op.reorder.is_empty());
         if op.explicit.is_some() && edits {
-            return unsupported(path, Unsupported::MixedListOp);
+            return invalid(path, Invalid::MixedListOp);
         }
         let list = |items: &[T]| items.iter().map(&item).collect::<Result<Vec<_>, _>>();
         let mut out = ListOp::new();

@@ -118,7 +118,10 @@ pub fn apply_to_array(
 /// Applies `edit` over a dense array, filling growth from `property_type`.
 /// Native buffers retain their element kind and use copy-on-write ownership.
 ///
-/// Returns `None` when `weaker` is not an array.
+/// Returns `None` when `weaker` is not an array. A retained array that
+/// fails to decode ([`crate::TypedArray::Deferred`]) is returned unedited,
+/// its failure kept: an edit never turns a decoding failure into data that
+/// reads as valid.
 #[must_use]
 pub fn apply_to_value(
     edit: &ArrayEdit,
@@ -136,6 +139,10 @@ pub fn apply_to_value(
 /// temporary vector first, then copied into a uniquely owned buffer. Token
 /// and string edits build a new buffer. Incompatible literal kinds preserve
 /// the legacy heterogeneous-array behavior.
+///
+/// Returns `false`, leaving `value` alone, when it is not an array. A
+/// retained array that fails to decode is an array: it is left as it is,
+/// its failure kept, and `true` is returned, as for [`apply_to_value`].
 pub fn apply_in_place(
     edit: &ArrayEdit,
     value: &mut Value,
@@ -163,7 +170,8 @@ pub fn apply_in_place(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::vec;
+    use crate::{ArrayReadError, DeferredArraySource, TypedArray};
+    use alloc::{sync::Arc, vec};
 
     fn int_array(values: &[i32]) -> Vec<Value> {
         values.iter().copied().map(Value::Int).collect()
@@ -237,5 +245,36 @@ mod tests {
         );
         assert_eq!(apply_to_value(&edit, &Value::Int(1), None), None);
         assert_eq!(apply_to_value(&edit, &Value::Blocked, None), None);
+    }
+
+    #[derive(Debug)]
+    struct Undecodable(ArrayReadError);
+    impl DeferredArraySource for Undecodable {
+        fn materialize(&self) -> Result<&TypedArray, &ArrayReadError> {
+            Err(&self.0)
+        }
+        fn element_kind(&self) -> Value {
+            Value::Int(0)
+        }
+    }
+
+    #[test]
+    fn an_edit_keeps_a_decoding_failure() {
+        let failed = Value::TypedArray(TypedArray::Deferred(Arc::new(Undecodable(
+            ArrayReadError::InvalidData("truncated".into()),
+        ))));
+        let edit = ArrayEdit {
+            ops: vec![ArrayEditOp::Resize { len: 2 }],
+        };
+        let failure_kept = |value: &Value| match value {
+            Value::TypedArray(array) => array.try_materialize().is_err(),
+            _ => false,
+        };
+        let edited = apply_to_value(&edit, &failed, Some(&int_array_type()))
+            .expect("a retained array is an array");
+        assert!(failure_kept(&edited));
+        let mut value = failed.clone();
+        assert!(apply_in_place(&edit, &mut value, None));
+        assert!(failure_kept(&value));
     }
 }

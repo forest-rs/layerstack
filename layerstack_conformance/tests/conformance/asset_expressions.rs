@@ -413,7 +413,7 @@ fn expressions_openusd_warns_about_are_composition_errors() {
             {
                 Some((
                     loaded.layer_names[&error.layer].clone(),
-                    error.error.clone(),
+                    joined(&error.errors),
                 ))
             }
             _ => None,
@@ -425,8 +425,8 @@ fn expressions_openusd_warns_about_are_composition_errors() {
             .clip_issues()
             .iter()
             .filter_map(|issue| match &issue.kind {
-                ClipIssueKind::AssetExpression { layer, error, .. } => {
-                    Some((loaded.layer_names[layer].clone(), error.clone()))
+                ClipIssueKind::AssetExpression { layer, errors, .. } => {
+                    Some((loaded.layer_names[layer].clone(), joined(errors)))
                 }
                 _ => None,
             }),
@@ -517,7 +517,7 @@ fn flatten_layer_stack_text(loaded: &LoadedStage) -> (String, Vec<(String, Strin
         .report
         .expression_errors
         .iter()
-        .map(|error| (error.expression.clone(), error.error.clone()))
+        .map(|error| (error.expression.clone(), joined(&error.errors)))
         .collect();
     (
         text.replace(&format!("{}/", slashed(&fixtures())), "<dir>/"),
@@ -695,4 +695,13 @@ fn a_live_edit_replacing_a_failing_expression_drops_its_error() {
     live.apply(&mut loaded.store, &transaction)
         .expect("applies");
     assert_eq!(failures(&live), 0);
+}
+
+/// The messages of `errors` joined as OpenUSD joins them, with `"; "`.
+fn joined(errors: &[layerstack::variable_expression::ExpressionError]) -> String {
+    errors
+        .iter()
+        .map(|error| error.message.as_str())
+        .collect::<Vec<_>>()
+        .join("; ")
 }

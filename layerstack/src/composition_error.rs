@@ -496,7 +496,7 @@ impl Describe for CompositionError {
                     "the {context} expression {} in {} does not evaluate ({}); it is ignored",
                     error.expression,
                     names.layer(error.layer),
-                    error.error
+                    crate::variable_expression::join_errors(&error.errors)
                 )
             }
         }
@@ -1198,8 +1198,9 @@ pub struct VariableExpressionError {
     pub layer: LayerId,
     /// The expression as authored, backticks included.
     pub expression: String,
-    /// The evaluation errors, joined with `"; "`.
-    pub error: String,
+    /// Why it failed to parse or evaluate, in order; OpenUSD joins their
+    /// messages with `"; "`.
+    pub errors: Vec<crate::variable_expression::ExpressionError>,
 }
 
 #[cfg(test)]

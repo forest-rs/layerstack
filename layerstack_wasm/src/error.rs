@@ -17,8 +17,10 @@ use crate::wire::Wire;
 /// The TypeScript wrapper turns it into a `LayerstackError` with the same
 /// fields. Codes are dotted lowercase, a family and a case:
 ///
-/// - `io.*`: [`layerstack_io::IoErrorKind::code`], such as `io.unavailable`
-///   or `io.rejected`.
+/// - `io.*`: [`layerstack_io::IoErrorKind::code`], such as `io.unavailable`,
+///   `io.rejected` (malformed bytes, or a layer no format can write as it
+///   stands), `io.unsupported` (valid content a format or this module does
+///   not handle) or `io.limit_exceeded` (a read or package budget).
 /// - `path.invalid`: a path argument is not an absolute prim path (or a
 ///   property path, where one is asked for).
 /// - `prim.not_found`: no composed prim is at the path.

@@ -183,8 +183,8 @@ fn nested_search_root_reads_only_directories_within_the_depth_budget() {
     .unwrap();
     assert!(matches!(
         limited.search_root("views/model.usda"),
-        Err(RangeError::Format(UsdzError::ConstraintViolation {
-            reason: "package nesting exceeds depth budget"
+        Err(RangeError::Format(UsdzError::LimitExceeded {
+            limit: PackageLimit::Depth
         }))
     ));
     assert_eq!(limited.stats().index_parses, 2);
@@ -520,4 +520,38 @@ fn repeated_import_selections_reuse_verified_layer_identity_without_payload_read
             (root.len() + child.len()) as u64
         );
     }
+}
+/// A selection through an entry that exists but is not a package is
+/// invalid, and one through an entry that does not exist is missing, the
+/// same from the snapshot and the range reader.
+#[test]
+fn both_readers_tell_an_invalid_selection_from_a_missing_member() {
+    let bytes = package();
+    let snapshot = PackageSnapshot::new(bytes.clone().into(), PackageLimits::default()).unwrap();
+    let mut reader = RangePackage::open(EncodedBytes::from(bytes), RangeLimits::default()).unwrap();
+    for path in ["texture.png[child.usda]", "root.usda[child.usda]"] {
+        assert!(
+            matches!(
+                snapshot.member(path),
+                Err(UsdzError::InvalidSelection { .. })
+            ),
+            "snapshot {path}"
+        );
+        assert!(
+            matches!(
+                reader.member(path),
+                Err(RangeError::Format(UsdzError::InvalidSelection { .. }))
+            ),
+            "range {path}"
+        );
+    }
+    let path = "absent.usdz[child.usda]";
+    assert!(matches!(
+        snapshot.member(path),
+        Err(UsdzError::MissingMember { .. })
+    ));
+    assert!(matches!(
+        reader.member(path),
+        Err(RangeError::Format(UsdzError::MissingMember { .. }))
+    ));
 }

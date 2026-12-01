@@ -48,9 +48,11 @@
  *   `cause` is the native error.
  *
  * Codes from the native module:
- * - `io.*`: a read or import failure (`io.rejected` for a layer that does
- *   not parse, `io.not_found`, `io.unavailable`, ...), the codes of
- *   `layerstack_io::IoErrorKind::code`.
+ * - `io.*`: a read, import or export failure (`io.rejected` for a layer
+ *   that does not parse or cannot be written as it stands,
+ *   `io.unsupported` for valid content a format cannot hold,
+ *   `io.limit_exceeded` for a read or package budget, `io.not_found`,
+ *   `io.unavailable`, ...), the codes of `layerstack_io::IoErrorKind::code`.
  * - `path.invalid`: a path argument is not an absolute prim path (or a
  *   property path, where one is asked for).
  * - `prim.not_found`: no composed prim is at the path.

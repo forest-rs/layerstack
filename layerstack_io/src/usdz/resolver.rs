@@ -18,9 +18,10 @@ use layerstack::parallel::Threads;
 use layerstack::path::PathInterner;
 use layerstack::{AssetResolveError, AssetResolver, ResolvedAsset};
 
+use crate::LayerReadError;
 use crate::usdz::access::PackageAccess;
 use crate::usdz::diagnostic::{ImportDiagnostic, MemberDiagnostic};
-use crate::usdz::error::{LayerReadError, UsdzError};
+use crate::usdz::error::UsdzError;
 use layerstack::{asset::PackagePath, encoded_bytes::EncodedBytes};
 
 /// USDC magic bytes used for format sniffing.
@@ -390,7 +391,10 @@ pub(crate) fn parse_layer_data(
     options: crate::usdc::UsdcReadOptions,
 ) -> Result<ParsedLayer, UsdzError> {
     let identifier =
-        PackagePath::parse(name, 32).map_err(|reason| UsdzError::ConstraintViolation { reason })?;
+        PackagePath::parse(name, 32).map_err(|reason| UsdzError::InvalidSelection {
+            path: Arc::from(name),
+            reason,
+        })?;
     let ext = identifier.leaf().rsplit('.').next().unwrap_or("");
 
     match ext {

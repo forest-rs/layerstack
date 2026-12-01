@@ -72,9 +72,15 @@ pub enum UsdzWriteError {
         /// Path of the first file.
         path: String,
     },
-    /// A path is empty, absolute, contains `\`, NUL, an empty, `.` or `..`
-    /// segment, or is longer than a ZIP name field allows.
+    /// A path is empty, absolute, or contains `\`, NUL, an empty, `.` or
+    /// `..` segment.
     InvalidPath {
+        /// The rejected path.
+        path: String,
+    },
+    /// A path is longer than the 16-bit name field of a ZIP header holds
+    /// (65535 bytes): a limit of the format, not a malformed path.
+    PathTooLong {
         /// The rejected path.
         path: String,
     },
@@ -104,6 +110,11 @@ impl fmt::Display for UsdzWriteError {
             Self::InvalidPath { path } => {
                 write!(f, "`{}` is not a valid package path", path.escape_debug())
             }
+            Self::PathTooLong { path } => write!(
+                f,
+                "a package path of {} bytes is longer than a ZIP name holds",
+                path.len()
+            ),
             Self::UnsupportedMemberType { path } => {
                 write!(f, "`{path}` is not a USD, image or audio file")
             }
@@ -255,8 +266,11 @@ fn validate(files: &[PackageFile<'_>]) -> Result<(), UsdzWriteError> {
         let bad_segment = path
             .split('/')
             .any(|s| s.is_empty() || s == "." || s == "..");
-        if bad_segment || path.contains('\\') || path.contains('\0') || path.len() > 0xFFFF {
+        if bad_segment || path.contains('\\') || path.contains('\0') {
             return Err(UsdzWriteError::InvalidPath { path: path.into() });
+        }
+        if path.len() > usize::from(u16::MAX) {
+            return Err(UsdzWriteError::PathTooLong { path: path.into() });
         }
         if files[..i].iter().any(|f| f.path == path) {
             return Err(UsdzWriteError::DuplicatePath { path: path.into() });

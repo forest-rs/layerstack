@@ -26,6 +26,7 @@ fn io_error_kinds_have_distinct_stable_codes() {
         IoErrorKind::Storage,
         IoErrorKind::Rejected,
         IoErrorKind::Unsupported,
+        IoErrorKind::LimitExceeded,
         IoErrorKind::Decode,
         IoErrorKind::ReadOnly,
         IoErrorKind::DirtyReload,
@@ -1227,6 +1228,119 @@ fn a_layer_that_cannot_be_written_keeps_its_typed_cause() {
     rejected(&layer, &expected);
 }
 
+/// A writer's refusal of content no format can hold is `io.rejected`,
+/// as the exports document, in either format; content valid USD that only
+/// the target format cannot spell stays `io.unsupported`.
+#[test]
+fn writer_refusals_of_invalid_content_are_rejected() {
+    let source = "#usda 1.0\ndef \"A\" {\n    string s = \"x\"\n}\n";
+    let document = StageDocument::open(
+        Memory::with(&[("root.usda", source)]),
+        "root.usda",
+        StageOptions::default(),
+    )
+    .unwrap();
+    let root = document.root_layer();
+    let mut layer = document.store().layer(root).unwrap().clone();
+    let (tokens, paths) = (document.store().tokens(), document.store().paths());
+    let path = layerstack::PropertyPath::parse("/A.s", tokens, paths).unwrap();
+    layer.property_mut(path).unwrap().default = Some(Value::String("a\0b".into()));
+    for target in ["copy.usda", "copy.usdc"] {
+        let error = document.encode_layer(&layer, target).unwrap_err();
+        assert_eq!(error.code(), "io.rejected", "{target}: {error}");
+        assert!(error.cause().is_some(), "{target}");
+    }
+}
+
+/// Read failures keep their typed cause: a loose layer's decoder error,
+/// and a package's, whose kind follows it.
+#[test]
+fn read_failures_keep_their_typed_cause() {
+    let mut memory = Memory::default();
+    memory
+        .files
+        .insert("broken.usdc".into(), b"PXR-USDC".to_vec());
+    memory
+        .files
+        .insert("marked.usda".into(), b"\xEF\xBB\xBF#usda 1.0\n".to_vec());
+    let package = usdz::write_usdz(&[
+        usdz::PackageFile {
+            path: "root.usda",
+            data: b"#usda 1.0\n",
+        },
+        usdz::PackageFile {
+            path: "other.usda",
+            data: b"#usda 1.0\n",
+        },
+    ])
+    .unwrap();
+    memory.files.insert("scene.usdz".into(), package);
+    let open = |memory: &Memory, name: &str, loading: LoadOptions| {
+        StageDocument::open(
+            memory.clone(),
+            name,
+            OpenOptions {
+                loading,
+                ..OpenOptions::default()
+            },
+        )
+        .unwrap_err()
+    };
+    let broken = open(&memory, "broken.usdc", LoadOptions::default());
+    assert_eq!(broken.code(), "io.rejected");
+    assert!(
+        matches!(broken.cause(), Some(IoCause::Read(LayerReadError::Usdc(_)))),
+        "{broken:?}"
+    );
+    let marked = open(&memory, "marked.usda", LoadOptions::default());
+    assert_eq!(marked.code(), "io.rejected");
+    assert!(
+        matches!(
+            marked.cause(),
+            Some(IoCause::Read(LayerReadError::ByteOrderMark(_)))
+        ),
+        "{marked:?}"
+    );
+    assert!(
+        marked.message.contains("is not a valid usda layer"),
+        "{marked}"
+    );
+    let limited = open(
+        &memory,
+        "scene.usdz",
+        LoadOptions {
+            package: PackageLimits {
+                entries: 1,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    );
+    assert_eq!(limited.code(), "io.limit_exceeded");
+    assert_eq!(
+        limited.cause(),
+        Some(&IoCause::Package(usdz::UsdzError::LimitExceeded {
+            limit: usdz::PackageLimit::Entries
+        }))
+    );
+    let bytes = EncodedBytes::from(memory.files["scene.usdz"].clone());
+    let deep = PackageLimits {
+        depth: 32,
+        ..Default::default()
+    };
+    assert_eq!(
+        PackageSnapshot::new(bytes.clone(), deep).unwrap_err(),
+        usdz::UsdzError::InvalidLimit {
+            limit: usdz::PackageLimit::Depth
+        }
+    );
+    let snapshot = PackageSnapshot::new(bytes, PackageLimits::default()).unwrap();
+    assert!(matches!(
+        snapshot.member("root.usda[").unwrap_err(),
+        usdz::UsdzError::InvalidSelection { path, .. } if &*path == "root.usda["
+    ));
+}
+
 #[test]
 fn encoding_a_layer_returns_the_bytes_an_export_writes() {
     let source =
@@ -1313,8 +1427,16 @@ fn explicit_decode_budgets_reject_structural_import_without_publishing() {
         },
     )
     .unwrap_err();
-    assert_eq!(error.kind, IoErrorKind::Rejected);
-    assert!(error.message.contains("budget"), "{error}");
+    assert_eq!(error.code(), "io.limit_exceeded");
+    assert!(
+        matches!(
+            error.cause(),
+            Some(IoCause::Read(LayerReadError::Usdc(
+                usdc::UsdcError::DecodeBudgetExceeded { limit: 0 }
+            )))
+        ),
+        "{error:?}"
+    );
 }
 
 #[cfg(feature = "std")]
@@ -3252,4 +3374,30 @@ fn saved_generations<B: Storage>(doc: &StageDocument<B>) -> Vec<(LayerId, u64)> 
         .iter()
         .filter_map(|(&id, record)| Some((id, record.saved?)))
         .collect()
+}
+
+/// A member name longer than a ZIP name field holds is a limit of the
+/// format, not a malformed path: one byte over fails `io.unsupported`,
+/// and the longest name still packages.
+#[test]
+fn package_member_names_past_the_zip_name_field_are_unsupported() {
+    let memory = Memory::with(&[("root.usda", "#usda 1.0\ndef \"Root\" {}\n")]);
+    let mut doc = StageDocument::open(memory, "root.usda", StageOptions::default()).unwrap();
+    let root = doc.stage.stage().root_layer().unwrap();
+    let name = |len: usize| alloc::format!("{}.usda", "a".repeat(len - ".usda".len()));
+    let mut package = |member: &str| {
+        doc.prepare_package(root, member, PackagePreparationLimits::default(), |_| {
+            PackageInclusion::Include
+        })
+        .and_then(|package| package.write_usdz())
+    };
+    assert!(package(&name(0xFFFF)).is_ok());
+    let error = package(&name(0x1_0000)).unwrap_err();
+    assert_eq!(error.code(), "io.unsupported", "{error}");
+    assert!(matches!(
+        error.cause(),
+        Some(IoCause::Localization(
+            usdz::localize::LocalizationError::Package(usdz::UsdzWriteError::PathTooLong { .. })
+        ))
+    ));
 }

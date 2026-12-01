@@ -3,7 +3,7 @@
 
 //! Validated immutable package directories and shared encoded member views.
 use crate::usdz::{
-    UsdzError,
+    PackageLimit, UsdzError,
     zip::{ZipArchive, ZipEntry},
 };
 use alloc::{
@@ -79,8 +79,8 @@ impl PackageSnapshot {
     /// explicit cumulative limits. AOUSD Core §9.7, §16.4; USDZ “USD Constraints”.
     pub fn new(bytes: EncodedBytes, limits: PackageLimits) -> Result<Self, UsdzError> {
         if limits.depth > 31 {
-            return Err(UsdzError::ConstraintViolation {
-                reason: "package depth limit exceeds supported identifier depth",
+            return Err(UsdzError::InvalidLimit {
+                limit: PackageLimit::Depth,
             });
         }
         let mut stats = PackageStats {
@@ -98,8 +98,8 @@ impl PackageSnapshot {
         stats: &mut PackageStats,
     ) -> Result<Self, UsdzError> {
         if depth > limits.depth {
-            return Err(UsdzError::ConstraintViolation {
-                reason: "package nesting exceeds depth budget",
+            return Err(UsdzError::LimitExceeded {
+                limit: PackageLimit::Depth,
             });
         }
         let archive = ZipArchive::parse_with_entry_limit(
@@ -107,14 +107,16 @@ impl PackageSnapshot {
             limits.entries.saturating_sub(stats.entries),
         )?;
         stats.index_parses += 1;
-        stats.entries = stats.entries.checked_add(archive.entries().len()).ok_or(
-            UsdzError::ConstraintViolation {
-                reason: "package entry budget overflow",
-            },
-        )?;
+        stats.entries =
+            stats
+                .entries
+                .checked_add(archive.entries().len())
+                .ok_or(UsdzError::LimitExceeded {
+                    limit: PackageLimit::Entries,
+                })?;
         if stats.entries > limits.entries {
-            return Err(UsdzError::ConstraintViolation {
-                reason: "package entry budget exceeded",
+            return Err(UsdzError::LimitExceeded {
+                limit: PackageLimit::Entries,
             });
         }
         let root = archive
@@ -139,12 +141,12 @@ impl PackageSnapshot {
             stats.verification_bytes = stats
                 .verification_bytes
                 .checked_add(entry.size as u64)
-                .ok_or(UsdzError::ConstraintViolation {
-                    reason: "package verification budget overflow",
+                .ok_or(UsdzError::LimitExceeded {
+                    limit: PackageLimit::VerificationBytes,
                 })?;
             if stats.verification_bytes > limits.verification_bytes {
-                return Err(UsdzError::ConstraintViolation {
-                    reason: "package verification budget exceeded",
+                return Err(UsdzError::LimitExceeded {
+                    limit: PackageLimit::VerificationBytes,
                 });
             }
             let data = bytes
@@ -195,19 +197,32 @@ impl PackageSnapshot {
         self.select(path, true)
     }
     fn select(&self, path: &str, layer: bool) -> Result<PackageMember, UsdzError> {
-        let parsed = PackagePath::parse(path, 32)
-            .map_err(|reason| UsdzError::ConstraintViolation { reason })?;
+        let parsed =
+            PackagePath::parse(path, 32).map_err(|reason| UsdzError::InvalidSelection {
+                path: Arc::from(path),
+                reason,
+            })?;
         let mut names = alloc::vec![parsed.outer().to_string()];
         names.extend_from_slice(parsed.members());
         let mut archive = self;
         for name in &names[..names.len() - 1] {
-            archive =
-                archive
-                    .nested
-                    .get(name.as_str())
-                    .ok_or_else(|| UsdzError::MissingMember {
+            // An entry that is there but is not a package is a selection
+            // that cannot be made, as the range reader reports it; one that
+            // is not there is missing.
+            archive = match archive.nested.get(name.as_str()) {
+                Some(nested) => nested,
+                None if archive.entries.contains_key(name.as_str()) => {
+                    return Err(UsdzError::InvalidSelection {
+                        path: Arc::from(path),
+                        reason: "nested package selection requires a .usdz member",
+                    });
+                }
+                None => {
+                    return Err(UsdzError::MissingMember {
                         member: Arc::from(path),
-                    })?;
+                    });
+                }
+            };
         }
         let mut name = names.last().expect("nonempty path").clone();
         while layer && let Some(inner) = archive.nested.get(name.as_str()) {

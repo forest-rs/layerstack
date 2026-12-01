@@ -10,6 +10,8 @@ use core::fmt;
 
 use layerstack::doc::LayerId;
 
+use crate::LayerReadError;
+
 /// Errors that can occur while reading a USDZ package.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -19,9 +21,33 @@ pub enum UsdzError {
         /// Description of what went wrong.
         reason: &'static str,
     },
-    /// A USDZ constraint was violated (§16.4.1).
+    /// The archive breaks a USDZ constraint (§16.4.1): a compressed,
+    /// encrypted, Zip64 or misaligned member, an archive comment, a
+    /// noncanonical or repeated member name.
     ConstraintViolation {
         /// Description of which constraint was violated.
+        reason: &'static str,
+    },
+    /// Reading the package would exceed a limit the caller set
+    /// ([`PackageLimits`](crate::usdz::snapshot::PackageLimits),
+    /// [`RangeLimits`](crate::usdz::range::RangeLimits)). The package may
+    /// be valid; raise the limit to read it.
+    LimitExceeded {
+        /// The limit exceeded.
+        limit: PackageLimit,
+    },
+    /// A limit the caller set is out of range: a depth beyond 31, the
+    /// most nested package levels a package identifier can name.
+    InvalidLimit {
+        /// The limit out of range.
+        limit: PackageLimit,
+    },
+    /// A member path the caller selected is malformed, or selects into a
+    /// member that is not a package.
+    InvalidSelection {
+        /// The path as selected.
+        path: Arc<str>,
+        /// What is wrong with it.
         reason: &'static str,
     },
     /// No root layer found (empty archive or first file is not a USD layer).
@@ -77,6 +103,17 @@ impl fmt::Display for UsdzError {
             Self::ConstraintViolation { reason } => {
                 write!(f, "USDZ constraint violated: {reason}")
             }
+            Self::LimitExceeded { limit } => write!(f, "the package {limit} budget is exceeded"),
+            Self::InvalidLimit { limit } => {
+                write!(f, "the package {limit} limit is out of range")
+            }
+            Self::InvalidSelection { path, reason } => {
+                write!(
+                    f,
+                    "`{}` is not a valid member selection: {reason}",
+                    path.escape_debug()
+                )
+            }
             Self::MissingMember { member } => {
                 write!(f, "the package has no member `{member}`, the one selected")
             }
@@ -108,47 +145,40 @@ impl fmt::Display for UsdzError {
     }
 }
 
-/// A hard failure while decoding a package layer.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum LayerReadError {
-    /// The binary decoder's original error, including its version or offset.
-    Usdc(crate::usdc::UsdcError),
-    /// USDA text was not UTF-8; the error locates the invalid bytes.
-    InvalidUtf8(core::str::Utf8Error),
-    /// USDA text began with a byte order mark, which USDA does not allow.
-    ByteOrderMark(crate::usda::ByteOrderMark),
-    /// The member's extension does not identify a supported USD layer format.
-    UnsupportedFormat,
-}
-
-impl fmt::Display for LayerReadError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Usdc(error) => write!(f, "USDC: {error}"),
-            Self::InvalidUtf8(error) => write!(f, "USDA is not UTF-8: {error}"),
-            Self::ByteOrderMark(mark) => write!(f, "USDA layer: {mark}"),
-            Self::UnsupportedFormat => f.write_str("unsupported layer format"),
-        }
-    }
-}
-
-impl core::error::Error for LayerReadError {
-    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
-        match self {
-            Self::Usdc(error) => Some(error),
-            Self::InvalidUtf8(error) => Some(error),
-            Self::ByteOrderMark(mark) => Some(mark),
-            Self::UnsupportedFormat => None,
-        }
-    }
-}
-
 impl core::error::Error for UsdzError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::LayerRead { cause, .. } => Some(cause),
             _ => None,
         }
+    }
+}
+
+/// A limit on reading a package ([`UsdzError::LimitExceeded`],
+/// [`UsdzError::InvalidLimit`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PackageLimit {
+    /// Nested package levels.
+    Depth,
+    /// Directory entries across every level.
+    Entries,
+    /// Central-directory bytes inspected.
+    DirectoryBytes,
+    /// Bytes in one selected member.
+    MemberBytes,
+    /// Bytes inspected for checksums.
+    VerificationBytes,
+}
+
+impl fmt::Display for PackageLimit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Depth => "depth",
+            Self::Entries => "entry",
+            Self::DirectoryBytes => "directory byte",
+            Self::MemberBytes => "member byte",
+            Self::VerificationBytes => "verification byte",
+        })
     }
 }

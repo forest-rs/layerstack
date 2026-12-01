@@ -1,13 +1,12 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use crate::LayerReadError;
 use crate::usdc::{
     UsdcError,
     writer::{Spec, SpecForm, Value, write_crate},
 };
-use crate::usdz::{
-    ImportDiagnostic, LayerReadError, PackageFile, UsdzError, UsdzResult, read_usdz, write_usdz,
-};
+use crate::usdz::{ImportDiagnostic, PackageFile, UsdzError, UsdzResult, read_usdz, write_usdz};
 use alloc::{sync::Arc, vec};
 use layerstack::{
     AssetResolveError, AssetResolver, LayerId, PathInterner, ResolvedAsset, TokenInterner,

@@ -17,7 +17,7 @@
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use crate::usdz::error::UsdzError;
+use crate::usdz::error::{PackageLimit, UsdzError};
 
 // ── ZIP signatures ──────────────────────────────────────────────────────
 
@@ -102,8 +102,8 @@ impl<'a> ZipArchive<'a> {
 
         let total_entries = read_u16(data, eocd_offset + 10)? as usize;
         if total_entries > max_entries {
-            return Err(UsdzError::ConstraintViolation {
-                reason: "package entry budget exceeded",
+            return Err(UsdzError::LimitExceeded {
+                limit: PackageLimit::Entries,
             });
         }
         let cd_offset = read_u32(data, eocd_offset + 16)? as usize;

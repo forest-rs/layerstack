@@ -9,6 +9,10 @@
 //!
 //! Each rule returns `Ok(Some(_))` when it matches, `Ok(None)` when it does
 //! not (and the caller backtracks), and `Err` when the parse fails.
+//!
+//! The parser does not recurse: groups keep their own stack ([`Infix`]),
+//! as `Sdf_PathExprBuilder` and `SdfPredicateExprBuilder` do, so text of
+//! any depth parses, as in OpenUSD, which has no nesting limit.
 
 use alloc::{borrow::ToOwned, string::String, vec::Vec};
 use core::fmt;
@@ -43,18 +47,10 @@ impl std::error::Error for ParseError {}
 
 type Rule<T> = Result<Option<T>, ParseError>;
 
-/// How deeply groups, predicates and `not`s may nest in an expression.
-/// The parser recurses once per level, and so do dropping and evaluating
-/// what it builds; OpenUSD's grammar has no limit but its stack's. A
-/// deeper expression fails to parse.
-pub(crate) const MAX_DEPTH: usize = 64;
-
 struct Parser<'a> {
     text: &'a str,
     bytes: &'a [u8],
     pos: usize,
-    /// The groups, predicates and `not`s open at `pos`, up to [`MAX_DEPTH`].
-    depth: usize,
 }
 
 fn is_blank(b: u8) -> bool {
@@ -74,7 +70,6 @@ impl<'a> Parser<'a> {
             text,
             bytes: text.as_bytes(),
             pos: 0,
-            depth: 0,
         }
     }
 
@@ -95,17 +90,6 @@ impl<'a> Parser<'a> {
             offset: self.pos,
             message,
         }
-    }
-
-    /// Parses `rule` one level deeper, failing past [`MAX_DEPTH`].
-    fn nested<T>(&mut self, rule: impl FnOnce(&mut Self) -> Rule<T>) -> Rule<T> {
-        if self.depth >= MAX_DEPTH {
-            return Err(self.error("expression nests too deeply"));
-        }
-        self.depth += 1;
-        let result = rule(self);
-        self.depth -= 1;
-        result
     }
 
     fn eat(&mut self, b: u8) -> bool {
@@ -179,49 +163,77 @@ impl<'a> Parser<'a> {
     /// `PathExpr`: factors joined by explicit operators or blanks, reduced
     /// by precedence (`Sdf_PathExprBuilder`).
     fn path_expr(&mut self) -> Rule<PathExpression> {
-        let Some(first) = self.path_factor()? else {
-            return Ok(None);
-        };
-        let mut operands = Vec::from([first]);
-        let mut ops: Vec<SetOp> = Vec::new();
+        self.infix::<PathGrammar>()
+    }
+
+    /// Parses factors joined by operators, explicit or implied by blanks,
+    /// with parenthesized groups as factors, without recursing: each open
+    /// group is a [`Group`] on a stack.
+    fn infix<G: Infix>(&mut self) -> Rule<G::Expr> {
+        let mut groups: Vec<Group<G>> = Vec::from([Group::new(None)]);
+        let mut next = Next::Factor(Before::First);
         loop {
-            let save = self.pos;
-            // `PathExprStep`: an explicit operator commits to a factor.
-            self.blanks();
-            let op = match self.peek() {
-                Some(b'+') => Some(SetOp::Union),
-                Some(b'&') => Some(SetOp::Intersection),
-                Some(b'-') => Some(SetOp::Difference),
-                _ => None,
+            let (op, value) = match next {
+                Next::Factor(before) => match G::factor(self)? {
+                    Some(Factor::Done(value)) => (before.op::<G>(), value),
+                    Some(Factor::Group(wrap)) => {
+                        if let Some(group) = groups.last_mut() {
+                            group.pending = before.op::<G>();
+                        }
+                        groups.push(Group::new(Some(wrap)));
+                        next = Next::Factor(Before::First);
+                        continue;
+                    }
+                    None => match before {
+                        Before::First if groups.len() == 1 => return Ok(None),
+                        Before::First => return Err(self.error(G::AFTER_OPEN)),
+                        Before::Explicit(_) => return Err(self.error(G::AFTER_OPERATOR)),
+                        // `ImpliedUnionStep` and `ImpliedAndStep` match only
+                        // when a factor follows the blanks.
+                        Before::Implied(save) => {
+                            self.pos = save;
+                            next = Next::Close;
+                            continue;
+                        }
+                    },
+                },
+                Next::Close => {
+                    let Some(group) = groups.pop() else {
+                        return Ok(None);
+                    };
+                    let (wrap, value) = group.finish();
+                    let Some(parent) = groups.last_mut() else {
+                        return Ok(value);
+                    };
+                    self.blanks();
+                    if !self.eat(b')') {
+                        return Err(self.error(G::CLOSE));
+                    }
+                    let (Some(wrap), Some(value)) = (wrap, value) else {
+                        return Err(self.error(G::AFTER_OPEN));
+                    };
+                    (parent.pending.take(), G::wrap(wrap, value))
+                }
             };
-            if let Some(op) = op {
-                self.pos += 1;
+            if let Some(group) = groups.last_mut() {
+                group.push(op, value);
+            }
+            // An explicit operator commits to a factor (`PathExprStep`,
+            // `PredExprStep`); blanks join one if it follows.
+            let save = self.pos;
+            self.blanks();
+            if let Some(op) = G::operator(self) {
                 self.blanks();
-                let Some(factor) = self.path_factor()? else {
-                    return Err(self.error("expected path expression after operator"));
-                };
-                push_op(&mut operands, &mut ops, op);
-                operands.push(factor);
-                continue;
-            }
-            // `ImpliedUnionStep`: blanks, when a factor follows. The factor
-            // is parsed once: parsing it to look ahead and again to keep it
-            // doubled the work at every level of nested groups.
-            self.pos = save;
-            if self.blanks()
-                && let Some(factor) = self.path_factor()?
-            {
-                push_op(&mut operands, &mut ops, SetOp::ImpliedUnion);
-                operands.push(factor);
+                next = Next::Factor(Before::Explicit(op));
                 continue;
             }
             self.pos = save;
-            break;
+            next = if self.blanks() {
+                Next::Factor(Before::Implied(save))
+            } else {
+                Next::Close
+            };
         }
-        while let Some(op) = ops.pop() {
-            reduce(&mut operands, op);
-        }
-        Ok(operands.pop())
     }
 
     /// Runs `rule` and rewinds, as PEGTL's `at` does.
@@ -232,8 +244,9 @@ impl<'a> Parser<'a> {
         result
     }
 
-    /// `PathFactor`: an optional `~`, then an atom.
-    fn path_factor(&mut self) -> Rule<PathExpression> {
+    /// `PathFactor`: an optional `~`, then an atom: a reference, a pattern
+    /// or a parenthesized group (`PathExprAtom`).
+    fn path_factor(&mut self) -> Rule<Factor<PathExpression, bool>> {
         let save = self.pos;
         self.blanks();
         let complement = self.eat(b'~');
@@ -242,37 +255,22 @@ impl<'a> Parser<'a> {
         } else {
             self.pos = save;
         }
-        let Some(atom) = self.path_atom()? else {
+        let atom = if let Some(reference) = self.expression_reference()? {
+            PathExpression::reference(reference)
+        } else if let Some(pattern) = self.path_pattern()? {
+            PathExpression::pattern(pattern)
+        } else if self.eat(b'(') {
+            self.blanks();
+            return Ok(Some(Factor::Group(complement)));
+        } else {
             self.pos = save;
             return Ok(None);
         };
-        Ok(Some(if complement {
+        Ok(Some(Factor::Done(if complement {
             PathExpression::complement(atom)
         } else {
             atom
-        }))
-    }
-
-    /// `PathExprAtom`: a reference, a pattern or a parenthesized group.
-    fn path_atom(&mut self) -> Rule<PathExpression> {
-        if let Some(reference) = self.expression_reference()? {
-            return Ok(Some(PathExpression::reference(reference)));
-        }
-        if let Some(pattern) = self.path_pattern()? {
-            return Ok(Some(PathExpression::pattern(pattern)));
-        }
-        if self.eat(b'(') {
-            self.blanks();
-            let Some(inner) = self.nested(Self::path_expr)? else {
-                return Err(self.error("expected path expression after '('"));
-            };
-            self.blanks();
-            if !self.eat(b')') {
-                return Err(self.error("expected ')' to close expression group"));
-            }
-            return Ok(Some(inner));
-        }
-        Ok(None)
+        })))
     }
 
     /// `ExpressionReference`: `%_`, or `%` and a path and name.
@@ -498,7 +496,7 @@ impl<'a> Parser<'a> {
             return Ok(None);
         }
         self.blanks();
-        let Some(predicate) = self.nested(Self::pred_expr)? else {
+        let Some(predicate) = self.infix::<PredicateGrammar>()? else {
             return Err(self.error("expected predicate expression"));
         };
         self.blanks();
@@ -510,55 +508,9 @@ impl<'a> Parser<'a> {
 
     // ── Predicate expressions ────────────────────────────────────────
 
-    /// `PredExpr`: factors joined by `and`, `or` or blanks, reduced by
-    /// precedence (`SdfPredicateExprBuilder`).
-    fn pred_expr(&mut self) -> Rule<PredicateExpression> {
-        let Some(first) = self.pred_factor()? else {
-            return Ok(None);
-        };
-        let mut operands = Vec::from([first]);
-        let mut ops: Vec<PredicateOp> = Vec::new();
-        loop {
-            let save = self.pos;
-            // `PredExprStep`: `and` or `or` commits to a factor.
-            self.blanks();
-            let op = if self.keyword("and") {
-                Some(PredicateOp::And)
-            } else if self.keyword("or") {
-                Some(PredicateOp::Or)
-            } else {
-                None
-            };
-            if let Some(op) = op {
-                self.blanks();
-                let Some(factor) = self.pred_factor()? else {
-                    return Err(self.error("expected predicate expression after operator"));
-                };
-                push_pred_op(&mut operands, &mut ops, op);
-                operands.push(factor);
-                continue;
-            }
-            // `ImpliedAndStep`: blanks, when a factor follows, parsed once
-            // (see `path_expr`).
-            self.pos = save;
-            if self.blanks()
-                && let Some(factor) = self.pred_factor()?
-            {
-                push_pred_op(&mut operands, &mut ops, PredicateOp::ImpliedAnd);
-                operands.push(factor);
-                continue;
-            }
-            self.pos = save;
-            break;
-        }
-        while let Some(op) = ops.pop() {
-            reduce_pred(&mut operands, op);
-        }
-        Ok(operands.pop())
-    }
-
-    /// `PredFactor`: any number of `not`, then an atom.
-    fn pred_factor(&mut self) -> Rule<PredicateExpression> {
+    /// `PredFactor`: any number of `not`, then an atom: a colon, paren or
+    /// bare call, or a parenthesized group (`PredAtom`).
+    fn pred_factor(&mut self) -> Rule<Factor<PredicateExpression, usize>> {
         let save = self.pos;
         let mut nots = 0;
         self.blanks();
@@ -568,9 +520,6 @@ impl<'a> Parser<'a> {
                 let before = self.pos;
                 if self.blanks() && self.keyword("not") {
                     nots += 1;
-                    if self.depth + nots > MAX_DEPTH {
-                        return Err(self.error("expression nests too deeply"));
-                    }
                 } else {
                     self.pos = before;
                     break;
@@ -580,53 +529,39 @@ impl<'a> Parser<'a> {
         } else {
             self.pos = save;
         }
-        let Some(mut atom) = self.pred_atom()? else {
-            self.pos = save;
-            return Ok(None);
-        };
-        for _ in 0..nots {
-            atom = !atom;
-        }
-        Ok(Some(atom))
-    }
-
-    /// `PredAtom`: a colon, paren or bare call, or a parenthesized group.
-    fn pred_atom(&mut self) -> Rule<PredicateExpression> {
         let start = self.pos;
-        if let Some(name) = self.name() {
+        let atom = if let Some(name) = self.name() {
             if self.eat(b':') {
                 // `PredColonCall` commits to its arguments.
                 let args = self.colon_args()?;
-                return Ok(Some(call(CallKind::Colon, name, args)));
-            }
-            let after_name = self.pos;
-            self.blanks();
-            if self.eat(b'(') {
-                // `PredParenCall` commits to its arguments and `)`.
+                call(CallKind::Colon, name, args)
+            } else {
+                let after_name = self.pos;
                 self.blanks();
-                let args = self.paren_args()?;
-                self.blanks();
-                if !self.eat(b')') {
-                    return Err(self.error("expected ')' to close function call"));
+                if self.eat(b'(') {
+                    // `PredParenCall` commits to its arguments and `)`.
+                    self.blanks();
+                    let args = self.paren_args()?;
+                    self.blanks();
+                    if !self.eat(b')') {
+                        return Err(self.error("expected ')' to close function call"));
+                    }
+                    call(CallKind::Paren, name, args)
+                } else {
+                    self.pos = after_name;
+                    call(CallKind::Bare, name, Vec::new())
                 }
-                return Ok(Some(call(CallKind::Paren, name, args)));
             }
-            self.pos = after_name;
-            return Ok(Some(call(CallKind::Bare, name, Vec::new())));
-        }
-        self.pos = start;
-        if self.eat(b'(') {
-            self.blanks();
-            let Some(inner) = self.nested(Self::pred_expr)? else {
-                return Err(self.error("expected predicate expression after '('"));
-            };
-            self.blanks();
-            if !self.eat(b')') {
-                return Err(self.error("expected ')' to close predicate expression group"));
+        } else {
+            self.pos = start;
+            if self.eat(b'(') {
+                self.blanks();
+                return Ok(Some(Factor::Group(nots)));
             }
-            return Ok(Some(inner));
-        }
-        Ok(None)
+            self.pos = save;
+            return Ok(None);
+        };
+        Ok(Some(Factor::Done(PredicateGrammar::wrap(nots, atom))))
     }
 
     /// `PredColonArgs`: values separated by `,`.
@@ -935,39 +870,204 @@ fn unescape(text: &str) -> String {
     String::from_utf8(out).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
 }
 
-/// Pushes `op`, first reducing the pending operators that bind at least as
-/// tightly (left associativity).
-fn push_op(operands: &mut Vec<PathExpression>, ops: &mut Vec<SetOp>, op: SetOp) {
-    while ops.last().is_some_and(|top| *top <= op) {
-        let top = ops.pop().unwrap_or(op);
-        reduce(operands, top);
+/// What a factor starts.
+enum Factor<T, W> {
+    /// A whole factor.
+    Done(T),
+    /// A parenthesized group, with what applies to its value once it
+    /// closes.
+    Group(W),
+}
+
+/// What [`Parser::infix`] parses next.
+enum Next<O> {
+    /// A factor, after what.
+    Factor(Before<O>),
+    /// The end of the innermost group.
+    Close,
+}
+
+/// What precedes a factor.
+enum Before<O> {
+    /// Nothing: it is its group's first.
+    First,
+    /// An explicit operator.
+    Explicit(O),
+    /// Blanks, from this offset: an implied operator, if a factor follows.
+    Implied(usize),
+}
+
+impl<O: Copy> Before<O> {
+    fn op<G: Infix<Op = O>>(&self) -> Option<O> {
+        match self {
+            Self::First => None,
+            Self::Explicit(op) => Some(*op),
+            Self::Implied(_) => Some(G::IMPLIED),
+        }
     }
-    ops.push(op);
 }
 
-fn reduce(operands: &mut Vec<PathExpression>, op: SetOp) {
-    let right = operands.pop().unwrap_or_default();
-    let left = operands.pop().unwrap_or_default();
-    operands.push(PathExpression::op(op, left, right));
+/// A grammar of factors joined by binary operators, grouped by
+/// parentheses: `PathExpr` and `PredExpr`.
+trait Infix {
+    /// What it parses.
+    type Expr;
+    /// Its binary operators, tightest binding first.
+    type Op: Copy + Ord;
+    /// What a factor applies to the group it opens: `~` or `not`s.
+    type Wrap;
+    /// The operator blanks imply.
+    const IMPLIED: Self::Op;
+    /// The error when a group is empty.
+    const AFTER_OPEN: &'static str;
+    /// The error when an operator has no right operand.
+    const AFTER_OPERATOR: &'static str;
+    /// The error when a group does not close.
+    const CLOSE: &'static str;
+
+    /// A factor, or the `(` of a group.
+    fn factor(parser: &mut Parser<'_>) -> Rule<Factor<Self::Expr, Self::Wrap>>;
+    /// An explicit operator, consumed.
+    fn operator(parser: &mut Parser<'_>) -> Option<Self::Op>;
+    /// `left op right`.
+    fn combine(op: Self::Op, left: Self::Expr, right: Self::Expr) -> Self::Expr;
+    /// `wrap` applied to a group's value.
+    fn wrap(wrap: Self::Wrap, expr: Self::Expr) -> Self::Expr;
 }
 
-fn push_pred_op(
-    operands: &mut Vec<PredicateExpression>,
-    ops: &mut Vec<PredicateOp>,
-    op: PredicateOp,
-) {
-    while ops.last().is_some_and(|top| *top <= op) {
-        let top = ops.pop().unwrap_or(op);
-        reduce_pred(operands, top);
+/// A group being parsed, as `Sdf_PathExprBuilder` keeps one per open
+/// parenthesis: its operands and pending operators, reduced by precedence.
+struct Group<G: Infix> {
+    operands: Vec<G::Expr>,
+    ops: Vec<G::Op>,
+    /// What applies to its value when it closes; `None` at the top.
+    wrap: Option<G::Wrap>,
+    /// The operator before the group factor being parsed in it.
+    pending: Option<G::Op>,
+}
+
+impl<G: Infix> Group<G> {
+    fn new(wrap: Option<G::Wrap>) -> Self {
+        Self {
+            operands: Vec::new(),
+            ops: Vec::new(),
+            wrap,
+            pending: None,
+        }
     }
-    ops.push(op);
+
+    /// Pushes `value`, after `op`, first reducing the pending operators
+    /// that bind at least as tightly (left associativity).
+    fn push(&mut self, op: Option<G::Op>, value: G::Expr) {
+        if let Some(op) = op {
+            while let Some(&top) = self.ops.last()
+                && top <= op
+            {
+                self.ops.pop();
+                self.reduce(top);
+            }
+            self.ops.push(op);
+        }
+        self.operands.push(value);
+    }
+
+    fn reduce(&mut self, op: G::Op) {
+        if let (Some(right), Some(left)) = (self.operands.pop(), self.operands.pop()) {
+            self.operands.push(G::combine(op, left, right));
+        }
+    }
+
+    /// Its wrap and value.
+    fn finish(mut self) -> (Option<G::Wrap>, Option<G::Expr>) {
+        while let Some(op) = self.ops.pop() {
+            self.reduce(op);
+        }
+        (self.wrap, self.operands.pop())
+    }
 }
 
-fn reduce_pred(operands: &mut Vec<PredicateExpression>, op: PredicateOp) {
-    let (Some(right), Some(left)) = (operands.pop(), operands.pop()) else {
-        return;
-    };
-    operands.push(PredicateExpression::op(op, left, right));
+/// `PathExpr`.
+struct PathGrammar;
+
+impl Infix for PathGrammar {
+    type Expr = PathExpression;
+    type Op = SetOp;
+    /// Whether the group is complemented.
+    type Wrap = bool;
+    const IMPLIED: SetOp = SetOp::ImpliedUnion;
+    const AFTER_OPEN: &'static str = "expected path expression after '('";
+    const AFTER_OPERATOR: &'static str = "expected path expression after operator";
+    const CLOSE: &'static str = "expected ')' to close expression group";
+
+    fn factor(parser: &mut Parser<'_>) -> Rule<Factor<PathExpression, bool>> {
+        parser.path_factor()
+    }
+
+    fn operator(parser: &mut Parser<'_>) -> Option<SetOp> {
+        let op = match parser.peek()? {
+            b'+' => SetOp::Union,
+            b'&' => SetOp::Intersection,
+            b'-' => SetOp::Difference,
+            _ => return None,
+        };
+        parser.pos += 1;
+        Some(op)
+    }
+
+    fn combine(op: SetOp, left: PathExpression, right: PathExpression) -> PathExpression {
+        PathExpression::op(op, left, right)
+    }
+
+    fn wrap(complement: bool, expr: PathExpression) -> PathExpression {
+        if complement {
+            PathExpression::complement(expr)
+        } else {
+            expr
+        }
+    }
+}
+
+/// `PredExpr`.
+struct PredicateGrammar;
+
+impl Infix for PredicateGrammar {
+    type Expr = PredicateExpression;
+    type Op = PredicateOp;
+    /// How many `not`s apply to the group.
+    type Wrap = usize;
+    const IMPLIED: PredicateOp = PredicateOp::ImpliedAnd;
+    const AFTER_OPEN: &'static str = "expected predicate expression after '('";
+    const AFTER_OPERATOR: &'static str = "expected predicate expression after operator";
+    const CLOSE: &'static str = "expected ')' to close predicate expression group";
+
+    fn factor(parser: &mut Parser<'_>) -> Rule<Factor<PredicateExpression, usize>> {
+        parser.pred_factor()
+    }
+
+    fn operator(parser: &mut Parser<'_>) -> Option<PredicateOp> {
+        if parser.keyword("and") {
+            Some(PredicateOp::And)
+        } else if parser.keyword("or") {
+            Some(PredicateOp::Or)
+        } else {
+            None
+        }
+    }
+
+    fn combine(
+        op: PredicateOp,
+        left: PredicateExpression,
+        right: PredicateExpression,
+    ) -> PredicateExpression {
+        PredicateExpression::op(op, left, right)
+    }
+
+    fn wrap(nots: usize, mut expr: PredicateExpression) -> PredicateExpression {
+        for _ in 0..nots {
+            expr = !expr;
+        }
+        expr
+    }
 }
 
 /// Parses path expression text (see [`PathExpression::parse`]).

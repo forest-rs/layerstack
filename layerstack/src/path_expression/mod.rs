@@ -548,18 +548,17 @@ impl PathPattern {
 }
 
 impl PathExpression {
-    /// Parses expression text; empty or blank text is the empty expression.
+    /// Parses expression text; empty text is the empty expression. Blanks
+    /// around the expression are skipped, and a line end ends it, as
+    /// OpenUSD stops reading there; blank text does not parse.
     ///
     /// OpenUSD: `SdfPathExpression(std::string)`, whose grammar this follows
     /// exactly. As there, names in patterns and references are ASCII.
     ///
     /// # Errors
     ///
-    /// [`ParseError`] with the byte offset where parsing failed, including
-    /// where groups and predicates nest more than 64 levels deep, or a run
-    /// of `not`s takes the depth it starts at past 64: limits OpenUSD does
-    /// not have. A run of `not`s does not add to the depth of a group
-    /// inside it, so the expression's total nesting can exceed 64.
+    /// [`ParseError`] with the byte offset where parsing failed. Groups,
+    /// predicates and `not`s nest to any depth, as in OpenUSD.
     pub fn parse(text: &str) -> Result<Self, ParseError> {
         parse::parse_expression(text)
     }

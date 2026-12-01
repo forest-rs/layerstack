@@ -36,14 +36,12 @@ use crate::usdc::{
 /// The backing bytes must remain alive and unchanged while this view is used.
 ///
 /// ```
-/// use layerstack_io::usdc::{CrateFile, DecodeBudget};
-/// use layerstack_io::usdc::writer::{Spec, SpecForm, Value, write_crate};
+/// use layerstack_io::usda::writer::{Document, Prim};
+/// use layerstack_io::usdc::{CrateFile, DecodeBudget, write_document};
 ///
-/// let bytes = write_crate(&[
-///     Spec::new("/", SpecForm::PseudoRoot),
-///     Spec::new("/Rock", SpecForm::Prim)
-///         .with_field("typeName", Value::Token("Mesh".into())),
-/// ]).unwrap();
+/// let mut document = Document::new();
+/// document.prims.push(Prim::def("Mesh", "Rock"));
+/// let bytes = write_document(&document).unwrap();
 /// let mut budget = DecodeBudget::for_input(bytes.len());
 /// let file = CrateFile::open(&bytes, &mut budget).unwrap();
 /// let prim = file.spec("/Rock").unwrap();

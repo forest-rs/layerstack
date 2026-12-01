@@ -19,8 +19,9 @@ use crate::usdc::value_type::SpecForm;
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum UsdcWriteError {
-    /// A path is malformed or uses syntax the writer does not support
-    /// (variant selections, relationship targets, relative paths).
+    /// A path is relative, or outside the absolute path grammar the writer
+    /// parses: `SdfPath`'s, without the `-` it allows in a variant set name
+    /// or the blanks it allows around a variant selection's braces and `=`.
     InvalidPath {
         /// The rejected path text.
         path: String,

@@ -16,7 +16,7 @@ default = ["std"]
 std = ["layerstack/std"]
 # The format syntax layers (USDA `lexer`, `cst`, `parser`, `ast`, `lower`,
 # `emit`; USDC `header`, `toc`, `section`, `value_rep`, `value_type`,
-# `compression`, `assemble`; USDZ `zip`, `crc32`) as public modules, for this
+# `compression`, `assemble`, `writer`; USDZ `zip`, `crc32`) as public modules, for this
 # repository's tests, benchmarks and fuzzing. They follow no semver promise.
 unstable-internals = []
 

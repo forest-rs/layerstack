@@ -3,14 +3,12 @@
 
 //! Deterministic USDA serialization of an explicitly authored document.
 //!
-//! The composition model ([`layerstack::Layer`]) is built for *reading*: it
-//! keeps what composition needs and drops authoring details such as
-//! `custom`/`uniform` qualifiers, attribute metadata (e.g. primvar
-//! `interpolation`) and most layer metadata. Formatting a composed `Value`
-//! therefore cannot produce a faithful file. This module instead serializes
-//! a small, owned *authored* representation — [`Document`], [`Prim`],
-//! [`Attribute`], [`Relationship`], [`Metadatum`] and [`Value`] — that
-//! states every one of those details explicitly.
+//! A [`layerstack::Layer`] is saved through [`save`](super::save), which
+//! lowers it to a document. This module serializes that small, owned
+//! *authored* representation — [`Document`], [`Prim`], [`Attribute`],
+//! [`Relationship`], [`Metadatum`] and [`Value`] — which states every
+//! authoring detail, such as `custom` and `uniform` qualifiers and
+//! metadata, explicitly.
 //!
 //! Output is deterministic: the same document always produces byte-identical
 //! text, ordered as OpenUSD's text writer orders a layer
@@ -53,8 +51,8 @@
 //! nameChildren`, `reorder properties`, `reorder rootPrims`); attributes with
 //! default values (including a value block, `= None`), time samples
 //! (including blocked samples) and connection lists; relationships with
-//! target lists; explicit and list-edited (`delete`, `prepend`, `append`)
-//! connections and targets; metadata, including list operations of tokens,
+//! target lists; explicit and list-edited (`delete`, `add`, `prepend`,
+//! `append`, `reorder`) connections and targets; metadata, including list operations of tokens,
 //! strings and integers such as `prepend apiSchemas = [...]`
 //! ([`Value::TokenListOp`] and its siblings); values of every scalar,
 //! vector, quaternion and matrix type, and arrays of them; and
@@ -950,14 +948,12 @@ impl Attribute {
 
 /// A relationship spec: declaration, optional targets and metadata.
 ///
-/// Written as `[custom] rel name [= targets] [( metadata )]`, where
-/// `targets` is an explicit list: `<path>`, `[<a>, <b>]` or `None`. A
-/// list-edited target list is written as one `delete`, `prepend` or
-/// `append` `rel name = targets` statement per non-empty edit, after the
-/// declaration; the declaration itself is then written only when the
-/// relationship is `custom` or has metadata, as OpenUSD writes it.
-/// Relationships are always uniform; the `varying` qualifier is not
-/// representable.
+/// Written as `[custom] [varying] rel name [= targets] [( metadata )]`,
+/// where `targets` is an explicit list: `<path>`, `[<a>, <b>]` or `None`.
+/// A list-edited target list is written as one `delete`, `add`, `prepend`,
+/// `append` or `reorder` `rel name = targets` statement per non-empty
+/// edit, after the declaration; the declaration itself is then written only
+/// when the relationship is `custom` or has metadata, as OpenUSD writes it.
 ///
 /// Spec: AOUSD Core §16.2.16.7–§16.2.16.9 (relationship specs); OpenUSD
 /// `pxr/usd/sdf/fileIO_Common.h`, `Sdf_WriteRelationship`.
@@ -1480,14 +1476,14 @@ pub enum WriteError {
         /// Path of the owning object, with the metadata key after `#`.
         path: String,
     },
-    /// A metadata key USDA spells with dedicated syntax: composition arcs
-    /// and sublayers, which are written from their own members
-    /// ([`Prim::references`], [`Document::sublayers`], ...) as are the
-    /// variant fields ([`Prim::variant_selections`] and
-    /// [`Prim::variant_set_names`]), and what this writer does not produce:
-    /// relocates, a bare-spelled `permission`, `symmetryFunction` or
-    /// `displayUnit` whose value that spelling cannot hold, and a
-    /// substitution map that is not a dictionary of strings.
+    /// A metadata key USDA spells with dedicated syntax: composition arcs,
+    /// sublayers and relocates, which are written from their own members
+    /// ([`Prim::references`], [`Document::sublayers`],
+    /// [`Document::relocates`], ...) as are the variant fields
+    /// ([`Prim::variant_selections`] and [`Prim::variant_set_names`]), and
+    /// what this writer does not produce: a bare-spelled `permission`,
+    /// `symmetryFunction` or `displayUnit` whose value that spelling cannot
+    /// hold, and a substitution map that is not a dictionary of strings.
     /// A quoted `key = value` statement would not parse.
     ReservedMetadata {
         /// Path of the owning object.

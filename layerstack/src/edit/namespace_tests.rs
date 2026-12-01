@@ -879,8 +879,127 @@ fn dependent_collisions_affinity_and_generation_fail_before_any_mutation() {
             TargetPath::Prim(source),
             TargetPath::Prim(destination)
         ),
-        Err(NamespaceError::UnsupportedComposition(_))
+        Err(NamespaceError::ForeignStore { dependent: Some(0) })
     ));
+}
+
+/// Each stage a preparation cannot trust has its own error, naming the
+/// stage: stale, masked, muting other layers, or authoring an arc to a
+/// layer the store does not hold.
+#[test]
+fn stage_preconditions_name_the_stage_they_fail() {
+    let mut store = base();
+    let a = TargetPath::Prim(store.path("/A"));
+    let renamed = TargetPath::Prim(store.path("/Renamed"));
+    let at_root = EditTarget::for_layer(ROOT);
+    let prepare = |stage: &Stage, dependents: &[&Stage], store: &mut InMemoryStore| {
+        NamespaceEdit::prepare_with_dependents(stage, dependents, store, &at_root, a, renamed)
+    };
+
+    let stale = Stage::compose(&mut store, ROOT, StageOptions::default());
+    let late = store.path("/Late");
+    store
+        .layer_mut(ROOT)
+        .unwrap()
+        .insert_prim(late, PrimSpec::def());
+    let current = Stage::compose(&mut store, ROOT, StageOptions::default());
+    assert_eq!(
+        prepare(&stale, &[], &mut store).unwrap_err(),
+        NamespaceError::StaleStage { dependent: None }
+    );
+    assert_eq!(
+        prepare(&current, &[&stale], &mut store).unwrap_err(),
+        NamespaceError::StaleStage { dependent: Some(0) }
+    );
+
+    let masked = Stage::compose(
+        &mut store,
+        ROOT,
+        StageOptions {
+            mask: Some(crate::PopulationMask {
+                include: vec![a.prim_path()],
+            }),
+            ..StageOptions::default()
+        },
+    );
+    assert_eq!(
+        prepare(&current, &[&masked], &mut store).unwrap_err(),
+        NamespaceError::IncompleteComposition {
+            dependent: Some(0),
+            reason: IncompleteReason::PopulationMask,
+        }
+    );
+
+    let muting = Stage::compose(
+        &mut store,
+        ROOT,
+        StageOptions {
+            muted_layers: [ASSET].into_iter().collect(),
+            ..StageOptions::default()
+        },
+    );
+    let error = prepare(&current, &[&current, &muting], &mut store).unwrap_err();
+    assert_eq!(error, NamespaceError::MismatchedMuting { dependent: 1 });
+    assert_eq!(
+        error.to_string(),
+        "dependent stage 1 does not mute the layers the edited stage mutes"
+    );
+}
+
+/// An authored path expression the move would repair that does not
+/// parse stops the move, with the expression and why.
+#[test]
+fn invalid_authored_path_expressions_are_reported_with_their_text() {
+    let mut store = base();
+    let watch = store.path("/Watch");
+    let name = store.tokens.intern("expression");
+    let expression_type = PropertyType::parse("pathExpression").unwrap();
+    store
+        .layers
+        .get_mut(&ROOT)
+        .unwrap()
+        .prims
+        .get_mut(&watch)
+        .unwrap()
+        .properties
+        .push(crate::PropertyEntry {
+            name,
+            spec: PropertySpec::typed_attribute(expression_type)
+                .with_default(Value::PathExpression(Arc::from("/A//(")))
+                .into(),
+        });
+    let stage = Stage::compose(&mut store, ROOT, StageOptions::default());
+    let error = prim_move(&stage, &mut store, "/A", "/Renamed").unwrap_err();
+    assert!(
+        matches!(
+            &error,
+            NamespaceError::InvalidPathExpression { expression, .. } if &**expression == "/A//("
+        ),
+        "{error:?}"
+    );
+}
+
+/// A mapped edit target whose layer the stage does not reach is named.
+#[test]
+fn an_edit_target_off_the_stage_is_named() {
+    const ELSEWHERE: LayerId = LayerId(9);
+    let mut store = base();
+    let a = store.path("/A");
+    let mut layer = Layer::new(ELSEWHERE);
+    layer.insert_prim(a, PrimSpec::def());
+    store.insert_layer(layer);
+    let stage = Stage::compose(&mut store, ROOT, StageOptions::default());
+    let renamed = store.path("/Renamed");
+    assert_eq!(
+        NamespaceEdit::prepare(
+            &stage,
+            &mut store,
+            &EditTarget::for_layer(ELSEWHERE),
+            TargetPath::Prim(a),
+            TargetPath::Prim(renamed)
+        ),
+        Err(NamespaceError::TargetNotOnStage(ELSEWHERE))
+    );
 }
 
 #[test]
@@ -1397,5 +1516,39 @@ fn split_opinions_name_the_layer_and_spec() {
     assert_eq!(
         NamespaceError::Collision.display(&store).to_string(),
         NamespaceError::Collision.to_string()
+    );
+}
+
+/// A stage composing with errors is incomplete; an arc the stage does
+/// not compose, beneath an inactive prim, to a layer the store does not
+/// hold names the layer authoring it.
+#[test]
+fn unresolved_arcs_are_reported_by_where_they_stand() {
+    let mut store = base();
+    let a = store.path("/A");
+    let mount = store.path("/Mount");
+    let missing =
+        || PrimSpec::def().with_reference(Reference::with_asset(ASSET, a, "missing.usda"));
+    let root = store.layers.get_mut(&ROOT).unwrap();
+    root.insert_prim(mount, missing());
+    let stage = Stage::compose(&mut store, ROOT, StageOptions::default());
+    assert_eq!(
+        prim_move(&stage, &mut store, "/A", "/Renamed").unwrap_err(),
+        NamespaceError::IncompleteComposition {
+            dependent: None,
+            reason: IncompleteReason::CompositionErrors,
+        }
+    );
+    let class = store.path("/_Class");
+    let inner = store.path("/_Class/Inner");
+    let root = store.layers.get_mut(&ROOT).unwrap();
+    root.prims.remove(&mount);
+    root.insert_prim(class, PrimSpec::def().with_active(false));
+    root.insert_prim(inner, missing());
+    let stage = Stage::compose(&mut store, ROOT, StageOptions::default());
+    assert!(stage.composition_errors().is_empty());
+    assert_eq!(
+        prim_move(&stage, &mut store, "/A", "/Renamed").unwrap_err(),
+        NamespaceError::UnresolvedArc { layer: ROOT }
     );
 }

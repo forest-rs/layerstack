@@ -97,7 +97,7 @@ fn prepare_with(
     {
         return Err(NamespaceError::Unmappable);
     }
-    let root = stage.root_layer().ok_or(NamespaceError::NoSuchObject)?;
+    let root = stage.root_layer().ok_or(NamespaceError::NoRootLayer)?;
     let stack = stage.layer_stack().to_vec();
     let index = if use_retained {
         stage.preparation(store.paths())
@@ -130,7 +130,7 @@ fn prepare_with(
         }
     }
     for id in &stack {
-        let original = store.layer(*id).ok_or(NamespaceError::NoSuchObject)?;
+        let original = store.layer(*id).ok_or(NamespaceError::MissingLayer(*id))?;
         let mut layer = match index {
             Some(index) => {
                 let slots = working_slots(store, index, original, object, &dependents);
@@ -164,7 +164,7 @@ fn prepare_with(
     let mut unrepaired_paths = Vec::new();
     let mut remote = Vec::new();
     for id in reached.iter().filter(|id| !stack.contains(id)) {
-        let original = store.layer(*id).ok_or(NamespaceError::NoSuchObject)?;
+        let original = store.layer(*id).ok_or(NamespaceError::MissingLayer(*id))?;
         let gone = remote_deletes.get(id).map_or(&[][..], Vec::as_slice);
         let mut layer =
             match index {
@@ -268,7 +268,7 @@ fn prepare_with(
     // The root layer stack's layers are expected at their generations,
     // and each other layer the delete edits.
     for id in stack.iter().chain(&remote).copied() {
-        let original = store.layer(id).ok_or(NamespaceError::NoSuchObject)?;
+        let original = store.layer(id).ok_or(NamespaceError::MissingLayer(id))?;
         let local = stack.contains(&id);
         if local {
             transaction.expect_generation(id, original.generation());
@@ -397,7 +397,7 @@ fn composes(
     };
     let mut edits = HashMap::new();
     for (id, slots) in copied {
-        let original = store.layer(*id).ok_or(NamespaceError::NoSuchObject)?;
+        let original = store.layer(*id).ok_or(NamespaceError::MissingLayer(*id))?;
         let paths = retained::copy_slots(slots, &edited[id]);
         if let Some(edit) = retained::layer_edit(original, &edited[id], &paths) {
             edits.insert(*id, edit);
@@ -405,7 +405,7 @@ fn composes(
     }
     let mut projected = Vec::new();
     for (id, edit) in &edits {
-        let original = store.layer(*id).ok_or(NamespaceError::NoSuchObject)?;
+        let original = store.layer(*id).ok_or(NamespaceError::MissingLayer(*id))?;
         projected.push((original, &edited[id], edit.slots.as_slice()));
     }
     let children = index
@@ -446,7 +446,7 @@ fn composes(
     drop(in_place);
     let mut layers = HashMap::new();
     for (id, edit) in &edits {
-        let original = store.layer(*id).ok_or(NamespaceError::NoSuchObject)?;
+        let original = store.layer(*id).ok_or(NamespaceError::MissingLayer(*id))?;
         layers.insert(*id, retained::materialize(original, &edited[id], edit));
     }
     let mut overlay = Overlay {
@@ -1015,10 +1015,11 @@ fn repair_value(
 ) -> Result<(), NamespaceError> {
     match value {
         Value::PathExpression(text) => {
-            let expression = crate::PathExpression::parse(text).map_err(|_| {
-                NamespaceError::UnsupportedComposition(
-                    "invalid authored path expression prevents namespace editing",
-                )
+            let expression = crate::PathExpression::parse(text).map_err(|error| {
+                NamespaceError::InvalidPathExpression {
+                    expression: text.clone(),
+                    error,
+                }
             })?;
             let property = object
                 .property_path()

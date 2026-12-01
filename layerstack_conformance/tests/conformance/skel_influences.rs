@@ -182,7 +182,7 @@ fn misshapen_influences_name_their_shape() {
     assert_eq!(
         rigid.compute_joint_influences(Time::Default),
         Err(SkelError::Influences {
-            prim,
+            prim: Some(prim),
             error: InfluenceShapeError::Count {
                 len: 2,
                 expected: 1
@@ -193,7 +193,7 @@ fn misshapen_influences_name_their_shape() {
     assert_eq!(
         vertex.compute_varying_joint_influences(2, Time::Default),
         Err(SkelError::Influences {
-            prim,
+            prim: Some(prim),
             error: InfluenceShapeError::Count {
                 len: 6,
                 expected: 4

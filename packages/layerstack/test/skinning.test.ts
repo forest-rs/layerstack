@@ -303,7 +303,7 @@ describe("an engine skinning a mesh", () => {
     assert.equal(error.code, "skel.influences");
     assert.equal(error.path, "/Robot/Bad");
     assert.match(error.message, /\/Robot\/Bad/);
-    assert.equal(failure(() => bad.deformedPoints()).code, "skel.deformation");
+    assert.equal(failure(() => bad.deformedPoints()).code, "skel.influences", "the same misshapen influences, the same code");
     assert.equal(failure(() => stage.skinning("/Robot/Gone")).code, "prim.not_found");
     const twoIndicesOneWeight = failure(() =>
       layerstack.skinPoints({
@@ -313,7 +313,7 @@ describe("an engine skinning a mesh", () => {
         points: new Float32Array([0, 0, 0, 0, 1, 0]),
       }),
     );
-    assert.equal(twoIndicesOneWeight.code, "skel.deformation");
+    assert.equal(twoIndicesOneWeight.code, "skel.influences");
     assert.equal(twoIndicesOneWeight.operation, "skinPoints");
     assert.equal(
       failure(() =>

@@ -680,9 +680,12 @@ pub enum PointInstancerError {
         /// The invalid index.
         index: i32,
     },
-    /// Numeric times must be finite, both times must have the same kind, and
-    /// the stage's time-code rate must be finite and positive.
+    /// A time passed in is not finite, or the time and the base time are
+    /// not both the default time or both time codes.
     InvalidTime,
+    /// The stage's `timeCodesPerSecond` is not finite and positive, so
+    /// velocities in units per second cannot be scaled to time codes.
+    InvalidTimeCodesPerSecond,
     /// Motion anchoring requires array samples; scalar splines are unsupported.
     UnsupportedMotionSource(&'static str),
 }
@@ -723,10 +726,12 @@ impl PointInstancerError {
                 "instance {instance} has the prototype index {index}, which is negative or past \
                  the `prototypes` targets"
             ),
-            Self::InvalidTime => f.write_str(
-                "the times are not finite or of different kinds, or the stage's time-code rate \
-                 is not finite and positive",
-            ),
+            Self::InvalidTime => {
+                f.write_str("the times are not finite, or not both default or both time codes")
+            }
+            Self::InvalidTimeCodesPerSecond => {
+                f.write_str("the stage's `timeCodesPerSecond` is not finite and positive")
+            }
             Self::UnsupportedMotionSource(name) => write!(
                 f,
                 "`{name}` has no array samples to anchor motion to; scalar splines are \
@@ -1085,7 +1090,7 @@ impl PointInstancer<'_> {
         }
         let rate = rate(&self.scene());
         if !rate.is_finite() || rate <= 0.0 {
-            return Err(PointInstancerError::InvalidTime);
+            return Err(PointInstancerError::InvalidTimeCodesPerSecond);
         }
         let survivors = if mask.is_empty() {
             count

@@ -58,10 +58,7 @@ fn visitor_errors_stop_before_later_parts_or_samples() {
     let scene = Scene::new(live.stage(), &store);
     let mut cache = SkelCache::new(Time::Default);
     let mut calls = 0;
-    let error = SkelError::InvalidDeformation {
-        element: None,
-        reason: "adapter rejected upload",
-    };
+    let error = SkelError::TransformCacheTime;
     let result = cache.for_each_deformation_sample(
         &scene,
         &paths,

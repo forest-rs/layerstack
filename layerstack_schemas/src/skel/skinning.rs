@@ -3,8 +3,8 @@
 
 //! CPU skinning with explicit methods, joint order and geometry spaces.
 use super::{
-    BlendShapeQuery, SkelError, SkelProblem, SkelProblemReason, SkeletonQuery,
-    inherited_target_with_root, invalid, read, tokens,
+    BlendShapeQuery, DeformationData, InfluenceShapeError, SkelError, SkelProblem,
+    SkelProblemReason, SkeletonQuery, inherited_target_with_root, invalid, read, tokens,
 };
 use crate::{
     PrimView, Scene, gf,
@@ -160,29 +160,35 @@ impl JointInfluences<'_> {
             InfluenceInterpolation::Constant => 1,
             InfluenceInterpolation::Vertex => point_count,
         };
-        let count = blocks
-            .checked_mul(self.element_size)
-            .ok_or(SkelError::InvalidDeformation {
-                element: None,
-                reason: "influence count overflow",
-            })?;
-        if self.element_size == 0 || self.indices.len() != count || self.weights.len() != count {
-            return Err(SkelError::InvalidDeformation {
-                element: None,
-                reason: "influence array lengths or element size",
-            });
+        let shape = |error| SkelError::Influences { prim: None, error };
+        if self.element_size == 0 {
+            return Err(shape(InfluenceShapeError::NoInfluencesPerComponent));
+        }
+        if self.indices.len() != self.weights.len() {
+            return Err(shape(InfluenceShapeError::Mismatch {
+                indices: self.indices.len(),
+                weights: self.weights.len(),
+            }));
+        }
+        // A count past `usize` matches no array.
+        let expected = blocks.saturating_mul(self.element_size);
+        if self.indices.len() != expected {
+            return Err(shape(InfluenceShapeError::Count {
+                len: self.indices.len(),
+                expected,
+            }));
         }
         for (element, (&index, &weight)) in self.indices.iter().zip(self.weights).enumerate() {
             if usize::try_from(index).ok().is_none_or(|i| i >= joint_count) {
-                return Err(SkelError::InvalidDeformation {
-                    element: Some(element),
-                    reason: "joint index out of range",
+                return Err(SkelError::DeformationIndex {
+                    input: DeformationData::JointIndices,
+                    element,
                 });
             }
             if !weight.is_finite() {
-                return Err(SkelError::InvalidDeformation {
+                return Err(SkelError::NonFinite {
+                    input: DeformationData::JointWeights,
                     element: Some(element),
-                    reason: "nonfinite influence weight",
                 });
             }
         }

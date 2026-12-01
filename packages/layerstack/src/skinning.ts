@@ -133,9 +133,12 @@ export class SkinningQuery {
    * included). Without blend shapes, its points as authored. Release it
    * when done.
    *
-   * Throws `skel.input` for a prim without points, `skel.deformation` for
-   * offsets that do not fit them, `skel.array_length` for weights that do
-   * not match the animation's `blendShapes`.
+   * Throws `skel.input` for a prim without points,
+   * `skel.deformation_length` for offsets that do not fit them,
+   * `skel.deformation_index` for a sparse shape's point index past them or
+   * repeated, `skel.non_finite` for a weight that is not finite,
+   * `skel.array_length` for weights that do not match the animation's
+   * `blendShapes`.
    */
   blendShapedPoints(time?: number): ArrayData {
     const handle = this.stage.native("blendShapedPoints", (native) => native.blendShapedPoints(this.path, time));
@@ -160,9 +163,10 @@ export class SkinningQuery {
    * Its points at `time`, deformed by its blend shapes and then skinned,
    * in skeleton space: a `point3f[]`. Release it when done.
    *
-   * Throws `skel.deformation` when the influences do not fit the points
-   * (one block per point) or name a joint past the skeleton's, `skel.input`
-   * for a prim without points.
+   * Throws `skel.influences` when the influences do not fit the points
+   * (one block per point), as {@link SkinningQuery.influences} does,
+   * `skel.deformation_index` when they name a joint past the skeleton's,
+   * `skel.input` for a prim without points.
    */
   deformedPoints(time?: number): ArrayData {
     const handle = this.stage.native("deformedPoints", (native) => native.deformedPoints(this.path, time));

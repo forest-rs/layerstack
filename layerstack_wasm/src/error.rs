@@ -24,6 +24,10 @@ use crate::wire::Wire;
 /// - `path.invalid`: a path argument is not an absolute prim path (or a
 ///   property path, where one is asked for).
 /// - `prim.not_found`: no composed prim is at the path.
+/// - `prim.not_class`: a class edit of a path where a defined prim that is
+///   not a class is (`layerstack_schemas::ClassPrimError`).
+/// - `target.stale`: no arc maps an edit target any more (the arc was
+///   removed, or the prim renamed or removed).
 /// - `layer.unknown`: no layer of the stage has the id.
 /// - `value.decode`: a retained array failed to decode when read.
 /// - `value.unknown_type`, `value.kind`, `value.shape`, `value.range`,
@@ -69,7 +73,8 @@ use crate::wire::Wire;
 ///   `layerstack_schemas::MaterialSubsetError`; and the refusals of
 ///   `layerstack_schemas::subset::SubsetAuthoringError`:
 ///   `subset.indices`, `subset.invalid_name`, `subset.name_taken`,
-///   `subset.family_declaration`, `subset.unrestricted_material_bind`.
+///   `subset.family_declaration`, `subset.unrestricted_material_bind`,
+///   and `subset.refused` for a refusal this module does not know.
 /// - `material.not_found`: a binding names a material where no prim is,
 ///   on the stage or defined earlier in the batch
 ///   (`layerstack_schemas::MaterialBindingError::MissingMaterial`), as
@@ -96,22 +101,32 @@ use crate::wire::Wire;
 /// - `skel.*`: a skinning read or computation that cannot be made:
 ///   `skel.unbound` (no skeleton with joint influences binds the prim),
 ///   and the cases of `layerstack_schemas::skel::SkelError`:
-///   `skel.influences`, `skel.deformation`, `skel.input`,
+///   `skel.influences` (influences not shaped as their element size and
+///   interpolation need, whether read from a binding or passed in),
+///   `skel.deformation_length`, `skel.deformation_index`,
+///   `skel.non_finite`, `skel.transform_cache_time`, `skel.input`,
 ///   `skel.array_length`, `skel.target`, `skel.topology`, `skel.primvar`,
-///   `skel.method`, `skel.singular` (and `value.decode` for a retained
-///   array that fails to decode).
+///   `skel.method`, `skel.singular`, and `skel.invalid` for a case this
+///   module does not know (and `value.decode` for a retained array that
+///   fails to decode).
 /// - `primvar.*`: `primvar.not_found` (the prim declares no such
 ///   primvar), and the cases of `layerstack_schemas::primvar::PrimvarError`
 ///   a read meets: `primvar.indices`, `primvar.index`, `primvar.invalid`.
 /// - `bounds.*`: the cases of `layerstack_schemas::bounds::BoundsError`:
 ///   `bounds.extent`, `bounds.extent_provider`, `bounds.instancer`,
-///   `bounds.instancer_cycle`, `bounds.singular`.
+///   `bounds.instancer_cycle`, `bounds.singular`, and `bounds.invalid`
+///   for a case this module does not know.
 /// - `instancer.*`: `instancer.not_instancer` (the prim is not a
 ///   `PointInstancer`), and the cases of
 ///   `layerstack_schemas::point_instancer::PointInstancerError`:
 ///   `instancer.missing_attribute`, `instancer.length`,
-///   `instancer.prototypes`, `instancer.prototype_index`, `instancer.time`,
-///   `instancer.motion`.
+///   `instancer.prototypes`, `instancer.prototype_index`, `instancer.time`
+///   (a time that is not finite, or not of the base time's kind),
+///   `instancer.time_codes_per_second` (the stage's rate is not finite and
+///   positive), `instancer.motion`, and `instancer.invalid` for a case
+///   this module does not know.
+/// - `camera.invalid`: a camera whose parameters or transform make no
+///   camera (`layerstack_schemas::CameraError`).
 /// - `flatten.failed`: the flatten was refused, the stage has no root layer
 ///   to flatten, or the document has no free layer id for the flattened
 ///   layer.

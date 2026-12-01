@@ -482,10 +482,11 @@ export class Layerstack {
    * joint transform, weighted. Returns the points in skeleton space, a new
    * `Float32Array`; weights are used as given, not normalized.
    *
-   * Throws `skel.deformation` when the influences do not fit (not one
-   * block per point, not as many weights as indices, a joint index past the
-   * palette, a weight that is not finite), `argument.invalid` for arrays
-   * of the wrong shape.
+   * Throws `skel.influences` when the influences do not fit (not one
+   * block per point, not as many weights as indices, an odd number of
+   * interleaved floats), `skel.deformation_index` for a joint index past
+   * the palette, `skel.non_finite` for a weight that is not finite,
+   * `argument.invalid` for arrays of the wrong shape.
    */
   skinPoints(input: SkinInput & { readonly points: Float32Array }): Float32Array {
     const [method, bind, joints, indices, weights, pairs, size, constant] = skinArguments(input, "skinPoints");
@@ -516,7 +517,7 @@ export class Layerstack {
     return out;
   }
 
-  /** The one transform constant influences move a rigid prim by, 16 numbers row by row, in skeleton space (`UsdSkelSkinTransform`). Throws as {@link Layerstack.skinPoints}, and `skel.deformation` for influences that are not one block. */
+  /** The one transform constant influences move a rigid prim by, 16 numbers row by row, in skeleton space (`UsdSkelSkinTransform`). Throws as {@link Layerstack.skinPoints}, and `skel.influences` for influences that are not one block. */
   skinTransform(input: SkinInput): Float64Array {
     const [method, bind, joints, indices, weights, pairs, size] = skinArguments(input, "skinTransform");
     this.#bytesIn += bind.byteLength + joints.byteLength;

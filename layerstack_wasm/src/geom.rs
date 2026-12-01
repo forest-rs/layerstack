@@ -237,7 +237,10 @@ fn bounds_code(error: &BoundsError) -> &'static str {
     }
 }
 
-/// The code of a point-instancer failure.
+/// The code of a point-instancer failure: the `instancer.*` codes of the
+/// [`Error`] docs, `value.decode` for an array that does not
+/// decode, and `instancer.invalid` for a case this module does not know
+/// ([`PointInstancerError`] is non-exhaustive).
 fn instancer_code(error: &PointInstancerError) -> &'static str {
     match error {
         PointInstancerError::MissingAttribute(_) => "instancer.missing_attribute",
@@ -246,6 +249,7 @@ fn instancer_code(error: &PointInstancerError) -> &'static str {
         PointInstancerError::InvalidPrototypes => "instancer.prototypes",
         PointInstancerError::InvalidPrototypeIndex { .. } => "instancer.prototype_index",
         PointInstancerError::InvalidTime => "instancer.time",
+        PointInstancerError::InvalidTimeCodesPerSecond => "instancer.time_codes_per_second",
         PointInstancerError::UnsupportedMotionSource(_) => "instancer.motion",
         // A failure this build does not name.
         _ => "instancer.invalid",

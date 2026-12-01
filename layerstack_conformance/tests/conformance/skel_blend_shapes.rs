@@ -6,7 +6,7 @@ use crate::support::schema_scene as support;
 use layerstack::Time;
 use layerstack_schemas::{
     Scene,
-    skel::{BlendShapeQuery, SkelError, SkinningQuery, apply_blend_shape},
+    skel::{BlendShapeQuery, DeformationData, SkelError, SkinningQuery, apply_blend_shape},
 };
 fn vectors(actual: &[[f32; 3]], expected: &serde_json::Value) {
     assert_eq!(
@@ -89,7 +89,10 @@ fn bindings_are_local_and_malformed_active_shapes_return_no_partial_result() {
     let query = BlendShapeQuery::new(&scene, mesh).unwrap().unwrap();
     assert!(matches!(
         query.deform_points(&[0.25, 1.], &[[0.; 3]; 2]),
-        Err(SkelError::InvalidDeformation { .. })
+        Err(SkelError::DeformationIndex {
+            input: DeformationData::BlendShapePointIndices,
+            element: 0
+        })
     ));
     assert!(query.compute_weights(&[1.]).is_err());
     assert!(query.compute_weights(&[f32::NAN, 0.]).is_err());

@@ -233,8 +233,13 @@ fn errors_name_paths_and_tokens_with_the_store() {
         ),
         (
             PointInstancerError::InvalidTime,
-            "invalid point instancer: the times are not finite or of different kinds, or the \
-             stage's time-code rate is not finite and positive",
+            "invalid point instancer: the times are not finite, or not both default or both \
+             time codes",
+        ),
+        (
+            PointInstancerError::InvalidTimeCodesPerSecond,
+            "invalid point instancer: the stage's `timeCodesPerSecond` is not finite and \
+             positive",
         ),
         (
             PointInstancerError::UnsupportedMotionSource("velocities"),
@@ -512,7 +517,7 @@ fn geometry_scene_and_skeleton_errors_name_paths_with_the_store() {
         point_motion::PointMotionError,
         primvar::PrimvarError,
         scene_records::SceneError,
-        skel::{SkelError, SkinningBakeError},
+        skel::{DeformationData, InfluenceShapeError, SkelError, SkinningBakeError},
         subset::SubsetProblemKind,
         validation::ValidationError,
     };
@@ -531,8 +536,12 @@ fn geometry_scene_and_skeleton_errors_name_paths_with_the_store() {
             "invalid point motion: cannot decode /World/Robot.points: array decode budget \
              exceeded (8 units)",
         PointMotionError::InvalidTime =>
-            "invalid point motion: the times are not finite or of different kinds, or the \
-             stage's time-code rate is not finite and positive",
+            "invalid point motion: the times are not finite, or not both default or both time \
+             codes",
+        PointMotionError::InvalidTimeCodesPerSecond =>
+            "invalid point motion: the stage's `timeCodesPerSecond` is not finite and positive",
+        PointMotionError::MissingVelocitySample =>
+            "invalid point motion: the velocities have no finite sample time to integrate from",
         PointMotionError::LengthMismatch =>
             "invalid point motion: a nonempty motion array differs in length from `points`",
         PointMotionError::UnsupportedSource("velocities") =>
@@ -689,11 +698,27 @@ fn geometry_scene_and_skeleton_errors_name_paths_with_the_store() {
         SkelError::Primvar { prim: robot, source: PrimvarError::MissingIndices } =>
             "invalid skeleton input: the joint influences of /World/Robot cannot be flattened: \
              the indexed primvar has no readable `int[]` indices at the requested time",
-        SkelError::InvalidDeformation { element: Some(4), reason: "nonfinite weight" } =>
-            "invalid skeleton input: element 4 of the deformation input is invalid: nonfinite \
-             weight",
-        SkelError::InvalidDeformation { element: None, reason: "length mismatch" } =>
-            "invalid skeleton input: the deformation input is invalid: length mismatch",
+        SkelError::NonFinite { input: DeformationData::JointWeights, element: Some(4) } =>
+            "invalid skeleton input: element 4 of the joint weights is not finite",
+        SkelError::NonFinite { input: DeformationData::WorldTransform, element: None } =>
+            "invalid skeleton input: the world transform is not finite",
+        SkelError::DeformationLength {
+            input: DeformationData::BlendShapeOffsets,
+            expected: 3,
+            actual: 2,
+        } =>
+            "invalid skeleton input: 2 blend-shape offsets where 3 are needed",
+        SkelError::DeformationIndex { input: DeformationData::JointIndices, element: 5 } =>
+            "invalid skeleton input: element 5 of the joint indices is out of range or repeated",
+        SkelError::TransformCacheTime =>
+            "invalid skeleton input: the transform cache is at another time than the \
+             deformation",
+        SkelError::Influences {
+            prim: None,
+            error: InfluenceShapeError::Mismatch { indices: 4, weights: 3 },
+        } =>
+            "invalid skeleton input: the joint influences are misshapen: 4 joint indices but 3 \
+             joint weights",
         SkelError::UnsupportedSkinningMethod { prim: robot } =>
             "invalid skeleton input: the skinning method of /World/Robot is neither \
              `classicLinear` nor `dualQuaternion`",

@@ -25,8 +25,17 @@ pub enum PointMotionError {
         /// The original decoder error.
         error: layerstack::ArrayReadError,
     },
-    /// Numeric times must be finite, of matching kind, and use a positive finite rate.
+    /// A time passed in is not finite, the time and the base time are not
+    /// both the default time or both time codes, or velocities are to be
+    /// integrated to the default time.
     InvalidTime,
+    /// The stage's `timeCodesPerSecond` is not finite and positive, so
+    /// velocities in units per second cannot be scaled to time codes.
+    InvalidTimeCodesPerSecond,
+    /// Velocities are given without a finite time they were sampled at
+    /// (`velocity_sample` is `None` or not finite), so there is no time to
+    /// integrate them from.
+    MissingVelocitySample,
     /// A nonempty motion array has a different length from points.
     LengthMismatch,
     /// An array motion source cannot be anchored as discrete samples.
@@ -54,10 +63,15 @@ impl PointMotionError {
             Self::Decode { property, error } => {
                 write!(f, "cannot decode {}: {error}", names.property(*property))
             }
-            Self::InvalidTime => f.write_str(
-                "the times are not finite or of different kinds, or the stage's time-code rate \
-                 is not finite and positive",
-            ),
+            Self::InvalidTime => {
+                f.write_str("the times are not finite, or not both default or both time codes")
+            }
+            Self::InvalidTimeCodesPerSecond => {
+                f.write_str("the stage's `timeCodesPerSecond` is not finite and positive")
+            }
+            Self::MissingVelocitySample => {
+                f.write_str("the velocities have no finite sample time to integrate from")
+            }
             Self::LengthMismatch => {
                 f.write_str("a nonempty motion array differs in length from `points`")
             }
@@ -140,11 +154,11 @@ impl PointMotionInputs {
         reason = "GfVec3f vector operations round to float32"
     )]
     pub fn evaluate(&self, time: Time) -> Result<Vec<[f32; 3]>, PointMotionError> {
-        if !compatible(time, self.base_time)
-            || !self.time_codes_per_second.is_finite()
-            || self.time_codes_per_second <= 0.
-        {
+        if !compatible(time, self.base_time) {
             return Err(PointMotionError::InvalidTime);
+        }
+        if !self.time_codes_per_second.is_finite() || self.time_codes_per_second <= 0. {
+            return Err(PointMotionError::InvalidTimeCodesPerSecond);
         }
         let n = self.points.len();
         if (!self.velocities.is_empty() && self.velocities.len() != n)
@@ -160,7 +174,9 @@ impl PointMotionInputs {
             (Time::At { code, .. }, Some(sample)) if sample.is_finite() => {
                 (code - sample) / self.time_codes_per_second
             }
-            _ => return Err(PointMotionError::InvalidTime),
+            (Time::At { .. }, _) => return Err(PointMotionError::MissingVelocitySample),
+            // The default time is no time to integrate velocities to.
+            (Time::Default, _) => return Err(PointMotionError::InvalidTime),
         };
         let mut points = self.points.clone();
         for (i, point) in points.iter_mut().enumerate() {
@@ -249,5 +265,56 @@ impl PointBased<'_> {
             outputs.push(inputs.evaluate(time)?);
         }
         Ok(outputs)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::vec;
+
+    fn inputs(velocity_sample: Option<f64>) -> PointMotionInputs {
+        PointMotionInputs {
+            points: vec![[0.; 3]],
+            velocities: vec![[1., 0., 0.]],
+            accelerations: Vec::new(),
+            base_time: Time::at(0.),
+            velocity_sample,
+            time_codes_per_second: 24.,
+        }
+    }
+
+    /// Velocities without a finite sample time to integrate from are
+    /// refused for that, not for the query times, which are valid.
+    #[test]
+    fn velocities_without_a_sample_time_are_refused_for_it() {
+        assert_eq!(
+            inputs(Some(0.)).evaluate(Time::at(24.)),
+            Ok(vec![[1., 0., 0.]])
+        );
+        for sample in [None, Some(f64::NAN), Some(f64::INFINITY)] {
+            assert_eq!(
+                inputs(sample).evaluate(Time::at(24.)),
+                Err(PointMotionError::MissingVelocitySample),
+                "{sample:?}"
+            );
+        }
+        let mut rate = inputs(None);
+        rate.time_codes_per_second = 0.;
+        assert_eq!(
+            rate.evaluate(Time::at(24.)),
+            Err(PointMotionError::InvalidTimeCodesPerSecond)
+        );
+        assert_eq!(
+            inputs(Some(0.)).evaluate(Time::Default),
+            Err(PointMotionError::InvalidTime)
+        );
+        let mut unsampled = inputs(None);
+        unsampled.base_time = Time::Default;
+        assert_eq!(
+            unsampled.evaluate(Time::Default),
+            Err(PointMotionError::InvalidTime),
+            "no time to integrate to"
+        );
     }
 }

@@ -3,8 +3,8 @@
 
 //! Dense/sparse point and normal offsets, with weighted inbetween interpolation.
 use super::{
-    SkelError, SkelProblem, SkelProblemReason, SkeletonQuery, SkinningQuery, invalid, length, read,
-    tokens,
+    DeformationData, SkelError, SkelProblem, SkelProblemReason, SkeletonQuery, SkinningQuery,
+    invalid, length, read, tokens,
 };
 use crate::{PrimView, Scene, usd_skel::BlendShape};
 use alloc::{string::String, sync::Arc, vec, vec::Vec};
@@ -14,20 +14,24 @@ use layerstack::sort;
 use layerstack::{PathId, TargetPath};
 
 fn validate_offsets(offsets: &[[f32; 3]], indices: &[i32], count: usize) -> Result<(), SkelError> {
-    if (indices.is_empty() && offsets.len() != count)
-        || (!indices.is_empty() && offsets.len() != indices.len())
-    {
-        return Err(SkelError::InvalidDeformation {
-            element: None,
-            reason: "blend-shape offset count",
+    let expected = if indices.is_empty() {
+        count
+    } else {
+        indices.len()
+    };
+    if offsets.len() != expected {
+        return Err(SkelError::DeformationLength {
+            input: DeformationData::BlendShapeOffsets,
+            expected,
+            actual: offsets.len(),
         });
     }
     let mut seen = HashSet::new();
     for (element, &index) in indices.iter().enumerate() {
         if usize::try_from(index).ok().is_none_or(|i| i >= count) || !seen.insert(index) {
-            return Err(SkelError::InvalidDeformation {
-                element: Some(element),
-                reason: "blend-shape point index out of range or duplicated",
+            return Err(SkelError::DeformationIndex {
+                input: DeformationData::BlendShapePointIndices,
+                element,
             });
         }
     }
@@ -72,9 +76,9 @@ pub fn apply_blend_shape_in_place(
     points: &mut [[f32; 3]],
 ) -> Result<(), SkelError> {
     if !weight.is_finite() {
-        return Err(SkelError::InvalidDeformation {
+        return Err(SkelError::NonFinite {
+            input: DeformationData::BlendShapeWeights,
             element: None,
-            reason: "nonfinite blend-shape weight",
         });
     }
     if weight.abs() > 1e-6 {
@@ -348,9 +352,9 @@ impl BlendShapeQuery {
         let mut result = Vec::with_capacity(weights.len() * 2);
         for (shape, (&weight, data)) in weights.iter().zip(&self.shapes).enumerate() {
             if !weight.is_finite() {
-                return Err(SkelError::InvalidDeformation {
+                return Err(SkelError::NonFinite {
+                    input: DeformationData::BlendShapeWeights,
                     element: Some(shape),
-                    reason: "nonfinite blend-shape weight",
                 });
             }
             if data.samples.len() == 2 {

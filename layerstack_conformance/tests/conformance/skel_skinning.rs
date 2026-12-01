@@ -92,7 +92,9 @@ fn malformed_influences_return_no_partial_points_and_weights_are_not_normalized(
     ] {
         assert!(matches!(
             skin_points(&IDENTITY, &[IDENTITY], influences, &[[1., 2., 3.]]),
-            Err(SkelError::InvalidDeformation { .. })
+            Err(SkelError::Influences { prim: None, .. }
+                | SkelError::DeformationIndex { .. }
+                | SkelError::NonFinite { .. })
         ));
     }
 }

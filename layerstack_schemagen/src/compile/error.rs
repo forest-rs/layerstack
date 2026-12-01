@@ -98,6 +98,7 @@ pub enum CompileError {
 
 /// A field a schema cannot specify, where it is authored.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct InvalidField {
     /// The prim or property spec (`/Foo`, `/Foo.bar`).
     pub path: String,

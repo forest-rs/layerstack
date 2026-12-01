@@ -16,9 +16,9 @@ use crate::doc::VariantSelections;
 use crate::sort;
 use crate::spec_path::VariantSelectionSite;
 use crate::{
-    CompositionError, FieldEntry, FieldValue, Layer, LayerId, LayerOffset, LayerStack,
-    LayerStackIdentifier, LayerStore, ListOp, PathId, PrimSpec, PropertyEntry, Reference,
-    Specifier, TokenId, TokenInterner, Value, VariantSets, VariantSpec,
+    ArrayReadError, CompositionError, FieldEntry, FieldValue, Layer, LayerId, LayerOffset,
+    LayerStack, LayerStackIdentifier, LayerStore, ListOp, PathId, PrimSpec, PropertyEntry,
+    Reference, Specifier, TokenId, TokenInterner, Value, VariantSets, VariantSpec,
 };
 use alloc::{boxed::Box, string::String, sync::Arc, vec::Vec};
 use core::hash::Hash;
@@ -76,6 +76,8 @@ pub struct FlattenedLayerStack {
 pub enum LayerStackFlattenError {
     /// A requested input layer is missing.
     MissingLayer(LayerId),
+    /// The output layer's id is one of the input layers'.
+    ConflictingLayerId(LayerId),
     /// Recursive gathering encountered unresolved sublayers or a cycle.
     Gather(Vec<CompositionError>),
     /// A source has an invalid or unsupported timeline transformation.
@@ -87,7 +89,8 @@ pub enum LayerStackFlattenError {
         /// Stable, human-readable feature name.
         feature: &'static str,
     },
-    /// The asset callback could not anchor an authored path.
+    /// The asset callback could not anchor an authored path: it answered
+    /// `None`, or an empty path for one that is not.
     Asset {
         /// Layer authoring the asset path.
         layer: LayerId,
@@ -103,6 +106,19 @@ pub enum LayerStackFlattenError {
     },
     /// Authored or mapped sample times are non-finite, unsorted, or duplicated.
     InvalidSamples,
+    /// A clip set in a layer at an offset holds its `times` as a list op.
+    /// Composition reads that as no `times`, so the set's clips are read
+    /// at its layer's time, which the output, at no offset, cannot say.
+    ///
+    /// Spec: AOUSD Core §12.3.4 (value clips).
+    MalformedClips(LayerId),
+    /// A retained array of a layer could not be read.
+    Decode {
+        /// The layer holding the array.
+        layer: LayerId,
+        /// Why it could not be read.
+        error: ArrayReadError,
+    },
 }
 impl LayerStackFlattenError {
     /// The error in words, its layers and names written with `store`, the
@@ -125,6 +141,13 @@ impl crate::diagnostic::Describe for LayerStackFlattenError {
         match self {
             Self::MissingLayer(layer) => {
                 write!(f, "{} is not in the store", names.layer(*layer))
+            }
+            Self::ConflictingLayerId(layer) => {
+                write!(
+                    f,
+                    "the output has the id of the input {}",
+                    names.layer(*layer)
+                )
             }
             Self::Gather(errors) => {
                 f.write_str("gathering it found ")?;
@@ -162,6 +185,18 @@ impl crate::diagnostic::Describe for LayerStackFlattenError {
             Self::InvalidSamples => f.write_str(
                 "authored or mapped sample times are not finite, not sorted, or repeated",
             ),
+            Self::MalformedClips(layer) => write!(
+                f,
+                "a clip set of {} holds its times as a list op, which cannot be retimed",
+                names.layer(*layer)
+            ),
+            Self::Decode { layer, error } => {
+                write!(
+                    f,
+                    "an array of {} cannot be read: {error}",
+                    names.layer(*layer)
+                )
+            }
         }
     }
 }
@@ -171,7 +206,14 @@ impl core::fmt::Display for LayerStackFlattenError {
         crate::diagnostic::Describe::describe(self, f, crate::diagnostic::Names(None))
     }
 }
-impl core::error::Error for LayerStackFlattenError {}
+impl core::error::Error for LayerStackFlattenError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Decode { error, .. } => Some(error),
+            _ => None,
+        }
+    }
+}
 
 /// Consolidates the complete recursive local layer stack into one detached layer.
 ///
@@ -202,8 +244,10 @@ impl core::error::Error for LayerStackFlattenError {}
 /// historical `add`/`reorder` list operations (`variantSetNames` among them),
 /// sparse-array edits, empty authored sample maps, and path
 /// expressions that do not parse or refer to a weaker opinion. Clip assets and active/times schedules are anchored and retimed;
-/// clip dictionaries at one spec must share a timeline. Retimed template clips
-/// are refused. Deferred timecode arrays with nonidentity offsets are refused
+/// clip dictionaries at one spec must share a timeline. Clip metadata
+/// composition ignores is kept as authored, as OpenUSD keeps it, but a
+/// `times` list op at an offset, which composition reads as no `times`, is
+/// refused. Retimed template clips are refused. Deferred timecode arrays with nonidentity offsets are refused
 /// instead of hiding decoding failures. Inputs are never modified.
 ///
 /// Spec: AOUSD Core §9, §12.2.5–§12.2.6, §12.3.2.1; native
@@ -244,7 +288,7 @@ pub fn flatten_layer_stack(
             .layer(id)
             .ok_or(LayerStackFlattenError::MissingLayer(id))?;
         if id == output_id {
-            return Err(unsupported(id, "output ID aliases an input layer"));
+            return Err(LayerStackFlattenError::ConflictingLayerId(id));
         }
         if !offset.offset.is_finite() || !offset.scale.is_finite() || offset.scale <= 0.0 {
             return Err(LayerStackFlattenError::InvalidOffset(id));
@@ -399,7 +443,10 @@ impl<F: FnMut(LayerId, &str) -> Option<String>> Context<'_, F> {
                 path: path.into(),
             })?;
         if mapped.is_empty() {
-            return Err(unsupported(layer, "asset callback removed a nonempty path"));
+            return Err(LayerStackFlattenError::Asset {
+                layer,
+                path: path.into(),
+            });
         }
         self.report.anchored_assets += 1;
         self.report.asset_paths.push(LayerStackFlattenAssetPath {
@@ -524,6 +571,17 @@ impl<F: FnMut(LayerId, &str) -> Option<String>> Context<'_, F> {
         }
         Ok(())
     }
+    /// Anchors the asset paths of `clips` and retimes each clip set's
+    /// `active` and `times`. What composition does not read as clips is
+    /// kept as authored, as OpenUSD's flatten keeps it: `clips` that is
+    /// not a dictionary, a clip set that is not one, an `active` that is
+    /// not a list of finite pairs and a `times` value that is not one.
+    /// Composition ignores each of them on any timeline, so keeping it is
+    /// exact. A `times` held as a list op is not ignored: composition
+    /// reads it as no `times`, so at an offset it is refused.
+    ///
+    /// Spec: AOUSD Core §12.3.4 (value clips); OpenUSD
+    /// `_ApplyLayerOffsetToClipInfo` (`usd/flattenUtils.cpp`).
     fn clips(
         &mut self,
         clips: &mut Value,
@@ -535,10 +593,13 @@ impl<F: FnMut(LayerId, &str) -> Option<String>> Context<'_, F> {
         };
         for (_, set) in sets {
             let FieldValue::Value(Value::Dictionary(entries)) = set else {
-                return Err(unsupported(layer, "malformed clip dictionary"));
+                continue;
             };
             for (key, value) in entries {
                 let FieldValue::Value(value) = value else {
+                    if !offset.is_identity() && key.as_ref() == "times" {
+                        return Err(LayerStackFlattenError::MalformedClips(layer));
+                    }
                     continue;
                 };
                 if matches!(key.as_ref(), "assetPaths" | "manifestAssetPath") {
@@ -552,30 +613,17 @@ impl<F: FnMut(LayerId, &str) -> Option<String>> Context<'_, F> {
                         *path = self.asset(layer, path)?.into();
                     }
                 }
-                if !offset.is_identity() && matches!(key.as_ref(), "active" | "times") {
-                    let mut schedule = match value {
-                        Value::Array(entries) => entries.clone(),
-                        Value::TypedArray(array) => array
-                            .try_materialize()
-                            .map_err(|_| unsupported(layer, "clip schedule decode failure"))?
-                            .as_vec2d()
-                            .ok_or_else(|| unsupported(layer, "malformed clip schedule"))?
-                            .iter()
-                            .copied()
-                            .map(Value::Vec2d)
-                            .collect(),
-                        _ => return Err(unsupported(layer, "malformed clip schedule")),
-                    };
-                    for entry in &mut schedule {
-                        let Value::Vec2d(pair) = entry else {
-                            return Err(unsupported(layer, "malformed clip schedule"));
-                        };
+                if !offset.is_identity()
+                    && matches!(key.as_ref(), "active" | "times")
+                    && let Some(mut schedule) = time_pairs(value, layer)?
+                {
+                    for pair in &mut schedule {
                         pair[0] = pair[0] * offset.scale + offset.offset;
                         if !pair[0].is_finite() {
                             return Err(LayerStackFlattenError::InvalidOffset(layer));
                         }
                     }
-                    *value = Value::Array(schedule);
+                    *value = Value::Array(schedule.into_iter().map(Value::Vec2d).collect());
                 }
             }
         }
@@ -878,6 +926,37 @@ impl<F: FnMut(LayerId, &str) -> Option<String>> Context<'_, F> {
             }
         }
     }
+}
+/// The pairs of a clip set's `active` or `times` when `value` is a list
+/// of finite pairs, the only shape composition reads; `None` otherwise.
+/// A retained `double2[]` is decoded to read it.
+///
+/// Spec: AOUSD Core §12.3.4 (value clips); OpenUSD `_ValidateClipFields`
+/// (`usd/clipSet.cpp`).
+fn time_pairs(
+    value: &Value,
+    layer: LayerId,
+) -> Result<Option<Vec<[f64; 2]>>, LayerStackFlattenError> {
+    let finite = |pair: &[f64; 2]| pair.iter().all(|n| n.is_finite());
+    Ok(match value {
+        Value::Array(entries) => entries
+            .iter()
+            .map(|entry| match entry {
+                Value::Vec2d(pair) if finite(pair) => Some(*pair),
+                _ => None,
+            })
+            .collect(),
+        Value::TypedArray(array) if matches!(array.element_kind(), Value::Vec2d(_)) => array
+            .try_materialize()
+            .map_err(|error| LayerStackFlattenError::Decode {
+                layer,
+                error: error.clone(),
+            })?
+            .as_vec2d()
+            .filter(|pairs| pairs.iter().all(finite))
+            .map(<[_]>::to_vec),
+        _ => None,
+    })
 }
 fn validate_list<T>(list: &ListOp<T>, layer: LayerId) -> Result<(), LayerStackFlattenError> {
     if !list.add.is_empty() || !list.reorder.is_empty() {
@@ -1280,6 +1359,13 @@ mod tests {
         })
         .unwrap_err();
         assert_eq!(missing, LayerStackFlattenError::MissingLayer(LayerId(2)));
+        assert_eq!(
+            flatten_layer_stack(&store, LayerId(1).into(), LayerId(1), &mut |_, path| {
+                Some(path.into())
+            })
+            .unwrap_err(),
+            LayerStackFlattenError::ConflictingLayerId(LayerId(1))
+        );
         // In words: the layer by its identifier when the store names it.
         store.set_layer_identifier(LayerId(1), "./rock.usda");
         assert_eq!(
@@ -1353,6 +1439,260 @@ mod tests {
             })
         ));
     }
+    /// The values of `/P.x` at a few stage times.
+    fn x_values(store: &mut InMemoryStore, root: LayerId) -> Vec<Option<f64>> {
+        let stage = crate::Stage::compose(store, root, crate::StageOptions::default());
+        let attribute = stage.view(store).attribute("/P.x").unwrap();
+        [0., 10., 12., 14., 18., 30.]
+            .into_iter()
+            .map(|time| attribute.value::<f64>(crate::Time::at(time)))
+            .collect()
+    }
+
+    /// A clip set's `clips` authored on `/P` in a sublayer at offset 10,
+    /// scale 2, beside `/P.x` (no value), with a clip `clip.usda` whose
+    /// `/Clip.x` is 100 at 0 and 140 at 4: the flattened `clips`, and
+    /// `/P.x` composed over the layer stack and over the flattened layer.
+    fn flatten_offset_clips(clips: FieldValue) -> Result<FlattenedClips, LayerStackFlattenError> {
+        let mut store = InMemoryStore::default();
+        let path = store.path("/P");
+        let clip = store.path("/Clip");
+        let name = store.tokens.intern("clips");
+        let x = store.tokens.intern("x");
+        let double =
+            || PropertySpec::typed_attribute(crate::PropertyType::parse("double").unwrap());
+        let mut strong = Layer::new(LayerId(1));
+        strong.sublayers.push(SublayerEntry::with_offset(
+            LayerId(2),
+            LayerOffset {
+                offset: 10.,
+                scale: 2.,
+            },
+        ));
+        let mut weak = Layer::new(LayerId(2));
+        let mut spec = PrimSpec::def().with_property(x, double());
+        spec.fields.push(FieldEntry { name, value: clips });
+        weak.insert_prim(path, spec);
+        let mut clip_layer = Layer::new(LayerId(5));
+        clip_layer.insert_prim(
+            clip,
+            PrimSpec::def().with_property(
+                x,
+                double()
+                    .with_time_samples(vec![(0., Value::Double(100.)), (4., Value::Double(140.))]),
+            ),
+        );
+        store.insert_layer(strong);
+        store.insert_layer(weak);
+        store.insert_layer(clip_layer);
+        store.insert_asset_layer(LayerId(2), "clip.usda", LayerId(5));
+        let result = flatten_layer_stack(&store, LayerId(1).into(), LayerId(3), &mut |_, path| {
+            Some(path.into())
+        })?;
+        let flattened = result.layer.prims[&path]
+            .fields
+            .iter()
+            .find(|field| field.name == name)
+            .unwrap()
+            .value
+            .clone();
+        store.insert_layer(result.layer);
+        store.insert_asset_layer(LayerId(3), "clip.usda", LayerId(5));
+        Ok(FlattenedClips {
+            clips: flattened,
+            composed: x_values(&mut store, LayerId(1)),
+            over_flattened: x_values(&mut store, LayerId(3)),
+        })
+    }
+
+    /// What [`flatten_offset_clips`] found.
+    #[derive(Debug)]
+    struct FlattenedClips {
+        /// The flattened `clips`.
+        clips: FieldValue,
+        /// `/P.x` composed over the layer stack.
+        composed: Vec<Option<f64>>,
+        /// `/P.x` composed over the flattened layer.
+        over_flattened: Vec<Option<f64>>,
+    }
+
+    /// The clip set `set`, with clip `clip.usda` at `/Clip`, and `entries`.
+    fn clip_set(entries: Vec<(&str, FieldValue)>) -> FieldValue {
+        let mut set: Vec<(Arc<str>, FieldValue)> = vec![
+            (
+                "assetPaths".into(),
+                Value::Array(vec![Value::Asset("clip.usda".into())]).into(),
+            ),
+            ("primPath".into(), Value::String("/Clip".into()).into()),
+        ];
+        set.extend(entries.into_iter().map(|(k, v)| (k.into(), v)));
+        Value::Dictionary(vec![("set".into(), Value::Dictionary(set).into())]).into()
+    }
+
+    fn pairs(pairs: &[[f64; 2]]) -> FieldValue {
+        Value::Array(pairs.iter().copied().map(Value::Vec2d).collect()).into()
+    }
+
+    /// A deferred `double2[]` whose decoding fails.
+    #[derive(Debug)]
+    struct Unreadable(ArrayReadError);
+    impl crate::DeferredArraySource for Unreadable {
+        fn materialize(&self) -> Result<&crate::TypedArray, &ArrayReadError> {
+            Err(&self.0)
+        }
+        fn element_kind(&self) -> Value {
+            Value::Vec2d([0., 0.])
+        }
+    }
+
+    /// A clip set's `active` and `times` are retimed to the output's
+    /// timeline, and the flattened layer composes the clip's values where
+    /// the layer stack does. AOUSD Core §12.3.4.
+    #[test]
+    fn clip_schedules_are_retimed() {
+        let FlattenedClips {
+            clips: flattened,
+            composed,
+            over_flattened,
+        } = flatten_offset_clips(clip_set(vec![
+            ("active", pairs(&[[0., 0.]])),
+            ("times", pairs(&[[0., 0.], [4., 4.]])),
+        ]))
+        .unwrap();
+        assert_eq!(
+            flattened,
+            clip_set(vec![
+                ("active", pairs(&[[10., 0.]])),
+                ("times", pairs(&[[10., 0.], [18., 4.]])),
+            ])
+        );
+        assert_eq!(composed, over_flattened);
+        assert_eq!(composed[3], Some(120.), "the clip's value at clip time 2");
+    }
+
+    /// Clip metadata that composition does not read as clips is kept as
+    /// authored, as OpenUSD's flatten keeps it, beside a well-formed
+    /// schedule it still retimes: composition ignores it on either
+    /// timeline, so the flattened layer composes the same values.
+    #[test]
+    fn malformed_clip_metadata_is_kept_as_authored() {
+        let list_op = || FieldValue::IntListOp(Box::new(ListOp::prepended(vec![0])));
+        let kept = |clips: FieldValue| (clips.clone(), clips);
+        let beside_active = |times: FieldValue| {
+            (
+                clip_set(vec![
+                    ("active", pairs(&[[0., 0.]])),
+                    ("times", times.clone()),
+                ]),
+                clip_set(vec![("active", pairs(&[[10., 0.]])), ("times", times)]),
+            )
+        };
+        let malformed = [
+            ("clips not a dictionary", kept(Value::Int(1).into())),
+            (
+                "clips a list op",
+                kept(FieldValue::StringListOp(Box::new(ListOp::prepended(vec![
+                    "set".into(),
+                ])))),
+            ),
+            (
+                "a clip set not a dictionary",
+                kept(Value::Dictionary(vec![("set".into(), Value::Int(1).into())]).into()),
+            ),
+            (
+                "active a list op",
+                kept(clip_set(vec![("active", list_op())])),
+            ),
+            (
+                "active not a list",
+                kept(clip_set(vec![("active", Value::String("0".into()).into())])),
+            ),
+            (
+                "active with a pair that is not finite",
+                kept(clip_set(vec![("active", pairs(&[[f64::NAN, 0.]]))])),
+            ),
+            (
+                "times not pairs",
+                beside_active(Value::Array(vec![Value::Double(1.)]).into()),
+            ),
+        ];
+        for (case, (clips, expected)) in malformed {
+            let FlattenedClips {
+                clips: flattened,
+                composed,
+                over_flattened,
+            } = flatten_offset_clips(clips).unwrap();
+            // `FieldValue`'s equality reads NaN as unequal to itself.
+            assert_eq!(
+                alloc::format!("{flattened:?}"),
+                alloc::format!("{expected:?}"),
+                "{case}"
+            );
+            assert_eq!(composed, over_flattened, "{case}");
+            assert_eq!(composed, vec![None; 6], "{case}: no clip is read");
+        }
+    }
+
+    /// A `times` held as a list op reads as no `times`, so the clips are
+    /// read at the sublayer's time, which the output cannot say.
+    #[test]
+    fn a_list_op_clip_times_at_an_offset_is_refused() {
+        let list_op = FieldValue::IntListOp(Box::new(ListOp::prepended(vec![0])));
+        assert_eq!(
+            flatten_offset_clips(clip_set(vec![
+                ("active", pairs(&[[0., 0.]])),
+                ("times", list_op),
+            ]))
+            .unwrap_err(),
+            LayerStackFlattenError::MalformedClips(LayerId(2))
+        );
+    }
+
+    /// A retained schedule that cannot be decoded is an error, not a
+    /// schedule kept on the source's timeline.
+    #[test]
+    fn an_unreadable_clip_schedule_is_refused() {
+        let error = ArrayReadError::BudgetExceeded { limit: 1 };
+        let unreadable = Value::TypedArray(crate::TypedArray::Deferred(Arc::new(Unreadable(
+            error.clone(),
+        ))));
+        assert_eq!(
+            flatten_offset_clips(clip_set(vec![("times", unreadable.into())])).unwrap_err(),
+            LayerStackFlattenError::Decode {
+                layer: LayerId(2),
+                error,
+            }
+        );
+    }
+
+    /// An asset callback that answers an empty path for a nonempty one
+    /// has not anchored it.
+    #[test]
+    fn an_asset_callback_answering_an_empty_path_is_refused() {
+        let mut store = InMemoryStore::default();
+        let path = store.path("/P");
+        let name = store.tokens.intern("texture");
+        let mut layer = Layer::new(LayerId(1));
+        layer.insert_prim(
+            path,
+            PrimSpec::def().with_property(
+                name,
+                PropertySpec::attribute().with_default(Value::Asset("rock.png".into())),
+            ),
+        );
+        store.insert_layer(layer);
+        assert_eq!(
+            flatten_layer_stack(&store, LayerId(1).into(), LayerId(3), &mut |_, _| Some(
+                String::new()
+            ))
+            .unwrap_err(),
+            LayerStackFlattenError::Asset {
+                layer: LayerId(1),
+                path: "rock.png".into(),
+            }
+        );
+    }
+
     #[test]
     fn declaration_changes_are_refused_instead_of_silently_adopting_strongest() {
         for change_variability in [false, true] {

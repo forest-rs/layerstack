@@ -6249,7 +6249,15 @@ mod tests {
         assert_eq!(store.try_spec_path(""), Err(SpecPathError::NotAbsolute));
         assert_eq!(
             store.try_spec_path("/World/Fern{1season=autumn}"),
+            Err(SpecPathError::InvalidVariantSetName)
+        );
+        assert_eq!(
+            store.try_spec_path("/World/Fern{season}"),
             Err(SpecPathError::MalformedVariantSelection)
+        );
+        assert_eq!(
+            store.try_spec_path("/World/1Fern"),
+            Err(SpecPathError::InvalidPrimName)
         );
         assert_eq!(
             store.try_spec_path("/World//Fern"),

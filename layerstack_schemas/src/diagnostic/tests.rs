@@ -728,8 +728,7 @@ fn geometry_scene_and_skeleton_errors_name_paths_with_the_store() {
         AssetPreviewsError::NoDefaultPrim =>
             "cannot read the default previews: the layer authors no `defaultPrim`",
         AssetPreviewsError::InvalidDefaultPrim("a b".into()) =>
-            "cannot read the default previews: the layer's `defaultPrim` `a b` is not a prim \
-             name or an absolute prim path",
+            "cannot read the default previews: the layer's `defaultPrim` `a b` is not a prim path",
         ValidationError::InvalidTimes =>
             "invalid validation request: the time list is empty or has a time that is not finite",
         ValidationError::MissingScopePrim(robot) =>

@@ -16,7 +16,7 @@ use crate::{
 };
 use alloc::{string::String, sync::Arc, vec::Vec};
 use layerstack::{
-    FieldValue, LayerId, LayerStore, OpinionValue, Path, PathId, PopulationMask, Provenance, Stage,
+    FieldValue, LayerId, LayerStore, OpinionValue, PathId, PopulationMask, Provenance, Stage,
     StageOptions, Value,
 };
 
@@ -167,7 +167,8 @@ pub enum AssetPreviewsError {
     /// The layer authors no `defaultPrim`.
     NoDefaultPrim,
     /// The layer's `defaultPrim` names no prim path: it is empty, or not a
-    /// prim name or an absolute prim path.
+    /// prim path, absolute or relative to the pseudo-root, of identifiers
+    /// (see [`layerstack::Layer::default_prim_path`]).
     InvalidDefaultPrim(String),
 }
 
@@ -187,10 +188,9 @@ impl Describe for AssetPreviewsError {
                 write!(f, "the store holds no {}", names.layer(*layer))
             }
             Self::NoDefaultPrim => f.write_str("the layer authors no `defaultPrim`"),
-            Self::InvalidDefaultPrim(text) => write!(
-                f,
-                "the layer's `defaultPrim` `{text}` is not a prim name or an absolute prim path"
-            ),
+            Self::InvalidDefaultPrim(text) => {
+                write!(f, "the layer's `defaultPrim` `{text}` is not a prim path")
+            }
         }
     }
 }
@@ -203,9 +203,12 @@ impl core::fmt::Display for AssetPreviewsError {
 impl core::error::Error for AssetPreviewsError {}
 
 /// The default previews of the asset whose root layer is `layer`: its
-/// default prim (`defaultPrim`, a root prim name or an absolute prim path)
-/// on a stage masked to `<defaultPrim>/__No_Such_Prim__`, so only the
+/// default prim (`defaultPrim`, a prim path, absolute or relative to the
+/// pseudo-root, as [`layerstack::Layer::default_prim_path`] reads it) on a
+/// stage masked to `<defaultPrim>/__No_Such_Prim__`, so only the
 /// default prim and its ancestors are populated, not the asset's contents.
+/// A `defaultPrim` of `.` names the pseudo-root, whose previews populate
+/// no prim and have no thumbnails.
 ///
 /// The stage composes with `options`, the caller's executor, threads,
 /// limits and variant fallbacks included, except that its population mask
@@ -225,21 +228,16 @@ pub fn asset_default_previews(
     layer: LayerId,
     options: StageOptions,
 ) -> Result<AssetDefaultPreviews, AssetPreviewsError> {
-    let name = store
+    let root = store
         .layer(layer)
-        .ok_or(AssetPreviewsError::NoSuchLayer(layer))?
+        .ok_or(AssetPreviewsError::NoSuchLayer(layer))?;
+    let name = root
         .default_prim()
         .ok_or(AssetPreviewsError::NoDefaultPrim)?;
-    let text = String::from(store.tokens().resolve(name));
-    let invalid = || AssetPreviewsError::InvalidDefaultPrim(text.clone());
-    let path = if text.starts_with('/') {
-        Path::parse_absolute(&text, store.tokens()).map_err(|_| invalid())?
-    } else {
-        Path::root().join(&[name])
-    };
-    if path.depth() == 0 {
-        return Err(invalid());
-    }
+    // OpenUSD: `SdfLayer::GetDefaultPrimAsPath`.
+    let path = root.default_prim_path(store.tokens()).ok_or_else(|| {
+        AssetPreviewsError::InvalidDefaultPrim(String::from(store.tokens().resolve(name)))
+    })?;
     let no_such_prim = store.tokens().intern("__No_Such_Prim__");
     let mask = store.paths().intern(path.join(&[no_such_prim]));
     let prim = store.paths().intern(path);

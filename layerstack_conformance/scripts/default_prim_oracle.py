@@ -304,6 +304,7 @@ ATTRIBUTES = [
 DEFAULT_PRIM_TOKENS = [
     "Model", "Model/Geo", "/Model/Geo", "_x", "Mödel", "1Bad", "Model.attr",
     "/", "", "./Model", "../X", "Model{v=a}", "Bad Name", "Model/", "a:b",
+    ".", "..", "/.", "é", "/Model/😀", "Model😀",
 ]
 
 ERROR = re.compile(

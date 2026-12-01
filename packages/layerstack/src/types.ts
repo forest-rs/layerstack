@@ -1488,7 +1488,8 @@ export interface RemoveAPIEdit {
  * authors is not copied (`edit.rejected.no_such_spec` when the target
  * layer has none at `path`). Refused with
  * `edit.rejected.copy_between_kinds` for a prim to a property or back,
- * and `edit.rejected.copy_into_source` onto, into or around its source.
+ * and `edit.rejected.copy_into_source` for a prim onto, into or around
+ * its source; a property copied onto itself is left as it is.
  * AOUSD Core §7 (scene description), §8 (paths).
  */
 export interface CopySpecEdit {

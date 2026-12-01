@@ -227,6 +227,11 @@ fn copy_property(
             SpecPath::from_prim_path(from.prim_path()).with_property(from.property()),
         ));
     };
+    // A property copied onto itself is left as it is, and its layer
+    // records no change, as `SdfCopySpec` leaves the layer clean.
+    if from_layer == to_layer && from == to {
+        return Ok(());
+    }
     // Remap the copy's paths as its prim's: targets of the source prim's
     // namespace follow it to the destination prim, as OpenUSD remaps them.
     let mut carrier = PrimSpec::over().with_property(to.property(), property);

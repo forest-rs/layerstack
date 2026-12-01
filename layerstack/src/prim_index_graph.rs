@@ -135,6 +135,10 @@ pub(crate) struct NodeArc {
     /// Composition adds such nodes whatever order it reaches the sites in,
     /// and drops their registrations of sites another node registers.
     pub(crate) skips_duplicates: bool,
+    /// `true` for a node that contributes no opinions: an inert one (an
+    /// instance's node pruned for its descendants, a specializes
+    /// placeholder) or a culled one (see [`PrimNode::contributes`]).
+    pub(crate) inert: bool,
 }
 
 /// Everything about a node of a [`PrimIndexGraph`] but its site: what
@@ -161,6 +165,7 @@ pub(crate) struct NodeShape<O = StackOffsets> {
     namespace_depth: u16,
     sibling_index: u16,
     implied: bool,
+    inert: bool,
     /// The offset from the layers of the node's layer stack to the stage,
     /// before their sublayer offsets.
     layer_offset: LayerOffset,
@@ -216,6 +221,7 @@ impl<O: Borrow<StackOffsets>> NodeShape<O> {
             && self.namespace_depth == other.namespace_depth
             && self.sibling_index == other.sibling_index
             && self.implied == other.implied
+            && self.inert == other.inert
             && same_offset(&self.layer_offset, &other.layer_offset)
             && (Arc::ptr_eq(offsets, other_offsets)
                 || offsets.len() == other_offsets.len()
@@ -247,6 +253,7 @@ impl<O: Borrow<StackOffsets>> NodeShape<O> {
             namespace_depth: self.namespace_depth,
             sibling_index: self.sibling_index,
             implied: self.implied,
+            inert: self.inert,
             layer_offset: self.layer_offset,
             stack_offsets: self.stack_offsets.borrow(),
         }
@@ -265,6 +272,7 @@ impl NodeShape<&StackOffsets> {
             namespace_depth: self.namespace_depth,
             sibling_index: self.sibling_index,
             implied: self.implied,
+            inert: self.inert,
             layer_offset: self.layer_offset,
             stack_offsets: Arc::clone(self.stack_offsets),
         }
@@ -402,6 +410,7 @@ impl core::fmt::Debug for PrimNode<'_> {
             .field("namespace_depth", &self.shape.namespace_depth)
             .field("sibling_index", &self.shape.sibling_index)
             .field("implied", &self.shape.implied)
+            .field("inert", &self.shape.inert)
             .field("layer_offset", &self.shape.layer_offset)
             .finish_non_exhaustive()
     }
@@ -506,6 +515,21 @@ impl<'a> PrimNode<'a> {
     #[must_use]
     pub fn is_implied(self) -> bool {
         self.shape.implied
+    }
+
+    /// Whether the node contributes the opinions at its site: `false` for
+    /// one composition left in the graph but made inert, as it does an
+    /// instance's nodes that cannot have opinions about its descendants
+    /// and a specializes arc's placeholder beneath the arc, or culled for
+    /// having no specs. Value resolution passes over such a node, and so
+    /// do value clips.
+    ///
+    /// Spec: AOUSD Core §11.3.3 (instancing). OpenUSD: `PcpNodeRef::IsInert`
+    /// and `IsCulled`, which `Usd_Resolver` skips (`_SkipEmptyNodes`,
+    /// `pxr/usd/usd/resolver.cpp`).
+    #[must_use]
+    pub fn contributes(self) -> bool {
+        !self.shape.inert
     }
 
     /// The persistent root layer's time offset to the stage. Unlike the
@@ -885,6 +909,7 @@ impl PrimIndexGraph {
             sibling_index,
             implied,
             skips_duplicates: _,
+            inert,
         } = arc;
         let shape = NodeShape {
             parent: NodeLink::of(parent),
@@ -895,6 +920,7 @@ impl PrimIndexGraph {
             namespace_depth,
             sibling_index,
             implied,
+            inert,
             layer_offset,
             stack_offsets,
         };
@@ -1264,6 +1290,7 @@ impl PrimIndexGraph {
             sibling_index: 0,
             implied: false,
             skips_duplicates: false,
+            inert: false,
         };
         let offsets = StackOffsets::default();
         Self::from_ordered(
@@ -1332,6 +1359,7 @@ mod tests {
             sibling_index,
             implied: false,
             skips_duplicates: false,
+            inert: false,
         }
     }
 

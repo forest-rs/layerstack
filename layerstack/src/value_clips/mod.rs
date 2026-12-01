@@ -428,8 +428,8 @@ impl Catalog {
         }
         for &prim in &owners {
             let index = &prims[&prim];
-            // Instance proxies exclude local opinions outside their prototype.
-            // OpenUSD _ClipsApplyToNode / UsdStage::_GetResolveInfoWithClipsImpl.
+            // The nearest instance above `prim`, if any: `prim` is then an
+            // instance proxy, which resolves through its prototype.
             let mut boundary = None;
             let mut parent = store.paths().resolve(prim).parent();
             while let Some(path) = parent {
@@ -443,11 +443,24 @@ impl Catalog {
                 }
                 parent = path.parent();
             }
+            // Clip sets the instance, or a prim above it, authors do not
+            // reach an instance proxy: it resolves through its prototype,
+            // whose root OpenUSD composes with an empty prim index
+            // (`Usd_PrimData::GetPrimIndex`, `primData.cpp`), so
+            // `Usd_ClipCache::PopulateClipsForPrim` finds no clips there or
+            // above for the prototype's prims to inherit. Only sets authored
+            // on the proxy or its ancestors below the instance apply.
+            // AOUSD Core §11.3.3 (instancing), §12.3.4 (value clips).
             let mut ancestor = Some(prim);
             while let Some(owner) = ancestor {
+                if boundary
+                    .is_some_and(|depth| store.paths().resolve(owner).depth() <= usize::from(depth))
+                {
+                    break;
+                }
                 if let Some(sets) = prepared.get(&owner) {
                     for set in sets {
-                        out.prepare_properties(store, prim, index, &prims[&owner], set, boundary);
+                        out.prepare_properties(store, prim, index, &prims[&owner], set);
                     }
                 }
                 // Metadata dependencies also retain definitions that currently
@@ -786,7 +799,6 @@ impl Catalog {
         index: &PrimIndex,
         owner_index: &PrimIndex,
         set: &ReadySet,
-        instance_boundary: Option<u16>,
     ) {
         let Some(anchor_node) = owner_index.graph.node(set.definition.anchor.node) else {
             return;
@@ -796,13 +808,21 @@ impl Catalog {
             .resolve(set.definition.anchor.lookup_path)
             .clone();
         let source_spec = set.definition.anchor.spec_path.prim_spec();
+        // The clips apply at the strongest node of `prim`'s index that
+        // contributes and whose site they cover, and rank there, as
+        // `Usd_Resolver` visits nodes for `_GetResolvedValueAtTimeWithClipsImpl`
+        // (`pxr/usd/usd/stage.cpp`) and `_ClipsApplyToNode` matches them. It
+        // passes over inert nodes: those instancing prunes from an instance's
+        // index, so an instance proxy sees no opinion, nor clip, from outside
+        // its prototype however its arcs were introduced, and a specializes
+        // arc's placeholder, whose class contributes at the root instead.
+        // AOUSD Core §11.3.3, §12.3.4.
         let target_node = index.graph.strength_order().into_iter().find(|&node| {
             let Some(target) = index.graph.node(node) else {
                 return false;
             };
-            instance_boundary.is_none_or(|depth| {
-                node != NodeId::ROOT && target.namespace_depth() >= depth
-            }) && target.layer_stack_identifier() == anchor_node.layer_stack_identifier()
+            target.contributes()
+                && target.layer_stack_identifier() == anchor_node.layer_stack_identifier()
                 // C++ _ClipsApplyToNode compares variant-qualified paths. A
                 // variant clip belongs at that arc, below local layer opinions.
                 && target

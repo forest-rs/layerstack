@@ -189,13 +189,14 @@ pub fn resize_joint_indices(
 /// truncating keeps each block's first `to` and renormalizes them (as
 /// [`normalize_joint_weights`]), and growing pads each block with zeros.
 ///
-/// OpenUSD: `UsdSkelResizeInfluences` for a `VtFloatArray`.
+/// OpenUSD: `UsdSkelResizeInfluences` for a `VtFloatArray`: equal sizes,
+/// even `from == to == 0`, do nothing.
 ///
 /// # Errors
 /// As [`normalize_joint_weights`] for `from`, and
-/// [`InfluenceShapeError::NoInfluencesPerComponent`] for `to == 0`, even
-/// for no weights (OpenUSD empties the array, then fails to renormalize
-/// it); `weights` is unchanged.
+/// [`InfluenceShapeError::NoInfluencesPerComponent`] for `to == 0` from a
+/// nonzero `from`, even for no weights (OpenUSD empties the array, then
+/// fails to renormalize it); `weights` is unchanged.
 #[doc(alias = "UsdSkelResizeInfluences")]
 pub fn resize_joint_weights(
     weights: &mut Vec<f32>,
@@ -361,6 +362,10 @@ mod tests {
         assert!(
             resize_joint_weights(&mut odd, 2, 2).is_ok(),
             "equal sizes skip checks"
+        );
+        assert!(
+            resize_joint_weights(&mut odd, 0, 0).is_ok(),
+            "even zero sizes, as in OpenUSD"
         );
     }
 }

@@ -74,7 +74,7 @@
 //! schemas (its crate docs, "Views"), built on that crate's public API
 //! alone, and it has the static tables that register the schemas:
 //!
-//! - a typed schema's view (`Spectrometer`) is had with `new`, which
+//! - a typed schema's view (`Spectrometer`) is had with `get`, which
 //!   checks `IsA`, and derefs to the view of the schema it inherits from,
 //!   OpenUSD's included: a `Telescope` inheriting `Xformable` derefs to
 //!   `layerstack_schemas::usd_geom::Xformable`, with its getters and

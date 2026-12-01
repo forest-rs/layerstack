@@ -183,8 +183,23 @@ pub enum BatchError {
     AlreadyDefined(String),
     /// The name does not identify a registered concrete prim type.
     NotConcreteSchema(String),
-    /// The requested property is unavailable.
+    /// No schema of the prim declares the property.
     UnknownProperty(String),
+    /// The applied API schema a [`BatchApi`] writes through does not
+    /// declare the property, though the prim's other schemas may.
+    UnknownApiProperty {
+        /// The API schema, without an instance name.
+        schema: String,
+        /// The property requested, as passed.
+        name: String,
+    },
+    /// The property name is not identifiers joined by `:`.
+    ///
+    /// Spec: AOUSD Core §7.3.3 (`PropertyName`).
+    InvalidPropertyName(String),
+    /// The operation edits a property this batch has not authored on the
+    /// prim yet.
+    PropertyNotAuthored(String),
     /// A property with this name was already authored on the prim.
     DuplicateProperty(String),
     /// The supplied attribute type disagrees with a schema declaration.
@@ -230,7 +245,16 @@ impl fmt::Display for BatchError {
             Self::NotConcreteSchema(name) => {
                 write!(f, "{name} is not a registered concrete schema")
             }
-            Self::UnknownProperty(name) => write!(f, "property {name} is unavailable"),
+            Self::UnknownProperty(name) => write!(f, "no schema of the prim declares {name}"),
+            Self::UnknownApiProperty { schema, name } => {
+                write!(f, "the API schema {schema} does not declare {name}")
+            }
+            Self::InvalidPropertyName(name) => {
+                write!(f, "{name} is not a namespaced property name")
+            }
+            Self::PropertyNotAuthored(name) => {
+                write!(f, "property {name} is not authored on the prim yet")
+            }
             Self::DuplicateProperty(name) => write!(f, "property {name} is already defined"),
             Self::AttributeDeclarationConflict(name) => {
                 write!(f, "{name} conflicts with its schema declaration")

@@ -165,7 +165,7 @@ impl<'a> BatchPrim<'a> {
                 .map(|&index| Arc::make_mut(&mut self.spec.properties[index].spec)),
             None => self.spec.property_mut(id),
         }
-        .ok_or_else(|| BatchError::UnknownProperty(name.into()))?;
+        .ok_or_else(|| BatchError::PropertyNotAuthored(name.into()))?;
         if spec.kind != PropertyKind::Attribute {
             return Err(BatchError::WrongPropertyKind {
                 name: name.into(),
@@ -242,6 +242,7 @@ impl<'a> BatchPrim<'a> {
         self.record_api(entry);
         Ok(BatchApi {
             prim: self,
+            schema: schema_id,
             definition,
             instance,
         })
@@ -294,9 +295,7 @@ impl<'a> BatchPrim<'a> {
     fn property_name(&self, name: &str) -> Result<TokenId, BatchError> {
         // A valid instance's expanded property may not yet have been
         // interned. Do not let token interning truncate a misspelled name.
-        if !name.split(':').all(layerstack::ident::is_identifier) {
-            return Err(BatchError::UnknownProperty(name.into()));
-        }
+        check_property_name(name)?;
         Ok(self.tokens.intern(name))
     }
 
@@ -424,6 +423,7 @@ impl<'a> BatchPrim<'a> {
 #[derive(Debug)]
 pub struct BatchApi<'p, 'a> {
     prim: &'p mut BatchPrim<'a>,
+    schema: TokenId,
     definition: &'a PrimDefinition,
     instance: Option<TokenId>,
 }
@@ -433,8 +433,9 @@ impl BatchApi<'_, '_> {
     ///
     /// # Errors
     ///
-    /// Returns an error when the API does not declare `template`, or
-    /// [`BatchPrim::set`] rejects the attribute or value.
+    /// Returns an error when `template` is not a property name, the API
+    /// does not declare it, or [`BatchPrim::set`] rejects the attribute or
+    /// value.
     pub fn set(&mut self, template: &str, value: impl Into<Value>) -> Result<(), BatchError> {
         let name = self.property_name(template)?;
         self.prim.set_value(name, value.into())
@@ -445,8 +446,9 @@ impl BatchApi<'_, '_> {
     ///
     /// # Errors
     ///
-    /// Returns an error when the API does not declare `template`, or
-    /// [`BatchPrim::set_targets`] rejects the relationship or targets.
+    /// Returns an error when `template` is not a property name, the API
+    /// does not declare it, or [`BatchPrim::set_targets`] rejects the
+    /// relationship or targets.
     pub fn set_targets(
         &mut self,
         template: &str,
@@ -458,11 +460,15 @@ impl BatchApi<'_, '_> {
 
     fn property_name(&mut self, template: &str) -> Result<TokenId, BatchError> {
         let tokens = self.prim.tokens;
+        check_property_name(template)?;
         let property = tokens
             .lookup(template)
             .filter(|&id| tokens.resolve(id) == template)
             .and_then(|id| self.definition.property(id))
-            .ok_or_else(|| BatchError::UnknownProperty(template.into()))?;
+            .ok_or_else(|| BatchError::UnknownApiProperty {
+                schema: tokens.resolve(self.schema).into(),
+                name: template.into(),
+            })?;
         if let Some(instance) = self.instance
             && let Some((prefix, suffix)) = template_parts(template)
         {
@@ -474,6 +480,17 @@ impl BatchApi<'_, '_> {
             return Ok(tokens.intern(buffer));
         }
         Ok(property.name)
+    }
+}
+
+/// Rejects a name that is not identifiers joined by `:`.
+///
+/// Spec: AOUSD Core §7.3.3 (`PropertyName`).
+fn check_property_name(name: &str) -> Result<(), BatchError> {
+    if name.split(':').all(layerstack::ident::is_identifier) {
+        Ok(())
+    } else {
+        Err(BatchError::InvalidPropertyName(name.into()))
     }
 }
 

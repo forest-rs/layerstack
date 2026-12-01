@@ -98,65 +98,84 @@ impl ClipQueryPlan {
         })
     }
 }
+/// What planning needs of a clip set at a node it applies at: the
+/// node's anchor key, and what the set needs whichever node, shared by
+/// every node of every prim it covers.
 #[derive(Clone, Debug)]
 pub(super) struct DemandSet {
     key: OpinionKey,
+    set: Arc<SetDemand>,
+}
+impl core::ops::Deref for DemandSet {
+    type Target = SetDemand;
+    fn deref(&self) -> &SetDemand {
+        &self.set
+    }
+}
+impl DemandSet {
+    /// `set` at the node of `key`.
+    pub(super) fn new(key: OpinionKey, set: &Arc<SetDemand>) -> Self {
+        Self {
+            key,
+            set: Arc::clone(set),
+        }
+    }
+}
+/// What planning needs of a clip set at any node: its assets and their
+/// residency, and its activation schedule.
+#[derive(Debug)]
+pub(super) struct SetDemand {
     owner: PathId,
     name: Arc<str>,
     manifest: Option<ClipAssetRequest>,
-    declarations: Properties,
     requests: Vec<ClipAssetRequest>,
     active: Vec<(f64, usize)>,
     identifiers: Vec<Arc<str>>,
     template_unresolved: bool,
     interpolate_missing: bool,
 }
-impl DemandSet {
+impl SetDemand {
     /// Whether a clip (not the manifest) awaits resolution or loading.
     pub(super) fn has_unresolved_clips(&self) -> bool {
         self.requests
             .iter()
             .any(|request| request.role != ClipAssetRole::Manifest && !resident(request))
     }
+    /// What the set `definition` defines needs, with its activations
+    /// `active`, the identifiers of its clips and its flags, its requests
+    /// found in `inventory`.
     pub(super) fn new(
-        set: &ReadySet,
-        path: PathId,
-        node: NodeId,
+        definition: &Definition,
+        active: &[(f64, usize)],
+        identifiers: Vec<Arc<str>>,
+        template_unresolved: bool,
+        interpolate_missing: bool,
         inventory: &[ClipAssetRequest],
     ) -> Self {
         let requests: Vec<_> = inventory
             .iter()
             .filter(|r| {
-                r.owner == set.definition.owner
-                    && r.set_name == set.definition.name
-                    && r.anchor == set.definition.anchor.layer
-                    && r.source == set.definition.anchor.spec_path
+                r.owner == definition.owner
+                    && r.set_name == definition.name
+                    && r.anchor == definition.anchor.layer
+                    && r.source == definition.anchor.spec_path
             })
             .cloned()
             .collect();
-        let mut active = set.active.clone();
+        let mut active = active.to_vec();
         sort_by_time(&mut active);
-        let mut key = set.definition.anchor.clone();
-        key.node = node;
         Self {
-            key,
-            owner: set.definition.owner,
-            name: set.definition.name.clone(),
+            owner: definition.owner,
+            name: definition.name.clone(),
             manifest: requests
                 .iter()
                 .find(|r| r.role == ClipAssetRole::Manifest)
                 .cloned(),
-            declarations: set
-                .manifest
-                .as_ref()
-                .and_then(|(_, m)| m.at(path))
-                .cloned()
-                .unwrap_or_default(),
             requests,
             active,
-            identifiers: set.identifiers.clone(),
-            template_unresolved: set.template_unresolved,
-            interpolate_missing: set.interpolate_missing,
+            identifiers,
+            template_unresolved,
+            interpolate_missing,
         }
     }
 }
@@ -383,19 +402,19 @@ impl Catalog {
                     stronger_candidate = true;
                     continue;
                 }
-                if !set.declarations.get(&property.property()).is_some_and(|p| {
-                    p.kind == crate::PropertyKind::Attribute
-                        && p.variability == Variability::Varying
-                }) {
-                    continue;
-                }
             }
+            // Eligibility is resolution's: the set's prepared entry at this
+            // node, which preparation makes for each attribute the resident
+            // manifest declares varying at the node's clip path.
             let entry = self
                 .properties
                 .get(&(property.prim_path(), property.property()))
                 .into_iter()
                 .flatten()
                 .find(|p| p.owner == set.owner && p.set_name == set.name && p.key == set.key);
+            if set.manifest.is_some() && entry.is_none() {
+                continue;
+            }
             if set.manifest.is_none()
                 && !set.template_unresolved
                 && set.requests.iter().all(resident)
@@ -543,18 +562,13 @@ impl Catalog {
             if set.template_unresolved || !metadata.iter().all(|(request, _)| resident(request)) {
                 break;
             }
-            let declared = match &set.manifest {
-                Some(_) => set.declarations.get(&property.property()).is_some_and(|p| {
-                    p.kind == crate::PropertyKind::Attribute
-                        && p.variability == Variability::Varying
-                }),
-                None => self
-                    .properties
-                    .get(&(property.prim_path(), property.property()))
-                    .into_iter()
-                    .flatten()
-                    .any(|p| p.owner == set.owner && p.set_name == set.name && p.key == set.key),
-            };
+            // As the timed plan, by resolution's prepared entries.
+            let declared = self
+                .properties
+                .get(&(property.prim_path(), property.property()))
+                .into_iter()
+                .flatten()
+                .any(|p| p.owner == set.owner && p.set_name == set.name && p.key == set.key);
             if !declared {
                 continue;
             }

@@ -208,6 +208,25 @@ impl SpecPath {
     }
 
     /// Parses a spec path like `/A{v=red}B/C.attr`.
+    ///
+    /// Each `/` after the leading one separates two prim names, and a
+    /// variant selection follows a prim name or another selection and is
+    /// followed directly by the next prim name, as in OpenUSD's path
+    /// grammar: `/A//B`, `/A/`, `/{v=x}` and `/A{v=x}/B` are rejected (the
+    /// last is written `/A{v=x}B`). Names are not checked to be
+    /// identifiers; [`crate::InMemoryStore::try_spec_path`] checks them too.
+    ///
+    /// Spec: AOUSD Core §8.5 (path grammar); OpenUSD 26.11
+    /// `pxr/usd/sdf/pathParser.h` (`PrimElts`, `PrimStep`).
+    ///
+    /// # Errors
+    ///
+    /// [`SpecPathError::NotAbsolute`] when `s` does not start with `/`,
+    /// [`SpecPathError::EmptySegment`] for a `/` not followed by a prim
+    /// name, [`SpecPathError::MalformedVariantSelection`] for a selection
+    /// that is not `{set=variant}`, follows no prim name or is followed by
+    /// a `/`, and
+    /// [`SpecPathError::EmptyPropertyName`] for a trailing `.`.
     pub fn parse(
         s: &str,
         tokens: &TokenInterner,
@@ -227,9 +246,24 @@ impl SpecPath {
         while idx < len {
             match bytes[idx] {
                 b'/' => {
+                    // A separator between two prim names (the leading `/`
+                    // was skipped); a selection is followed by a prim name
+                    // directly.
+                    if bytes[idx - 1] == b'}' {
+                        return Err(SpecPathError::MalformedVariantSelection);
+                    }
+                    let follows_root = idx == 1;
                     idx += 1;
+                    if follows_root || idx == len || matches!(bytes[idx], b'/' | b'{' | b'.') {
+                        return Err(SpecPathError::EmptySegment);
+                    }
                 }
                 b'{' => {
+                    // A selection is hosted by the prim name before it; the
+                    // pseudo-root holds no variant sets.
+                    if prim_segments.is_empty() {
+                        return Err(SpecPathError::MalformedVariantSelection);
+                    }
                     idx += 1;
                     let start = idx;
                     while idx < len && bytes[idx] != b'=' {
@@ -272,11 +306,7 @@ impl SpecPath {
                             _ => idx += 1,
                         }
                     }
-                    let segment = &s[start..idx];
-                    if segment.is_empty() {
-                        return Err(SpecPathError::EmptySegment);
-                    }
-                    prim_segments.push(tokens.intern(segment));
+                    prim_segments.push(tokens.intern(&s[start..idx]));
                 }
             }
         }
@@ -495,9 +525,12 @@ impl SpecPath {
 pub enum SpecPathError {
     /// Path is not absolute (doesn't start with `/`).
     NotAbsolute,
-    /// Path contains an empty prim segment.
+    /// Path contains an empty prim segment: a `/` not followed by a prim
+    /// name, as in `/A//B` or `/A/`.
     EmptySegment,
-    /// A variant selection was malformed.
+    /// A variant selection was malformed, follows no prim name, as in
+    /// `/{v=x}` (the pseudo-root holds no variant sets), or is followed by
+    /// a `/`, as in `/A{v=x}/B` (written `/A{v=x}B`).
     MalformedVariantSelection,
     /// Property suffix was present but empty.
     EmptyPropertyName,
@@ -568,6 +601,9 @@ pub(crate) fn check_names(s: &str) -> Result<(), SpecPathError> {
         match next {
             '/' => return Err(SpecPathError::EmptySegment),
             '{' => {
+                if prims == 0 {
+                    return Err(SpecPathError::MalformedVariantSelection);
+                }
                 let close = rest
                     .find('}')
                     .ok_or(SpecPathError::MalformedVariantSelection)?;
@@ -578,8 +614,8 @@ pub(crate) fn check_names(s: &str) -> Result<(), SpecPathError> {
                     return Err(SpecPathError::MalformedVariantSelection);
                 }
                 rest = &rest[close + 1..];
-                if let Some(after) = rest.strip_prefix('/') {
-                    rest = after;
+                if rest.starts_with('/') {
+                    return Err(SpecPathError::MalformedVariantSelection);
                 }
             }
             '.' => {
@@ -601,17 +637,23 @@ pub(crate) fn check_names(s: &str) -> Result<(), SpecPathError> {
                     return Err(SpecPathError::InvalidPrimPath(PathError::InvalidPrimName));
                 }
                 prims += 1;
-                rest = &rest[end..];
-                if let Some(after) = rest.strip_prefix('/') {
-                    if after.is_empty() {
-                        return Err(SpecPathError::EmptySegment);
-                    }
-                    rest = after;
-                }
+                rest = skip_separator(&rest[end..])?;
             }
         }
     }
     Ok(())
+}
+
+/// Skips a `/` at the start of `rest`, which must then go on with a prim
+/// name, as [`SpecPath::parse`] requires.
+fn skip_separator(rest: &str) -> Result<&str, SpecPathError> {
+    match rest.strip_prefix('/') {
+        Some(after) if after.is_empty() || after.starts_with(['/', '{', '.']) => {
+            Err(SpecPathError::EmptySegment)
+        }
+        Some(after) => Ok(after),
+        None => Ok(rest),
+    }
 }
 
 #[cfg(test)]
@@ -714,6 +756,42 @@ mod tests {
             spec.display(&paths, &tokens),
             "/DirectlyNestedVariants{standin=anim}{shadingVariant=spooky}{standin=anim}anim_spooky_anim_sphere"
         );
+    }
+
+    #[test]
+    fn parse_rejects_empty_segments_and_root_selections() {
+        let tokens = TokenInterner::default();
+        let paths = PathInterner::default();
+        // Sdf.Path rejects each of these in OpenUSD 26.11.
+        for (text, error) in [
+            ("/A//B", SpecPathError::EmptySegment),
+            ("//A", SpecPathError::EmptySegment),
+            ("/A/", SpecPathError::EmptySegment),
+            ("/A/{v=x}", SpecPathError::EmptySegment),
+            ("/A/.attr", SpecPathError::EmptySegment),
+            ("/A{v=x}/B", SpecPathError::MalformedVariantSelection),
+            ("/A{v=x}//B", SpecPathError::MalformedVariantSelection),
+            ("/A{v=x}/", SpecPathError::MalformedVariantSelection),
+            ("/A{v=x}{w=y}/B", SpecPathError::MalformedVariantSelection),
+            ("/{v=x}", SpecPathError::MalformedVariantSelection),
+            ("/{v=x}A", SpecPathError::MalformedVariantSelection),
+        ] {
+            assert_eq!(SpecPath::parse(text, &tokens, &paths), Err(error), "{text}");
+            assert_eq!(check_names(text), Err(error), "{text}");
+        }
+        for text in [
+            "/",
+            "/A/B",
+            "/A{v=x}B",
+            "/A{v=x}B/C",
+            "/A{v=x}{w=y}",
+            "/A{v=x}{w=y}B",
+            "/A{v=x}.attr",
+        ] {
+            let spec = SpecPath::parse(text, &tokens, &paths).expect(text);
+            assert_eq!(spec.display(&paths, &tokens), text);
+            assert_eq!(check_names(text), Ok(()), "{text}");
+        }
     }
 
     #[test]

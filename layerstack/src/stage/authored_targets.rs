@@ -100,7 +100,7 @@ pub struct AuthoredTarget {
     /// The layer of the property spec.
     pub layer: LayerId,
     /// The property spec, in the layer's namespace, with any variant
-    /// selections: `/Asset{look=worn}/Spot.shade`.
+    /// selections: `/Asset{look=worn}Spot.shade`.
     pub spec: SpecPath,
     /// A relationship's target, or an attribute's connection.
     pub kind: PropertyKind,

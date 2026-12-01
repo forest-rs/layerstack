@@ -54,6 +54,7 @@ fn kind(geometry: &ShapeGeometry) -> (String, Option<String>) {
         ShapeGeometry::Mesh { .. } => ("mesh".into(), None),
         ShapeGeometry::SpherePoints { .. } => ("sphere_points".into(), None),
         ShapeGeometry::Custom { token } => ("custom".into(), Some(token.to_string())),
+        other => panic!("no oracle kind for {other:?}"),
     }
 }
 
@@ -164,6 +165,7 @@ fn parse(scene_name: &str) -> BTreeMap<String, BTreeMap<String, Value>> {
             JointKind::Distance { .. } => "distance",
             JointKind::Custom => "custom",
             JointKind::D6 { .. } => "d6",
+            other => panic!("no oracle kind for {other:?}"),
         };
         let rounded = |p: [f32; 3]| p.map(|v| (f64::from(v) * 1000.).round() / 1000.);
         out.get_mut("joints").unwrap().insert(

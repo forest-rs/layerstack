@@ -120,6 +120,7 @@ impl Shape {
 }
 /// One non-null shape sample's contribution after inbetween interpolation.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct BlendShapeContribution {
     /// Index in the binding's blend-shape order.
     pub shape: usize,

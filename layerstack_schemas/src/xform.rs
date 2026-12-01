@@ -200,6 +200,7 @@ pub enum XformProblemKind {
 
 /// A prim's local transform at a time.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LocalTransform {
     /// The product of its ops, rows first.
     pub matrix: [[f64; 4]; 4],
@@ -683,6 +684,7 @@ impl<'a> Imageable<'a> {
 /// A reset stops the walk, so the result is then world-relative rather than
 /// relative to an ancestor above the reset.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct RelativeTransform {
     /// Row-vector transform from the queried prim's coordinates.
     pub matrix: [[f64; 4]; 4],

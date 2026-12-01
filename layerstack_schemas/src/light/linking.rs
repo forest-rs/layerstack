@@ -16,6 +16,7 @@ use layerstack::{PathId, TargetPath};
 /// scene changes, including predicate inputs on geometry when using expressions.
 /// This is a CPU capture step; evaluating USD collections inside shaders is unnecessary.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct LinkMembership {
     /// Source light or filter, scoped to the originating store.
     pub owner: PathId,
@@ -44,6 +45,7 @@ fn capture(
 }
 /// Illumination and shadow link decisions captured against one scene.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct LightLinkMembership {
     /// Which targets receive illumination.
     pub illumination: LinkMembership,
@@ -96,6 +98,7 @@ impl LightFilter<'_> {
 /// Retained illumination and shadow decisions with independent query and
 /// decision revisions. Consumers choose their own masks or index buffers.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct LightLinkSample<'a> {
     /// Targets receiving illumination.
     pub illumination: MembershipSample<'a>,

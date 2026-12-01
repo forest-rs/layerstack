@@ -93,6 +93,7 @@ pub struct ComputedCamera {
 /// the constant `UsdGeomCamera::ComputeLinearExposureScale` starts from (the
 /// schema fallbacks).
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct CameraExposure {
     /// Exposure adjustment in stops (`exposure`, fallback 0).
     pub exposure: f32,

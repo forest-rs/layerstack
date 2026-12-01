@@ -26,6 +26,7 @@ pub struct PbrMaterialInputs {
 
 /// Handles to extend or bind the material authored by [`define_pbr_material`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PbrMaterialEdit {
     /// Material prim and owner of the shared inputs.
     pub material: MaterialEdit,

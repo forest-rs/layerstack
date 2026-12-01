@@ -386,6 +386,7 @@ pub(super) fn inherited_property(
 /// OpenUSD: what `UsdSkelSkinningQuery::GetJointIndicesPrimvar` and its
 /// siblings name.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct BindingProperty {
     /// The property at its stage path; inside a native instance, an
     /// instance proxy's path.
@@ -888,6 +889,7 @@ impl<'a> SkinningQuery<'a> {
 /// it: every such prim, with or without valid joint influences or blend
 /// shapes, as C++ `UsdSkelBinding::GetSkinningTargets` lists it.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct SkelBinding<'a> {
     /// The bound geometry.
     pub geometry: PathId,
@@ -911,6 +913,7 @@ pub struct SkelBinding<'a> {
 /// could not bind. Discovery itself does not fail: each problem stays with
 /// the binding, or prim, it belongs to.
 #[derive(Clone, Debug, Default)]
+#[non_exhaustive]
 pub struct SkelBindings<'a> {
     /// Bound skinnable prims, in traversal order.
     pub bindings: Vec<SkelBinding<'a>>,

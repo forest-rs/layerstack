@@ -36,6 +36,7 @@ pub(super) fn axis(
 }
 /// Sphere from `Points`, center in shape coordinates and world-scaled radius.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct SpherePoint {
     /// Authored local position.
     pub center: [f32; 3],
@@ -44,6 +45,7 @@ pub struct SpherePoint {
 }
 /// Bounded geometry capture, matching OpenUSD's physics shape dimensions.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum ShapeGeometry {
     /// Sphere radius includes maximum absolute world scale.
     Sphere {

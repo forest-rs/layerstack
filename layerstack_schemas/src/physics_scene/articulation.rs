@@ -5,6 +5,7 @@ use super::*;
 use layerstack::sort;
 /// Rooted rigid-body graph under an articulation API.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct ArticulationDescriptor {
     /// Floating roots are body paths; fixed roots are joints connected to world.
     pub roots: Vec<PathId>,

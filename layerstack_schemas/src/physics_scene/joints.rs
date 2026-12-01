@@ -23,6 +23,7 @@ pub enum JointDof {
 }
 /// Limit configuration. A lower bound greater than upper means locked.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct JointLimit {
     /// Whether either/both bounds activate this type's limit.
     pub enabled: bool,
@@ -34,6 +35,7 @@ pub struct JointLimit {
 /// Applied joint drive parameters; force = stiffness*(target-position)+
 /// damping*(target_velocity-velocity), before force/acceleration conventions.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct JointDrive {
     /// Target position, degrees for angular drives.
     pub target_position: f32,
@@ -50,6 +52,7 @@ pub struct JointDrive {
 }
 /// Specialized joint configuration, with absent drives represented explicitly.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum JointKind {
     /// Zero degrees of freedom.
     Fixed,
@@ -103,6 +106,7 @@ pub enum JointKind {
 }
 /// Local joint anchor with scale baked into position.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct JointPose {
     /// Position in body coordinates (world coordinates for an absent body).
     pub position: [f32; 3],
@@ -111,6 +115,7 @@ pub struct JointPose {
 }
 /// Common joint values and its resolved physics endpoints.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct JointDescriptor {
     /// Original relationship targets; empty relationships use world space.
     pub relationship_targets: [Option<PathId>; 2],

@@ -250,6 +250,7 @@ impl SplatData {
 /// The attribute selected by OpenUSD's float-versus-half splat convention.
 /// Selection does not assert that the chosen attribute contains usable data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SplatAttribute {
     /// Full USD attribute name, including any namespace.
     pub name: &'static str,

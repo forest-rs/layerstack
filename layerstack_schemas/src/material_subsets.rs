@@ -25,6 +25,7 @@ const FAMILY_TYPE: &str = "subsetFamily:materialBind:familyType";
 
 /// A face subset and its resolved binding, including inherited parent bindings.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct MaterialBindingSubset {
     /// Composed subset prim path.
     pub path: PathId,
@@ -38,6 +39,7 @@ pub struct MaterialBindingSubset {
 /// A mesh's material-binding face subsets at one stage time, as a renderer
 /// reads them, with the family's validation beside them.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct MaterialBindingSubsets {
     /// The authored family type, or `unrestricted` when none is authored
     /// (C++ `GetMaterialBindSubsetsFamilyType`).

@@ -11,6 +11,7 @@ use layerstack::{PropertyKind, PropertyType, SchemaKind, TokenInterner, Value, V
 
 /// One schema-defined shader port, preserving USD types and defaults.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LightNodePort {
     /// Port name without the `inputs:` or `outputs:` namespace.
     pub name: &'static str,
@@ -34,6 +35,7 @@ pub struct LightNodePort {
 /// Intrinsic light node description for inspectors and renderer adapters.
 /// This describes USD parameters; it contains no shader implementation or GPU ABI.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LightNodeDefinition {
     /// Shader node identifier. Mesh/volume identifiers map to API schema names.
     pub identifier: &'static str,

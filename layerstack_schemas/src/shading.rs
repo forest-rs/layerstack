@@ -45,6 +45,7 @@ use layerstack::{PathId, PropertyKind, PropertyPath, TargetPath};
 
 /// Direct valid connection endpoints, in composed list order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ConnectedSources {
     /// Existing attributes named `inputs:*` or `outputs:*`. The owning prim
     /// need not implement `ConnectableAPI`, matching OpenUSD.
@@ -83,6 +84,7 @@ pub enum ShadingIssue {
 
 /// A terminal endpoint with the branch that led to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ShaderSource {
     /// An output on a non-container prim. Check the prim's schema if a
     /// particular shader schema is required by the consumer.
@@ -93,6 +95,7 @@ pub struct ShaderSource {
 
 /// Ordered terminal candidates and the evidence required to inspect them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ShaderSources {
     /// Depth-first connection order, retaining duplicates reached by different
     /// branches, as OpenUSD does. Multiple sources are valid, not an error.
@@ -116,6 +119,7 @@ pub enum ValueSourceKind {
 
 /// A value-producing attribute and the connection branch leading to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ValueSource {
     /// The contributing input or output attribute.
     pub attribute: PropertyPath,
@@ -157,6 +161,7 @@ impl ValueSource {
 
 /// Ordered value providers, branch diagnostics and inspected properties.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ValueSources {
     /// Depth-first connection order, retaining duplicate providers reached
     /// through different branches. No value is evaluated by this query.
@@ -190,6 +195,7 @@ impl MaterialTerminal {
 
 /// Material terminal resolution across ordered render contexts.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct MaterialSource {
     /// Prim of the first candidate if it is a Shader, matching OpenUSD's
     /// typed return. A non-Shader first candidate does not trigger fallback.

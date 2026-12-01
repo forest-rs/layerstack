@@ -58,6 +58,7 @@ impl SkinningBindingInputs {
 /// [`SkinningQuery::compute_joint_influences`] reads them: index and weight
 /// arrays of equal length, in blocks of the binding's element size.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct JointInfluenceArrays {
     /// Joint index per influence, in the binding's joint order.
     pub indices: Vec<i32>,

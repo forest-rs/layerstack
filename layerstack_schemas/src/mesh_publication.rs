@@ -684,6 +684,7 @@ pub struct MeshPublicationWork {
 /// A fully validated publication, ready for `LiveStage::apply`.
 /// Retain its manifest only after application succeeds. A no-op has an empty transaction.
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct MeshPublication {
     /// Transaction to apply atomically through the caller's live stage.
     pub transaction: Transaction,

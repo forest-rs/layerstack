@@ -94,6 +94,7 @@ pub fn blackbody_temperature_rgb(kelvin: f32) -> Result<[f32; 3], BlackbodyError
 /// Selected uniform shader identifier and the property reads that chose it.
 /// Identifiers are not executable shaders; engines resolve their own implementations.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ShaderIdSelection {
     /// Selected token; empty means no shader identifier was available.
     pub id: String,
@@ -327,7 +328,8 @@ impl LightFilterEdit {
     }
 }
 
-/// Whether legacy dome orientation authoring changed the edit.
+/// Whether legacy dome orientation authoring changed the edit: the three
+/// outcomes of OpenUSD's `UsdLuxDomeLight::OrientToStageUpAxis`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DomeOrientation {
     /// Appended a float rotate-X op of 90 degrees, preserving other ops and reset.

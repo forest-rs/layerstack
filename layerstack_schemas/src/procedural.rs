@@ -218,6 +218,7 @@ impl<E: core::error::Error + 'static> core::error::Error for ProceduralError<E> 
 
 /// One composed property read by the last successful evaluation.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct ProceduralDependency<'a> {
     /// Concrete stage prim; identities remain local to one store.
     pub prim: PathId,

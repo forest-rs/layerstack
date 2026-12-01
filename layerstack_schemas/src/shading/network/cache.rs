@@ -33,6 +33,7 @@ pub struct MaterialCacheStats {
 }
 /// An immutable handoff that remains valid after cache updates or removal.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct MaterialNetworkSample {
     /// Owned upstream graph; cache hits reuse this exact Arc identity.
     pub network: Arc<MaterialNetwork>,

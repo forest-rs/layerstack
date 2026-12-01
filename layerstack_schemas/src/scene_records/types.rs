@@ -62,6 +62,7 @@ impl SceneHandle {
 
 /// Extracted role. Native instance roots can also have mesh or instancer data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SceneKind {
     /// Checked polygon control geometry; subdivision is not evaluated.
     Mesh,
@@ -73,6 +74,7 @@ pub enum SceneKind {
 
 /// A composed prim retained independently of the stage's lifetime.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct SceneRecord {
     /// Observer-local identity.
     pub handle: SceneHandle,
@@ -104,6 +106,7 @@ pub struct SceneRecord {
 
 /// Row-vector transforms in USD's convention (translation in the final row).
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct SceneTransform {
     /// Local transform and its reset-stack/warning information.
     pub local: LocalTransform,
@@ -126,6 +129,7 @@ impl PartialEq for SceneTransform {
 }
 /// Inherited imageable state; records remain present when invisible.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SceneAppearance {
     /// Ordinary inherited visibility at the explicit extraction time.
     pub visibility: Visibility,
@@ -137,6 +141,7 @@ pub struct SceneAppearance {
 
 /// Checked polygon geometry. No triangles or draw ranges are allocated.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct SceneMesh {
     /// Finite points and checked counts/indices with retained validation/extent.
     pub polygons: ValidatedMesh,
@@ -153,6 +158,7 @@ pub struct SceneMesh {
 
 /// One indexed primvar, including its original value owner and source property.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct ScenePrimvar {
     /// Name without the `primvars:` prefix.
     pub name: String,
@@ -183,6 +189,7 @@ impl PartialEq for ScenePrimvar {
 
 /// Resolved bindings with winning relationship provenance and missing targets.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct SceneMaterials {
     /// Whole-prim binding, including its unresolved target when any.
     pub binding: BoundMaterial,
@@ -206,6 +213,7 @@ impl SceneMaterials {
 
 /// Immutable point-instance inputs. Matrices are computed lazily during iteration.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct ScenePointInstances {
     /// Unmasked input snapshot; iteration preserves every original index and ID.
     pub transforms: InstanceTransforms,
@@ -231,6 +239,7 @@ impl ScenePointInstances {
 }
 /// One member of a shared native prototype, addressed in occurrence namespace.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SceneNativeMember {
     /// Relative USD path components below the instance root.
     pub relative_path: Vec<TokenId>,
@@ -241,6 +250,7 @@ pub struct SceneNativeMember {
 }
 /// Native instancing expressed through stable observer-local record handles.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SceneNativeInstance {
     /// Supported descendants only; instance-root local data is never shared.
     pub members: Vec<SceneNativeMember>,
@@ -248,6 +258,7 @@ pub struct SceneNativeInstance {
 
 /// Independent component changes on a surviving record.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SceneComponents {
     /// Local/world transform changed.
     pub transform: bool,
@@ -272,6 +283,7 @@ impl SceneComponents {
 }
 /// A component update, resolved through [`SceneObserver::record`](super::SceneObserver::record).
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct SceneChange {
     /// Surviving observer-local record.
     pub handle: SceneHandle,
@@ -325,6 +337,7 @@ pub struct SceneWork {
 }
 /// Complete change set for one explicit extraction time and composed revision.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct SceneUpdate {
     /// Newly created handles; inspect their complete records on the observer.
     pub added: Vec<SceneHandle>,

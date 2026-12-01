@@ -40,6 +40,7 @@ pub type NamespacedSettings = BTreeMap<Arc<str>, RenderSettingValue>;
 
 /// A resolved render output.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct ComputedRenderProduct {
     /// Product prim in the source scene.
     pub path: PathId,
@@ -71,6 +72,7 @@ pub struct ComputedRenderProduct {
 
 /// A resolved channel shared by products referencing the same prim.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct ComputedRenderVar {
     /// Channel prim in the source scene.
     pub path: PathId,
@@ -107,6 +109,7 @@ pub enum RenderProblem {
 
 /// Resolved render outputs and scene filtering settings.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct RenderSpec {
     /// Valid products, in composed relationship order.
     pub products: Vec<ComputedRenderProduct>,

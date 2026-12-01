@@ -141,6 +141,7 @@ impl Default for BindingOptions {
 
 /// A direct binding: `material:binding[:<purpose>]` targeting one material.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct DirectBinding {
     /// The binding relationship.
     pub relationship: PropertyPath,
@@ -155,6 +156,7 @@ pub struct DirectBinding {
 /// A collection binding: `material:binding:collection[:<purpose>]:<name>`
 /// targeting a collection and a material.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CollectionBinding {
     /// The binding relationship.
     pub relationship: PropertyPath,
@@ -337,6 +339,7 @@ pub enum BindingKind {
 
 /// The binding relationship that decides a prim's material.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Binding {
     /// The binding relationship.
     pub relationship: PropertyPath,
@@ -356,6 +359,7 @@ pub struct Binding {
 
 /// A prim's bound material.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct BoundMaterial {
     /// The bound material: the winning binding's target, when a `Material`
     /// is there.

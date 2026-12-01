@@ -335,6 +335,7 @@ impl From<EditError> for SkinningBakeError {
 
 /// What a bake wrote for one bound prim.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct BakedPrim {
     /// The prim.
     pub prim: PathId,

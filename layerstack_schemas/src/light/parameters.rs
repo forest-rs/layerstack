@@ -8,6 +8,7 @@ use layerstack::{TargetPath, Value};
 
 /// Constant `ShapingAPI` controls. No range clamping or angular conversion is performed.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LightShaping {
     /// Exponent controlling focus around the emission axis.
     pub focus: f32,
@@ -27,6 +28,7 @@ pub struct LightShaping {
 }
 /// Constant `ShadowAPI` controls, preserving USD's negative distance sentinels.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LightShadow {
     /// Whether the light casts shadows.
     pub enable: bool,
@@ -67,6 +69,7 @@ pub enum DomePoleAxis {
 /// Owned dome-specific inputs. The full transform and stage conventions remain
 /// available on `LightInputs`; no coordinate-system or color conversion is baked in.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LightEnvironment {
     /// Texture input, including missing values or shader execution requirements.
     pub texture_file: LightInput,

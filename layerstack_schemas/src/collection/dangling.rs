@@ -49,6 +49,7 @@ pub enum CollectionTargetProblem {
 
 /// A dangling include or exclude of a collection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct DanglingCollectionTarget {
     /// The relationship that authors it.
     pub list: CollectionList,
@@ -88,6 +89,7 @@ impl DanglingCollectionTarget {
 
 /// One collection's includes and excludes, and those that name nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct DanglingCollection {
     /// The collection: its owning prim and instance name.
     pub collection: CollectionIdentity,

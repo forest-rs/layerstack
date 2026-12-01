@@ -190,6 +190,7 @@ impl ExtentProviders {
 
 /// Evidence retained for the last host evaluation, including failed evaluations.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ExtentDependencies {
     /// Schema whose registered provider was selected.
     pub schema: TokenId,

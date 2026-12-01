@@ -14,6 +14,7 @@ pub enum ValidatorId {
 }
 /// Targets scheduled for a custom validator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ValidatorDomain {
     /// Once, only for stage scope.
     Stage,
@@ -36,6 +37,7 @@ pub struct ValidatorMetadata {
 }
 /// One scheduler-selected target, independent of any validator's payload.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ValidatorTarget {
     /// The composed stage and root-layer metadata.
     Stage,

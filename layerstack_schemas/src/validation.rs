@@ -133,6 +133,7 @@ pub enum BuiltinRule {
 }
 /// How a rule uses time. This is inspectable before a run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RuleTimeDomain {
     /// Structural rule, independent of value sampling.
     Structural,
@@ -190,6 +191,7 @@ impl BuiltinRule {
 }
 /// Namespace coverage. A subtree includes its root.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ValidationScope {
     /// Composed stage and root-layer metadata.
     Stage,

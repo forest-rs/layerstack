@@ -188,6 +188,7 @@ impl fmt::Debug for DynamicFormatContext<'_> {
 /// `active`, ...) need not consider them. OpenUSD reports the same as a
 /// coding error (`_IsAllowedFieldForArguments`).
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct UnregisteredField {
     /// The field's name.
     pub field: String,

@@ -523,24 +523,6 @@ fn linking_reports_why_it_fails() {
     let _ = format!("{}", link("//{odd}").unwrap());
 }
 
-/// Groups, predicates and `not`s nested past [`MAX_DEPTH`] fail to parse
-/// rather than overflow the stack; nested implied unions parse in linear
-/// time, where looking ahead doubled the work at every level.
-#[test]
-fn nesting_is_limited() {
-    use super::parse::MAX_DEPTH;
-    let groups = |depth: usize| format!("{}/A{}", "(/A ".repeat(depth), ")".repeat(depth));
-    assert!(PathExpression::parse(&groups(MAX_DEPTH)).is_ok());
-    assert!(PathExpression::parse(&groups(MAX_DEPTH + 1)).is_err());
-    let nots = |depth: usize| format!("/A{{{}x}}", "not ".repeat(depth));
-    assert!(PathExpression::parse(&nots(MAX_DEPTH - 1)).is_ok());
-    assert!(PathExpression::parse(&nots(MAX_DEPTH + 1)).is_err());
-    let predicates =
-        |depth: usize| format!("/A{{{}x{}}}", "(x and ".repeat(depth), ")".repeat(depth));
-    assert!(PathExpression::parse(&predicates(MAX_DEPTH - 1)).is_ok());
-    assert!(PathExpression::parse(&predicates(MAX_DEPTH + 1)).is_err());
-}
-
 /// Levels of nesting, and operands in a chain, for the stack-safety
 /// tests: far past what recursing once per level fits in
 /// [`on_small_stack`]'s stack.
@@ -724,5 +706,66 @@ fn constructed_predicates_are_stack_safe() {
                 );
             }
         }
+    });
+}
+
+/// Text nested or chained to any depth parses, as it does in OpenUSD
+/// 26.11, whose grammar has no nesting limit, and what it writes parses
+/// back to the same expression.
+#[test]
+fn deep_text_parses_and_round_trips() {
+    on_small_stack(|| {
+        let n = DEEP;
+        let nested = |open: &str, inner: &str, close: &str| {
+            format!("{}{inner}{}", open.repeat(n), close.repeat(n))
+        };
+        for (text, written) in [
+            (nested("(", "/A", ")"), Some(String::from("/A"))),
+            (nested("(/A ", "/B", ")"), None),
+            (nested("/A - (", "/B", ")"), None),
+            (nested("~(/A & ", "/B", ")"), None),
+            (
+                format!("//{{{}}}", nested("(", "x", ")")),
+                Some(String::from("//{x}")),
+            ),
+            (format!("//{{{}x}}", "not ".repeat(n)), None),
+            (format!("//{{{}}}", nested("not (", "x", ")")), None),
+            (format!("//{{{}}}", nested("(x and ", "x", ")")), None),
+            (alloc::vec!["/A"; n].join(" + "), None),
+            (alloc::vec!["/A"; n].join(" "), None),
+            (format!("//{{{}}}", alloc::vec!["x"; n].join(" and ")), None),
+            (format!("//{{{}}}", alloc::vec!["x"; n].join(" ")), None),
+        ] {
+            let parsed = PathExpression::parse(&text)
+                .unwrap_or_else(|error| panic!("{}...: {error}", &text[..20]));
+            if let Some(written) = written {
+                assert_eq!(parsed.text(), written);
+            }
+            for written in [parsed.text(), parsed.lossless_text()] {
+                assert_eq!(
+                    PathExpression::parse(&written).as_ref(),
+                    Ok(&parsed),
+                    "{}...",
+                    &text[..20]
+                );
+            }
+        }
+        // `// - X` simplifies to `~X`, one level deeper than its text:
+        // still text the parser reads, as composition stores it.
+        let deep = nested("(/A - ", "/B", ")");
+        for expression in [
+            pattern(&format!("// - {deep}")),
+            pattern("// - %_").compose_over(&pattern(&deep)),
+        ] {
+            let text = expression.lossless_text();
+            assert!(text.starts_with("~(/A - (/A - "));
+            assert_eq!(PathExpression::parse(&text), Ok(expression));
+        }
+        // Groups left open fail at the end of the text, as in OpenUSD.
+        let unclosed = format!("{}/A", "(".repeat(n));
+        assert_eq!(
+            PathExpression::parse(&unclosed).map_err(|error| error.offset),
+            Err(unclosed.len())
+        );
     });
 }

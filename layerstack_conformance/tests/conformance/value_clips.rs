@@ -2399,3 +2399,103 @@ fn sparse_opinions_compose_over_clips_at_weaker_nodes() {
         }
     }
 }
+/// A node's site maps into the clips with its variant selections, as
+/// `Usd_Clip::TranslatePathToClip` replaces only the anchor's prefix of
+/// the node's spec path (`pxr/usd/usd/clip.cpp`): `/Owner/Child`, defined
+/// in `/Asset`'s variant `{v=one}`, reads its clip values, and with a
+/// manifest its declaration, at `/C{v=one}Child.x`. A `primPath` may
+/// select a variant too (`/C{v=one}Child`), as `Usd_ClipSet` accepts any
+/// absolute prim path (`clipSet.cpp`).
+#[test]
+fn clip_paths_keep_variant_selections() {
+    // `name`, with the variant `{v=one}` selected, defining `Child` with
+    // `child` in it, beside the metadata `metadata`.
+    let prim = |name: &str, metadata: &str, child: &str| {
+        format!(
+            "def \"{name}\" (\n{metadata} variants = {{\n  string v = \"one\"\n }}\n \
+             prepend variantSets = \"v\"\n) {{\n variantSet \"v\" = {{\n  \"one\" {{\n   \
+             def \"Child\" {{\n    {child}\n   }}\n  }}\n }}\n}}"
+        )
+    };
+    let layers = |manifest: bool| -> Layers {
+        let manifest_path = if manifest {
+            "\n   asset manifestAssetPath = @manifest.usda@"
+        } else {
+            ""
+        };
+        let clips = format!(
+            " clips = {{\n  dictionary a = {{\n   asset[] assetPaths = [@a.usda@]\n   \
+             string primPath = \"/C\"\n   double2[] active = [(0, 0)]\n   \
+             double2[] times = [(0, 0), (10, 10)]{manifest_path}\n  }}\n }}\n"
+        );
+        vec![
+            (
+                "root.usda".into(),
+                text("def \"Owner\" (\n references = @asset.usda@</Asset>\n) {}"),
+            ),
+            (
+                "asset.usda".into(),
+                text(&prim("Asset", &clips, "double x")),
+            ),
+            (
+                "a.usda".into(),
+                text(&prim("C", "", "double x.timeSamples = {0: 5, 10: 5}")),
+            ),
+            ("manifest.usda".into(), text(&prim("C", "", "double x"))),
+        ]
+    };
+    // A `primPath` may itself select a variant: a prim's own values read at
+    // `/C{v=one}Child`.
+    let selecting = |manifest: bool| -> Layers {
+        let manifest_path = if manifest {
+            "\n  asset manifestAssetPath = @manifest.usda@"
+        } else {
+            ""
+        };
+        vec![
+            (
+                "root.usda".into(),
+                text(&format!(
+                    "def \"Owner\" (\n clips = {{\n  dictionary a = {{\n  \
+                     asset[] assetPaths = [@a.usda@]\n  string primPath = \"/C{{v=one}}Child\"\n  \
+                     double2[] active = [(0, 0)]\n  double2[] times = [(0, 0), (10, 10)]{manifest_path}\n \
+                     }}\n }}\n) {{\n double x\n}}"
+                )),
+            ),
+            (
+                "a.usda".into(),
+                text(&prim("C", "", "double x.timeSamples = {0: 13, 10: 13}")),
+            ),
+            ("manifest.usda".into(), text(&prim("C", "", "double x"))),
+        ]
+    };
+    for (name, manifest) in [
+        ("variant-prim-path", false),
+        ("variant-prim-path-manifest", true),
+    ] {
+        check(
+            name,
+            selecting(manifest),
+            "/Owner.x",
+            &[0., 5.],
+            &[Some(13.), Some(13.)],
+            None,
+            &[0., 10.],
+            false,
+            false,
+        );
+    }
+    for (name, manifest) in [("variant-clip-path", false), ("variant-manifest", true)] {
+        check(
+            name,
+            layers(manifest),
+            "/Owner/Child.x",
+            &[0., 5.],
+            &[Some(5.), Some(5.)],
+            None,
+            &[0., 10.],
+            false,
+            false,
+        );
+    }
+}

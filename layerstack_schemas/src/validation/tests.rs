@@ -150,6 +150,34 @@ fn core_type_conflicts_include_weaker_source_and_requests_are_deterministic() {
         Err(ValidationError::InvalidTimes)
     );
 }
+/// The `DefaultPrim` rule reads `defaultPrim` as OpenUSD 26.11's
+/// `usdValidation:StageMetadataChecker` does, through
+/// `UsdStage::GetDefaultPrim`: `.` names the pseudo-root, a valid prim,
+/// while `/` and a name that is not an identifier name none.
+#[test]
+fn default_prim_rule_reads_the_token_as_a_prim_path() {
+    for (token, valid) in [
+        ("P", true),
+        ("/P", true),
+        (".", true),
+        ("/", false),
+        ("Absent", false),
+        ("P/😀", false),
+    ] {
+        let mut store = setup();
+        let p = store.path("/P");
+        let mut layer = Layer::new(LayerId(1));
+        layer.set_default_prim(Some(store.tokens().intern(token)));
+        layer.insert_prim(p, PrimSpec::def());
+        store.insert_layer(layer);
+        let stage = stage(&mut store);
+        let scene = Scene::new(&stage, &store);
+        let report = ValidationContext::new([BuiltinRule::DefaultPrim])
+            .validate(&scene, ValidationScope::Stage, &[Time::Default])
+            .unwrap();
+        assert_eq!(report.is_valid(), valid, "{token:?}");
+    }
+}
 #[test]
 fn stage_errors_and_default_prim_are_scoped_and_preserve_original_details() {
     let mut store = setup();

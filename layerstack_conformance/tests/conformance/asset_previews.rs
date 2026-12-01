@@ -192,3 +192,58 @@ fn asset_default_previews_populate_only_the_default_prim() {
         AssetPreviewsError::NoSuchLayer(LayerId(99))
     );
 }
+
+/// `defaultPrim` names the prim as `SdfLayer::GetDefaultPrimAsPath` reads
+/// it in OpenUSD 26.11: a relative path is relative to the pseudo-root,
+/// `.` names the pseudo-root itself (whose previews then have no
+/// thumbnails), and a token that is not a prim path of identifiers names
+/// none.
+#[test]
+fn asset_default_previews_read_default_prim_as_a_prim_path() {
+    let (mut store, _) = support::scene(SCENE);
+    for (token, prim) in [
+        ("Asset/Child", Some("/Asset/Child")),
+        ("/Asset/Child", Some("/Asset/Child")),
+        ("Asset", Some("/Asset")),
+        (".", Some("/")),
+        ("Bad Name", None),
+        ("1Asset", None),
+        ("Asset.size", None),
+        ("Asset/", None),
+        ("/", None),
+        ("/Asset/😀", None),
+        ("Asset{v=x}Child", None),
+        ("", None),
+    ] {
+        let name = store.tokens().intern(token);
+        let layer = store.layer_mut(LayerId(1)).unwrap();
+        layer.set_default_prim(Some(name));
+        let read = asset_default_previews(&mut store, LayerId(1), StageOptions::default())
+            .map(|previews| previews.prim());
+        match prim {
+            Some(prim) => assert_eq!(read, Ok(store.path(prim)), "{token:?}"),
+            None => assert_eq!(
+                read,
+                Err(AssetPreviewsError::InvalidDefaultPrim(token.into())),
+                "{token:?}"
+            ),
+        }
+    }
+    // The pseudo-root's previews populate no prim and have no thumbnails.
+    let dot = store.tokens().intern(".");
+    let layer = store.layer_mut(LayerId(1)).unwrap();
+    layer.set_default_prim(Some(dot));
+    let schemas = Arc::new(layerstack_schemas::openusd(store.tokens()));
+    let options = StageOptions {
+        schemas: Some(schemas),
+        ..StageOptions::default()
+    };
+    let previews = asset_default_previews(&mut store, LayerId(1), options).unwrap();
+    assert_eq!(previews.default_thumbnails(&store), None);
+    assert!(
+        previews
+            .stage()
+            .prim(store.path("/Asset"), &store)
+            .is_none()
+    );
+}

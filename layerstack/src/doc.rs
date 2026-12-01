@@ -3238,29 +3238,21 @@ impl PrimSpec {
 }
 
 /// Splits a `defaultPrim` value into the prim names of the path it names,
-/// or returns `None` when it does not name a prim path (see
-/// [`Layer::default_prim_path`]).
+/// none for `.` (the pseudo-root), or returns `None` when it does not name
+/// a prim path (see [`Layer::default_prim_path`]).
 pub(crate) fn default_prim_names(value: &str) -> Option<Vec<&str>> {
+    if value == "." {
+        return Some(Vec::new());
+    }
     let relative = value.strip_prefix('/').unwrap_or(value);
     if relative.is_empty() {
         return None;
     }
     let names: Vec<&str> = relative.split('/').collect();
-    names.iter().all(|name| is_prim_name(name)).then_some(names)
-}
-
-/// Returns `true` when `name` can be a prim name: non-empty, not starting
-/// with an ASCII digit, and free of whitespace and of ASCII punctuation
-/// other than `_`. A structural check of the identifier grammar (AOUSD Core
-/// §7.3.3) that accepts other non-ASCII characters.
-fn is_prim_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    let allowed =
-        |c: char| c == '_' || c.is_ascii_alphanumeric() || (!c.is_ascii() && !c.is_whitespace());
-    !first.is_ascii_digit() && allowed(first) && chars.all(allowed)
+    names
+        .iter()
+        .all(|name| crate::ident::is_identifier(name))
+        .then_some(names)
 }
 
 /// The prim specs of a layer inside variant branches, by prim path
@@ -4385,12 +4377,14 @@ impl Layer {
     /// `None` when `defaultPrim` is not authored or is not a prim path.
     ///
     /// The token is a root prim name (`Model`) or a prim path, either
-    /// absolute (`/Model/Geo`) or relative to the pseudo-root (`Model/Geo`).
-    /// Every name must be an identifier, so property paths, variant
-    /// selections, `.` and `..` components and the pseudo-root itself are
-    /// not prim paths. Identifiers are checked structurally: a name may not
-    /// start with an ASCII digit or contain whitespace or ASCII punctuation
-    /// other than `_`; other non-ASCII characters are accepted.
+    /// absolute (`/Model/Geo`) or relative to the pseudo-root (`Model/Geo`),
+    /// or `.`, which names the pseudo-root (`/`). Every name must be an
+    /// identifier ([`crate::ident::is_identifier`]), so property paths, `..`
+    /// and other `.` components, and `/` itself are not prim paths.
+    ///
+    /// A path through a variant selection (`Model{v=x}Geo`) is `None` too:
+    /// OpenUSD converts it to the variant path `/Model{v=x}Geo`, which a
+    /// [`Path`] cannot hold and which names no prim on a stage.
     ///
     /// Spec: AOUSD Core §7.6.1.2.3 ("If it starts with /, it is already an
     /// absolute path. Otherwise, it's a path relative to /"). OpenUSD:
@@ -6782,6 +6776,14 @@ mod tests {
             ("Bad Name", None),
             ("Model/", None),
             ("a:b", None),
+            (".", Some("/")),
+            ("..", None),
+            ("/.", None),
+            ("é", Some("/é")),
+            ("/A/😀", None),
+            ("Ab😀", None),
+            // OpenUSD reads `/A{v=x}B`, a variant path no `Path` holds.
+            ("A{v=x}B", None),
         ];
         let tokens = TokenInterner::default();
         let mut layer = Layer::new(LayerId(1));

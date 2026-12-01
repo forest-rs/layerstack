@@ -32,7 +32,7 @@ impl fmt::Display for Severity {
 }
 
 /// A diagnostic message with source location.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Diagnostic {
     /// The source span this diagnostic refers to.

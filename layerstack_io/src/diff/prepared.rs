@@ -30,10 +30,10 @@ impl ComparableLayer {
     ///
     /// # Errors
     ///
-    /// Returns the same reader or validation diagnostic as [`read_authored_document`].
-    pub fn read(input: &[u8]) -> Result<Self, String> {
+    /// The same [`DiffReadError`] as [`read_authored_document`].
+    pub fn read(input: &[u8]) -> Result<Self, DiffReadError> {
         let (layer, tokens, paths) = read_authored_layer(input)?;
-        let parts = prepare_comparison(layer, &tokens, &paths).map_err(|e| e.to_string())?;
+        let parts = prepare_comparison(layer, &tokens, &paths).map_err(DiffReadError::Save)?;
         let retained = (!parts.properties.is_empty()).then_some(Retained {
             properties: parts.properties,
             tokens,

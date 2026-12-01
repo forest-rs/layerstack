@@ -15,6 +15,8 @@ use alloc::{
 };
 use core::{cmp::Ordering, fmt, ops::ControlFlow};
 
+use crate::LayerReadError;
+
 use crate::usda::writer::{
     Document, Metadatum, Prim, Property, Reference, Relocate, SubLayer, Value,
 };
@@ -51,17 +53,83 @@ impl fmt::Display for DiffSide {
 pub struct DiffError {
     /// The input that failed.
     pub side: DiffSide,
-    /// Detail from the reader or authored layer validator.
-    pub message: String,
+    /// Why it could not be read.
+    pub error: DiffReadError,
 }
 
 impl fmt::Display for DiffError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} layer: {}", self.side, self.message)
+        write!(f, "{} layer: {}", self.side, self.error)
     }
 }
 
-impl core::error::Error for DiffError {}
+impl core::error::Error for DiffError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        Some(&self.error)
+    }
+}
+
+/// Why one layer could not be read for comparison: it is not a complete
+/// USDA or USDC layer, or holds content a comparison would drop.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DiffReadError {
+    /// The bytes do not decode: USDC the decoder refuses, or text that is
+    /// not UTF-8.
+    Read(LayerReadError),
+    /// A USDZ package, which is compared by its layers, not as a whole.
+    Package,
+    /// Neither USDC bytes nor text beginning with a `#usda` header.
+    UnknownFormat,
+    /// The USDC reader could not represent authored content; the first
+    /// thing it reports.
+    UsdcImport(crate::usdc::AssembleDiagnostic),
+    /// The USDA reader reported a problem; the first it reports.
+    UsdaImport(crate::usda::diagnostic::Diagnostic),
+    /// The USDA reader rejected the layer, as OpenUSD refuses it, without
+    /// a diagnostic to say more.
+    UsdaRejected,
+    /// The layer lists a different number of sublayer offsets than
+    /// sublayers (AOUSD Core §7.6.1).
+    UnpairedSublayerOffsets {
+        /// The sublayers listed.
+        sublayers: usize,
+        /// The offsets listed.
+        offsets: usize,
+    },
+    /// The layer cannot be lowered to the document a comparison reads.
+    Save(crate::usda::save::LayerSaveError),
+}
+
+impl fmt::Display for DiffReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Read(error) => write!(f, "{error}"),
+            Self::Package => f.write_str("USDZ packages are unsupported"),
+            Self::UnknownFormat => f.write_str("expected a USDA or USDC layer"),
+            Self::UsdcImport(diagnostic) => write!(f, "{diagnostic}"),
+            Self::UsdaImport(diagnostic) => write!(f, "{diagnostic}"),
+            Self::UsdaRejected => f.write_str("USDA reader rejected the layer"),
+            Self::UnpairedSublayerOffsets { sublayers, offsets } => {
+                write!(
+                    f,
+                    "/ subLayerOffsets: {sublayers} sublayers and {offsets} offsets"
+                )
+            }
+            Self::Save(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl core::error::Error for DiffReadError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Read(error) => Some(error),
+            Self::Save(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 
 /// A complete comparison, ordered by path, field name, and sample time.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -142,12 +210,13 @@ pub struct ArrayChange {
 ///
 /// # Errors
 ///
-/// Returns the input side and reason if a format or authored opinion is
-/// unsupported, a reader reports incomplete import, or input is malformed.
-/// USDZ packages are unsupported.
+/// Returns the input side and why it could not be read
+/// ([`DiffReadError`]): a format or authored opinion is unsupported, a
+/// reader reports incomplete import, or input is malformed. USDZ packages
+/// are unsupported.
 pub fn diff_layers(before: &[u8], after: &[u8]) -> Result<LayerDiff, DiffError> {
     let read =
-        |input, side| ComparableLayer::read(input).map_err(|message| DiffError { side, message });
+        |input, side| ComparableLayer::read(input).map_err(|error| DiffError { side, error });
     let baseline = read(before, DiffSide::Before)?;
     if before == after {
         return Ok(LayerDiff::default());
@@ -162,46 +231,55 @@ pub fn diff_layers(before: &[u8], after: &[u8]) -> Result<LayerDiff, DiffError> 
 ///
 /// # Errors
 ///
-/// Returns a diagnostic for malformed or unsupported layer content.
-pub fn read_authored_document(input: &[u8]) -> Result<Document, String> {
+/// [`DiffReadError`] for malformed or unsupported layer content.
+pub fn read_authored_document(input: &[u8]) -> Result<Document, DiffReadError> {
     let (layer, tokens, paths) = read_authored_layer(input)?;
-    crate::usda::save::usdc_document(&layer, &tokens, &paths).map_err(|error| error.to_string())
+    crate::usda::save::usdc_document(&layer, &tokens, &paths).map_err(DiffReadError::Save)
 }
 
-fn read_authored_layer(input: &[u8]) -> Result<(Layer, TokenInterner, PathInterner), String> {
+fn read_authored_layer(
+    input: &[u8],
+) -> Result<(Layer, TokenInterner, PathInterner), DiffReadError> {
     let tokens = TokenInterner::default();
     let paths = PathInterner::default();
     let id = LayerId(1);
     let layer: Layer = if input.starts_with(b"PXR-USDC") {
-        let imported = crate::usdc::read_usdc(input, id, &tokens, &paths, &mut NoAssets)
-            .map_err(|error| error.to_string())?;
-        if let Some(first) = imported.diagnostics.first() {
-            let field = first.field.as_deref().unwrap_or("<spec>");
-            return Err(format!("{} {field}: {}", first.spec_path, first.message));
+        let mut imported = crate::usdc::read_usdc(input, id, &tokens, &paths, &mut NoAssets)
+            .map_err(|error| DiffReadError::Read(LayerReadError::Usdc(error)))?;
+        if !imported.diagnostics.is_empty() {
+            return Err(DiffReadError::UsdcImport(
+                imported.diagnostics.swap_remove(0),
+            ));
         }
         imported.layer
     } else {
         if input.starts_with(b"PK\x03\x04") {
-            return Err(String::from("USDZ packages are unsupported"));
+            return Err(DiffReadError::Package);
         }
-        let source = core::str::from_utf8(input).map_err(|error| error.to_string())?;
-        if !source.trim_start_matches('\u{feff}').starts_with("#usda ") {
-            return Err(String::from("expected a USDA or USDC layer"));
+        // A mark is refused for itself, as a document read refuses it
+        // (`SdfUsdaFileFormat::_ReadFromAsset`). Spec: AOUSD Core §16.2.
+        if let Some(mark) = crate::usda::ByteOrderMark::find(input) {
+            return Err(DiffReadError::Read(LayerReadError::ByteOrderMark(mark)));
+        }
+        let source = core::str::from_utf8(input)
+            .map_err(|error| DiffReadError::Read(LayerReadError::InvalidUtf8(error)))?;
+        if !source.starts_with("#usda ") {
+            return Err(DiffReadError::UnknownFormat);
         }
         let imported = crate::usda::read_usda(source, id, &tokens, &paths, &mut NoAssets);
         if let Some(first) = imported.diagnostics().next() {
-            return Err(format!("{:?}: {}", first.span, first.message));
+            return Err(DiffReadError::UsdaImport(first.clone()));
         }
         if imported.is_rejected() {
-            return Err(String::from("USDA reader rejected the layer"));
+            return Err(DiffReadError::UsdaRejected);
         }
         imported.emitted.layer
     };
     if let Some(offsets) = layer.unpaired_sublayer_offsets() {
-        return Err(format!(
-            "/ subLayerOffsets: {} sublayers and {offsets} offsets",
-            layer.sublayers().len()
-        ));
+        return Err(DiffReadError::UnpairedSublayerOffsets {
+            sublayers: layer.sublayers().len(),
+            offsets,
+        });
     }
     Ok((layer, tokens, paths))
 }
@@ -1072,24 +1150,69 @@ mod tests {
             .with_field("subLayerOffsets", Value::LayerOffsetVector(alloc::vec![]))])
         .unwrap();
         let error = diff_layers(&malformed, &malformed).unwrap_err();
-        assert!(error.message.contains("subLayerOffsets"));
+        assert!(
+            matches!(
+                error.error,
+                DiffReadError::UnpairedSublayerOffsets {
+                    sublayers: 1,
+                    offsets: 0
+                }
+            ),
+            "{error:?}"
+        );
+        assert!(error.to_string().contains("subLayerOffsets"));
+    }
+
+    /// A layer beginning with a byte order mark is refused for the mark,
+    /// as a document read refuses it, whichever mark it is.
+    #[test]
+    fn byte_order_marks_are_refused_as_a_document_read_refuses_them() {
+        let valid = b"#usda 1.0\n";
+        for (input, mark) in [
+            (
+                &b"\xEF\xBB\xBF#usda 1.0\n"[..],
+                crate::usda::ByteOrderMark::Utf8,
+            ),
+            (&b"\xFF\xFE#\0u\0"[..], crate::usda::ByteOrderMark::Utf16),
+        ] {
+            assert_eq!(
+                diff_layers(input, valid),
+                Err(DiffError {
+                    side: DiffSide::Before,
+                    error: DiffReadError::Read(LayerReadError::ByteOrderMark(mark)),
+                })
+            );
+        }
     }
 
     #[test]
     fn refuses_inputs_that_cannot_be_compared_completely() {
         let valid = b"#usda 1.0\n";
         let malformed = b"#usda 1.0\ndef A {";
-        assert_eq!(
-            diff_layers(malformed, valid).unwrap_err().side,
-            DiffSide::Before
+        let error = diff_layers(malformed, valid).unwrap_err();
+        assert_eq!(error.side, DiffSide::Before);
+        assert!(
+            matches!(error.error, DiffReadError::UsdaImport(_)),
+            "{error:?}"
         );
-        assert_eq!(
-            diff_layers(valid, b"PK\x03\x04").unwrap_err().side,
-            DiffSide::After
+        let error = diff_layers(valid, b"PK\x03\x04").unwrap_err();
+        assert_eq!(error.side, DiffSide::After);
+        assert!(matches!(error.error, DiffReadError::Package), "{error:?}");
+        let error = diff_layers(valid, b"PXR-USDC").unwrap_err();
+        assert_eq!(error.side, DiffSide::After);
+        assert!(
+            matches!(error.error, DiffReadError::Read(LayerReadError::Usdc(_))),
+            "{error:?}"
         );
-        assert_eq!(
-            diff_layers(valid, b"PXR-USDC").unwrap_err().side,
-            DiffSide::After
-        );
+        for (input, expected) in [
+            (&b"plain text"[..], "UnknownFormat"),
+            (&b"#usda 1.0\n\xff"[..], "Read"),
+        ] {
+            let error = read_authored_document(input).unwrap_err();
+            assert!(
+                alloc::format!("{error:?}").starts_with(expected),
+                "{error:?}"
+            );
+        }
     }
 }

@@ -16,8 +16,8 @@ use crate::usd_geom::PointBased;
 use alloc::{format, string::String, sync::Arc, vec::Vec};
 use layerstack::edit::{EditTarget, Transaction};
 use layerstack::{
-    LayerStore, PathId, PropertyPath, PropertySpec, PropertyType, Specifier, Stage, TypedArray,
-    Value,
+    ArrayReadError, LayerStore, PathId, PropertyPath, PropertySpec, PropertyType, Specifier, Stage,
+    TypedArray, Value,
 };
 
 // SDF_VALUE_TYPES (`pxr/usd/sdf/types.h`); roles share native storage but keep
@@ -94,6 +94,13 @@ pub enum MeshPublicationError {
     PrimvarName(String),
     /// Primvar storage does not match its declared numeric array type.
     PrimvarType(String),
+    /// A primvar's retained numeric storage failed to decode.
+    PrimvarDecode {
+        /// The primvar's name.
+        name: String,
+        /// The original decoder error, including any decode budget limit.
+        error: ArrayReadError,
+    },
     /// Interpolation must name a USD geometry interpolation.
     Interpolation(String),
     /// Element size is zero, too large or does not divide the values.
@@ -149,6 +156,12 @@ impl MeshPublicationError {
                 f,
                 "the values of the primvar `{name}` do not match its declared array type"
             ),
+            Self::PrimvarDecode { name, error } => {
+                write!(
+                    f,
+                    "the values of the primvar `{name}` cannot be read: {error}"
+                )
+            }
             Self::Interpolation(name) => write!(
                 f,
                 "`{name}` is not a geometry interpolation (`constant`, `uniform`, `vertex`, \
@@ -196,7 +209,14 @@ impl core::fmt::Display for MeshPublicationError {
         self.describe(f, Names(None))
     }
 }
-impl core::error::Error for MeshPublicationError {}
+impl core::error::Error for MeshPublicationError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::PrimvarDecode { error, .. } => Some(error),
+            _ => None,
+        }
+    }
+}
 
 /// Checks primvar cardinality and returns the number of complete value elements.
 /// An indexed primvar has one index per site and `element_size` values per selected
@@ -294,7 +314,10 @@ impl GeneratedMesh {
             if let Value::TypedArray(array) = &mut primvar.value {
                 *array = array
                     .try_materialize()
-                    .map_err(|_| MeshPublicationError::PrimvarType(primvar.name.clone()))?
+                    .map_err(|error| MeshPublicationError::PrimvarDecode {
+                        name: primvar.name.clone(),
+                        error: error.clone(),
+                    })?
                     .clone();
             }
         }
@@ -360,9 +383,13 @@ impl GeneratedMesh {
             let Value::TypedArray(array) = &primvar.value else {
                 return Err(MeshPublicationError::PrimvarType(primvar.name.clone()));
             };
-            let array = array
-                .try_materialize()
-                .map_err(|_| MeshPublicationError::PrimvarType(primvar.name.clone()))?;
+            let array =
+                array
+                    .try_materialize()
+                    .map_err(|error| MeshPublicationError::PrimvarDecode {
+                        name: primvar.name.clone(),
+                        error: error.clone(),
+                    })?;
             if !primvar.type_name.is_array()
                 || !primvar
                     .type_name
@@ -718,6 +745,31 @@ mod tests {
             element_size: 1,
             indices: Some(Arc::new(vec![0, 1, 2])),
         }
+    }
+    #[derive(Debug)]
+    struct CorruptArray(ArrayReadError);
+    impl layerstack::DeferredArraySource for CorruptArray {
+        fn materialize(&self) -> Result<&TypedArray, &ArrayReadError> {
+            Err(&self.0)
+        }
+        fn element_kind(&self) -> Value {
+            Value::Vec2f([0.; 2])
+        }
+    }
+    #[test]
+    fn primvar_decode_failures_keep_the_decoder_error() {
+        let error = ArrayReadError::BudgetExceeded { limit: 7 };
+        let mut mesh = triangle();
+        let mut primvar = uv();
+        primvar.value =
+            Value::TypedArray(TypedArray::Deferred(Arc::new(CorruptArray(error.clone()))));
+        mesh.primvars.push(primvar);
+        let expected = MeshPublicationError::PrimvarDecode {
+            name: "primvars:st".into(),
+            error,
+        };
+        assert_eq!(mesh.validate(), Err(expected.clone()));
+        assert_eq!(mesh.into_validated().err(), Some(expected));
     }
     #[test]
     fn empty_mesh_publications_author_two_extent_corners() {

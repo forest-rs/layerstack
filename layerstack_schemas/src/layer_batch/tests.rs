@@ -23,8 +23,16 @@ fn batch_color_space_belongs_to_the_attribute() {
         .define(path, Xform::SCHEMA, |prim| {
             assert!(matches!(
                 prim.set_attribute_color_space("texture", "raw"),
-                Err(BatchError::UnknownProperty(_))
+                Err(BatchError::PropertyNotAuthored(_))
             ));
+            assert_eq!(
+                prim.define_attribute(
+                    "primvars:my uv",
+                    PropertyType::parse("asset").unwrap(),
+                    Value::Asset("image.exr".into()),
+                ),
+                Err(BatchError::InvalidPropertyName("primvars:my uv".into()))
+            );
             prim.define_attribute(
                 "texture",
                 PropertyType::parse("asset").unwrap(),
@@ -355,7 +363,14 @@ fn applied_api_writes_use_the_composed_declaration_and_earlier_applications() {
             let mut measures = prim.apply("MeasuresAPI", None)?;
             assert_eq!(
                 measures.set("size", Value::Int(3)),
-                Err(BatchError::UnknownProperty("size".into()))
+                Err(BatchError::UnknownApiProperty {
+                    schema: "MeasuresAPI".into(),
+                    name: "size".into(),
+                })
+            );
+            assert_eq!(
+                measures.set("my size", Value::Int(3)),
+                Err(BatchError::InvalidPropertyName("my size".into()))
             );
             let mut display = prim.apply("DisplayAPI", None)?;
             display.set("size", Value::Int(3))?;

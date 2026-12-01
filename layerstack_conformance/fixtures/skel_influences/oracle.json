@@ -550,6 +550,42 @@
    "ok": false
   },
   {
+   "op": "resize_weights",
+   "weights": [],
+   "from": 0,
+   "to": 0,
+   "result_weights": [],
+   "ok": true
+  },
+  {
+   "op": "resize_weights",
+   "weights": [
+    1,
+    1
+   ],
+   "from": 0,
+   "to": 0,
+   "result_weights": [
+    1.0,
+    1.0
+   ],
+   "ok": true
+  },
+  {
+   "op": "resize_indices",
+   "indices": [
+    1,
+    2
+   ],
+   "from": 0,
+   "to": 0,
+   "result_indices": [
+    1,
+    2
+   ],
+   "ok": true
+  },
+  {
    "op": "expand_indices",
    "indices": [
     2,

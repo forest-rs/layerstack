@@ -131,8 +131,13 @@ fn reference_custom_data_assets_cover_inactive_buckets_and_unselected_variants()
     assert_eq!(same.generation(), layer.generation());
 
     store.insert_layer(layer);
-    let report = collect_dependencies(&store, LayerId(1), |use_| {
-        vec![DependencyTarget::Unresolved(use_.identifier.clone())]
+    let report = collect_dependencies(&store, LayerId(1), |_| {
+        vec![DependencyTarget::Unresolved(
+            UnresolvedDependency::Resolve {
+                error: AssetResolveError::NotFound,
+                reason: "not found".into(),
+            },
+        )]
     });
     assert_eq!(report.dependencies.len(), 21);
     assert!(!report.is_complete());
@@ -180,7 +185,12 @@ fn recursive_inventory_visits_unselected_variants_and_reports_partial_resolution
     let report = collect_dependencies(&store, LayerId(1), |d| match &*d.identifier {
         "child.usda" => vec![DependencyTarget::Layer(LayerId(2))],
         "root.usda" => vec![DependencyTarget::Layer(LayerId(1))],
-        _ => vec![DependencyTarget::Unresolved("missing image".into())],
+        _ => vec![DependencyTarget::Unresolved(
+            UnresolvedDependency::Resolve {
+                error: AssetResolveError::NotFound,
+                reason: "not found".into(),
+            },
+        )],
     });
     assert_eq!(report.layers, [LayerId(1), LayerId(2)]);
     assert!(!report.is_complete());

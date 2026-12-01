@@ -8,7 +8,7 @@ use crate::usdz::localize::{LocalizationPlan, LocalizedAsset, LocalizedLayer, re
 use layerstack::asset::{UdimPattern, UdimTile};
 use layerstack::asset_dependencies::{
     AssetDependency, AssetDependencyKind, DependencyReport, DependencyTarget, ResolvedDependency,
-    extract_layer_dependencies, rewrite_layer_assets,
+    UnresolvedDependency, extract_layer_dependencies, rewrite_layer_assets,
 };
 use layerstack::sort;
 
@@ -129,7 +129,7 @@ enum Resource {
     /// A UDIM set, by its resolved pattern.
     Tiles(Arc<str>),
     External(Arc<str>),
-    Failed(String),
+    Failed(UnresolvedDependency),
 }
 
 /// The tiles of one packaged UDIM set.
@@ -302,7 +302,7 @@ impl<B: Storage> StageDocument<B> {
                         &mut discovery,
                     )
                     .tiles(pattern, Some(id))
-                    .map_err(|error| error.to_string())
+                    .map_err(unresolved)
                 };
                 let resource = if dependency.kind == AssetDependencyKind::Identity {
                     // Identity is preserved verbatim and requires no transport.
@@ -324,7 +324,7 @@ impl<B: Storage> StageDocument<B> {
                                 &dependency.identifier,
                             ) {
                                 Ok(identifier) => Resource::External(Arc::from(identifier)),
-                                Err(error) => Resource::Failed(error.to_string()),
+                                Err(error) => Resource::Failed(unresolved(error)),
                             },
                         }
                     } else if dependency.identifier.starts_with('`')
@@ -336,7 +336,7 @@ impl<B: Storage> StageDocument<B> {
                         match self.external_package_dependency(&catalog, id, &dependency.identifier)
                         {
                             Ok(identifier) => Resource::External(Arc::from(identifier)),
-                            Err(error) => Resource::Failed(error.to_string()),
+                            Err(error) => Resource::Failed(unresolved(error)),
                         }
                     }
                 } else if let Some(id) = dependency
@@ -372,18 +372,20 @@ impl<B: Storage> StageDocument<B> {
                                     Err(reason) => Resource::Failed(reason),
                                 }
                             } else {
-                                Resource::Failed(alloc::format!(
-                                    "UDIM pattern {key} has no package member spelling"
-                                ))
+                                Resource::Failed(UnresolvedDependency::UnpackageableUdimPattern {
+                                    pattern: key,
+                                })
                             }
                         }
-                        Ok(_) => Resource::Failed(no_tiles(pattern)),
+                        Ok(_) => Resource::Failed(UnresolvedDependency::NoUdimTiles {
+                            pattern: Arc::from(alloc::format!("{pattern}")),
+                        }),
                     }
                 } else if dependency.identifier.starts_with('`')
                     || dependency.kind == AssetDependencyKind::ClipTemplate
                     || dependency.identifier.contains(['<', '#', '*'])
                 {
-                    Resource::Failed("host expansion required for expression or pattern".into())
+                    Resource::Failed(UnresolvedDependency::NeedsExpansion)
                 } else if identifier_format(&dependency.identifier, &self.formats).is_ok() {
                     let mut reader = Reader::new(
                         &mut self.storage,
@@ -410,7 +412,7 @@ impl<B: Storage> StageDocument<B> {
                             reader.commit(&mut store);
                             Resource::Layer(target)
                         }
-                        Err(error) => Resource::Failed(error.to_string()),
+                        Err(error) => Resource::Failed(unresolved(error)),
                     }
                 } else {
                     match asset_bytes::read(
@@ -422,7 +424,9 @@ impl<B: Storage> StageDocument<B> {
                         self.package_limits,
                     ) {
                         Ok(bytes) if !permitted_member(&bytes.identifier) => {
-                            Resource::Failed("resource type is not permitted in USDZ".into())
+                            Resource::Failed(UnresolvedDependency::NotPermitted {
+                                identifier: Arc::from(bytes.identifier.as_str()),
+                            })
                         }
                         Ok(bytes) => {
                             admitted.admit(&bytes, &limits)?;
@@ -431,7 +435,7 @@ impl<B: Storage> StageDocument<B> {
                                 .or_insert_with(|| bytes.clone());
                             Resource::Asset(bytes)
                         }
-                        Err(error) => Resource::Failed(error.to_string()),
+                        Err(error) => Resource::Failed(unresolved(error)),
                     }
                 };
                 let targets = match &resource {
@@ -454,7 +458,7 @@ impl<B: Storage> StageDocument<B> {
                         .collect(),
                     Resource::External(_) => alloc::vec![DependencyTarget::Ignored],
                     Resource::Failed(reason) => {
-                        alloc::vec![DependencyTarget::Unresolved(Arc::from(reason.as_str()))]
+                        alloc::vec![DependencyTarget::Unresolved(reason.clone())]
                     }
                 };
                 report.dependencies.push(ResolvedDependency {
@@ -636,18 +640,8 @@ impl<B: Storage> StageDocument<B> {
     }
 }
 
-/// Why a UDIM use with no existing tile is unresolved; OpenUSD reports the
-/// pattern itself unresolved (`UsdUtilsComputeAllDependencies`).
-fn no_tiles(pattern: UdimPattern<'_>) -> String {
-    alloc::format!(
-        "no UDIM tile {} through {} exists for {pattern}",
-        UdimTile::FIRST,
-        UdimTile::LAST
-    )
-}
-
 /// Reads every tile of a set for packaging, then admits them all to the
-/// package limits: `Ok(Err(reason))` when one cannot be packaged, which
+/// package limits: `Ok(Err(why))` when one cannot be packaged, which
 /// charges nothing, `Err` when the package exceeds its limits. A tile in a
 /// package that discovery read is taken from that read.
 fn read_tiles<B: Storage>(
@@ -658,7 +652,7 @@ fn read_tiles<B: Storage>(
     limits: &PackagePreparationLimits,
     admitted: &mut Admitted,
     tiles: &[UdimTileAsset],
-) -> Result<Result<Vec<(UdimTile, AssetBytes)>, String>, IoError> {
+) -> Result<Result<Vec<(UdimTile, AssetBytes)>, UnresolvedDependency>, IoError> {
     let mut read = Vec::with_capacity(tiles.len());
     for tile in tiles {
         let path = PackagePath::parse(&tile.identifier, 32).ok();
@@ -687,16 +681,16 @@ fn read_tiles<B: Storage>(
         match bytes {
             Ok(bytes) if permitted_member(&bytes.identifier) => read.push((tile.tile, bytes)),
             Ok(bytes) => {
-                return Ok(Err(alloc::format!(
-                    "UDIM tile {}: resource type is not permitted in USDZ",
-                    bytes.identifier
-                )));
+                return Ok(Err(UnresolvedDependency::NotPermitted {
+                    identifier: Arc::from(bytes.identifier.as_str()),
+                }));
             }
             Err(error) => {
-                return Ok(Err(alloc::format!(
-                    "UDIM tile {}: {error}",
-                    tile.identifier
-                )));
+                return Ok(Err(UnresolvedDependency::Tile {
+                    identifier: Arc::from(tile.identifier.as_str()),
+                    reason: Arc::from(error.to_string()),
+                    error: asset_error(error),
+                }));
             }
         }
     }
@@ -704,4 +698,14 @@ fn read_tiles<B: Storage>(
         admitted.admit(bytes, limits)?;
     }
     Ok(Ok(read))
+}
+
+/// A dependency a read failed for: the failure's kind, and its own account
+/// (the identifier, the storage's message, a rejected layer's first
+/// diagnostic), which says more than the kind alone.
+fn unresolved(error: IoError) -> UnresolvedDependency {
+    UnresolvedDependency::Resolve {
+        reason: Arc::from(error.to_string()),
+        error: asset_error(error),
+    }
 }

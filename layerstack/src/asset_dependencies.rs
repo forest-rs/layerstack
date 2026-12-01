@@ -23,6 +23,7 @@
 //! (composition arcs). OpenUSD: `UsdUtilsExtractExternalReferences`,
 //! `UsdUtilsComputeAllDependencies`, `UsdUtilsModifyAssetPaths`.
 
+use crate::asset::{AssetResolveError, UdimTile};
 use crate::sort;
 use crate::spec_path::VariantSelectionSite;
 use crate::{
@@ -36,6 +37,7 @@ use alloc::{
     sync::Arc,
     vec::Vec,
 };
+use core::fmt;
 
 /// The authored role of an external identifier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -85,11 +87,88 @@ pub enum DependencyTarget {
     Layer(LayerId),
     /// Resolved non-layer asset identifier, such as an image or audio file.
     Asset(Arc<str>),
-    /// The host could not resolve/load this use; retain a useful reason.
-    Unresolved(Arc<str>),
+    /// The host could not resolve or load this use.
+    Unresolved(UnresolvedDependency),
     /// Explicitly excluded by host policy.
     Ignored,
 }
+
+/// Why a host could not resolve one authored use
+/// ([`DependencyTarget::Unresolved`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum UnresolvedDependency {
+    /// Resolving or loading the asset failed: it is not found, not
+    /// available yet, or could not be loaded.
+    Resolve {
+        /// What kind of failure it is.
+        error: AssetResolveError,
+        /// The host's own account of it, as its storage or reader gave it:
+        /// what to do about an asset not available (supply it again), or
+        /// a rejected layer's identifier and first diagnostic.
+        reason: Arc<str>,
+    },
+    /// Reading one tile of a UDIM set failed.
+    Tile {
+        /// The tile's identifier.
+        identifier: Arc<str>,
+        /// What kind of failure it is.
+        error: AssetResolveError,
+        /// The host's own account of it, as for [`Self::Resolve`].
+        reason: Arc<str>,
+    },
+    /// An asset expression, a pattern or a clip template, which the host
+    /// must expand to concrete assets first.
+    NeedsExpansion,
+    /// A file type a USDZ package may not hold (AOUSD Core §16.4.1).
+    NotPermitted {
+        /// The resolved identifier of the file, a UDIM tile's for a set.
+        identifier: Arc<str>,
+    },
+    /// No tile of a UDIM pattern exists; OpenUSD reports the pattern
+    /// itself unresolved (`UsdUtilsComputeAllDependencies`).
+    NoUdimTiles {
+        /// The pattern as authored.
+        pattern: Arc<str>,
+    },
+    /// A UDIM pattern whose tiles exist but that no package member path
+    /// can spell.
+    UnpackageableUdimPattern {
+        /// The resolved pattern.
+        pattern: Arc<str>,
+    },
+    /// The resolver returned no targets for the use.
+    NoTargets,
+}
+
+impl fmt::Display for UnresolvedDependency {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Resolve { reason, .. } => f.write_str(reason),
+            Self::Tile {
+                identifier, reason, ..
+            } => write!(f, "UDIM tile {identifier}: {reason}"),
+            Self::NeedsExpansion => {
+                f.write_str("host expansion required for expression or pattern")
+            }
+            Self::NotPermitted { identifier } => {
+                write!(f, "{identifier}: resource type is not permitted in USDZ")
+            }
+            Self::NoUdimTiles { pattern } => write!(
+                f,
+                "no UDIM tile {} through {} exists for {pattern}",
+                UdimTile::FIRST,
+                UdimTile::LAST
+            ),
+            Self::UnpackageableUdimPattern { pattern } => {
+                write!(f, "UDIM pattern {pattern} has no package member spelling")
+            }
+            Self::NoTargets => f.write_str("resolver returned no targets"),
+        }
+    }
+}
+
+impl core::error::Error for UnresolvedDependency {}
 
 /// The resolution of one authored use.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -231,7 +310,7 @@ pub fn collect_dependencies(
             let mut targets = resolve(&source);
             if targets.is_empty() {
                 targets.push(DependencyTarget::Unresolved(
-                    "resolver returned no targets".into(),
+                    UnresolvedDependency::NoTargets,
                 ));
             }
             for target in &targets {

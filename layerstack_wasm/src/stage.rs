@@ -13,12 +13,12 @@ use alloc::{
 };
 
 use layerstack::{
-    ArcKind, ChangeCursor, Changes, CompositionLimits, Contribution, EditError, EditTarget,
-    FlattenError, FlattenRequirements, IgnoreCause, InMemoryStore, Layer, LayerId, LayerMuteError,
-    LayerStore, LoadPolicy, NamespaceEdit, NamespaceError, OpinionRole, PathField, PathId,
-    PayloadLoadRules, PayloadRule, PropertyField, ResolvedValue, SchemaKind, Specifier,
+    ArcKind, AssetResolveError, ChangeCursor, Changes, CompositionLimits, Contribution, EditError,
+    EditTarget, FlattenError, FlattenRequirements, IgnoreCause, InMemoryStore, Layer, LayerId,
+    LayerMuteError, LayerStore, LoadPolicy, NamespaceEdit, NamespaceError, OpinionRole, PathField,
+    PathId, PayloadLoadRules, PayloadRule, PropertyField, ResolvedValue, SchemaKind, Specifier,
     StageOptions, TargetPath, Time, Transaction, UnrepairedPath, ValueSource, Variability,
-    asset_dependencies::DependencyTarget,
+    asset_dependencies::{DependencyTarget, UnresolvedDependency},
     value_clips::{
         ClipAssetRequest, ClipAssetRole, ClipAssetStatus, ClipAssetUnavailable, ClipDemandReason,
         ClipEvalError, ClipIssueKind,
@@ -2617,8 +2617,9 @@ impl Stage {
     /// The record is `[bytes, layers, assets, unresolved, omitted]`:
     /// `bytes` the package, or `null` when a dependency is unresolved (an
     /// asset the host has not supplied); the counts of layers and other
-    /// assets packaged; each unresolved use as `[layer, assetPath, reason,
-    /// identifier]`, `layer` the authoring layer's id, or `null` for a
+    /// assets packaged; each unresolved use as `[layer, assetPath, kind,
+    /// reason, identifier]` ([`unresolved_kind`]), `layer` the authoring
+    /// layer's id, or `null` for a
     /// layer the packager read that the stage does not hold (the layer an
     /// unselected variant references), and `identifier` what that layer
     /// was read from;
@@ -2674,7 +2675,8 @@ impl Stage {
                                 Wire::Null
                             },
                             Wire::text(&*dependency.source.identifier),
-                            Wire::text(&**reason),
+                            Wire::text(unresolved_kind(reason)),
+                            Wire::text(reason.to_string()),
                             package.identifier(layer).map_or(Wire::Null, Wire::text),
                         ]))
                     }
@@ -4116,6 +4118,41 @@ fn package_member(identifier: &str) -> &str {
     name.rsplit_once('/').map_or(name, |(_, file)| file)
 }
 
+/// What kind of failure keeps a dependency out of a package, as
+/// `exportPackage` reports it:
+///
+/// - `notFound`: the asset (or a UDIM tile of it) does not exist.
+/// - `unavailable`: the host has not supplied it yet; supply it and
+///   export again.
+/// - `failed`: it exists but could not be loaded.
+/// - `needsExpansion`: an asset expression, pattern or clip template the
+///   host must expand first.
+/// - `notPermitted`: a file type a USDZ package may not hold.
+/// - `noUdimTiles`: no tile of a UDIM pattern exists.
+/// - `unpackageableUdimPattern`: a UDIM pattern no package member path
+///   can spell.
+/// - `noTargets`: resolution produced nothing.
+/// - `other`: a case this module does not know
+///   ([`UnresolvedDependency`] is non-exhaustive).
+fn unresolved_kind(reason: &UnresolvedDependency) -> &'static str {
+    let resolve = |error: &AssetResolveError| match error {
+        AssetResolveError::NotFound => "notFound",
+        AssetResolveError::Unavailable => "unavailable",
+        _ => "failed",
+    };
+    match reason {
+        UnresolvedDependency::Resolve { error, .. } | UnresolvedDependency::Tile { error, .. } => {
+            resolve(error)
+        }
+        UnresolvedDependency::NeedsExpansion => "needsExpansion",
+        UnresolvedDependency::NotPermitted { .. } => "notPermitted",
+        UnresolvedDependency::NoUdimTiles { .. } => "noUdimTiles",
+        UnresolvedDependency::UnpackageableUdimPattern { .. } => "unpackageableUdimPattern",
+        UnresolvedDependency::NoTargets => "noTargets",
+        _ => "other",
+    }
+}
+
 /// The stable code of a namespace edit that cannot be prepared:
 ///
 /// - `namespace.invalid_paths`: not two distinct non-root prims or two
@@ -5170,6 +5207,31 @@ def "World" (
             "no package while a layer is unavailable"
         );
         assert_eq!(record[3].as_list().unwrap().len(), 2);
+    }
+
+    /// An unresolved dependency keeps the storage's own account beside its
+    /// kind: a released asset still tells the host to supply it again.
+    #[test]
+    fn unresolved_package_dependencies_keep_their_reason() {
+        let root = "#usda 1.0\ndef \"P\" {\n    asset tex = @./tex.png@\n}\n";
+        let mut stage = Stage::open(
+            "scene.usda",
+            root.as_bytes().to_vec(),
+            false,
+            false,
+            BROWSER_LIMITS,
+        )
+        .unwrap();
+        let storage = stage.document_mut().storage_mut();
+        storage.supply("tex.png", b"pixels".to_vec());
+        layerstack_io::Storage::release_source(storage, "tex.png");
+        let record = stage.export_package().unwrap();
+        let unresolved = record.as_list().unwrap()[3].as_list().unwrap();
+        assert_eq!(unresolved.len(), 1);
+        let row = unresolved[0].as_list().unwrap();
+        assert_eq!(row[2].as_text(), Some("unavailable"));
+        let reason = row[3].as_text().unwrap();
+        assert!(reason.contains("supply them again"), "{reason}");
     }
 
     #[test]

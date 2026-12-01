@@ -1923,3 +1923,267 @@ fn animation_blocks_stop_clips_but_keep_weaker_defaults() {
         false,
     );
 }
+
+/// Clips authored on the prim an instance references (`/Asset`) give the
+/// instance its values but not the prims of its prototype: OpenUSD 26.11
+/// composes a prototype's root with an empty prim index
+/// (`Usd_PrimData::GetPrimIndex`, `pxr/usd/usd/primData.cpp`), so
+/// `Usd_ClipCache::PopulateClipsForPrim` finds no clips there for its
+/// descendants to inherit, and the instance's descendants, instance
+/// proxies, resolve through the prototype. A plain reference to the same
+/// prim keeps them, and clips authored on `/Asset/Child` reach the
+/// instance's child too.
+#[test]
+fn clips_on_an_instance_root_do_not_reach_its_prototype() {
+    let clip_set = |prim_path: &str| {
+        format!(
+            r#"clips = {{
+ dictionary default = {{
+  asset[] assetPaths = [@clip.usda@]
+  string primPath = "{prim_path}"
+  double2[] active = [(0, 0)]
+  double2[] times = [(0, 0), (10, 10)]
+ }}
+}}"#
+        )
+    };
+    let layers = |on_root: bool| -> Layers {
+        let (root_clips, child_clips) = if on_root {
+            (clip_set("/Asset"), String::new())
+        } else {
+            (String::new(), clip_set("/Asset/Child"))
+        };
+        vec![
+            (
+                "root.usda".into(),
+                text(
+                    r#"def "Instance" (
+ instanceable = true
+ references = @asset.usda@</Asset>
+) {}
+def "Plain" (
+ references = @asset.usda@</Asset>
+) {}
+def "World" {
+ def "Shot" {
+  def "Instance" (
+   instanceable = true
+   references = @outer.usda@</Outer>
+  ) {}
+ }
+}"#,
+                ),
+            ),
+            (
+                "outer.usda".into(),
+                text(
+                    r#"def "Outer" {
+ def "Nested" (
+  instanceable = true
+  references = @asset.usda@</Asset>
+ ) {}
+}"#,
+                ),
+            ),
+            (
+                "asset.usda".into(),
+                text(&format!(
+                    "def \"Asset\" (\n{root_clips}\n) {{\n double x\n def \"Child\" (\n{child_clips}\n) {{\n  double x\n }}\n}}"
+                )),
+            ),
+            (
+                "clip.usda".into(),
+                text(
+                    "def \"Asset\" {\n double x.timeSamples = {0: 1, 10: 2}\n \
+                     def \"Child\" {\n  double x.timeSamples = {0: 0, 10: 10}\n }\n}",
+                ),
+            ),
+        ]
+    };
+    let animated = [Some(0.), Some(5.)];
+    for (name, on_root, path, expected, samples) in [
+        (
+            "instance-root-clips-root",
+            true,
+            "/Instance.x",
+            &[Some(1.), Some(1.5)],
+            &[0., 10.][..],
+        ),
+        (
+            "instance-root-clips-child",
+            true,
+            "/Instance/Child.x",
+            &[None, None],
+            &[][..],
+        ),
+        (
+            "instance-root-clips-plain",
+            true,
+            "/Plain/Child.x",
+            &animated,
+            &[0., 10.][..],
+        ),
+        (
+            "instance-child-clips-child",
+            false,
+            "/Instance/Child.x",
+            &animated,
+            &[0., 10.][..],
+        ),
+        // `Nested` is an instance inside the prototype of `Instance`, its
+        // arc to `/Asset` authored at `/Outer/Nested`.
+        (
+            "nested-instance-root-clips-root",
+            true,
+            "/World/Shot/Instance/Nested.x",
+            &[Some(1.), Some(1.5)],
+            &[0., 10.][..],
+        ),
+        (
+            "nested-instance-root-clips-child",
+            true,
+            "/World/Shot/Instance/Nested/Child.x",
+            &[None, None],
+            &[][..],
+        ),
+        (
+            "nested-instance-child-clips-child",
+            false,
+            "/World/Shot/Instance/Nested/Child.x",
+            &animated,
+            &[0., 10.][..],
+        ),
+    ] {
+        check(
+            name,
+            layers(on_root),
+            path,
+            &[0., 5.],
+            expected,
+            None,
+            samples,
+            false,
+            false,
+        );
+    }
+}
+
+/// The clip schedule a prim of an instance takes is matched against the
+/// nodes of its prim index that contribute, as OpenUSD's
+/// `Usd_Resolver` visits them, skipping inert ones, wherever their arcs
+/// were authored: a reference inside a referenced asset's subroot target,
+/// a reference a relocate moves nearer the instance, and a specializes
+/// arc whose inert placeholder sits inside a stronger reference.
+#[test]
+fn instance_clips_follow_the_contributing_nodes() {
+    let clip_set = |prim_path: &str| {
+        format!(
+            r#"clips = {{
+ dictionary default = {{
+  asset[] assetPaths = [@clip.usda@]
+  string primPath = "{prim_path}"
+  double2[] active = [(0, 0)]
+  double2[] times = [(0, 0), (10, 10)]
+ }}
+}}"#
+        )
+    };
+    let clip = || {
+        (
+            "clip.usda".to_owned(),
+            text("def \"Clip\" {\n double x.timeSamples = {0: 0, 10: 10}\n}"),
+        )
+    };
+    let instance = |references: &str| {
+        (
+            "root.usda".to_owned(),
+            text(&format!(
+                "def \"Instance\" (\n instanceable = true\n references = {references}\n) {{}}"
+            )),
+        )
+    };
+    let subroot: Layers = vec![
+        instance("@asset.usda@</Wrapper/Asset>"),
+        (
+            "asset.usda".into(),
+            text("def \"Wrapper\" (\n references = @base.usda@</Base>\n) {}"),
+        ),
+        (
+            "base.usda".into(),
+            text(&format!(
+                "def \"Base\" {{\n def \"Asset\" {{\n  def \"Child\" (\n{}\n  ) {{\n   double x\n  }}\n }}\n}}",
+                clip_set("/Clip")
+            )),
+        ),
+        clip(),
+    ];
+    let relocated: Layers = vec![
+        instance("@asset.usda@</Asset>"),
+        (
+            "asset.usda".into(),
+            text(
+                "(\n relocates = {\n  </Asset/Branch/Old>: </Asset/New>\n }\n)\n\
+                 def \"Asset\" (\n references = @model.usda@</Model>\n) {}",
+            ),
+        ),
+        (
+            "model.usda".into(),
+            text(&format!(
+                "def \"Model\" {{\n def \"Branch\" {{\n  def \"Old\" (\n{}\n  ) {{\n   \
+                 double x\n  }}\n }}\n}}",
+                clip_set("/Clip")
+            )),
+        ),
+        clip(),
+    ];
+    let specialized: Layers = vec![
+        instance("[@strong.usda@</Strong>, @weak.usda@</Weak>]"),
+        (
+            "strong.usda".into(),
+            text(&format!(
+                "class \"Class\" (\n{}\n) {{\n double x\n}}\n\
+                 def \"Strong\" {{\n def \"Child\" (\n  specializes = </Class>\n ) {{}}\n}}",
+                clip_set("/Clip")
+            )),
+        ),
+        (
+            "weak.usda".into(),
+            text("def \"Weak\" {\n def \"Child\" {\n  double x = 42\n }\n}"),
+        ),
+        clip(),
+    ];
+    let animated = [Some(0.), Some(5.)];
+    check(
+        "subroot-reference",
+        subroot,
+        "/Instance/Child.x",
+        &[0., 5.],
+        &animated,
+        None,
+        &[0., 10.],
+        false,
+        false,
+    );
+    check(
+        "relocated-reference",
+        relocated,
+        "/Instance/New.x",
+        &[0., 5.],
+        &animated,
+        None,
+        &[0., 10.],
+        false,
+        false,
+    );
+    check(
+        "inert-specializes",
+        specialized,
+        "/Instance/Child.x",
+        &[0., 5.],
+        &[Some(42.), Some(42.)],
+        Some(42.),
+        &[],
+        false,
+        false,
+    );
+}

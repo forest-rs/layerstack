@@ -2047,6 +2047,7 @@ fn prim_index(
             sibling_index: node.sibling_num,
             implied: is_class_based(node.arc_kind) && node.origin != node.parent,
             skips_duplicates: false,
+            inert: !node.can_contribute_specs(),
         };
         // Borrowed: most graphs' shapes are held already, and only a new
         // one takes a count of its stacks' offsets.

@@ -2543,8 +2543,9 @@ impl Stage {
     /// # Errors
     ///
     /// `argument.invalid` for a format other than `usda` or `usdc`;
-    /// `flatten.failed` when the document has no free layer id; the
-    /// writer's `io.unsupported`.
+    /// `flatten.failed` when the flatten is refused even with every unmet
+    /// requirement accepted, the root layer is missing or the document has
+    /// no free layer id; the writer's `io.unsupported`.
     pub(crate) fn export_flattened(&mut self, format: &str) -> Result<Wire, Error> {
         let target = export_target(format)?;
         let requirements = FlattenRequirements::default();

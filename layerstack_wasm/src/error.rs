@@ -102,8 +102,10 @@ use crate::wire::Wire;
 ///   `instancer.missing_attribute`, `instancer.length`,
 ///   `instancer.prototypes`, `instancer.prototype_index`, `instancer.time`,
 ///   `instancer.motion`.
-/// - `flatten.failed`, `package.failed`: the stage has no root layer to
-///   flatten or package.
+/// - `flatten.failed`: the flatten was refused, the stage has no root layer
+///   to flatten, or the document has no free layer id for the flattened
+///   layer.
+/// - `package.failed`: the stage has no root layer to package.
 /// - `receipt.affinity`: a receipt of another stage was passed in.
 /// - `receipt.released`: the receipt was already undone or released.
 ///

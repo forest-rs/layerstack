@@ -1019,6 +1019,28 @@ mod tests {
         );
     }
 
+    /// Composed values store lossless text, which reads back to the
+    /// composed expression whatever its predicate arguments hold.
+    #[test]
+    fn composed_text_reads_back() {
+        let value = |text: &str| Some(Cow::Owned(Value::PathExpression(Arc::from(text))));
+        for (strong, weak) in [
+            (r#"//{a:"line\nnext"} %_"#, "~*"),
+            (r"//{a:\x00b} - %_", r#"/B{c(k="x\ny")}"#),
+        ] {
+            let folded = fold(
+                Vec::from([(Some(0), value(strong)), (Some(1), value(weak))]),
+                false,
+            )
+            .expect("a path expression query");
+            let Some(Value::PathExpression(text)) = folded.value else {
+                panic!("an expression");
+            };
+            let expected = parse(strong).unwrap().compose_over(&parse(weak).unwrap());
+            assert_eq!(PathExpression::parse(&text), Ok(expected), "{text}");
+        }
+    }
+
     #[test]
     fn anchoring_arrays_keeps_other_values_and_unsupported_text() {
         let expression = |text: &str| Value::PathExpression(Arc::from(text));

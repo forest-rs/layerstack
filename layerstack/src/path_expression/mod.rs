@@ -1054,8 +1054,13 @@ impl PathExpression {
 
     /// Text that parses back to this expression: [`PathExpression::text`],
     /// except that boolean predicate arguments are written `true` and
-    /// `false`, and integral floats with `.0`. Composed `pathExpression`
-    /// values are stored this way.
+    /// `false`, integral floats with `.0`, strings with only the escapes
+    /// the grammar reads (`\n`, not a newline in triple quotes; a string
+    /// with other control characters unquoted as `\xHH` bytes, not cut at
+    /// a NUL), and a bare predicate call before
+    /// a parenthesized group in parentheses (`{(a) (b or c)}`, which
+    /// OpenUSD writes `{a (b or c)}`, a call of `a`). Composed
+    /// `pathExpression` values are stored this way.
     #[must_use]
     pub fn lossless_text(&self) -> String {
         let mut out = String::new();

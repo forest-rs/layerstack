@@ -162,11 +162,14 @@ impl Admitted {
             .bytes
             .checked_add(bytes.bytes.len() as u64)
             .ok_or_else(|| {
-                IoError::new(IoErrorKind::Rejected, "package asset byte budget overflow")
+                IoError::new(
+                    IoErrorKind::LimitExceeded,
+                    "package asset byte budget overflow",
+                )
             })?;
         if self.identifiers.len() > limits.assets || self.bytes > limits.asset_bytes {
             return Err(IoError::new(
-                IoErrorKind::Rejected,
+                IoErrorKind::LimitExceeded,
                 "package asset inventory budget exceeded",
             ));
         }
@@ -247,7 +250,7 @@ impl<B: Storage> StageDocument<B> {
         mut include: impl FnMut(&AssetDependency) -> PackageInclusion,
     ) -> Result<PreparedPackage, IoError> {
         usdz::write_usdz(&[usdz::PackageFile::new(root_member, b"#usda 1.0")])
-            .map_err(|e| IoError::new(IoErrorKind::Rejected, e.to_string()))?;
+            .map_err(|e| localization_error(usdz::localize::LocalizationError::Package(e)))?;
         let mut store = self.store.snapshot();
         let mut catalog = self.catalog.clone();
         // The layers to visit, sorted with the smallest id last, so `pop`
@@ -276,7 +279,7 @@ impl<B: Storage> StageDocument<B> {
             };
             if visited.len() > limits.layers {
                 return Err(IoError::new(
-                    IoErrorKind::Rejected,
+                    IoErrorKind::LimitExceeded,
                     "package layer inventory budget exceeded",
                 ));
             }

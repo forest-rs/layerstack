@@ -9,7 +9,7 @@
 //! [`crate::usdz::snapshot::PackageSnapshot`] when complete verification is required.
 //! AOUSD Core §9.7, §16.4; ZIP APPNOTE central/local headers and stored members.
 use crate::usdz::{
-    UsdzError,
+    PackageLimit, UsdzError,
     snapshot::PackageMember,
     zip::{read_u16 as u16_at, read_u32 as u32_at},
 };
@@ -172,6 +172,9 @@ fn invalid(reason: &'static str) -> UsdzError {
 fn constraint(reason: &'static str) -> UsdzError {
     UsdzError::ConstraintViolation { reason }
 }
+fn exceeded(limit: PackageLimit) -> UsdzError {
+    UsdzError::LimitExceeded { limit }
+}
 fn add(a: u64, b: u64) -> Result<u64, UsdzError> {
     a.checked_add(b).ok_or(UsdzError::UnexpectedEof)
 }
@@ -206,9 +209,10 @@ impl<S: RangeSource> RangePackage<S> {
     /// Returns typed source failures or invalid ZIP/directory/budget errors.
     pub fn open(source: S, limits: RangeLimits) -> Result<Self, RangeError<S::Error>> {
         if limits.depth > 31 {
-            return Err(
-                constraint("package depth limit exceeds supported identifier depth").into(),
-            );
+            return Err(UsdzError::InvalidLimit {
+                limit: PackageLimit::Depth,
+            }
+            .into());
         }
         let size = source.byte_len();
         let mut reader = Self {
@@ -323,7 +327,7 @@ impl<S: RangeSource> RangePackage<S> {
             return Err(constraint("split or Zip64 entry counts are unsupported").into());
         }
         if count > self.limits.entries.saturating_sub(self.stats.entries) {
-            return Err(constraint("package entry budget exceeded").into());
+            return Err(exceeded(PackageLimit::Entries).into());
         }
         let cd_size = u64::from(u32_at(&eocd, 12)?);
         let cd_start = u64::from(u32_at(&eocd, 16)?);
@@ -339,7 +343,7 @@ impl<S: RangeSource> RangePackage<S> {
                 .directory_bytes
                 .saturating_sub(self.stats.directory_bytes)
         {
-            return Err(constraint("package directory byte budget exceeded").into());
+            return Err(exceeded(PackageLimit::DirectoryBytes).into());
         }
         if cd_size < count as u64 * 46 {
             return Err(invalid("central directory is too short for entry count").into());
@@ -454,7 +458,7 @@ impl<S: RangeSource> RangePackage<S> {
             return Ok(index.clone());
         }
         if packages.len() > self.limits.depth {
-            return Err(constraint("package nesting exceeds depth budget").into());
+            return Err(exceeded(PackageLimit::Depth).into());
         }
         let (name, parents) = packages.split_last().expect("outer index is always open");
         let index = self.open_index(parents)?;
@@ -465,7 +469,11 @@ impl<S: RangeSource> RangePackage<S> {
                 member: Arc::from(key.as_str()),
             })?;
         if !name.ends_with(".usdz") {
-            return Err(constraint("nested package selection requires a .usdz member").into());
+            return Err(UsdzError::InvalidSelection {
+                path: Arc::from(key.as_str()),
+                reason: "nested package selection requires a .usdz member",
+            }
+            .into());
         }
         let offset = self.header(&key, &index, record)?;
         let nested = Arc::new(self.index(offset, record.size)?);
@@ -473,7 +481,11 @@ impl<S: RangeSource> RangePackage<S> {
         Ok(nested)
     }
     fn select(&mut self, path: &str, layer: bool) -> Result<PackageMember, RangeError<S::Error>> {
-        let parsed = PackagePath::parse(path, 32).map_err(constraint)?;
+        let parsed =
+            PackagePath::parse(path, 32).map_err(|reason| UsdzError::InvalidSelection {
+                path: Arc::from(path),
+                reason,
+            })?;
         let mut names = alloc::vec![parsed.outer().to_string()];
         names.extend_from_slice(parsed.members());
         if layer && parsed.leaf().ends_with(".usdz") && !self.extend_to_default(&mut names)? {
@@ -489,7 +501,7 @@ impl<S: RangeSource> RangePackage<S> {
                 member: Arc::from(key.as_str()),
             })?;
         if record.size > self.limits.member_bytes {
-            return Err(constraint("selected member byte budget exceeded").into());
+            return Err(exceeded(PackageLimit::MemberBytes).into());
         }
         if record.size
             > self
@@ -497,7 +509,7 @@ impl<S: RangeSource> RangePackage<S> {
                 .verification_bytes
                 .saturating_sub(self.stats.verification_bytes)
         {
-            return Err(constraint("package verification budget exceeded").into());
+            return Err(exceeded(PackageLimit::VerificationBytes).into());
         }
         let offset = self.header(&key, &index, record)?;
         let bytes = self.read(offset, record.size)?;

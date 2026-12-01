@@ -153,10 +153,12 @@ mod layer_ids;
 mod locations;
 pub use locations::{FlattenFailure, LayerLocations};
 mod muting;
+mod read_error;
 pub use format::{
     FORMAT_ARGS_DELIMITER, FileFormat, FileFormats, FormatArgs, FormatRegistrationError,
     FormatSource,
 };
+pub use read_error::LayerReadError;
 mod freshness;
 use freshness::Freshness;
 pub use freshness::SourceVersion;
@@ -204,10 +206,19 @@ pub enum IoErrorKind {
     Unavailable,
     /// Storage could not read or write the bytes.
     Storage,
-    /// The format reader rejected the source or strict import found errors.
+    /// The source, or the layer to write, is not valid as it stands: the
+    /// format reader rejected the bytes, strict import found errors, or a
+    /// writer found content no format can hold (an attribute without a
+    /// type, a name that is not an identifier).
     Rejected,
-    /// The requested format is unsupported.
+    /// A format, version or feature this crate does not read or write: a
+    /// newer USDC version, content valid USD that the target format has no
+    /// spelling for, a storage that does not implement an operation.
     Unsupported,
+    /// The operation would exceed a limit the caller set: a byte, entry or
+    /// depth budget of a read, a decode budget, a package preparation
+    /// budget. The source may be valid; raise the limit to read it.
+    LimitExceeded,
     /// A retained numeric source failed to decode during save/export.
     Decode,
     /// Package source layers cannot be saved individually.
@@ -236,6 +247,7 @@ impl IoErrorKind {
     /// | [`Self::Storage`] | `io.storage` |
     /// | [`Self::Rejected`] | `io.rejected` |
     /// | [`Self::Unsupported`] | `io.unsupported` |
+    /// | [`Self::LimitExceeded`] | `io.limit_exceeded` |
     /// | [`Self::Decode`] | `io.decode` |
     /// | [`Self::ReadOnly`] | `io.read_only` |
     /// | [`Self::DirtyReload`] | `io.dirty_reload` |
@@ -256,6 +268,7 @@ impl IoErrorKind {
             Self::Storage => "io.storage",
             Self::Rejected => "io.rejected",
             Self::Unsupported => "io.unsupported",
+            Self::LimitExceeded => "io.limit_exceeded",
             Self::Decode => "io.decode",
             Self::ReadOnly => "io.read_only",
             Self::DirtyReload => "io.dirty_reload",
@@ -282,26 +295,39 @@ pub struct IoError {
     /// reader refusing a layer as OpenUSD refuses it, the error diagnostics
     /// of the source it rejected, with their spans; empty otherwise.
     pub diagnostics: Vec<MemberDiagnostic>,
-    /// The format module's typed error behind a failed save or export
-    /// ([`Self::cause`]), shared so that the error stays small and cheap
+    /// The format module's typed error behind a failed read, save or
+    /// export ([`Self::cause`]), shared so that the error stays small and cheap
     /// to clone.
     cause: Option<Arc<IoCause>>,
 }
-/// The typed error of a format module behind an [`IoError`]: what a save,
-/// export or package localization refused, kept whole so that its spec
-/// path and variant are not reduced to a message.
+/// The typed error of a format module behind an [`IoError`]: what a read,
+/// save, export or package localization refused, kept whole so that its
+/// spec path and variant are not reduced to a message.
+///
+/// The error's kind follows from the cause: [`IoErrorKind::Rejected`] for
+/// content that is not valid as it stands (malformed bytes; a layer no
+/// format can write, such as an attribute without a type),
+/// [`IoErrorKind::Unsupported`] for valid content this crate or the
+/// target format cannot handle (a newer USDC version, a sparse array edit,
+/// a spec form USDC does not store), [`IoErrorKind::LimitExceeded`] for a
+/// caller's budget, [`IoErrorKind::Decode`] for a retained array that
+/// could not decode, and [`IoErrorKind::NotFound`] for a package member
+/// that is not there.
 #[derive(Debug, PartialEq)]
 #[non_exhaustive]
 pub enum IoCause {
     /// Lowering or writing a layer as USDA, or lowering it for USDC,
-    /// failed ([`IoErrorKind::Rejected`] for a layer that cannot be
-    /// written as it stands, [`IoErrorKind::Decode`] for a retained array
-    /// that could not decode, [`IoErrorKind::Unsupported`] otherwise).
+    /// failed.
     Save(usda::save::LayerSaveError),
     /// Writing a layer as USDC failed.
     UsdcWrite(usdc::UsdcWriteError),
     /// Localizing a package's layers and assets failed.
     Localization(usdz::localize::LocalizationError),
+    /// A loose layer's bytes could not be decoded: USDC that does not
+    /// decode, USDA that is not UTF-8 or begins with a byte order mark.
+    Read(LayerReadError),
+    /// A USDZ package, or a member selected in it, could not be read.
+    Package(usdz::UsdzError),
 }
 impl IoCause {
     /// The cause as an error.
@@ -310,6 +336,8 @@ impl IoCause {
             Self::Save(error) => error,
             Self::UsdcWrite(error) => error,
             Self::Localization(error) => error,
+            Self::Read(error) => error,
+            Self::Package(error) => error,
         }
     }
     /// The cause's message: its error's [`Display`](core::fmt::Display).
@@ -323,6 +351,18 @@ impl IoCause {
             Self::Save(error) => error.to_string(),
             Self::UsdcWrite(error) => error.to_string(),
             Self::Localization(error) => error.to_string(),
+            Self::Read(error) => error.to_string(),
+            Self::Package(error) => error.to_string(),
+        }
+    }
+    /// The kind of error the cause makes, as the type's docs set out.
+    fn kind(&self) -> IoErrorKind {
+        match self {
+            Self::Save(error) => save_kind(error),
+            Self::UsdcWrite(error) => usdc_write_kind(error),
+            Self::Localization(error) => localization_kind(error),
+            Self::Read(error) => read_kind(error),
+            Self::Package(error) => package_kind(error),
         }
     }
     /// The save error inside the cause, however it is wrapped.
@@ -349,8 +389,9 @@ impl IoError {
             cause: None,
         }
     }
-    /// The format module's typed error that caused a failed save or
-    /// export, naming the spec it is about; `None` for other failures.
+    /// The format module's typed error that caused a failed read, save or
+    /// export, naming the spec or member it is about; `None` for other
+    /// failures.
     /// [`core::error::Error::source`] returns it too.
     #[must_use]
     pub fn cause(&self) -> Option<&IoCause> {
@@ -2809,8 +2850,7 @@ impl<B: Storage> Reader<'_, B> {
                 let selected: Vec<&str> = members.iter().map(String::as_str).collect();
                 let usdc_options = self.usdc_options;
                 let archive = Arc::new(
-                    PackageSnapshot::new(data, self.package_limits)
-                        .map_err(|e| IoError::new(IoErrorKind::Rejected, e.to_string()))?,
+                    PackageSnapshot::new(data, self.package_limits).map_err(package_error)?,
                 );
                 let selection = package_member_path(identifier);
                 self.catalog.cache_work.opens += 1;
@@ -2825,7 +2865,7 @@ impl<B: Storage> Reader<'_, B> {
                     &selected,
                     usdc_options,
                 )
-                .map_err(|e| IoError::new(IoErrorKind::Rejected, e.to_string()))?;
+                .map_err(package_error)?;
                 #[cfg(feature = "std")]
                 for (id, values) in result.retained_values {
                     self.catalog.retain_values(id, values);
@@ -2969,16 +3009,13 @@ fn read_loose(
         // (`SdfUsdaFileFormat::_ReadFromAsset`, `pxr/usd/sdf/usdaFileFormat.cpp`).
         // Spec: AOUSD Core §16.2 (USDA is UTF-8).
         if let Some(mark) = usda::ByteOrderMark::find(data) {
-            read.layer = Err(IoError::new(
-                IoErrorKind::Rejected,
-                alloc::format!("<{identifier}> is not a valid usda layer: {mark}"),
-            ));
+            read.layer = Err(read_error(identifier, LayerReadError::ByteOrderMark(mark)));
             return read;
         }
         let source = match core::str::from_utf8(data) {
             Ok(source) => source,
             Err(e) => {
-                read.layer = Err(IoError::new(IoErrorKind::Rejected, e.to_string()));
+                read.layer = Err(read_error(identifier, LayerReadError::InvalidUtf8(e)));
                 return read;
             }
         };
@@ -3026,7 +3063,7 @@ fn read_loose(
         return read;
     }
     let mut budget = usdc_options.budget(data.len());
-    let rejected = |e: usdc::UsdcError| IoError::new(IoErrorKind::Rejected, e.to_string());
+    let rejected = |e| read_error(identifier, LayerReadError::Usdc(e));
     #[cfg(feature = "std")]
     let result = match usdc_options.arrays {
         UsdcArrayLoading::Retained => {
@@ -3128,9 +3165,7 @@ impl<B: Storage> Reader<'_, B> {
             .package_bytes(package)
             .expect("package bytes")
             .clone();
-        let selected = archive
-            .layer(member)
-            .map_err(|e| IoError::new(IoErrorKind::Rejected, e.to_string()))?;
+        let selected = archive.layer(member).map_err(package_error)?;
         let member = selected.path;
         let data = selected.bytes;
         let id = self
@@ -3389,23 +3424,113 @@ fn write_usda(
 fn save_error(error: usda::save::LayerSaveError) -> IoError {
     caused(IoCause::Save(error))
 }
-/// A failed save or export, keeping `cause` and taking its kind from the
-/// save error inside it: [`IoErrorKind::Decode`] for a retained array
-/// that could not decode, [`IoErrorKind::Rejected`] for a layer that
-/// cannot be written as it stands, [`IoErrorKind::Unsupported`] for the
-/// rest.
+/// A failed read, save or export, keeping `cause` and taking its kind
+/// from it ([`IoCause`]).
 fn caused(cause: IoCause) -> IoError {
-    use crate::usda::save::LayerSaveError;
-    let kind = match cause.save_error() {
-        Some(LayerSaveError::ArrayRead { .. }) => IoErrorKind::Decode,
-        Some(LayerSaveError::Invalid { .. }) => IoErrorKind::Rejected,
-        _ => IoErrorKind::Unsupported,
-    };
     let message = cause.message();
+    caused_with(cause, message)
+}
+/// [`caused`], with `message` in place of the cause's own.
+fn caused_with(cause: IoCause, message: String) -> IoError {
+    let kind = cause.kind();
     IoError {
         cause: Some(Arc::new(cause)),
         ..IoError::new(kind, message)
     }
+}
+/// The kind of a save error ([`IoCause`]).
+fn save_kind(error: &usda::save::LayerSaveError) -> IoErrorKind {
+    use usda::save::LayerSaveError;
+    match error {
+        LayerSaveError::ArrayRead { .. } => IoErrorKind::Decode,
+        LayerSaveError::Unsupported { .. } => IoErrorKind::Unsupported,
+        LayerSaveError::Document(error) => write_kind(error),
+        LayerSaveError::Sink => IoErrorKind::Storage,
+        _ => IoErrorKind::Rejected,
+    }
+}
+/// The kind of a USDA writer error ([`IoCause`]): `Unsupported` for valid
+/// content USDA has no spelling for, `Rejected` for the rest.
+fn write_kind(error: &usda::writer::WriteError) -> IoErrorKind {
+    use usda::writer::WriteError;
+    match error {
+        WriteError::DictionaryListOp { .. }
+        | WriteError::KnotCurveType { .. }
+        | WriteError::EmptyVariantSet { .. }
+        | WriteError::EmptyExplicitVariantSets { .. }
+        | WriteError::StaleAutoEaseTangent { .. } => IoErrorKind::Unsupported,
+        WriteError::Sink => IoErrorKind::Storage,
+        _ => IoErrorKind::Rejected,
+    }
+}
+/// The kind of a USDC writer error ([`IoCause`]): `Unsupported` for valid
+/// content the crate format or this writer does not store, `Rejected` for
+/// the rest.
+fn usdc_write_kind(error: &usdc::UsdcWriteError) -> IoErrorKind {
+    use usdc::UsdcWriteError;
+    match error {
+        UsdcWriteError::Save(error) => save_kind(error),
+        UsdcWriteError::Document(error) => write_kind(error),
+        UsdcWriteError::UnsupportedSpecForm { .. }
+        | UsdcWriteError::UnencodedField { .. }
+        | UsdcWriteError::TooLarge => IoErrorKind::Unsupported,
+        _ => IoErrorKind::Rejected,
+    }
+}
+/// The kind of a localization error ([`IoCause`]).
+fn localization_kind(error: &usdz::localize::LocalizationError) -> IoErrorKind {
+    use usdz::{UsdzWriteError, localize::LocalizationError};
+    match error {
+        LocalizationError::MissingLayer { .. } => IoErrorKind::MissingLayer,
+        LocalizationError::UnsupportedLayerFormat { .. }
+        | LocalizationError::Package(
+            UsdzWriteError::UnsupportedMemberType { .. }
+            | UsdzWriteError::PathTooLong { .. }
+            | UsdzWriteError::TooLarge,
+        ) => IoErrorKind::Unsupported,
+        LocalizationError::Usda(error) => save_kind(error),
+        LocalizationError::Usdc(error) => usdc_write_kind(error),
+        _ => IoErrorKind::Rejected,
+    }
+}
+/// The kind of a layer read error ([`IoCause`]).
+fn read_kind(error: &LayerReadError) -> IoErrorKind {
+    use usdc::UsdcError;
+    match error {
+        LayerReadError::Usdc(UsdcError::DecodeBudgetExceeded { .. }) => IoErrorKind::LimitExceeded,
+        LayerReadError::Usdc(
+            UsdcError::UnsupportedVersion { .. } | UsdcError::UnsupportedFeature { .. },
+        )
+        | LayerReadError::UnsupportedFormat => IoErrorKind::Unsupported,
+        _ => IoErrorKind::Rejected,
+    }
+}
+/// The kind of a package read error ([`IoCause`]).
+fn package_kind(error: &usdz::UsdzError) -> IoErrorKind {
+    use usdz::UsdzError;
+    match error {
+        UsdzError::LimitExceeded { .. } => IoErrorKind::LimitExceeded,
+        UsdzError::MissingMember { .. } => IoErrorKind::NotFound,
+        UsdzError::LayerRead { cause, .. } => read_kind(cause),
+        UsdzError::LayerIdUnavailable { .. } => IoErrorKind::IdentityExhausted,
+        _ => IoErrorKind::Rejected,
+    }
+}
+/// A loose layer's read failure for `identifier`.
+fn read_error(identifier: &str, error: LayerReadError) -> IoError {
+    // OpenUSD names the layer before a byte order mark's reason
+    // (`SdfUsdaFileFormat::_ReadFromAsset`, `pxr/usd/sdf/usdaFileFormat.cpp`).
+    let message = match &error {
+        LayerReadError::ByteOrderMark(mark) => {
+            alloc::format!("<{identifier}> is not a valid usda layer: {mark}")
+        }
+        error => error.to_string(),
+    };
+    caused_with(IoCause::Read(error), message)
+}
+/// A package read failure.
+fn package_error(error: usdz::UsdzError) -> IoError {
+    caused(IoCause::Package(error))
 }
 /// How `layer` uses `asset`, an asset path it authors: as a sublayer, a
 /// payload (on any prim spec or variant branch), or else a reference.

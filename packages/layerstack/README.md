@@ -712,7 +712,7 @@ exist, `subset.indices` for a face past the mesh, `coord_sys.no_binding`,
 | `primvar.*` | `primvar.not_found` (the prim declares no such primvar), `primvar.indices` (an indexed primvar without readable indices), `primvar.index` (an index past the values). |
 | `bounds.*` | A bound that cannot be computed: `bounds.extent` (a boundable without a valid extent nor geometry to compute one from), `bounds.extent_provider`, `bounds.instancer`, `bounds.instancer_cycle`, `bounds.singular`. |
 | `instancer.*` | `instancer.not_instancer` (the prim is not a `PointInstancer`), `instancer.length` (an array of another length than the instances), `instancer.prototype_index`, `instancer.prototypes`, `instancer.missing_attribute`, `instancer.time`, `instancer.motion`. |
-| `io.*` | A read or import failed: `io.rejected` (does not parse), `io.not_found`, `io.unavailable`, ... |
+| `io.*` | A read, import or export failed: `io.rejected` (does not parse, or cannot be written as it stands), `io.unsupported` (valid content the format cannot hold), `io.limit_exceeded` (a read or package budget), `io.not_found`, `io.unavailable`, ... |
 | `composition.*` | In `status().compositionErrors`: `composition.unresolved_asset`, `composition.arc_cycle`, ... |
 
 A released code keeps its spelling and meaning. A native extension's own

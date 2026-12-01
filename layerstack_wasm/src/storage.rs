@@ -246,7 +246,7 @@ impl Storage for HostStorage {
         let bytes = self.source(identifier)?;
         if bytes.len() as u64 > max_bytes {
             return Err(IoError::new(
-                IoErrorKind::Rejected,
+                IoErrorKind::LimitExceeded,
                 "resource exceeds encoded byte budget",
             )
             .at(identifier));
@@ -395,7 +395,7 @@ mod tests {
         assert_eq!(storage.supplied_bytes(), 10);
         assert_eq!(
             storage.read_bounded("a.usda", 4).unwrap_err().kind,
-            IoErrorKind::Rejected
+            IoErrorKind::LimitExceeded
         );
         assert!(storage.is_answered("a.usda"));
         assert!(!storage.is_answered("b.usda"));

@@ -534,7 +534,7 @@ impl<'a, B: Storage> Discovery<'a, B> {
                 member: selected.path,
             })),
             Err(usdz::UsdzError::MissingMember { .. }) => Ok(None),
-            Err(error) => Err(IoError::new(IoErrorKind::Rejected, error.to_string())),
+            Err(error) => Err(package_error(error)),
         }
     }
 
@@ -558,10 +558,8 @@ impl<'a, B: Storage> Discovery<'a, B> {
         }
         .map_err(|e| e.at(identifier))?;
         self.work.package_reads += 1;
-        let archive = Arc::new(
-            PackageSnapshot::new(bytes, self.package_limits)
-                .map_err(|e| IoError::new(IoErrorKind::Rejected, e.to_string()))?,
-        );
+        let archive =
+            Arc::new(PackageSnapshot::new(bytes, self.package_limits).map_err(package_error)?);
         self.session
             .archives
             .insert(identifier.into(), archive.clone());

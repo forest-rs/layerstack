@@ -254,10 +254,8 @@ pub(super) fn read<B: Storage>(
                         .read_encoded(&identifier)
                         .map_err(|e| e.at(&identifier))?,
                 };
-                let archive = Arc::new(
-                    PackageSnapshot::new(bytes, package_limits)
-                        .map_err(|e| IoError::new(IoErrorKind::Rejected, e.to_string()))?,
-                );
+                let archive =
+                    Arc::new(PackageSnapshot::new(bytes, package_limits).map_err(package_error)?);
                 catalog.cache_work.opens += 1;
                 catalog.cache_work.index_parses += archive.stats().index_parses;
                 archive
@@ -286,18 +284,10 @@ pub(super) fn package_entry(
     anchor: Option<LayerId>,
     limits: Option<AssetReadLimits>,
 ) -> Result<AssetBytes, IoError> {
-    let selected = archive.member(member).map_err(|e| {
-        IoError::new(
-            match e {
-                usdz::UsdzError::MissingMember { .. } => IoErrorKind::NotFound,
-                _ => IoErrorKind::Rejected,
-            },
-            e.to_string(),
-        )
-    })?;
+    let selected = archive.member(member).map_err(package_error)?;
     if limits.is_some_and(|limits| selected.bytes.len() as u64 > limits.bytes) {
         return Err(IoError::new(
-            IoErrorKind::Rejected,
+            IoErrorKind::LimitExceeded,
             "resource exceeds encoded byte budget",
         ));
     }

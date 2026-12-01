@@ -164,20 +164,20 @@ impl Storage for Filesystem {
             .map_err(storage_error)?;
         if file.metadata().map_err(storage_error)?.len() > max_bytes {
             return Err(IoError::new(
-                IoErrorKind::Rejected,
+                IoErrorKind::LimitExceeded,
                 "resource exceeds encoded byte budget",
             ));
         }
-        let limit = max_bytes
-            .checked_add(1)
-            .ok_or_else(|| IoError::new(IoErrorKind::Rejected, "resource byte budget overflow"))?;
+        let limit = max_bytes.checked_add(1).ok_or_else(|| {
+            IoError::new(IoErrorKind::LimitExceeded, "resource byte budget overflow")
+        })?;
         let mut bytes = Vec::new();
         file.take(limit)
             .read_to_end(&mut bytes)
             .map_err(storage_error)?;
         if bytes.len() as u64 > max_bytes {
             return Err(IoError::new(
-                IoErrorKind::Rejected,
+                IoErrorKind::LimitExceeded,
                 "resource exceeds encoded byte budget",
             ));
         }
@@ -1030,7 +1030,7 @@ mod bounded_tests {
                     .read_bounded(path.to_str().unwrap(), 1024)
                     .unwrap_err()
                     .kind,
-                IoErrorKind::Rejected
+                IoErrorKind::LimitExceeded
             );
         }
         fs::remove_file(path).unwrap();

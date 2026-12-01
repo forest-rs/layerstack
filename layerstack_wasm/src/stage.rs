@@ -2631,7 +2631,7 @@ impl Stage {
     ///
     /// # Errors
     ///
-    /// `io.rejected` when a budget of the preparation is exceeded.
+    /// `io.limit_exceeded` when a budget of the preparation is exceeded.
     pub(crate) fn export_package(&mut self) -> Result<Wire, Error> {
         let stage = self.document.stage().stage();
         let root = stage
@@ -4515,6 +4515,34 @@ def "Ball" {
         assert_eq!(first[1].as_text(), Some("/Base.size"));
         assert_eq!(first[2].as_text(), Some("inherits"));
         assert_eq!(first[3].as_text(), Some("contributed"));
+    }
+
+    /// A member path through an entry that is not a package is malformed,
+    /// not absent: it throws rather than reading as no member.
+    #[test]
+    fn package_member_refuses_a_selection_through_a_non_package() {
+        let package = layerstack_io::usdz::write_usdz(&[
+            layerstack_io::usdz::PackageFile::new("root.usda", b"#usda 1.0\n"),
+            layerstack_io::usdz::PackageFile::new("tex/wood.png", b"not really a png"),
+        ])
+        .unwrap();
+        let mut stage =
+            Stage::open("set/model.usdz", package, false, false, BROWSER_LIMITS).unwrap();
+        assert_eq!(
+            stage
+                .package_member("set/model.usdz[tex/wood.png]")
+                .unwrap()
+                .as_deref(),
+            Some(&b"not really a png"[..])
+        );
+        assert_eq!(
+            stage.package_member("set/model.usdz[tex/oak.png]").unwrap(),
+            None
+        );
+        let error = stage
+            .package_member("set/model.usdz[tex/wood.png[child.usda]]")
+            .unwrap_err();
+        assert_eq!(error.code, "io.rejected");
     }
 
     #[test]

@@ -133,7 +133,7 @@ pub mod writer;
 internal_mod!(zip);
 
 pub use diagnostic::{ImportDiagnostic, MemberDiagnostic};
-pub use error::{LayerReadError, UsdzError};
+pub use error::{PackageLimit, UsdzError};
 pub use writer::{PackageFile, UsdzWriteError, write_usdz};
 
 use crate::usdc::UsdcReadOptions;

@@ -2749,6 +2749,9 @@ export class Stage implements Disposable {
    * The session layer is not part of the root's dependencies, so it is not
    * packaged (`omitted`): export it with {@link Stage.exportLayer}, or the
    * composed stage with {@link Stage.exportFlattened}.
+   *
+   * Throws `io.limit_exceeded` when the package exceeds a budget of its
+   * preparation.
    */
   exportPackage(): PackageResult {
     const [bytes, layers, assets, unresolved, omitted] = this.#call("exportPackage", (native) =>

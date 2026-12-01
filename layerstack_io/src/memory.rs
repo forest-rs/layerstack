@@ -120,7 +120,7 @@ impl Storage for MemoryStorage {
         let bytes = self.source(identifier)?;
         if bytes.len() as u64 > max_bytes {
             return Err(IoError::new(
-                IoErrorKind::Rejected,
+                IoErrorKind::LimitExceeded,
                 "resource exceeds encoded byte budget",
             )
             .at(identifier));
@@ -195,11 +195,11 @@ mod tests {
                 .read_encoded_bounded(identifier, 2)
                 .unwrap_err()
                 .kind,
-            IoErrorKind::Rejected,
+            IoErrorKind::LimitExceeded,
         );
         assert_eq!(
             storage.read_bounded(identifier, 0).unwrap_err().kind,
-            IoErrorKind::Rejected,
+            IoErrorKind::LimitExceeded,
         );
         assert_eq!(
             storage.read_encoded("absent.bin").unwrap_err().kind,

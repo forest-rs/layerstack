@@ -60,13 +60,19 @@ mod eval;
 mod glob;
 mod parse;
 mod predicate;
+mod prefix;
 pub(crate) mod value;
 
 pub(crate) use value::{Fold, Stop, anchor_fresh_values, fold_at_time, fold_default};
 
-use alloc::{boxed::Box, string::String, vec::Vec};
+use alloc::{
+    collections::{VecDeque, vec_deque},
+    string::String,
+    vec::Vec,
+};
 use core::fmt;
 use core::hash::Hash;
+use core::ops::ControlFlow;
 
 use hashbrown::HashSet;
 
@@ -76,8 +82,10 @@ pub use eval::{
 pub use parse::ParseError;
 pub use predicate::{
     ArgValue, CallKind, PredicateArg, PredicateBindError, PredicateCall, PredicateExpression,
-    PredicateOp,
+    PredicateNode, PredicateOp,
 };
+
+use prefix::{Rebuild, Step, concat, walk};
 
 /// A binary set operator, tightest binding first.
 ///
@@ -105,17 +113,62 @@ impl SetOp {
     }
 }
 
-/// A node of a non-empty [`PathExpression`].
+/// A node of a [`PathExpression`], as [`PathExpression::nodes`] lists them.
+///
+/// OpenUSD: `SdfPathExpression::Op`, with the pattern or reference.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Expr {
-    /// A path pattern.
+pub enum ExpressionNode {
+    /// A path pattern: an operand.
     Pattern(PathPattern),
-    /// A reference to another expression.
+    /// A reference to another expression: an operand.
     Reference(ExpressionReference),
-    /// Every path the operand does not match.
-    Complement(Box<Self>),
-    /// A set operation on two operands.
-    Op(SetOp, Box<Self>, Box<Self>),
+    /// Complement (`~`), followed by the nodes of its operand.
+    Complement,
+    /// A binary set operator, followed by the nodes of its left operand,
+    /// then those of its right.
+    Op(SetOp),
+}
+
+impl ExpressionNode {
+    fn arity(&self) -> usize {
+        match self {
+            Self::Pattern(_) | Self::Reference(_) => 0,
+            Self::Complement => 1,
+            Self::Op(_) => 2,
+        }
+    }
+
+    /// Binding strength for writing, tightest first, as
+    /// `SdfPathExpression::Op` orders its operators.
+    fn rank(&self) -> u8 {
+        match self {
+            Self::Pattern(_) | Self::Reference(_) => 0,
+            Self::Complement => 1,
+            Self::Op(SetOp::ImpliedUnion) => 2,
+            Self::Op(SetOp::Union) => 3,
+            Self::Op(SetOp::Intersection) => 4,
+            Self::Op(SetOp::Difference) => 5,
+        }
+    }
+}
+
+/// Whether the operator a walk is at is written in
+/// parentheses: under a tighter operator, or as the right operand of the
+/// same one, since operators associate to the left. OpenUSD: the
+/// `parenthesize` test of `GetText`.
+fn grouped(step: &Step<'_, ExpressionNode>) -> bool {
+    let Some((parent, parent_done)) = step.parent else {
+        return false;
+    };
+    let rank = step.node.rank();
+    parent.rank() < rank || (parent.rank() == rank && parent_done == 1)
+}
+
+/// An operand of a [`PathExpression`], owned, for rebuilding.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Atom {
+    Pattern(PathPattern),
+    Reference(ExpressionReference),
 }
 
 /// A path expression: a set of prim and property paths.
@@ -125,10 +178,17 @@ pub enum Expr {
 /// expressions simplifies them as OpenUSD does: `~~a` is `a`, `a + //` is
 /// `//`, `a & //` is `a`, and an empty operand drops out.
 ///
+/// It is stored flat, as OpenUSD stores it: operators, patterns and
+/// references in prefix order ([`PathExpression::nodes`]), so every
+/// operation on it (parsing, building, composing, matching, writing,
+/// comparing, dropping) works on an expression of any depth without
+/// recursion.
+///
 /// OpenUSD: `SdfPathExpression`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct PathExpression {
-    root: Option<Expr>,
+    /// Operators and operands in prefix order.
+    nodes: VecDeque<ExpressionNode>,
 }
 
 /// A path pattern: a literal path prefix, then pattern components.
@@ -351,6 +411,13 @@ impl PathPattern {
         self.prefix.absolute
     }
 
+    /// Whether it is [`PathPattern::everything`], without making one.
+    fn is_everything(&self) -> bool {
+        self.prefix.is_absolute_root()
+            && !self.is_property
+            && matches!(&self.components[..], [only] if *only == PatternComponent::stretch())
+    }
+
     /// The prim names of its literal prefix, root first; a relative prefix
     /// may start with `..` entries.
     #[must_use]
@@ -480,61 +547,6 @@ impl PathPattern {
     }
 }
 
-impl Expr {
-    fn is_everything(&self) -> bool {
-        matches!(self, Self::Pattern(pattern) if *pattern == PathPattern::everything())
-    }
-
-    /// The operator precedence of the outermost node; atoms and complements
-    /// bind tightest.
-    fn precedence(&self) -> Option<SetOp> {
-        match self {
-            Self::Op(op, ..) => Some(*op),
-            _ => None,
-        }
-    }
-
-    fn write(&self, out: &mut String, lossless: bool) {
-        match self {
-            Self::Pattern(pattern) => pattern.write(out, lossless),
-            Self::Reference(reference) => reference.write(out),
-            Self::Complement(operand) => {
-                out.push('~');
-                operand.write_grouped(out, operand.precedence().is_some(), lossless);
-            }
-            Self::Op(op, left, right) => {
-                // Left-associative: a right operand of equal precedence
-                // needs parentheses.
-                left.write_grouped(out, left.precedence().is_some_and(|p| p > *op), lossless);
-                out.push_str(op.text());
-                right.write_grouped(out, right.precedence().is_some_and(|p| p >= *op), lossless);
-            }
-        }
-    }
-
-    fn write_grouped(&self, out: &mut String, grouped: bool, lossless: bool) {
-        if grouped {
-            out.push('(');
-        }
-        self.write(out, lossless);
-        if grouped {
-            out.push(')');
-        }
-    }
-
-    /// Visits patterns and references left to right.
-    fn for_each_atom<'a>(&'a self, visit: &mut impl FnMut(&'a Self)) {
-        match self {
-            Self::Pattern(_) | Self::Reference(_) => visit(self),
-            Self::Complement(operand) => operand.for_each_atom(visit),
-            Self::Op(_, left, right) => {
-                left.for_each_atom(visit);
-                right.for_each_atom(visit);
-            }
-        }
-    }
-}
-
 impl PathExpression {
     /// Parses expression text; empty or blank text is the empty expression.
     ///
@@ -571,35 +583,87 @@ impl PathExpression {
     }
 
     /// The expression of one pattern.
+    ///
+    /// OpenUSD: `SdfPathExpression::MakeAtom`.
     #[must_use]
     pub fn pattern(pattern: PathPattern) -> Self {
         Self {
-            root: Some(Expr::Pattern(pattern)),
+            nodes: VecDeque::from([ExpressionNode::Pattern(pattern)]),
         }
     }
 
     /// The expression of one reference.
+    ///
+    /// OpenUSD: `SdfPathExpression::MakeAtom`.
     #[must_use]
     pub fn reference(reference: ExpressionReference) -> Self {
         Self {
-            root: Some(Expr::Reference(reference)),
+            nodes: VecDeque::from([ExpressionNode::Reference(reference)]),
         }
     }
 
-    /// The root node; `None` for the empty expression.
-    #[must_use]
-    pub fn root(&self) -> Option<&Expr> {
-        self.root.as_ref()
+    fn atom(atom: Atom) -> Self {
+        match atom {
+            Atom::Pattern(pattern) => Self::pattern(pattern),
+            Atom::Reference(reference) => Self::reference(reference),
+        }
+    }
+
+    /// Its nodes in prefix order: each operator before the nodes of its
+    /// operands, a left operand's before the right's; empty for the empty
+    /// expression. Reversed, the list is in postfix order with right
+    /// operands first, which rebuilds the expression with a stack: push
+    /// each operand, and let each operator pop its left operand, then its
+    /// right.
+    ///
+    /// ```
+    /// use layerstack::path_expression::{ExpressionNode, PathExpression, SetOp};
+    ///
+    /// let expression = PathExpression::parse("/A - ~/B").unwrap();
+    /// let nodes: Vec<_> = expression.nodes().collect();
+    /// assert!(matches!(
+    ///     nodes[..],
+    ///     [
+    ///         ExpressionNode::Op(SetOp::Difference),
+    ///         ExpressionNode::Pattern(_),
+    ///         ExpressionNode::Complement,
+    ///         ExpressionNode::Pattern(_),
+    ///     ]
+    /// ));
+    /// ```
+    ///
+    /// OpenUSD: `SdfPathExpression::Walk` visits the same order.
+    pub fn nodes(&self) -> impl DoubleEndedIterator<Item = &ExpressionNode> + ExactSizeIterator {
+        self.nodes.iter()
+    }
+
+    /// Its patterns, left to right.
+    pub fn patterns(&self) -> impl DoubleEndedIterator<Item = &PathPattern> {
+        self.nodes.iter().filter_map(|node| match node {
+            ExpressionNode::Pattern(pattern) => Some(pattern),
+            _ => None,
+        })
+    }
+
+    /// Its references, left to right.
+    pub fn references(&self) -> impl DoubleEndedIterator<Item = &ExpressionReference> {
+        self.nodes.iter().filter_map(|node| match node {
+            ExpressionNode::Reference(reference) => Some(reference),
+            _ => None,
+        })
     }
 
     /// Whether it is the empty expression, which matches nothing.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.root.is_none()
+        self.nodes.is_empty()
     }
 
     fn is_everything(&self) -> bool {
-        self.root.as_ref().is_some_and(Expr::is_everything)
+        matches!(
+            self.nodes.as_slices(),
+            ([ExpressionNode::Pattern(pattern)], []) if pattern.is_everything()
+        )
     }
 
     /// The set complement of `operand`, simplified: `~~a` is `a`, and
@@ -607,14 +671,18 @@ impl PathExpression {
     ///
     /// OpenUSD: `SdfPathExpression::MakeComplement`.
     #[must_use]
-    pub fn complement(operand: Self) -> Self {
-        match operand.root {
-            None => Self::everything(),
-            Some(root) if root.is_everything() => Self::nothing(),
-            Some(Expr::Complement(inner)) => Self { root: Some(*inner) },
-            Some(root) => Self {
-                root: Some(Expr::Complement(Box::new(root))),
-            },
+    pub fn complement(mut operand: Self) -> Self {
+        if operand.is_empty() {
+            Self::everything()
+        } else if operand.is_everything() {
+            Self::nothing()
+        } else {
+            if operand.nodes.front() == Some(&ExpressionNode::Complement) {
+                operand.nodes.pop_front();
+            } else {
+                operand.nodes.push_front(ExpressionNode::Complement);
+            }
+            operand
         }
     }
 
@@ -648,12 +716,9 @@ impl PathExpression {
                 Self::everything()
             }
         } else {
-            let (Some(l), Some(r)) = (left.root, right.root) else {
-                unreachable!("both operands are non-empty");
-            };
-            Self {
-                root: Some(Expr::Op(op, Box::new(l), Box::new(r))),
-            }
+            let mut nodes = concat(left.nodes, right.nodes);
+            nodes.push_front(ExpressionNode::Op(op));
+            Self { nodes }
         }
     }
 
@@ -662,17 +727,10 @@ impl PathExpression {
     /// OpenUSD: `SdfPathExpression::IsAbsolute`.
     #[must_use]
     pub fn is_absolute(&self) -> bool {
-        let mut absolute = true;
-        if let Some(root) = &self.root {
-            root.for_each_atom(&mut |atom| match atom {
-                Expr::Pattern(pattern) => absolute &= pattern.prefix.absolute,
-                Expr::Reference(reference) => {
-                    absolute &= reference.path.as_ref().is_none_or(|path| path.absolute);
-                }
-                _ => {}
-            });
-        }
-        absolute
+        self.patterns().all(|pattern| pattern.prefix.absolute)
+            && self
+                .references()
+                .all(|reference| reference.path.as_ref().is_none_or(|path| path.absolute))
     }
 
     /// Whether it contains references to other expressions.
@@ -680,11 +738,7 @@ impl PathExpression {
     /// OpenUSD: `SdfPathExpression::ContainsExpressionReferences`.
     #[must_use]
     pub fn contains_references(&self) -> bool {
-        let mut found = false;
-        if let Some(root) = &self.root {
-            root.for_each_atom(&mut |atom| found |= matches!(atom, Expr::Reference(_)));
-        }
-        found
+        self.references().next().is_some()
     }
 
     /// Whether it contains `%_`.
@@ -692,13 +746,7 @@ impl PathExpression {
     /// OpenUSD: `SdfPathExpression::ContainsWeakerExpressionReference`.
     #[must_use]
     pub fn contains_weaker_reference(&self) -> bool {
-        let mut found = false;
-        if let Some(root) = &self.root {
-            root.for_each_atom(&mut |atom| {
-                found |= matches!(atom, Expr::Reference(r) if r.is_weaker());
-            });
-        }
-        found
+        self.references().any(ExpressionReference::is_weaker)
     }
 
     /// Whether it can be matched: absolute, and without references.
@@ -709,37 +757,15 @@ impl PathExpression {
         !self.contains_references() && self.is_absolute()
     }
 
-    /// Its references, left to right.
-    #[must_use]
-    pub fn references(&self) -> Vec<&ExpressionReference> {
-        let mut out = Vec::new();
-        if let Some(root) = &self.root {
-            root.for_each_atom(&mut |atom| {
-                if let Expr::Reference(reference) = atom {
-                    out.push(reference);
-                }
-            });
-        }
-        out
-    }
-
     /// Rebuilds the expression, replacing each pattern and reference by
-    /// `atom`'s expression and simplifying as [`PathExpression::op`] does.
-    pub(crate) fn rebuild(self, atom: &mut impl FnMut(Expr) -> Self) -> Self {
-        fn walk(node: Expr, atom: &mut impl FnMut(Expr) -> PathExpression) -> PathExpression {
-            match node {
-                Expr::Pattern(_) | Expr::Reference(_) => atom(node),
-                Expr::Complement(operand) => PathExpression::complement(walk(*operand, atom)),
-                Expr::Op(op, left, right) => {
-                    let left = walk(*left, atom);
-                    PathExpression::op(op, left, walk(*right, atom))
-                }
-            }
+    /// `atom`'s expression, left to right, and simplifying as
+    /// [`PathExpression::op`] does.
+    pub(crate) fn rebuild(self, atom: &mut dyn FnMut(Atom) -> Self) -> Self {
+        let mut rebuild = Rebuilding::new(self);
+        while let Some(next) = rebuild.next() {
+            rebuild.push(atom(next));
         }
-        match self.root {
-            None => Self::nothing(),
-            Some(root) => walk(root, atom),
-        }
+        rebuild.finish()
     }
 
     /// Replaces each reference with the expression `resolve` gives for it,
@@ -752,8 +778,8 @@ impl PathExpression {
         resolve: &mut impl FnMut(&ExpressionReference) -> Self,
     ) -> Self {
         self.clone().rebuild(&mut |atom| match atom {
-            Expr::Reference(reference) => resolve(&reference),
-            atom => Self { root: Some(atom) },
+            Atom::Reference(reference) => resolve(&reference),
+            atom => Self::atom(atom),
         })
     }
 
@@ -768,6 +794,28 @@ impl PathExpression {
             } else {
                 Self::reference(reference.clone())
             }
+        })
+    }
+
+    /// [`PathExpression::compose_over`], taking both expressions: the last
+    /// `%_` takes `weaker` itself, the others copies.
+    pub(crate) fn compose_over_owned(self, weaker: Self) -> Self {
+        let mut left = self.references().filter(|r| r.is_weaker()).count();
+        if left == 0 {
+            return self;
+        }
+        let mut weaker = Some(weaker);
+        self.rebuild(&mut |atom| match atom {
+            Atom::Reference(reference) if reference.is_weaker() => {
+                left -= 1;
+                let copy = if left == 0 {
+                    weaker.take()
+                } else {
+                    weaker.clone()
+                };
+                copy.unwrap_or_default()
+            }
+            atom => Self::atom(atom),
         })
     }
 
@@ -793,9 +841,61 @@ impl PathExpression {
             referenced: Vec::new(),
             problems: Vec::new(),
         };
+        // The expressions being resolved, outermost first, each with its
+        // key: a reference resolves depth first, without recursion.
         let mut visiting = HashSet::new();
+        let mut seen = HashSet::new();
         visiting.insert(origin.clone());
-        out.expression = resolve_in(self, &origin, resolver, &mut visiting, &mut out);
+        let mut frames = Vec::from([(origin, Rebuilding::new(self.clone()))]);
+        while let Some((from, frame)) = frames.last_mut() {
+            let Some(atom) = frame.next() else {
+                let Some((key, frame)) = frames.pop() else {
+                    break;
+                };
+                let resolved = frame.finish();
+                match frames.last_mut() {
+                    Some((_, parent)) => {
+                        // Another branch may reach the same expression again.
+                        visiting.remove(&key);
+                        parent.push(resolved);
+                    }
+                    None => out.expression = resolved,
+                }
+                continue;
+            };
+            let reference = match atom {
+                Atom::Reference(reference) => reference,
+                pattern @ Atom::Pattern(_) => {
+                    frame.push(Self::atom(pattern));
+                    continue;
+                }
+            };
+            if reference.is_weaker() || reference.name.is_empty() {
+                frame.push(Self::nothing());
+                continue;
+            }
+            let Some((key, target)) = resolver.resolve(from, &reference) else {
+                out.problems.push(ReferenceProblem::Missing {
+                    from: from.clone(),
+                    reference,
+                });
+                frame.push(Self::nothing());
+                continue;
+            };
+            if !visiting.insert(key.clone()) {
+                out.problems.push(ReferenceProblem::Cycle {
+                    from: from.clone(),
+                    reference,
+                    target: key,
+                });
+                frame.push(Self::nothing());
+                continue;
+            }
+            if seen.insert(key.clone()) {
+                out.referenced.push(key.clone());
+            }
+            frames.push((key, Rebuilding::new(target)));
+        }
         out
     }
 
@@ -824,7 +924,7 @@ impl PathExpression {
     ) -> Self {
         let absolute = self.make_absolute(anchor);
         let edited = absolute.clone().rebuild(&mut |atom| match atom {
-            Expr::Pattern(mut pattern) => {
+            Atom::Pattern(mut pattern) => {
                 if let Some(property) = source_property {
                     if pattern.prefix.prims == source
                         && pattern.prefix.property.as_deref() == Some(property)
@@ -839,7 +939,7 @@ impl PathExpression {
                 }
                 Self::pattern(pattern)
             }
-            Expr::Reference(mut reference) => {
+            Atom::Reference(mut reference) => {
                 if let Some(path) = &mut reference.path {
                     // Expression references store a prim path and a separate
                     // expression name. Native property namespace edits do not
@@ -854,7 +954,6 @@ impl PathExpression {
                 }
                 Self::reference(reference)
             }
-            atom => Self { root: Some(atom) },
         });
         if edited == absolute && !owner_moves {
             self.clone()
@@ -885,12 +984,12 @@ impl PathExpression {
             None => prims.starts_with(source),
         };
         let edited = absolute.clone().rebuild(&mut |atom| match atom {
-            Expr::Pattern(pattern)
+            Atom::Pattern(pattern)
                 if names(&pattern.prefix.prims, pattern.prefix.property.as_deref()) =>
             {
                 Self::nothing()
             }
-            Expr::Reference(reference)
+            Atom::Reference(reference)
                 if source_property.is_none()
                     && reference
                         .path
@@ -899,7 +998,7 @@ impl PathExpression {
             {
                 Self::nothing()
             }
-            atom => Self { root: Some(atom) },
+            atom => Self::atom(atom),
         });
         if edited == absolute {
             self.clone()
@@ -919,21 +1018,21 @@ impl PathExpression {
     ) -> Vec<(Vec<String>, Option<String>)> {
         let absolute = self.make_absolute(anchor);
         let mut out = Vec::new();
-        if let Some(root) = &absolute.root {
-            root.for_each_atom(&mut |atom| match atom {
-                Expr::Pattern(pattern) if pattern.prefix.absolute => {
+        for node in absolute.nodes() {
+            match node {
+                ExpressionNode::Pattern(pattern) if pattern.prefix.absolute => {
                     out.push((
                         pattern.prefix.prims.clone(),
                         pattern.prefix.property.clone(),
                     ));
                 }
-                Expr::Reference(reference) => {
+                ExpressionNode::Reference(reference) => {
                     if let Some(path) = reference.path.as_ref().filter(|path| path.absolute) {
                         out.push((path.prims.clone(), None));
                     }
                 }
                 _ => {}
-            });
+            }
         }
         out
     }
@@ -946,9 +1045,7 @@ impl PathExpression {
     #[must_use]
     pub fn text(&self) -> String {
         let mut out = String::new();
-        if let Some(root) = &self.root {
-            root.write(&mut out, false);
-        }
+        self.write(&mut out, false);
         out
     }
 
@@ -959,10 +1056,35 @@ impl PathExpression {
     #[must_use]
     pub fn lossless_text(&self) -> String {
         let mut out = String::new();
-        if let Some(root) = &self.root {
-            root.write(&mut out, true);
-        }
+        self.write(&mut out, true);
         out
+    }
+
+    /// Writes the text, as `SdfPathExpression::GetText` does: operators
+    /// spaced, parentheses only where precedence needs them.
+    fn write(&self, out: &mut String, lossless: bool) {
+        let _ = walk(&self.nodes, ExpressionNode::arity, &mut |step| {
+            let (node, done) = (step.node, step.done);
+            match node {
+                ExpressionNode::Pattern(pattern) => pattern.write(out, lossless),
+                ExpressionNode::Reference(reference) => reference.write(out),
+                _ if done == 0 => {
+                    if grouped(&step) {
+                        out.push('(');
+                    }
+                    if *node == ExpressionNode::Complement {
+                        out.push('~');
+                    }
+                }
+                ExpressionNode::Op(op) if done == 1 => out.push_str(op.text()),
+                _ => {
+                    if done == node.arity() && grouped(&step) {
+                        out.push(')');
+                    }
+                }
+            }
+            ControlFlow::Continue(())
+        });
     }
 
     /// Links its predicates with `predicates` into a matcher.
@@ -980,6 +1102,14 @@ impl PathExpression {
         predicates: &P,
     ) -> Result<PathMatcher<P::Call>, MatcherError> {
         PathMatcher::new(self, predicates)
+    }
+}
+
+impl fmt::Debug for PathExpression {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("PathExpression")
+            .field(&self.lossless_text())
+            .finish()
     }
 }
 
@@ -1047,40 +1177,52 @@ pub enum ReferenceProblem<K> {
     },
 }
 
-fn resolve_in<R: ReferenceResolver>(
-    expression: &PathExpression,
-    from: &R::Key,
-    resolver: &mut R,
-    visiting: &mut HashSet<R::Key>,
-    out: &mut ResolvedExpression<R::Key>,
-) -> PathExpression {
-    expression.resolve_references(&mut |reference| {
-        if reference.is_weaker() || reference.name.is_empty() {
-            return PathExpression::nothing();
+/// A [`PathExpression`] being rebuilt, operand by operand, left to right
+/// ([`prefix::Rebuild`]).
+struct Rebuilding {
+    nodes: vec_deque::IntoIter<ExpressionNode>,
+    /// Operators by their set operation; `None` for complement.
+    rebuild: Rebuild<Option<SetOp>, PathExpression>,
+}
+
+impl Rebuilding {
+    fn new(expression: PathExpression) -> Self {
+        Self {
+            nodes: expression.nodes.into_iter(),
+            rebuild: Rebuild::new(),
         }
-        let Some((key, target)) = resolver.resolve(from, reference) else {
-            out.problems.push(ReferenceProblem::Missing {
-                from: from.clone(),
-                reference: reference.clone(),
-            });
-            return PathExpression::nothing();
-        };
-        if !visiting.insert(key.clone()) {
-            out.problems.push(ReferenceProblem::Cycle {
-                from: from.clone(),
-                reference: reference.clone(),
-                target: key,
-            });
-            return PathExpression::nothing();
+    }
+
+    /// The next operand, whose replacement [`Self::push`] takes.
+    fn next(&mut self) -> Option<Atom> {
+        for node in self.nodes.by_ref() {
+            match node {
+                ExpressionNode::Pattern(pattern) => return Some(Atom::Pattern(pattern)),
+                ExpressionNode::Reference(reference) => return Some(Atom::Reference(reference)),
+                ExpressionNode::Complement => self.rebuild.open(None, 1),
+                ExpressionNode::Op(op) => self.rebuild.open(Some(op), 2),
+            }
         }
-        if !out.referenced.contains(&key) {
-            out.referenced.push(key.clone());
-        }
-        let resolved = resolve_in(&target, &key, resolver, visiting, out);
-        // Another branch may reach the same expression again.
-        visiting.remove(&key);
-        resolved
-    })
+        None
+    }
+
+    /// The replacement of the operand [`Self::next`] gave.
+    fn push(&mut self, value: PathExpression) {
+        self.rebuild.push(value, &mut |op, values| {
+            let right = values.pop().unwrap_or_default();
+            match op {
+                Some(op) => {
+                    let left = values.pop().unwrap_or_default();
+                    PathExpression::op(op, left, right)
+                }
+                None => PathExpression::complement(right),
+            }
+        });
+    }
+
+    fn finish(self) -> PathExpression {
+        self.rebuild.finish().unwrap_or_default()
+    }
 }
 
 #[cfg(test)]

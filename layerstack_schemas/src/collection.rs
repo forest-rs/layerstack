@@ -840,7 +840,9 @@ fn traversable(scene: &Scene<'_>, prim: PathId) -> bool {
 }
 
 /// The depth-first expression search of `UsdComputeIncludedPathsFromCollection`
-/// from `prim`.
+/// from `prim`: each prim, then its properties, then its children's
+/// subtrees in order. It keeps its own stack of prims to visit, so a deep
+/// namespace does not take a frame per level.
 fn search_from(
     scene: &Scene<'_>,
     search: &mut ExpressionSearch<'_, '_>,
@@ -848,46 +850,47 @@ fn search_from(
     properties: bool,
     out: &mut Included,
 ) {
-    if !traversable(scene, prim) {
-        return;
-    }
-    let result = search.next(TargetPath::Prim(prim));
-    let mut did_properties = false;
-    if result.value {
-        if result.is_constant() {
-            // Everything below matches: add the subtree without matching.
-            let mut stack = Vec::from([prim]);
-            while let Some(current) = stack.pop() {
-                out.add(TargetPath::Prim(current));
-                if properties {
-                    did_properties = true;
-                    for property in property_paths(scene, current) {
-                        out.add(TargetPath::Property(property));
+    let mut pending = Vec::from([prim]);
+    while let Some(prim) = pending.pop() {
+        if !traversable(scene, prim) {
+            continue;
+        }
+        let result = search.next(TargetPath::Prim(prim));
+        let mut did_properties = false;
+        if result.value {
+            if result.is_constant() {
+                // Everything below matches: add the subtree without matching.
+                let mut stack = Vec::from([prim]);
+                while let Some(current) = stack.pop() {
+                    out.add(TargetPath::Prim(current));
+                    if properties {
+                        did_properties = true;
+                        for property in property_paths(scene, current) {
+                            out.add(TargetPath::Property(property));
+                        }
                     }
+                    stack.extend(
+                        children(scene, current)
+                            .rev()
+                            .filter(|child| traversable(scene, *child)),
+                    );
                 }
-                stack.extend(
-                    children(scene, current)
-                        .rev()
-                        .filter(|child| traversable(scene, *child)),
-                );
-            }
-        } else {
-            out.add(TargetPath::Prim(prim));
-        }
-    }
-    if properties && !did_properties && !(result.value && !result.is_constant()) {
-        for property in property_paths(scene, prim) {
-            let property = TargetPath::Property(property);
-            if search.next(property).value {
-                out.add(property);
+            } else {
+                out.add(TargetPath::Prim(prim));
             }
         }
-    }
-    if result.is_constant() {
-        return;
-    }
-    for child in children(scene, prim) {
-        search_from(scene, search, child, properties, out);
+        if properties && !did_properties && !(result.value && !result.is_constant()) {
+            for property in property_paths(scene, prim) {
+                let property = TargetPath::Property(property);
+                if search.next(property).value {
+                    out.add(property);
+                }
+            }
+        }
+        if !result.is_constant() {
+            // Children are visited in order: the first is popped first.
+            pending.extend(children(scene, prim).rev());
+        }
     }
 }
 
@@ -900,5 +903,58 @@ impl<'a> CollectionApi<'a> {
     #[must_use]
     pub fn membership_query(&self) -> MembershipQuery {
         MembershipQuery::compute(&self.scene(), self.path(), self.instance())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+
+    use super::*;
+    use crate::SchemaEdit;
+    use layerstack::{EditTarget, InMemoryStore, Layer, LayerId, LiveStage, StageOptions};
+
+    /// An expression naming the leaf of a deep chain of prims leaves each
+    /// ancestor's result varying, so the search goes down the whole chain;
+    /// it does so without a frame per level. WASI runs tests without
+    /// threads, so there it runs on the test's own stack.
+    #[test]
+    fn expression_search_descends_deep_chains_without_recursing() {
+        const DEPTH: usize = 1000;
+        let mut store = InMemoryStore::default();
+        store.insert_layer(Layer::new(LayerId(1)));
+        let options = StageOptions {
+            schemas: Some(Arc::new(crate::openusd(store.tokens()))),
+            ..StageOptions::default()
+        };
+        let mut live = LiveStage::compose(&mut store, LayerId(1), options);
+        let leaf_text = "/P".repeat(DEPTH);
+        let leaf = store.path(&leaf_text);
+        let owner = store.path("/Owner");
+        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        edit.define_prim(leaf, "").expect("a prim");
+        edit.define_prim(owner, "").expect("a prim");
+        CollectionApi::apply(&mut edit, owner, "set")
+            .expect("applies")
+            .set_membership_expression(&mut edit, &leaf_text);
+        let transaction = edit.finish();
+        live.apply(&mut store, &transaction).expect("applies");
+        let scene = Scene::new(live.stage(), &store);
+        let query = CollectionApi::get(&scene, owner, "set")
+            .expect("applied")
+            .membership_query();
+        let search = || query.included_paths(&scene);
+        #[cfg(not(target_os = "wasi"))]
+        let included = std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(256 * 1024)
+                .spawn_scoped(scope, search)
+                .expect("a test thread")
+                .join()
+                .expect("the search finishes")
+        });
+        #[cfg(target_os = "wasi")]
+        let included = search();
+        assert_eq!(included, [TargetPath::Prim(leaf)]);
     }
 }

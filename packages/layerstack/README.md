@@ -624,8 +624,10 @@ skinning cache, which hears the stage's edits before each read and
 invalidates only what they touch, so a frame recomputes only what changes
 with time, and an edit of the animation (or its undo) shows in the next
 frame; `stage.skinningCache()` reports what each frame reused and
-recomputed. Joint indices without as many weights fail with `skel.influences`;
-influences that do not fit the points with `skel.deformation`.
+recomputed. Influences that are misshapen (joint indices without as many
+weights, not one block per point) fail with `skel.influences`, whether read
+or passed to `skinPoints`; a joint index past the palette with
+`skel.deformation_index`.
 
 **An editor authoring materials.** A new material is one `apply`:
 `definePrim` the `Material` and its `Shader`, `setShaderInput` (the input is
@@ -698,7 +700,7 @@ exist, `subset.indices` for a face past the mesh, `coord_sys.no_binding`,
 | `history.rejected` | A step's undo was refused otherwise; `cause` is the native error. |
 | `edit.rejected.*` | The edits were rejected and nothing changed: `edit.rejected.type_mismatch`, `edit.rejected.reserved_field`, ... |
 | `namespace.*` | A `move` or `delete` cannot be made and nothing changed: `namespace.collision` (the destination is occupied), `namespace.missing_parent`, `namespace.not_found`, `namespace.cycle`, `namespace.instance_proxy`, `namespace.invalid_paths`, `namespace.unmappable`, `namespace.split_opinions`, `namespace.unsupported`, `namespace.incomplete_composition` (a population mask, an unloaded payload or composition errors), `namespace.unresolved_arc` (an arc the stage does not compose targets a layer not loaded; `identifier` names the layer authoring it), `namespace.invalid_path_expression`, `namespace.conflicting_relocates`. `namespace.stale_stage`, `namespace.foreign_store`, `namespace.mismatched_muting`, `namespace.target_not_on_stage`, `namespace.missing_layer` and `namespace.no_root_layer` mean a bug; `namespace.invalid` is a case the package does not know yet. |
-| `subset.*` | `subset.geometry`: a subset read or created on a prim that is not geometry of the subsets' element type (`materialSubsets()` of a prim that is not a mesh); `subset.indices` (an index outside the geometry), `subset.invalid_name`, `subset.name_taken`, `subset.family_declaration`, `subset.unrestricted_material_bind`. |
+| `subset.*` | `subset.geometry`: a subset read or created on a prim that is not geometry of the subsets' element type (`materialSubsets()` of a prim that is not a mesh); `subset.indices` (an index outside the geometry), `subset.invalid_name`, `subset.name_taken`, `subset.family_declaration`, `subset.unrestricted_material_bind`; `subset.refused` for a refusal the package does not know yet. |
 | `material.not_found` | `bindMaterial` names a material where no prim is, on the stage or defined earlier in the same edits, as OpenUSD's `Bind` refuses it; any existing prim binds. |
 | `material.not_material` | `setBaseMaterial` of a prim that is not a `Material`. |
 | `material.binding_name` | A collection binding name with a namespace, or a purpose that is not an identifier. |
@@ -708,10 +710,11 @@ exist, `subset.indices` for a face past the mesh, `coord_sys.no_binding`,
 | `coord_sys.no_binding` | `clearCoordSys` of a binding that does not exist. |
 | `xform.*` | A refused common transform edit, as `UsdGeomXformCommonAPI` refuses it: `xform.incompatible_ops` (the ops are not a common stack), `xform.rotation_order` (an existing rotation op has another order), `xform.op_listed`, `xform.attribute_type`, `xform.not_xformable`. |
 | `metadata.*` | `metadata.key_path` (an `sdrMetadata` key with an empty part), `metadata.field`. |
-| `skel.*` | A skinning read or computation that cannot be made: `skel.unbound` (nothing skins the prim), `skel.influences` (not as many weights as joint indices, or not whole blocks), `skel.deformation` (influences that do not fit the points or name a joint past the palette), `skel.input`, `skel.array_length`, `skel.target`, `skel.topology`, `skel.primvar`, `skel.method`, `skel.singular`. |
+| `skel.*` | A skinning read or computation that cannot be made: `skel.unbound` (nothing skins the prim), `skel.influences` (influences not shaped as their element size and interpolation need, read or passed in), `skel.deformation_length` (offsets or normals that do not fit the points), `skel.deformation_index` (a joint or point index out of range), `skel.non_finite`, `skel.transform_cache_time`, `skel.input`, `skel.array_length`, `skel.target`, `skel.topology`, `skel.primvar`, `skel.method`, `skel.singular`; `skel.invalid` for a case the package does not know yet. |
 | `primvar.*` | `primvar.not_found` (the prim declares no such primvar), `primvar.indices` (an indexed primvar without readable indices), `primvar.index` (an index past the values). |
-| `bounds.*` | A bound that cannot be computed: `bounds.extent` (a boundable without a valid extent nor geometry to compute one from), `bounds.extent_provider`, `bounds.instancer`, `bounds.instancer_cycle`, `bounds.singular`. |
-| `instancer.*` | `instancer.not_instancer` (the prim is not a `PointInstancer`), `instancer.length` (an array of another length than the instances), `instancer.prototype_index`, `instancer.prototypes`, `instancer.missing_attribute`, `instancer.time`, `instancer.motion`. |
+| `bounds.*` | A bound that cannot be computed: `bounds.extent` (a boundable without a valid extent nor geometry to compute one from), `bounds.extent_provider`, `bounds.instancer`, `bounds.instancer_cycle`, `bounds.singular`; `bounds.invalid` for a case the package does not know yet. |
+| `instancer.*` | `instancer.not_instancer` (the prim is not a `PointInstancer`), `instancer.length` (an array of another length than the instances), `instancer.prototype_index`, `instancer.prototypes`, `instancer.missing_attribute`, `instancer.time` (a time that is not finite, or not of the base time's kind: the default time with a numeric base time, or the reverse), `instancer.time_codes_per_second` (the stage's rate is not finite and positive), `instancer.motion`; `instancer.invalid` for a case the package does not know yet. |
+| `camera.invalid` | A camera whose parameters or transform make no camera: an unknown projection, an aperture or clipping range that makes no frustum, a singular transform. |
 | `io.*` | A read, import or export failed: `io.rejected` (does not parse, or cannot be written as it stands), `io.unsupported` (valid content the format cannot hold), `io.limit_exceeded` (a read or package budget), `io.not_found`, `io.unavailable`, ... |
 | `composition.*` | In `status().compositionErrors`: `composition.unresolved_asset`, `composition.arc_cycle`, ... |
 

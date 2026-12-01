@@ -124,13 +124,35 @@ pub enum SkelError {
         /// The precise flattening failure.
         source: crate::primvar::PrimvarError,
     },
-    /// A CPU deformation array is malformed.
-    InvalidDeformation {
-        /// Offending element, if the failure is element-specific.
-        element: Option<usize>,
-        /// Concrete validation failure.
-        reason: &'static str,
+    /// A deformation input has the wrong number of values.
+    DeformationLength {
+        /// The input.
+        input: DeformationData,
+        /// The number it needs.
+        expected: usize,
+        /// The number it has.
+        actual: usize,
     },
+    /// An element of a deformation input names a point or joint that is
+    /// out of range, or a point a sparse blend shape names twice.
+    DeformationIndex {
+        /// The input.
+        input: DeformationData,
+        /// The offending element.
+        element: usize,
+    },
+    /// A deformation input, or the deformed result, holds a value that is
+    /// not finite.
+    NonFinite {
+        /// The input or result.
+        input: DeformationData,
+        /// The offending element, if the value is one of an array's.
+        element: Option<usize>,
+    },
+    /// The transform cache passed in is at another time than the
+    /// deformation it is asked to place; set its time
+    /// ([`XformCache::set_time`](crate::XformCache::set_time)) first.
+    TransformCacheTime,
     /// The authored token is neither `classicLinear` nor `dualQuaternion`.
     UnsupportedSkinningMethod {
         /// Bound geometry requesting the unsupported method.
@@ -146,14 +168,57 @@ pub enum SkelError {
         /// Joint index in skeleton order.
         joint: usize,
     },
-    /// A binding's joint influences are not shaped as their element size
-    /// and interpolation need.
+    /// Joint influences are not shaped as their element size and
+    /// interpolation need: a binding's, or arrays passed to a skinning
+    /// function.
     Influences {
-        /// The bound geometry.
-        prim: PathId,
+        /// The bound geometry; `None` for influences passed in.
+        prim: Option<PathId>,
         /// How the influence arrays are misshapen.
         error: InfluenceShapeError,
     },
+}
+
+/// The input or result of a deformation an error is about
+/// ([`SkelError::DeformationLength`], [`SkelError::DeformationIndex`],
+/// [`SkelError::NonFinite`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DeformationData {
+    /// Joint indices of the influences.
+    JointIndices,
+    /// Joint weights of the influences.
+    JointWeights,
+    /// Blend-shape weights.
+    BlendShapeWeights,
+    /// A blend shape's point or normal offsets.
+    BlendShapeOffsets,
+    /// A sparse blend shape's point indices.
+    BlendShapePointIndices,
+    /// A mesh's `faceVertexIndices`, for face-varying normals.
+    FaceVertexIndices,
+    /// Face-varying normals.
+    Normals,
+    /// The deformed points.
+    DeformedPoints,
+    /// The world transform of the deformed bound.
+    WorldTransform,
+}
+
+impl core::fmt::Display for DeformationData {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::JointIndices => "joint indices",
+            Self::JointWeights => "joint weights",
+            Self::BlendShapeWeights => "blend-shape weights",
+            Self::BlendShapeOffsets => "blend-shape offsets",
+            Self::BlendShapePointIndices => "blend-shape point indices",
+            Self::FaceVertexIndices => "face vertex indices",
+            Self::Normals => "face-varying normals",
+            Self::DeformedPoints => "deformed points",
+            Self::WorldTransform => "world transform",
+        })
+    }
 }
 impl SkelError {
     /// The error in words, its prims, properties and targets written as paths
@@ -210,17 +275,26 @@ impl Describe for SkelError {
                 )?;
                 source.reason(f, names)
             }
-            Self::InvalidDeformation {
-                element: Some(element),
-                reason,
-            } => write!(
+            Self::DeformationLength {
+                input,
+                expected,
+                actual,
+            } => write!(f, "{actual} {input} where {expected} are needed"),
+            Self::DeformationIndex { input, element } => write!(
                 f,
-                "element {element} of the deformation input is invalid: {reason}"
+                "element {element} of the {input} is out of range or repeated"
             ),
-            Self::InvalidDeformation {
+            Self::NonFinite {
+                input,
+                element: Some(element),
+            } => write!(f, "element {element} of the {input} is not finite"),
+            Self::NonFinite {
+                input,
                 element: None,
-                reason,
-            } => write!(f, "the deformation input is invalid: {reason}"),
+            } => write!(f, "the {input} is not finite"),
+            Self::TransformCacheTime => {
+                f.write_str("the transform cache is at another time than the deformation")
+            }
             Self::UnsupportedSkinningMethod { prim } => write!(
                 f,
                 "the skinning method of {} is neither `classicLinear` nor `dualQuaternion`",
@@ -236,11 +310,17 @@ impl Describe for SkelError {
             Self::SingularBind { joint } => {
                 write!(f, "the bind transform of joint {joint} cannot be inverted")
             }
-            Self::Influences { prim, error } => write!(
+            Self::Influences {
+                prim: Some(prim),
+                error,
+            } => write!(
                 f,
                 "the joint influences of {} are misshapen: {error}",
                 names.path(*prim)
             ),
+            Self::Influences { prim: None, error } => {
+                write!(f, "the joint influences are misshapen: {error}")
+            }
         }
     }
 }

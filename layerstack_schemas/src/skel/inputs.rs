@@ -178,7 +178,10 @@ impl SkinningQuery<'_> {
     pub fn compute_joint_influences(&self, time: Time) -> Result<JointInfluenceArrays, SkelError> {
         let inputs = self.binding_inputs(time)?;
         let prim = self.definition.geometry;
-        let shape = |error| SkelError::Influences { prim, error };
+        let shape = |error| SkelError::Influences {
+            prim: Some(prim),
+            error,
+        };
         let (indices, weights) = (inputs.indices, inputs.weights);
         if indices.len() != weights.len() {
             return Err(shape(InfluenceShapeError::Mismatch {
@@ -229,7 +232,7 @@ impl SkinningQuery<'_> {
         let expected = point_count.saturating_mul(self.definition.element_size);
         if influences.indices.len() != expected {
             return Err(SkelError::Influences {
-                prim: self.definition.geometry,
+                prim: Some(self.definition.geometry),
                 error: InfluenceShapeError::Count {
                     len: influences.indices.len(),
                     expected,

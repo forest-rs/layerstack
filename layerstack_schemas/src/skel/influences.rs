@@ -39,9 +39,13 @@ pub enum InfluenceShapeError {
     Count {
         /// The arrays' length.
         len: usize,
-        /// The length the interpolation needs.
+        /// The length the interpolation needs (`usize::MAX` when that is
+        /// more than `usize` counts).
         expected: usize,
     },
+    /// A rigid transform needs constant influences, one block for the
+    /// whole prim; these vary per point.
+    NotConstant,
 }
 
 impl core::fmt::Display for InfluenceShapeError {
@@ -63,6 +67,7 @@ impl core::fmt::Display for InfluenceShapeError {
             Self::Count { len, expected } => {
                 write!(f, "{len} influences where {expected} are needed")
             }
+            Self::NotConstant => f.write_str("a rigid transform needs constant influences"),
         }
     }
 }

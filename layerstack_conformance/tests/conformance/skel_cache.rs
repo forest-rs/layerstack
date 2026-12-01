@@ -10,7 +10,7 @@ use layerstack::{
 };
 use layerstack_schemas::{
     Scene,
-    skel::{SkelCache, SkelError, SkinningQuery},
+    skel::{DeformationData, SkelCache, SkelError, SkinningQuery},
 };
 const ID: [[f64; 4]; 4] = [
     [1., 0., 0., 0.],
@@ -330,7 +330,10 @@ fn influence_errors_recover_and_unbound_queries_retry() {
     cache.apply_changes(&Scene::new(live.stage(), &store), &bad.changes);
     assert!(matches!(
         cache.deformed_points(&Scene::new(live.stage(), &store), path),
-        Err(SkelError::InvalidDeformation { .. })
+        Err(SkelError::DeformationIndex {
+            input: DeformationData::JointIndices,
+            ..
+        })
     ));
     let undone = live.apply(&mut store, &bad.inverse).unwrap();
     cache.apply_changes(&Scene::new(live.stage(), &store), &undone.changes);

@@ -105,7 +105,10 @@ impl SkelState {
     }
 }
 
-/// The code of a skeletal failure.
+/// The code of a skeletal failure: the `skel.*` codes of the
+/// [`Error`] docs, `value.decode` for an array that does not decode, and
+/// `skel.invalid` for a case this module does not know ([`SkelError`] is
+/// non-exhaustive).
 fn skel_code(error: &SkelError) -> &'static str {
     match error {
         SkelError::Decode { .. } => "value.decode",
@@ -114,7 +117,10 @@ fn skel_code(error: &SkelError) -> &'static str {
         SkelError::ArrayLength { .. } => "skel.array_length",
         SkelError::InvalidTarget { .. } => "skel.target",
         SkelError::Primvar { .. } => "skel.primvar",
-        SkelError::InvalidDeformation { .. } => "skel.deformation",
+        SkelError::DeformationLength { .. } => "skel.deformation_length",
+        SkelError::DeformationIndex { .. } => "skel.deformation_index",
+        SkelError::NonFinite { .. } => "skel.non_finite",
+        SkelError::TransformCacheTime => "skel.transform_cache_time",
         SkelError::UnsupportedSkinningMethod { .. } => "skel.method",
         SkelError::SingularNormalTransform { .. } | SkelError::SingularBind { .. } => {
             "skel.singular"
@@ -393,7 +399,9 @@ impl Stage {
     /// # Errors
     ///
     /// `prim.not_found`; `skel.input` for a prim without points;
-    /// `skel.deformation` for offsets that do not fit the points;
+    /// `skel.deformation_length` for offsets that do not fit the points,
+    /// `skel.deformation_index` for a sparse shape's index past them or
+    /// repeated, `skel.non_finite` for a weight that is not finite;
     /// `skel.array_length` for weights that do not match the animation's
     /// blend shapes; `value.decode` for points that do not decode.
     pub(crate) fn blend_shaped_points(
@@ -462,9 +470,10 @@ impl Stage {
     /// # Errors
     ///
     /// `prim.not_found`, `skel.unbound`; `skel.input` for a prim without
-    /// points; `skel.deformation` for influences that do not fit the
-    /// points (a count that is not one block per point) or index past the
-    /// joints.
+    /// points; `skel.influences` for influences that do not fit the
+    /// points (a count that is not one block per point),
+    /// `skel.deformation_index` for one that indexes past the joints,
+    /// `skel.non_finite` for a weight that is not finite.
     pub(crate) fn deformed_points(&mut self, path: &str, time: Option<f64>) -> Result<Wire, Error> {
         let prim = self.existing_prim(path)?.path();
         let (document, skel) = self.document_and_skel();
@@ -579,7 +588,7 @@ impl Influences {
             (None, None, Some(pairs)) if pairs.len().is_multiple_of(2) => {}
             (None, None, Some(_)) => {
                 return Err(Error::new(
-                    "skel.deformation",
+                    "skel.influences",
                     "interleaved influences hold an [index, weight] pair per influence: an even \
                      number of floats",
                 ));
@@ -661,10 +670,11 @@ fn vectors(values: &[f32], what: &str) -> Result<Vec<[f32; 3]>, Error> {
 ///
 /// `argument.invalid` for arrays of the wrong shape (a matrix that is not
 /// 16 numbers, influences given both ways or neither);
-/// `skel.deformation` for influences that do not fit the points (not one
-/// block per point, as many weights as indices), a joint index past the
-/// palette or a weight that is not finite; `argument.invalid` for an
-/// unknown method.
+/// `skel.influences` for influences that do not fit the points (not one
+/// block per point, as many weights as indices, an odd number of
+/// interleaved floats), `skel.deformation_index` for a joint index past
+/// the palette, `skel.non_finite` for a weight that is not finite;
+/// `argument.invalid` for an unknown method.
 #[wasm_bindgen(js_name = skinPoints)]
 #[expect(
     clippy::too_many_arguments,
@@ -807,7 +817,7 @@ fn skin_normals_native(
 ///
 /// # Errors
 ///
-/// As [`skin_points`]; `skel.deformation` for influences that are not
+/// As [`skin_points`]; `skel.influences` for influences that are not
 /// constant.
 #[wasm_bindgen(js_name = skinTransform)]
 pub fn skin_transform(
@@ -1161,8 +1171,9 @@ def SkelRoot "Robot" (
             ("skel.influences", Some("/Robot/Bad"))
         );
         assert!(error.message.contains("/Robot/Bad"), "{}", error.message);
+        // The same misshapen influences fail the same way when deformed.
         let error = stage.deformed_points("/Robot/Bad", None).unwrap_err();
-        assert_eq!(error.code, "skel.deformation", "{}", error.message);
+        assert_eq!(error.code, "skel.influences", "{}", error.message);
         let error = stage.deformed_points("/Loose", None).unwrap_err();
         assert_eq!(error.code, "skel.unbound");
         assert_eq!(
@@ -1243,7 +1254,7 @@ def SkelRoot "Robot" (
             false,
             points,
         );
-        assert_eq!(error.unwrap_err().code, "skel.deformation");
+        assert_eq!(error.unwrap_err().code, "skel.influences");
         assert_eq!(
             matrix(&identity[..15]).unwrap_err().code,
             "argument.invalid"

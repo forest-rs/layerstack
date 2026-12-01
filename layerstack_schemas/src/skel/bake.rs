@@ -1603,6 +1603,7 @@ impl<'a> Target<'a> {
             None => Arc::clone(transforms),
         };
         job.skinning = Some(SkinJob {
+            prim: self.path,
             inputs,
             transforms,
             space,
@@ -1664,6 +1665,8 @@ enum Space {
 
 /// The skinning inputs of one sample.
 struct SkinJob {
+    /// The skinned prim.
+    prim: PathId,
     inputs: Arc<SkinningBindingInputs>,
     /// Skinning transforms in the prim's joint order.
     transforms: Arc<Vec<gf::Matrix4>>,
@@ -1836,10 +1839,7 @@ fn skin_normals(
         let corners = skin
             .corners
             .as_deref()
-            .ok_or(SkelError::InvalidDeformation {
-                element: None,
-                reason: "face-varying normals without faceVertexIndices",
-            })?;
+            .ok_or_else(|| super::invalid(skin.prim, "faceVertexIndices"))?;
         let point_count = influences.indices.len() / influences.element_size.max(1);
         super::skin_face_varying_normals_with_method(
             method,

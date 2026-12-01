@@ -3,8 +3,8 @@
 
 //! Normal skinning uses inverse transposes, with explicit corner-to-point maps.
 use super::{
-    InfluenceInterpolation, JointInfluences, SkelError, SkinningInfluences, SkinningMethod,
-    skin_points_with_method,
+    DeformationData, InfluenceInterpolation, InfluenceShapeError, JointInfluences, SkelError,
+    SkinningInfluences, SkinningMethod, skin_points_with_method,
 };
 use crate::gf;
 use alloc::vec::Vec;
@@ -96,16 +96,17 @@ pub(super) fn validate_corners(
     normal_count: usize,
 ) -> Result<(), SkelError> {
     if corners.len() != normal_count {
-        return Err(SkelError::InvalidDeformation {
-            element: None,
-            reason: "face-varying normal count",
+        return Err(SkelError::DeformationLength {
+            input: DeformationData::Normals,
+            expected: corners.len(),
+            actual: normal_count,
         });
     }
     for (element, &index) in corners.iter().enumerate() {
         if usize::try_from(index).ok().is_none_or(|i| i >= point_count) {
-            return Err(SkelError::InvalidDeformation {
-                element: Some(element),
-                reason: "face corner point index",
+            return Err(SkelError::DeformationIndex {
+                input: DeformationData::FaceVertexIndices,
+                element,
             });
         }
     }
@@ -195,9 +196,9 @@ pub fn rigid_skinning_transform_with_method(
 ) -> Result<Matrix, SkelError> {
     influences.with_separate(|influences| {
         if influences.interpolation != InfluenceInterpolation::Constant {
-            return Err(SkelError::InvalidDeformation {
-                element: None,
-                reason: "rigid transform needs constant influences",
+            return Err(SkelError::Influences {
+                prim: None,
+                error: InfluenceShapeError::NotConstant,
             });
         }
         influences.validate(0, joints.len())?;

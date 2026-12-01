@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Explicit point-hull bounds after deformation, separate from USD extents.
-use super::{SkelError, SkinningQuery, invalid};
+use super::{DeformationData, SkelError, SkinningQuery, invalid};
 use crate::{
     XformCache,
     bounds::{BoundingBox, Range3d},
@@ -12,9 +12,9 @@ pub(super) fn range(points: &[[f32; 3]]) -> Result<Range3d, SkelError> {
     let mut range = Range3d::default();
     for (element, p) in points.iter().enumerate() {
         if p.iter().any(|v| !v.is_finite()) {
-            return Err(SkelError::InvalidDeformation {
+            return Err(SkelError::NonFinite {
+                input: DeformationData::DeformedPoints,
                 element: Some(element),
-                reason: "nonfinite deformed mesh point",
             });
         }
         let point = p.map(f64::from);
@@ -33,18 +33,15 @@ pub(super) fn world(
     xforms: &mut XformCache,
 ) -> Result<BoundingBox, SkelError> {
     if xforms.time() != time {
-        return Err(SkelError::InvalidDeformation {
-            element: None,
-            reason: "transform cache time differs from deformation time",
-        });
+        return Err(SkelError::TransformCacheTime);
     }
     let matrix = xforms
         .local_to_world(scene, path)
         .ok_or_else(|| invalid(path, "xformOpOrder"))?;
     if matrix.iter().flatten().any(|v| !v.is_finite()) {
-        return Err(SkelError::InvalidDeformation {
+        return Err(SkelError::NonFinite {
+            input: DeformationData::WorldTransform,
             element: None,
-            reason: "nonfinite world bound transform",
         });
     }
     Ok(BoundingBox { range, matrix })

@@ -117,7 +117,8 @@
  *   not a mesh); and refused subset edits: `subset.indices` (an index out
  *   of the geometry's range), `subset.invalid_name`, `subset.name_taken`
  *   (a prim of another type has the name), `subset.family_declaration`,
- *   `subset.unrestricted_material_bind`.
+ *   `subset.unrestricted_material_bind`, and `subset.refused` for a
+ *   refusal this package does not know yet.
  * - `material.not_found`: {@link BindMaterialEdit} names a material
  *   where no prim is, on the stage or defined earlier in the same edits,
  *   as OpenUSD's `Bind` refuses it (any existing prim binds).
@@ -148,12 +149,19 @@
  *   empty part, or a field the spec cannot hold.
  * - `skel.*`: a skinning read or computation that cannot be made:
  *   `skel.unbound` (no skeleton with joint influences binds the prim),
- *   `skel.influences` (not as many weights as joint indices, or not whole
- *   blocks), `skel.deformation` (influences that do not fit the points or
- *   name a joint past the palette), `skel.input` (a required input is
- *   missing or of another type), `skel.array_length`, `skel.target`,
- *   `skel.topology`, `skel.primvar`, `skel.method` (an unknown skinning
- *   method), `skel.singular` (a transform without an inverse).
+ *   `skel.influences` (influences not shaped as their element size and
+ *   interpolation need: not as many weights as joint indices, not one
+ *   block per point, not constant for a rigid transform; whether read
+ *   from a binding or passed in), `skel.deformation_length` (blend-shape
+ *   offsets or normals that do not fit the points),
+ *   `skel.deformation_index` (a joint index past the palette, a point
+ *   index past the points or repeated), `skel.non_finite` (a weight or
+ *   result that is not finite), `skel.transform_cache_time`, `skel.input`
+ *   (a required input is missing or of another type), `skel.array_length`,
+ *   `skel.target`, `skel.topology`, `skel.primvar`, `skel.method` (an
+ *   unknown skinning method), `skel.singular` (a transform without an
+ *   inverse), and `skel.invalid` for a case this package does not know
+ *   yet.
  * - `primvar.*`: a primvar read that cannot be made: `primvar.not_found`
  *   (the prim declares no such primvar), `primvar.indices` (an indexed
  *   primvar without readable indices), `primvar.index` (an index past the
@@ -161,12 +169,17 @@
  * - `bounds.*`: a bound that cannot be computed: `bounds.extent` (a
  *   boundable without a valid extent nor geometry to compute one from),
  *   `bounds.extent_provider`, `bounds.instancer` (invalid instance data),
- *   `bounds.instancer_cycle`, `bounds.singular`.
+ *   `bounds.instancer_cycle`, `bounds.singular`, and `bounds.invalid` for
+ *   a case this package does not know yet.
  * - `instancer.*`: a point instancer read that cannot be made:
  *   `instancer.not_instancer` (the prim is not a `PointInstancer`),
  *   `instancer.length` (an array of another length than the instances),
  *   `instancer.prototype_index`, `instancer.prototypes` (no prototypes),
- *   `instancer.missing_attribute`, `instancer.time`, `instancer.motion`.
+ *   `instancer.missing_attribute`, `instancer.time` (a time that is not
+ *   finite, or not of the base time's kind: the default time with a
+ *   numeric base time, or the reverse), `instancer.time_codes_per_second`
+ *   (the stage's rate is not finite and positive), `instancer.motion`,
+ *   and `instancer.invalid` for a case this package does not know yet.
  * - `camera.invalid`: a camera whose parameters or transform make no
  *   camera (an unknown projection, an aperture or clipping range that
  *   makes no frustum, a singular transform).
@@ -206,6 +219,7 @@ export type ErrorCode =
   | "history.rejected"
   | "path.invalid"
   | "prim.not_found"
+  | "prim.not_class"
   | "layer.unknown"
   | "value.decode"
   | "value.unknown_type"
@@ -221,20 +235,127 @@ export type ErrorCode =
   | "flatten.failed"
   | "package.failed"
   | "camera.invalid"
-  | `edit.${string}`
-  | `namespace.${string}`
-  | `subset.${string}`
-  | `material.${string}`
-  | `shading.${string}`
-  | `schema.${string}`
-  | `coord_sys.${string}`
-  | `xform.${string}`
-  | `metadata.${string}`
-  | `skel.${string}`
-  | `primvar.${string}`
-  | `bounds.${string}`
-  | `instancer.${string}`
-  | `io.${string}`;
+  | "edit.foreign_store"
+  | "edit.rejected.copy_between_kinds"
+  | "edit.rejected.copy_into_source"
+  | "edit.rejected.diverged"
+  | "edit.rejected.duplicate_relocate_source"
+  | "edit.rejected.duplicate_sublayer"
+  | "edit.rejected.empty_sublayer_asset"
+  | "edit.rejected.invalid_prim_name"
+  | "edit.rejected.invalid_relocate"
+  | "edit.rejected.invalid_variant_set_name"
+  | "edit.rejected.no_such_layer"
+  | "edit.rejected.no_such_spec"
+  | "edit.rejected.no_such_sublayer"
+  | "edit.rejected.not_a_prim"
+  | "edit.rejected.not_a_property"
+  | "edit.rejected.not_an_attribute"
+  | "edit.rejected.not_on_variant"
+  | "edit.rejected.pseudo_root"
+  | "edit.rejected.pseudo_root_arc"
+  | "edit.rejected.reserved_field"
+  | "edit.rejected.spec_exists"
+  | "edit.rejected.sublayer_cycle"
+  | "edit.rejected.type_mismatch"
+  | "edit.rejected.undeclared_type"
+  | "edit.rejected.unknown_value_type"
+  | "edit.rejected.unmappable"
+  | "edit.rejected.unmappable_target"
+  | "edit.rejected.unsupported_copy"
+  | "edit.rejected.variant_copy"
+  | "edit.stale"
+  | "edit.unresolved_precondition"
+  | "namespace.collision"
+  | "namespace.conflicting_relocates"
+  | "namespace.cycle"
+  | "namespace.foreign_store"
+  | "namespace.incomplete_composition"
+  | "namespace.instance_proxy"
+  | "namespace.invalid"
+  | "namespace.invalid_path_expression"
+  | "namespace.invalid_paths"
+  | "namespace.mismatched_muting"
+  | "namespace.missing_layer"
+  | "namespace.missing_parent"
+  | "namespace.no_root_layer"
+  | "namespace.not_found"
+  | "namespace.split_opinions"
+  | "namespace.stale_stage"
+  | "namespace.target_not_on_stage"
+  | "namespace.unmappable"
+  | "namespace.unresolved_arc"
+  | "namespace.unsupported"
+  | "subset.family_declaration"
+  | "subset.geometry"
+  | "subset.indices"
+  | "subset.invalid_name"
+  | "subset.name_taken"
+  | "subset.refused"
+  | "subset.unrestricted_material_bind"
+  | "material.binding_name"
+  | "material.not_found"
+  | "material.not_material"
+  | "shading.invalid_attribute"
+  | "shading.invalid_name"
+  | "shading.no_port"
+  | "shading.not_shader"
+  | "shading.type_mismatch"
+  | "schema.cannot_apply"
+  | "schema.cannot_edit"
+  | "coord_sys.no_binding"
+  | "xform.attribute_type"
+  | "xform.incompatible_ops"
+  | "xform.not_xformable"
+  | "xform.op_listed"
+  | "xform.rotation_order"
+  | "metadata.field"
+  | "metadata.key_path"
+  | "skel.array_length"
+  | "skel.deformation_index"
+  | "skel.deformation_length"
+  | "skel.influences"
+  | "skel.input"
+  | "skel.invalid"
+  | "skel.method"
+  | "skel.non_finite"
+  | "skel.primvar"
+  | "skel.singular"
+  | "skel.target"
+  | "skel.topology"
+  | "skel.transform_cache_time"
+  | "skel.unbound"
+  | "primvar.index"
+  | "primvar.indices"
+  | "primvar.invalid"
+  | "primvar.not_found"
+  | "bounds.extent"
+  | "bounds.extent_provider"
+  | "bounds.instancer"
+  | "bounds.instancer_cycle"
+  | "bounds.invalid"
+  | "bounds.singular"
+  | "instancer.invalid"
+  | "instancer.length"
+  | "instancer.missing_attribute"
+  | "instancer.motion"
+  | "instancer.not_instancer"
+  | "instancer.prototype_index"
+  | "instancer.prototypes"
+  | "instancer.time"
+  | "instancer.time_codes_per_second"
+  | "io.decode"
+  | "io.dirty_reload"
+  | "io.foreign_schema_registry"
+  | "io.identity_exhausted"
+  | "io.limit_exceeded"
+  | "io.missing_layer"
+  | "io.not_found"
+  | "io.read_only"
+  | "io.rejected"
+  | "io.storage"
+  | "io.unavailable"
+  | "io.unsupported";
 
 /**
  * The code of an error a native extension raises, through

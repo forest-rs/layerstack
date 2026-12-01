@@ -59,6 +59,7 @@ use serde_json::Value as Json;
 
 /// A metadata field a plugin declares and OpenUSD registers.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct MetadataDeclaration {
     /// The declaring plugin ([`MetadataDeclarationError::plugin`]).
     pub plugin: String,
@@ -68,6 +69,7 @@ pub struct MetadataDeclaration {
 
 /// A metadata declaration OpenUSD refuses, and where it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct MetadataDeclarationError {
     /// The plugin: its `Name`, or `Plugins[<index>]` without one, after
     /// the file's label when [`read`] is given several.
@@ -182,6 +184,7 @@ impl std::error::Error for MetadataDeclarationError {}
 /// The metadata declarations of a set of `plugInfo.json` files, as OpenUSD
 /// takes them.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct PluginMetadata {
     /// The fields OpenUSD registers, in file and plugin order, each
     /// plugin's in name order (OpenUSD reads `SdfMetadata` as an ordered

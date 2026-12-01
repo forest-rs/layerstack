@@ -38,6 +38,7 @@ const BUILT_INS: &[&str] = &["model", "group", "assembly", "component", "subcomp
 
 /// A kind a plugin declares and OpenUSD registers.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct KindDeclaration {
     /// The declaring plugin ([`KindDeclarationError::plugin`]).
     pub plugin: String,
@@ -49,6 +50,7 @@ pub struct KindDeclaration {
 
 /// A kind declaration OpenUSD refuses, and where it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct KindDeclarationError {
     /// The plugin: its `Name`, or `Plugins[<index>]` without one, after
     /// the file's label when [`read`] is given several.
@@ -116,6 +118,7 @@ impl std::error::Error for KindDeclarationError {}
 /// The kind declarations of a set of `plugInfo.json` files, as OpenUSD
 /// takes them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PluginKinds {
     /// What OpenUSD registers, in file and plugin order, each plugin's in
     /// name order (OpenUSD reads `Kinds` as an ordered map).
@@ -126,6 +129,7 @@ pub struct PluginKinds {
 
 /// Why the `plugInfo.json` files could not be read at all.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PlugInfoError {
     /// The file's label.
     pub file: String,
@@ -143,6 +147,7 @@ impl std::error::Error for PlugInfoError {}
 
 /// Why a kind library was not generated ([`generate_kind_library`](crate::generate_kind_library)).
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum KindLibraryError {
     /// No `plugInfo.json` was given.
     NoPlugins,

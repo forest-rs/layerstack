@@ -15,6 +15,7 @@ mod instance_key;
 mod template;
 use crate::prim_index::{OpinionSource, PrimIndex, SourcedOpinion};
 use crate::sort;
+use crate::spec_path::{SpecComponent, VariantSelectionSite};
 use crate::spline::KnotInterp;
 use crate::{
     AssetAvailability, FieldValue, HashMap, HashSet, InterpolationType, LayerId, LayerOffset,
@@ -229,31 +230,102 @@ impl Properties {
 #[derive(Clone, Debug, Default)]
 struct RawLayer {
     properties: HashMap<PathId, Properties>,
+    /// The attribute specs inside variant branches, by prim path and the
+    /// selections that enclose them, outermost first: those of the prims
+    /// a branch holds (`/C{v=one}Child`), and those of a prim's variant
+    /// specs (`/C{v=one}`).
+    branches: HashMap<(PathId, Vec<VariantSelectionSite>), Properties>,
 }
 impl RawLayer {
     fn capture(store: &dyn LayerStore, id: LayerId) -> Option<Self> {
         let layer = store.layer(id)?;
-        Some(Self {
-            properties: layer
-                .prims
-                .iter()
-                .filter(|(_, spec)| spec.outer_variant_sites().is_empty())
-                .map(|(&path, spec)| {
-                    let attributes = Properties::new(
-                        spec.properties
-                            .iter()
-                            .filter(|p| p.spec.kind == crate::PropertyKind::Attribute)
-                            .map(|p| (p.name, p.spec.clone()))
-                            .collect(),
-                    );
-                    (path, attributes)
-                })
-                .collect(),
-        })
+        let attributes = |properties: &[crate::PropertyEntry]| {
+            Properties::new(
+                properties
+                    .iter()
+                    .filter(|p| p.spec.kind == crate::PropertyKind::Attribute)
+                    .map(|p| (p.name, p.spec.clone()))
+                    .collect(),
+            )
+        };
+        let mut raw = Self::default();
+        let branch_specs = layer
+            .variant_prims()
+            .iter()
+            .flat_map(|(&path, specs)| specs.iter().map(move |spec| (path, spec)));
+        for (path, spec) in layer
+            .prims
+            .iter()
+            .map(|(&path, spec)| (path, spec))
+            .chain(branch_specs)
+        {
+            let sites = spec.outer_variant_sites().to_vec();
+            raw.capture_variants(path, &sites, spec.variant_sets(), &attributes);
+            if sites.is_empty() {
+                raw.properties.insert(path, attributes(&spec.properties));
+            } else {
+                raw.branches
+                    .insert((path, sites), attributes(&spec.properties));
+            }
+        }
+        Some(raw)
     }
-    fn at(&self, path: PathId) -> Option<&Properties> {
-        self.properties.get(&path)
+    /// Captures the attributes of the variant specs `sets` holds, of the
+    /// prim at `path` inside the branches `sites`, and of those nested in
+    /// them.
+    fn capture_variants(
+        &mut self,
+        path: PathId,
+        sites: &[VariantSelectionSite],
+        sets: &crate::VariantSets,
+        attributes: &impl Fn(&[crate::PropertyEntry]) -> Properties,
+    ) {
+        for (&set, set_spec) in sets {
+            for (&variant, spec) in &set_spec.variants {
+                let mut inner = sites.to_vec();
+                inner.push(VariantSelectionSite {
+                    host_path: path,
+                    set,
+                    variant,
+                });
+                self.capture_variants(path, &inner, &spec.variant_sets, attributes);
+                self.branches
+                    .insert((path, inner), attributes(&spec.properties));
+            }
+        }
     }
+    /// The attributes of the spec at `path`, a prim or variant spec path.
+    fn at(&self, path: &SpecPath) -> Option<&Properties> {
+        if !path.has_variant_selections() {
+            return self.properties.get(&path.prim_path());
+        }
+        self.branches
+            .get(&(path.prim_path(), path.variant_selection_sites().collect()))
+    }
+}
+/// The clips' spec path for a node whose site continues past the anchor's
+/// with `rest`: `rest` after `clip_root` (`primPath`, which may select
+/// variants itself), its variant selections hosted where they fall.
+fn clip_spec_path(
+    paths: &crate::PathInterner,
+    clip_root: &SpecPath,
+    rest: &[SpecComponent],
+) -> SpecPath {
+    let mut prim = paths.resolve(clip_root.prim_path()).clone();
+    let mut sites: Vec<_> = clip_root.variant_selection_sites().collect();
+    for component in rest {
+        match *component {
+            SpecComponent::Prim(name) => prim = prim.join(&[name]),
+            SpecComponent::VariantSelection { set, variant } => {
+                sites.push(VariantSelectionSite {
+                    host_path: paths.intern(prim.clone()),
+                    set,
+                    variant,
+                });
+            }
+        }
+    }
+    SpecPath::from_variant_selection_sites(paths.intern(prim), &sites, paths)
 }
 #[derive(Clone, Debug)]
 struct Definition {
@@ -285,7 +357,8 @@ struct OffsetLayers {
 #[derive(Clone, Debug)]
 struct ReadySet {
     definition: Definition,
-    clip_root: Path,
+    /// The prim the clips' values are read beneath (`primPath`).
+    clip_root: SpecPath,
     clips: Vec<Option<(LayerId, Arc<RawLayer>)>>,
     manifest: Option<(LayerId, Arc<RawLayer>)>,
     active: Vec<(f64, usize)>,
@@ -608,11 +681,18 @@ impl Catalog {
         def: Definition,
         raw: &mut HashMap<LayerId, Arc<RawLayer>>,
     ) -> Option<ReadySet> {
+        // An absolute path to a prim, which may lie inside variant branches
+        // (`/C{v=one}Child`), as `Usd_ClipSet` accepts it
+        // (`SdfPath::IsPrimPath`, `pxr/usd/usd/clipSet.cpp`).
         let clip_root = match get(&def.dictionary, "primPath") {
-            Some(Value::String(s)) => Path::parse_absolute(s, store.tokens()).ok(),
+            Some(Value::String(s)) => SpecPath::parse(s, store.tokens(), store.paths()).ok(),
             _ => None,
         };
-        let Some(clip_root) = clip_root.filter(|p| *p != Path::root()) else {
+        let Some(clip_root) = clip_root.filter(|path| {
+            path.property().is_none()
+                && path.trailing_selection().is_none()
+                && store.paths().resolve(path.prim_path()) != &Path::root()
+        }) else {
             self.issue(&def, ClipIssueKind::InvalidMetadata("primPath"));
             return None;
         };
@@ -858,7 +938,7 @@ impl Catalog {
         // not hide a weaker one's, and value resolution reads the weaker
         // one's value where stronger opinions are sparse or masked.
         for node in covering {
-            self.prepare_properties_at(store, prim, index, set, &source_prefix, node);
+            self.prepare_properties_at(store, prim, index, set, &source_spec, node);
         }
     }
 
@@ -874,17 +954,21 @@ impl Catalog {
         prim: PathId,
         index: &PrimIndex,
         set: &ReadySet,
-        source_prefix: &Path,
+        source_spec: &SpecPath,
         node: NodeId,
     ) {
-        let source = store
-            .paths()
-            .resolve(index.graph.node(node).unwrap().site().prim_path())
-            .clone();
-        let Some(suffix) = source.strip_prefix(source_prefix) else {
+        // The node's site, variant selections and all, with the anchor's
+        // prefix replaced by the clips' prim path, as
+        // `Usd_Clip::TranslatePathToClip` maps it (`pxr/usd/usd/clip.cpp`):
+        // `/Asset{v=one}Child` is `/C{v=one}Child` for a set on `/Asset`
+        // whose `primPath` is `/C`.
+        let paths = store.paths();
+        let site = index.graph.node(node).unwrap().site().components(paths);
+        let Some(rest) = site.get(source_spec.components(paths).len()..) else {
             return;
         };
-        let clip_path = store.paths().intern(set.clip_root.join(suffix));
+        let clip_spec = clip_spec_path(paths, &set.clip_root, rest);
+        let clip_path = clip_spec.prim_path();
         let mut key = set.definition.anchor.clone();
         key.node = node;
         self.demands
@@ -899,14 +983,14 @@ impl Catalog {
         let unseen_clips = set.demand.has_unresolved_clips();
         let mut manifest_props = Properties::default();
         if let Some((_, manifest)) = &set.manifest {
-            if let Some(props) = manifest.at(clip_path) {
+            if let Some(props) = manifest.at(&clip_spec) {
                 manifest_props = props.clone();
             }
         } else {
             // Auto-manifest declaration union: samples select sample mode and
             // erase a prior spline marker. Raw defaults never create eligibility.
             for (_, clip) in set.clips.iter().flatten() {
-                if let Some(props) = clip.at(clip_path) {
+                if let Some(props) = clip.at(&clip_spec) {
                     for (name, spec) in &props.0 {
                         let name = *name;
                         let samples = spec.time_samples.get().is_some_and(|s| !s.is_empty());
@@ -944,7 +1028,7 @@ impl Catalog {
                 .iter()
                 .map(|c| {
                     let (id, layer) = c.as_ref()?;
-                    let property = layer.at(clip_path)?.get(&field).cloned()?;
+                    let property = layer.at(&clip_spec)?.get(&field).cloned()?;
                     Some(self.evaluate_assets(&*store, &index.graph, node, set, *id, property))
                 })
                 .collect();
@@ -1049,7 +1133,7 @@ impl Catalog {
             };
             let mut key = set.definition.anchor.clone();
             key.node = node;
-            let spec = SpecPath::from_property_path(PropertyPath::new(clip_path, field));
+            let spec = clip_spec.with_property(field);
             self.properties
                 .entry((prim, field))
                 .or_default()

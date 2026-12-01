@@ -160,6 +160,33 @@ fn ill_formed_text_is_rejected() {
     }
 }
 
+/// A relative pattern after `~`, `(` or an operator stays relative: each
+/// pattern is written as if alone, as `SdfPathPattern::GetText` writes it
+/// into its own string. Each pair was checked against OpenUSD 26.11.
+#[test]
+fn relative_patterns_stay_relative_in_text() {
+    for (input, written) in [
+        ("~*", "~*"),
+        ("/A + *", "/A + *"),
+        ("/A *", "/A *"),
+        ("~..", "~.."),
+        ("~.", "~."),
+        ("~.//", "~.//"),
+        ("~{x}", "~{x}"),
+        ("~*.a", "~*.a"),
+        ("/A - B/C", "/A - B/C"),
+        ("(/A) & B/C", "/A & B/C"),
+        ("~(* + A)", "~(* + A)"),
+        ("~A//B", "~A//B"),
+        ("//A + .//B", "//A + .//B"),
+    ] {
+        let expression = pattern(input);
+        assert_eq!(expression.text(), written, "{input}");
+        assert_eq!(expression.lossless_text(), written, "{input}");
+        assert_eq!(PathExpression::parse(written), Ok(expression), "{input}");
+    }
+}
+
 /// Combining expressions simplifies them as `SdfPathExpression::MakeOp`
 /// does, and `%_` splices in the weaker expression.
 #[test]

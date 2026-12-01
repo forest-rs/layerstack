@@ -25,6 +25,8 @@ pub struct PrimStatus {
 
 /// Conjunction of composed prim flags. `None` accepts either flag value.
 /// A failing prim prunes its subtree, matching OpenUSD predicate traversal.
+/// The default is [`Self::DEFAULT`]: active, loaded, defined and
+/// non-abstract prims, not traversing instance proxies.
 ///
 /// Build it as a struct literal that names the fields it sets and takes
 /// the rest from `..PrimPredicate::default()`: a field a later release adds then

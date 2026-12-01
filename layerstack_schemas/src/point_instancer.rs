@@ -629,9 +629,10 @@ fn vectors(
 /// keeps its default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InstanceTransformOptions {
-    /// Prepend each prototype's local transform; never its ancestor transforms.
+    /// Prepend each prototype's local transform; never its ancestor
+    /// transforms. `true` by default.
     pub include_prototype_transform: bool,
-    /// Omit inactive and invisible IDs from the result.
+    /// Omit inactive and invisible IDs from the result; `true` by default.
     pub apply_mask: bool,
 }
 impl Default for InstanceTransformOptions {

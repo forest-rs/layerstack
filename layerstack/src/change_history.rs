@@ -17,9 +17,9 @@ use core::{mem::size_of, ops::Deref};
 /// keeps its default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChangeHistoryBudget {
-    /// Maximum number of retained batches.
+    /// Maximum number of retained batches; 64 by default.
     pub max_batches: usize,
-    /// Maximum retained record/vector bytes.
+    /// Maximum retained record/vector bytes; 1 MiB by default.
     pub max_retained_bytes: usize,
 }
 impl Default for ChangeHistoryBudget {

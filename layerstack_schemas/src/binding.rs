@@ -128,6 +128,7 @@ pub struct BindingOptions {
     /// as they do by default in OpenUSD 26.11 (`supportLegacyBindings`,
     /// which OpenUSD means to turn off in a future release). Such a binding
     /// is reported ([`Binding::without_binding_api`]) where OpenUSD warns.
+    /// `true` by default.
     pub support_legacy_bindings: bool,
 }
 

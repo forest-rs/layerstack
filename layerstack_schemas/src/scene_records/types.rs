@@ -20,13 +20,17 @@ use layerstack::{ArrayReadError, PathId, PropertyPath, Time, TokenId, Value};
 /// keeps its default.
 #[derive(Clone, Debug)]
 pub struct SceneOptions {
-    /// Binding purpose, with ordinary USD all-purpose fallback.
+    /// Binding purpose, with ordinary USD all-purpose fallback;
+    /// [`MaterialPurpose::All`] by default.
     pub material_purpose: MaterialPurpose,
-    /// Whether legacy bindings without `MaterialBindingAPI` participate.
+    /// Whether legacy bindings without `MaterialBindingAPI` participate;
+    /// [`BindingOptions::default`] by default.
     pub binding_options: BindingOptions,
-    /// Ordered shading render contexts; an empty list selects universal outputs.
+    /// Ordered shading render contexts; an empty list, the default, selects
+    /// universal outputs.
     pub render_contexts: Vec<String>,
-    /// Material output to retain as an upstream graph.
+    /// Material output to retain as an upstream graph; the surface terminal
+    /// by default.
     pub material_terminal: crate::shading::MaterialTerminal,
 }
 impl Default for SceneOptions {

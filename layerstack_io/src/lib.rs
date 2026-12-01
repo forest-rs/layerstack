@@ -668,15 +668,20 @@ pub enum VariantArcLoading {
 /// keeps its default.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LoadOptions {
-    /// Whether recovery diagnostics reject an import.
+    /// Whether recovery diagnostics reject an import;
+    /// [`ImportPolicy::Strict`] by default.
     pub import_policy: ImportPolicy,
-    /// Per-file USDC array loading and decoder work budget.
+    /// Per-file USDC array loading and decoder work budget; eager loading
+    /// with the input-derived budget by default.
     pub usdc: UsdcReadOptions,
-    /// Cumulative directory, nesting and checksum work limits for each package.
+    /// Cumulative directory, nesting and checksum work limits for each
+    /// package; [`PackageLimits::default`] by default.
     pub package: PackageLimits,
-    /// Which arcs authored inside variant branches import resolves.
+    /// Which arcs authored inside variant branches import resolves; only
+    /// the selected variants' by default.
     pub variant_arcs: VariantArcLoading,
-    /// File formats read beyond USDA, USDC and USDZ, by extension.
+    /// File formats read beyond USDA, USDC and USDZ, by extension; none by
+    /// default.
     pub formats: FileFormats,
     /// The clock that times each layer read and composition
     /// ([`LoadReport::reads`], [`LoadReport::compositions`]); `None`, the
@@ -694,10 +699,11 @@ pub struct LoadOptions {
 /// the rest from `..OpenOptions::default()`.
 #[derive(Debug, Default)]
 pub struct OpenOptions {
-    /// How the stage composes and populates.
+    /// How the stage composes and populates; [`StageOptions::default`] by
+    /// default.
     pub stage: StageOptions,
     /// How the root, its dependencies, package members and later loads
-    /// and reloads are read.
+    /// and reloads are read; [`LoadOptions::default`] by default.
     pub loading: LoadOptions,
     /// The store to read into, holding host-owned layers such as a session
     /// layer, or the store the stage options' schema registry was built

@@ -221,12 +221,15 @@ impl core::error::Error for BoundsError {
 /// keeps its default.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BoundsOptions {
-    /// Purposes contributing to queried bounds, in any order.
+    /// Purposes contributing to queried bounds, in any order; only the
+    /// default purpose by default.
     pub included_purposes: Vec<ImageablePurpose>,
-    /// Use `extentsHint` on models, in default/render/proxy/guide order.
+    /// Use `extentsHint` on models, in default/render/proxy/guide order;
+    /// `false` by default.
     pub use_extents_hint: bool,
     /// Include invisible and non-imageable typed child subtrees, as OpenUSD
-    /// does when bypassing its inclusion filter. A queried root is always included.
+    /// does when bypassing its inclusion filter. A queried root is always
+    /// included. `false` by default.
     pub ignore_visibility: bool,
 }
 impl Default for BoundsOptions {

@@ -206,9 +206,11 @@ pub enum UsdcArrayLoading {
 /// keeps its default.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UsdcReadOptions {
-    /// Whether arrays decode immediately or retain their encoded storage.
+    /// Whether arrays decode immediately or retain their encoded storage;
+    /// [`UsdcArrayLoading::Eager`] by default.
     pub arrays: UsdcArrayLoading,
-    /// Explicit decoder-unit limit; `None` uses the input-derived default.
+    /// Explicit decoder-unit limit; `None`, the default, uses the
+    /// input-derived default.
     pub decode_budget: Option<u64>,
 }
 impl UsdcReadOptions {

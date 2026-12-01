@@ -66,15 +66,18 @@ impl<T: RangeSource + ?Sized> RangeSource for Arc<T> {
 /// keeps its default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RangeLimits {
-    /// Maximum nested archive levels, at most 31.
+    /// Maximum nested archive levels, at most 31, the default.
     pub depth: usize,
-    /// Maximum cumulative directory entries across opened archives.
+    /// Maximum cumulative directory entries across opened archives;
+    /// 1 000 000 by default.
     pub entries: usize,
-    /// Maximum cumulative encoded central-directory bytes inspected by this reader.
+    /// Maximum cumulative encoded central-directory bytes inspected by this
+    /// reader; 64 MiB by default.
     pub directory_bytes: u64,
-    /// Maximum bytes in one selected member.
+    /// Maximum bytes in one selected member; 1 GiB by default.
     pub member_bytes: u64,
-    /// Maximum cumulative selected-member bytes verified, including repeated reads.
+    /// Maximum cumulative selected-member bytes verified, including repeated
+    /// reads; 4 GiB by default.
     pub verification_bytes: u64,
 }
 impl Default for RangeLimits {

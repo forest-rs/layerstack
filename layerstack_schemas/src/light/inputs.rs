@@ -22,6 +22,7 @@ use layerstack::{PathId, PropertyPath, PropertyType, Provenance, TargetPath, Val
 
 /// Classification of an emitter, independent of any rendering backend.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LightKind {
     /// Local spherical emitter; `treatAsPoint` is captured as a non-port attribute.
     Sphere,
@@ -91,6 +92,7 @@ pub enum LightInputStatus {
 }
 /// Owned value with source-layer evidence for relative assets and diagnostics.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LightValue {
     /// Resolved USD value. Token identities belong to the originating store.
     pub value: Option<Value>,
@@ -159,6 +161,7 @@ fn capture_value(scene: &Scene<'_>, path: PropertyPath, time: Time) -> LightValu
 }
 /// Captured shading input with constant values kept separate from shader execution.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LightInput {
     /// Full property identity in the originating store.
     pub property: PropertyPath,
@@ -241,6 +244,7 @@ impl LightInput {
 }
 /// Common constant photometric inputs, without renderer-specific unit conversion.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LightPhotometry {
     /// USD color in the scene's working color space; temperature is not applied.
     pub color: [f32; 3],
@@ -259,6 +263,7 @@ pub struct LightPhotometry {
 }
 /// Constant local shape parameters. Matrices and scene units are supplied separately.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum LightShape {
     /// Sphere radius and point approximation flag.
     Sphere {
@@ -412,6 +417,7 @@ pub struct LightRelationshipIssue {
 /// AOUSD Core §12.3–12.4 (values/connections), §13.3 (schema fallbacks);
 /// OpenUSD `UsdLux` light descriptions and `UsdShade` value-producing attributes.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LightInputs {
     /// Emitter identity in the originating store.
     pub light: PathId,

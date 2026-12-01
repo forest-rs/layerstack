@@ -147,6 +147,7 @@ pub enum CommonTransformSource {
 
 /// A common transform read from a prim, and how it was read.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct CommonTransformReading {
     /// The values.
     pub value: CommonTransform,

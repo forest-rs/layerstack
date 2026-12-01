@@ -15,6 +15,7 @@ use layerstack::{PathId, PropertyPath, Provenance, Value};
 
 /// Explicit supported value shape; no cross-shape or numeric precision coercion.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum PreviewType {
     /// Single 32-bit float.
     Float,
@@ -69,6 +70,7 @@ pub enum TextureColorSpace {
 }
 /// Captured texture request. Resource bytes and resulting colors remain unknown.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct PreviewTexture {
     /// Captured node identity.
     pub node: PathId,
@@ -97,6 +99,7 @@ pub struct PreviewTexture {
 }
 /// Exact typed constant storage; USD roles stay in the generic declaration.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum PreviewConstantValue {
     /// Single float.
     Float(f32),
@@ -113,6 +116,7 @@ pub enum PreviewConstantValue {
 }
 /// Exact typed constant and its source category, without a live store lookup.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct PreviewConstant {
     /// Exact validated storage, without precision or dimensional coercion.
     pub value: PreviewConstantValue,
@@ -139,6 +143,7 @@ fn typed_constant(value: MaterialConstant) -> PreviewConstant {
 /// Supported expression tree. Sharing remains visible by each node identity;
 /// the full generic graph remains the canonical deduplicated representation.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum PreviewExpression {
     /// Exact typed constant and its authored/schema/node-default origin.
     Constant(PreviewConstant),
@@ -213,6 +218,7 @@ pub struct PreviewIssue {
 }
 /// A complete or partial typed input; failures preserve the generic graph.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct PreviewInput {
     /// Standard Preview Surface input name.
     pub name: String,
@@ -224,6 +230,7 @@ pub struct PreviewInput {
 /// Typed handoff plus immutable original graph. Unsupported inputs are explicit;
 /// successful inputs do not imply that a renderer executed this material.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct PreviewSurfaceNetwork {
     /// Generic captured graph, including unknown upstream nodes and diagnostics.
     pub network: Arc<MaterialNetwork>,

@@ -495,6 +495,7 @@ impl<T> BuildStep<T> {
 
 /// Completed producer publications in deterministic dependency order.
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct BuildResult<T> {
     /// Each producer runs at most once per request, including shared prerequisites.
     pub steps: Vec<BuildStep<T>>,

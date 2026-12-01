@@ -22,6 +22,7 @@ use layerstack::{
 
 /// One retained computation. Geometry queries use the session's bounds options.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Query {
     /// Local-to-world matrix, or absence when the prim is missing.
     WorldTransform(PathId),
@@ -39,6 +40,7 @@ pub struct QueryId(u64);
 
 /// A shading result separates connection provenance from time-specific values.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct ShadingValue {
     /// Provider paths, connection chains, failed branches and dependencies.
     pub providers: ValueSources,
@@ -103,6 +105,7 @@ pub struct QueryStats {
 
 /// Borrowed dependency evidence from the last evaluation.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub enum QueryDependencies<'a> {
     /// Ancestors consulted up to the transform reset boundary, query prim first.
     TransformAncestors(&'a [PathId]),
@@ -130,6 +133,7 @@ pub struct QueryWork {
 
 /// Result of one poll, borrowing retained storage without cloning the answer.
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct QueryUpdate<'a> {
     /// Current answer.
     pub answer: &'a QueryAnswer,

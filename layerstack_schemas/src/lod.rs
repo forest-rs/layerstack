@@ -116,6 +116,7 @@ impl LodHysteresis {
 }
 /// A numeric LOD decision and the metric to retain for the next evaluation.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LodDecision {
     /// Distance or projected viewport-area fraction, after optional hysteresis.
     pub metric: f64,

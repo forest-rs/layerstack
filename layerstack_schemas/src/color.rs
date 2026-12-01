@@ -54,6 +54,7 @@ pub enum ColorSpaceSource {
 }
 /// Owned effective assignment, preserving the source that decided it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ColorSpaceAssignment {
     /// The effective name. An authored empty token remains an empty string.
     pub name: Arc<str>,

@@ -19,6 +19,7 @@ pub struct CollectionIdentity {
 }
 /// Evidence used to invalidate a retained collection capture.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct MembershipDependencies {
     /// Own collection plus included, referenced and failed collection
     /// identities, ordered by owner in namespace order, then name.
@@ -40,6 +41,7 @@ pub struct MembershipRevisions {
 }
 /// A borrowed retained capture, in caller-supplied order including duplicates.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct MembershipSample<'a> {
     /// Requested collection identity.
     pub collection: &'a CollectionIdentity,

@@ -53,6 +53,7 @@ pub struct Inclusion<'a> {
 /// What [`MembershipIndex::apply_changes`] did, by collection, each list in
 /// namespace order of the owning prim, then name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct MembershipIndexUpdate {
     /// Collections found on prims the changes created or resynced.
     pub added: Vec<CollectionIdentity>,

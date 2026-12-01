@@ -53,6 +53,7 @@ pub enum AuthoredTargetProblem {
 /// `Transaction`, `remove_target(Address::spec(layer, spec), authored)`
 /// takes `authored` out of its list.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct LayerDanglingTarget {
     /// The property spec, in its layer's namespace, with any variant
     /// selections.
@@ -121,6 +122,7 @@ impl LayerDanglingTarget {
 
 /// The authored paths of one layer, and those that name nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct LayerDangling {
     /// The layer.
     pub layer: LayerId,

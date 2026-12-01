@@ -66,6 +66,7 @@ pub struct LightCacheMemory {
 }
 /// Borrowed retained capture with revisions for selective engine uploads.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct LightSample<'a> {
     /// Owned inputs retained by the cache until the next mutable operation.
     pub inputs: &'a LightInputs,

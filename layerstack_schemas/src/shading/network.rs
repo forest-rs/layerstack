@@ -39,6 +39,7 @@ pub use cache::{
 
 /// Resolved USD storage, retaining decode failures instead of replacing them.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct MaterialValue {
     /// Selected value; absence includes blocks and unavailable numeric samples.
     pub value: Option<Value>,
@@ -69,6 +70,7 @@ pub enum MaterialValueOrigin {
 }
 /// A captured constant with explicit fallback origin.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct MaterialConstant {
     /// Resolved storage and authoring evidence.
     pub value: MaterialValue,
@@ -77,6 +79,7 @@ pub struct MaterialConstant {
 }
 /// An input or output; absent standard input names can carry definition defaults.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct MaterialPort {
     /// Existing USD attribute; None for a solely shader-definition input.
     pub property: Option<PropertyPath>,
@@ -111,6 +114,7 @@ fn implemented_by_id(token: Option<&str>) -> bool {
 }
 /// One upstream prim, captured once even when reached through shared branches.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct MaterialNode {
     /// Store-local prim identity.
     pub path: PathId,
@@ -150,6 +154,7 @@ impl MaterialNode {
 }
 /// A resource occurrence; this versions authored reference identity, not bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct MaterialResource {
     /// Attribute supplying the value, or None for a shader-definition default.
     pub property: Option<PropertyPath>,
@@ -179,6 +184,7 @@ pub enum MaterialIssue {
 /// Immutable material graph. IDs retain their captured store affinity; all
 /// spellings needed by the projection are owned, so old captures need no store.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct MaterialNetwork {
     /// Originating token/path domain, not serialized identity or a content hash.
     pub store_identity: StoreIdentity,

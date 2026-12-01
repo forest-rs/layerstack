@@ -164,6 +164,7 @@ impl core::fmt::Display for PhysicsSceneError {
 impl core::error::Error for PhysicsSceneError {}
 /// Source identity and a complete descriptor or an explicit capture failure.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct PhysicsRecord<T> {
     /// Prim that supplied this object.
     pub path: PathId,
@@ -172,6 +173,7 @@ pub struct PhysicsRecord<T> {
 }
 /// Position, quaternion `[i,j,k,r]` and signed scale derived from a USD transform.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct PhysicsTransform {
     /// Translation in stage length units.
     pub position: [f32; 3],
@@ -182,6 +184,7 @@ pub struct PhysicsTransform {
 }
 /// Gravity and source units for a physics scene.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct PhysicsSceneDescriptor {
     /// Unit gravity direction; zero authored direction chooses negative up axis.
     pub gravity_direction: [f32; 3],
@@ -192,6 +195,7 @@ pub struct PhysicsSceneDescriptor {
 }
 /// Native rigid-body material values, in the stage's units.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct PhysicsMaterialDescriptor {
     /// Static Coulomb friction coefficient.
     pub static_friction: f32,
@@ -204,6 +208,7 @@ pub struct PhysicsMaterialDescriptor {
 }
 /// Rigid body and its collected collision paths.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct RigidBodyDescriptor {
     /// Pose in world space.
     pub world_transform: PhysicsTransform,
@@ -228,6 +233,7 @@ pub struct RigidBodyDescriptor {
 }
 /// One collision shape, including its body and stage-derived runtime parameters.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct ShapeDescriptor {
     /// Nearest captured body, including a disabled body. None denotes static.
     pub rigid_body: Option<PathId>,
@@ -259,6 +265,7 @@ pub struct ShapeDescriptor {
 /// the first in that order rather than in traversal order. Pair evaluation is
 /// available separately through `physics::compute_collision_group_table`.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct CollisionGroupDescriptor {
     /// Invert authored filters to permit only the named groups. This group's
     /// own `physics:invertFilteredGroups` at default time, or false where it
@@ -281,6 +288,7 @@ pub struct CollisionGroupDescriptor {
 }
 /// All captured object families, each retaining its source prim and validity.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct PhysicsSceneSnapshot {
     /// Physics scenes selected by the owner filter.
     pub scenes: Vec<PhysicsRecord<PhysicsSceneDescriptor>>,

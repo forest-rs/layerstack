@@ -680,6 +680,15 @@ impl Builder<'_, '_> {
                 self.note(MaterialNoteKind::Unsupported, Some(node), Some(name));
                 MaterialValue::Constant(fallback)
             }
+            // An expression this record has no form for yet.
+            _ => {
+                self.note(
+                    MaterialNoteKind::Unsupported,
+                    self.preview.surface,
+                    Some(name),
+                );
+                MaterialValue::Constant(fallback)
+            }
         }
     }
 
@@ -761,6 +770,14 @@ impl Builder<'_, '_> {
             PreviewExpression::Texture(PreviewTexture { node, .. })
             | PreviewExpression::Transform2d { node, .. } => {
                 self.note(MaterialNoteKind::Unsupported, Some(*node), Some(input));
+                return None;
+            }
+            _ => {
+                self.note(
+                    MaterialNoteKind::Unsupported,
+                    self.preview.surface,
+                    Some(input),
+                );
                 return None;
             }
         };

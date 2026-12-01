@@ -307,6 +307,7 @@ pub struct CollisionMassInformation {
 }
 /// Resolved rigid-body mass properties at default time.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct RigidBodyMass {
     /// Positive total mass in stage mass units.
     pub mass: f32,

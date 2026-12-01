@@ -288,6 +288,7 @@ impl CurveInterpolation {
 }
 /// Computed curve primvar layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CurveDataSizes {
     /// One value per curve.
     pub uniform: usize,

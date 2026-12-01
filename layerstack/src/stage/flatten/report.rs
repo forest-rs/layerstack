@@ -81,6 +81,7 @@ impl Default for FlattenRequirements {
 ///
 /// Spec: AOUSD Core §11.3.3 (instances share a prototype).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Instancing {
     /// Each group of instances that compose the same prototype shares one
     /// root prim `Flattened_Prototype_N`, which each instance references
@@ -97,6 +98,7 @@ pub enum Instancing {
 /// Spec: AOUSD Core §9.4 (a relative asset path is anchored to the layer
 /// that authors it).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum AssetPaths {
     /// Anchored to the layer that authors each, through the resolver the
     /// flatten is given, which knows where each layer is
@@ -126,6 +128,7 @@ pub enum AssetPaths {
 
 /// Which losses refuse a flatten.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LossPolicy {
     /// Any loss refuses the flatten.
     #[default]
@@ -138,6 +141,7 @@ pub enum LossPolicy {
 
 /// A requirement a flatten could not meet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Requirement {
     /// [`FlattenRequirements::exact_animation`].
     ExactAnimation,

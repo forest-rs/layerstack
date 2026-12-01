@@ -1,7 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use alloc::{format, string::String, vec::Vec};
+use alloc::{boxed::Box, format, string::String, vec::Vec};
 
 use super::*;
 use crate::doc::InMemoryStore;
@@ -184,6 +184,36 @@ fn relative_patterns_stay_relative_in_text() {
         assert_eq!(expression.text(), written, "{input}");
         assert_eq!(expression.lossless_text(), written, "{input}");
         assert_eq!(PathExpression::parse(written), Ok(expression), "{input}");
+    }
+}
+
+/// Predicate string arguments are written as `Sdf_FileIOUtility::Quote`
+/// writes them, which stops at a NUL and uses triple quotes around a
+/// newline; each pair was checked against OpenUSD 26.11. Lossless text
+/// writes any string so that it reads back.
+#[test]
+fn string_arguments_write_as_openusd_and_read_back_losslessly() {
+    for (input, written) in [
+        (r#"//{a:"line\nnext"}"#, "//{a:\"\"\"line\nnext\"\"\"}"),
+        (r"//{a:\x00}", r#"//{a:""}"#),
+        (r"//{a:x\x00y}", r#"//{a:"x"}"#),
+        (r#"//{a:"q\"x'y"}"#, r#"//{a:"q\"x'y"}"#),
+        (r#"//{a:"back\\slash"}"#, r#"//{a:"back\\slash"}"#),
+        ("//{a:\"héllo\"}", "//{a:\"héllo\"}"),
+        (r#"//{a:"\b\f\t\r"}"#, r#"//{a:"\x08\x0c\t\r"}"#),
+        (r#"//{a(k="x\ny")}"#, "//{a(k=\"\"\"x\ny\"\"\")}"),
+        (r"//{a:\x7f}", r#"//{a:"\x7f"}"#),
+        (r"//{a:\x01b}", r#"//{a:"\x01b"}"#),
+        (r"//{a:\xc3\xa9}", "//{a:\"é\"}"),
+    ] {
+        let expression = pattern(input);
+        assert_eq!(expression.text(), written, "{input}");
+        let lossless = expression.lossless_text();
+        assert_eq!(
+            PathExpression::parse(&lossless).as_ref(),
+            Ok(&expression),
+            "{input} as {lossless}"
+        );
     }
 }
 
@@ -794,5 +824,303 @@ fn deep_text_parses_and_round_trips() {
             PathExpression::parse(&unclosed).map_err(|error| error.offset),
             Err(unclosed.len())
         );
+    });
+}
+
+/// A deterministic pseudo-random sequence (a 64-bit LCG) for generated
+/// cases.
+struct Lcg(u64);
+
+impl Lcg {
+    /// The next value below `n`.
+    fn below(&mut self, n: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        let high = u32::try_from(self.0 >> 33).unwrap_or_default();
+        usize::try_from(high).unwrap_or_default() % n
+    }
+}
+
+/// A small expression as a tree, to check the flat representation
+/// against: its text by the precedence rules of `GetText`, and its value
+/// by set logic.
+enum Model<A, O> {
+    Atom(A),
+    Not(Box<Self>),
+    Op(O, Box<Self>, Box<Self>),
+}
+
+impl<A: Copy, O: Copy + Ord> Model<A, O> {
+    /// A tree of up to `depth` levels; no complement directly inside
+    /// another, which would cancel.
+    fn generate(
+        lcg: &mut Lcg,
+        depth: u32,
+        atom: &impl Fn(&mut Lcg) -> A,
+        op: &impl Fn(&mut Lcg) -> O,
+        under_not: bool,
+    ) -> Self {
+        match lcg.below(if depth == 0 { 1 } else { 5 }) {
+            0 => Self::Atom(atom(lcg)),
+            1 if !under_not => Self::Not(Box::new(Self::generate(lcg, depth - 1, atom, op, true))),
+            _ => Self::Op(
+                op(lcg),
+                Box::new(Self::generate(lcg, depth - 1, atom, op, false)),
+                Box::new(Self::generate(lcg, depth - 1, atom, op, false)),
+            ),
+        }
+    }
+
+    fn binding(&self) -> Option<O> {
+        match self {
+            Self::Op(op, ..) => Some(*op),
+            _ => None,
+        }
+    }
+
+    fn text(
+        &self,
+        atom: &impl Fn(A) -> String,
+        not: &str,
+        op_text: &impl Fn(O) -> &'static str,
+    ) -> String {
+        let grouped = |model: &Self, group: bool| {
+            let text = model.text(atom, not, op_text);
+            if group { format!("({text})") } else { text }
+        };
+        match self {
+            Self::Atom(a) => atom(*a),
+            Self::Not(operand) => format!("{not}{}", grouped(operand, operand.binding().is_some())),
+            Self::Op(op, left, right) => format!(
+                "{}{}{}",
+                grouped(left, left.binding().is_some_and(|l| l > *op)),
+                op_text(*op),
+                grouped(right, right.binding().is_some_and(|r| r >= *op)),
+            ),
+        }
+    }
+
+    fn eval(&self, atom: &impl Fn(A) -> bool, and: &impl Fn(O) -> Option<bool>) -> bool {
+        match self {
+            Self::Atom(a) => atom(*a),
+            Self::Not(operand) => !operand.eval(atom, and),
+            Self::Op(op, left, right) => {
+                let (l, r) = (left.eval(atom, and), right.eval(atom, and));
+                match and(*op) {
+                    Some(true) => l && r,
+                    Some(false) => l && !r,
+                    None => l || r,
+                }
+            }
+        }
+    }
+}
+
+/// Generated expressions built with the constructors write the text the
+/// tree's precedence gives, parse back to themselves, and match as their
+/// set logic says.
+#[test]
+fn generated_expressions_agree_with_trees() {
+    let mut store = InMemoryStore::default();
+    let all = paths(&mut store);
+    let globs = [
+        "/World",
+        "/World//",
+        "//Rocks//*",
+        "//*.size",
+        "/World/Rocks/*{even}",
+        "/Other//{open}",
+        "//{named:Sky}//",
+    ];
+    let toy = Toy(&store);
+    let mut lcg = Lcg(7);
+    for _ in 0..300 {
+        let model = Model::generate(
+            &mut lcg,
+            5,
+            &|lcg: &mut Lcg| lcg.below(globs.len()),
+            &|lcg: &mut Lcg| {
+                [
+                    SetOp::ImpliedUnion,
+                    SetOp::Union,
+                    SetOp::Intersection,
+                    SetOp::Difference,
+                ][lcg.below(4)]
+            },
+            false,
+        );
+        fn build(model: &Model<usize, SetOp>, globs: &[&str]) -> PathExpression {
+            match model {
+                Model::Atom(i) => pattern(globs[*i]),
+                Model::Not(operand) => PathExpression::complement(build(operand, globs)),
+                Model::Op(op, left, right) => {
+                    PathExpression::op(*op, build(left, globs), build(right, globs))
+                }
+            }
+        }
+        let expression = build(&model, &globs);
+        // Text as OpenUSD writes the pattern, as `~` after the operator.
+        let text = model.text(&|i| pattern(globs[i]).text(), "~", &SetOp::text);
+        assert_eq!(expression.text(), text);
+        assert_eq!(
+            PathExpression::parse(&text).as_ref(),
+            Ok(&expression),
+            "{text}"
+        );
+        let matcher = expression.matcher(&toy).expect(&text);
+        let mut searcher = matcher.searcher();
+        let matchers: Vec<_> = globs
+            .iter()
+            .map(|g| pattern(g).matcher(&toy).unwrap())
+            .collect();
+        for path in &all {
+            let expected =
+                model.eval(
+                    &|i| matchers[i].matches(&toy, &store, *path).value,
+                    &|op| match op {
+                        SetOp::Intersection => Some(true),
+                        SetOp::Difference => Some(false),
+                        _ => None,
+                    },
+                );
+            assert_eq!(
+                matcher.matches(&toy, &store, *path).value,
+                expected,
+                "{text}"
+            );
+            assert_eq!(searcher.next(&toy, &store, *path).value, expected, "{text}");
+        }
+    }
+}
+
+/// Generated predicate expressions built with the constructors write the
+/// text the tree's precedence gives, as OpenUSD does; their lossless text
+/// parses back to them, even where that text does not (a bare call before
+/// a parenthesized implied `and` operand); and they evaluate as their
+/// logic says.
+#[test]
+fn generated_predicates_agree_with_trees() {
+    let mut store = InMemoryStore::default();
+    let all = paths(&mut store);
+    let calls = ["even", "open", "named:Sky"];
+    let toy = Toy(&store);
+    let call = |text: &str| {
+        let expression = pattern(&format!("//{{{text}}}"));
+        let component = expression.patterns().next().map(|p| &p.components[1]);
+        component
+            .and_then(|component| component.predicate.clone())
+            .expect("a predicate")
+    };
+    let mut lcg = Lcg(11);
+    let mut ambiguous = 0;
+    for _ in 0..300 {
+        let model = Model::generate(
+            &mut lcg,
+            5,
+            &|lcg: &mut Lcg| lcg.below(calls.len()),
+            &|lcg: &mut Lcg| {
+                [PredicateOp::ImpliedAnd, PredicateOp::And, PredicateOp::Or][lcg.below(3)]
+            },
+            false,
+        );
+        fn build(
+            model: &Model<usize, PredicateOp>,
+            call: &impl Fn(usize) -> PredicateExpression,
+        ) -> PredicateExpression {
+            match model {
+                Model::Atom(i) => call(*i),
+                Model::Not(operand) => !build(operand, call),
+                Model::Op(op, left, right) => {
+                    PredicateExpression::op(*op, build(left, call), build(right, call))
+                }
+            }
+        }
+        let predicate = build(&model, &|i| call(calls[i]));
+        let text = model.text(&|i| call(calls[i]).text(), "not ", &|op| match op {
+            PredicateOp::ImpliedAnd => " ",
+            PredicateOp::And => " and ",
+            PredicateOp::Or => " or ",
+        });
+        assert_eq!(predicate.text(), text);
+        let mut expression = pattern("//{even}");
+        set_predicate(&mut expression, 1, predicate);
+        let lossless = expression.lossless_text();
+        assert_eq!(
+            PathExpression::parse(&lossless).as_ref(),
+            Ok(&expression),
+            "{lossless}"
+        );
+        if lossless != expression.text() {
+            ambiguous += 1;
+        }
+        let matcher = expression.matcher(&toy).expect(&text);
+        let singles: Vec<_> = calls
+            .iter()
+            .map(|c| pattern(&format!("//{{{c}}}")).matcher(&toy).unwrap())
+            .collect();
+        for path in &all {
+            let expected = model.eval(&|i| singles[i].matches(&toy, &store, *path).value, &|op| {
+                (op != PredicateOp::Or).then_some(true)
+            });
+            assert_eq!(
+                matcher.matches(&toy, &store, *path).value,
+                expected,
+                "{text}"
+            );
+        }
+    }
+    assert!(ambiguous > 0, "some cases need the lossless parentheses");
+}
+
+/// Lossless text keeps a bare call before a parenthesized implied `and`
+/// operand in parentheses, so it reads back as the same expression;
+/// OpenUSD 26.11's text drops them, and then reads as a call.
+#[test]
+fn lossless_text_keeps_a_bare_call_apart_from_a_group() {
+    for (input, text, lossless) in [
+        ("//{(a) (b or c)}", "//{a (b or c)}", "//{(a) (b or c)}"),
+        ("//{not (a) (b c)}", "//{not a (b c)}", "//{not (a) (b c)}"),
+        ("//{(x) (b) (c d)}", "//{x b (c d)}", "//{(x) (b) (c d)}"),
+        (
+            "//{(x) (b) (c) (d) (e or f)}",
+            "//{x b c d (e or f)}",
+            "//{(x) (b) (c) (d) (e or f)}",
+        ),
+        (
+            "//{x a (b) (c d)}",
+            "//{x a(\"b\") (c d)}",
+            "//{x a(\"b\") (c d)}",
+        ),
+        ("//{x:1 (b or c)}", "//{x:1 (b or c)}", "//{x:1 (b or c)}"),
+        (
+            "//{x() (b or c)}",
+            "//{x(\"\") (b or c)}",
+            "//{x(\"\") (b or c)}",
+        ),
+        (
+            "//{a and (b or c)}",
+            "//{a and (b or c)}",
+            "//{a and (b or c)}",
+        ),
+    ] {
+        let expression = pattern(input);
+        assert_eq!(expression.text(), text, "{input}");
+        assert_eq!(expression.lossless_text(), lossless, "{input}");
+        assert_eq!(
+            PathExpression::parse(lossless).as_ref(),
+            Ok(&expression),
+            "{input}"
+        );
+    }
+    assert!(PathExpression::parse("//{a (b or c)}").is_err());
+    // A long run of calls before a group is rewritten once, not per call.
+    on_small_stack(|| {
+        let run = alloc::vec!["(x)"; DEEP].join(" ");
+        let expression = pattern(&format!("//{{{run} (x or y)}}"));
+        let lossless = expression.lossless_text();
+        assert_eq!(lossless, format!("//{{{run} (x or y)}}"));
+        assert_eq!(PathExpression::parse(&lossless), Ok(expression));
     });
 }

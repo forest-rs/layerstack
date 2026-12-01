@@ -173,8 +173,9 @@ impl ArgValue {
 
     /// The value as `Sdf_FileIOUtility::StringFromVtValue` writes it:
     /// booleans as `1` and `0`, floats in shortest form, strings quoted.
-    /// `lossless` writes booleans as `true` and `false`, and integral floats
-    /// with `.0`, so the text parses back to the same types.
+    /// `lossless` writes booleans as `true` and `false`, integral floats
+    /// with `.0`, and strings with escapes the parser reads back, so the
+    /// text parses back to the same values ([`quote_lossless`]).
     fn write(&self, out: &mut String, lossless: bool) {
         match self {
             Self::Bool(b) if lossless => out.push_str(if *b { "true" } else { "false" }),
@@ -188,6 +189,7 @@ impl ArgValue {
                     out.push_str(".0");
                 }
             }
+            Self::String(s) if lossless => quote_lossless(s, out),
             Self::String(s) => quote(s, out),
         }
     }
@@ -301,14 +303,43 @@ impl PredicateExpression {
     }
 
     /// Writes the text; `lossless` writes arguments so they parse back to
-    /// the same types (see [`ArgValue`]).
+    /// the same types (see [`ArgValue`]), and keeps bare calls apart from
+    /// a parenthesized group after them.
+    ///
+    /// A bare call, a blank, then `(` reads as a call with arguments:
+    /// OpenUSD 26.11 writes `(a) (b or c)` as `a (b or c)`, which then
+    /// fails to parse. Lossless text puts such a call in parentheses, and
+    /// with it any run of bare calls joined by implied `and`s before it
+    /// (`(x) (a) (b or c)`), since each then precedes a `(` too.
     pub(crate) fn write(&self, out: &mut String, lossless: bool) {
+        // The byte ranges of the bare calls just written, each a blank
+        // after the one before.
+        let mut bare: Vec<(usize, usize)> = Vec::new();
         let _ = walk(&self.nodes, PredicateNode::arity, &mut |step| {
             let (node, done) = (step.node, step.done);
             match node {
-                PredicateNode::Call(call) => call.write(out, lossless),
+                PredicateNode::Call(call) => {
+                    let start = out.len();
+                    call.write(out, lossless);
+                    if lossless && call.kind == CallKind::Bare {
+                        if !bare
+                            .last()
+                            .is_some_and(|last| one_blank(out, last.1, start))
+                        {
+                            bare.clear();
+                        }
+                        bare.push((start, out.len()));
+                    }
+                }
                 _ if done == 0 => {
                     if grouped(&step) {
+                        if bare
+                            .last()
+                            .is_some_and(|last| one_blank(out, last.1, out.len()))
+                        {
+                            parenthesize(out, &bare);
+                        }
+                        bare.clear();
                         out.push('(');
                     }
                     if *node == PredicateNode::Not {
@@ -348,6 +379,25 @@ impl fmt::Debug for PredicateExpression {
         let mut text = String::new();
         self.write(&mut text, true);
         f.debug_tuple("PredicateExpression").field(&text).finish()
+    }
+}
+
+/// Whether `out` has exactly one blank from `end` to `next`.
+fn one_blank(out: &str, end: usize, next: usize) -> bool {
+    next == end + 1 && out.as_bytes().get(end) == Some(&b' ')
+}
+
+/// Rewrites the bare calls at `ranges` of `out`, each a blank after the
+/// one before and the last a blank before the end, in parentheses.
+fn parenthesize(out: &mut String, ranges: &[(usize, usize)]) {
+    let Some(&(first, _)) = ranges.first() else {
+        return;
+    };
+    let tail = out.split_off(first);
+    for &(start, end) in ranges {
+        out.push('(');
+        out.push_str(&tail[start - first..end - first]);
+        out.push_str(") ");
     }
 }
 
@@ -399,7 +449,11 @@ impl PredicateCall {
 
 /// Quotes `text` as `Sdf_FileIOUtility::Quote` does: double quotes unless
 /// the text has `"` and no `'`, triple quotes around newlines, escapes
-/// for the quote, `\`, `\r`, `\t` and other unprintable ASCII.
+/// for the quote, `\`, `\r`, `\t` and other unprintable ASCII. Like
+/// OpenUSD, which walks the string as a C string, it stops at a NUL.
+///
+/// The parser reads neither triple quotes nor `\x` escapes in quotes, so
+/// this text does not always read back; [`quote_lossless`] does.
 fn quote(text: &str, out: &mut String) {
     let quote = if text.contains('"') && !text.contains('\'') {
         '\''
@@ -411,7 +465,7 @@ fn quote(text: &str, out: &mut String) {
     for _ in 0..open {
         out.push(quote);
     }
-    for c in text.chars() {
+    for c in text.chars().take_while(|c| *c != '\0') {
         match c {
             '\n' if triple => out.push('\n'),
             '\n' => out.push_str("\\n"),
@@ -431,6 +485,36 @@ fn quote(text: &str, out: &mut String) {
     for _ in 0..open {
         out.push(quote);
     }
+}
+
+/// Writes `text` so that the predicate grammar reads it back
+/// (`PredArgString`): in double quotes, with the escapes the grammar
+/// accepts in quotes (`\"`, `\\`, `\b`, `\f`, `\n`, `\r`, `\t`) and
+/// everything else as is. A control character that has no such escape
+/// cannot be quoted at all; the text is then written unquoted, each byte
+/// as `\xHH`, which an unquoted string unescapes.
+fn quote_lossless(text: &str, out: &mut String) {
+    let quotable = |c: char| c >= ' ' || matches!(c, '\u{8}' | '\u{c}' | '\n' | '\r' | '\t');
+    if !text.chars().all(quotable) {
+        for byte in text.bytes() {
+            out.push_str(&format!("\\x{byte:02x}"));
+        }
+        return;
+    }
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
 }
 
 /// `value` in shortest round-trip form, as `TfStringify(double)` writes it

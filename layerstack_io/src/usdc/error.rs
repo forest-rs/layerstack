@@ -89,7 +89,8 @@ pub enum UsdcError {
         limit: u64,
     },
     /// A readable version's encoding that Layerstack cannot represent, such
-    /// as a spline `loopBoundaryTime`. Reported instead of dropping data.
+    /// as a spline binary format newer than any it reads. Reported instead
+    /// of dropping data.
     UnsupportedFeature {
         /// The feature that was found.
         feature: &'static str,

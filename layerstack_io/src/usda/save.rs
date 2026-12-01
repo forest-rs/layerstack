@@ -70,7 +70,7 @@
 //!
 //! - [`LayerSaveError::Unsupported`]: untyped sparse array edits outside attributes;
 //!   list ops mixing an explicit list with
-//!   edits; `varying` relationships; path list-op metadata; and values the
+//!   edits; path list-op metadata; and values the
 //!   writers have no representation for (`opaque`, and
 //!   arrays whose element type is not recorded, such as an empty array in
 //!   a dictionary);
@@ -80,15 +80,18 @@
 //!   samples, or a sublayer or arc into another layer built from a layer id
 //!   alone, with no authored asset path to write;
 //! - [`LayerSaveError::Document`]: what the writers' shared validation rejects
-//!   (invalid identifiers, a `defaultPrim` that names no prim of the layer, keys
-//!   whose USDA syntax the writer does not produce, sample times that are not
+//!   (invalid identifiers, keys whose USDA syntax the writer does not produce, sample times that are not
 //!   finite and increasing, asset paths the formats cannot quote, arc
 //!   paths that are not prim paths, an arc list that repeats an item within
 //!   one operation, ...).
 //!
-//! The crate writer additionally rejects unregistered list-op metadata and
-//! metadata of the wrong type. Other unregistered metadata is stored as text
-//! or dictionaries, following the text parser's representation.
+//! The crate writer additionally rejects registered metadata of the wrong
+//! type and fields no crate value holds (an attribute's `displayUnit`, a
+//! relationship's legacy `default`). Unregistered metadata is stored
+//! following the text parser's representation: dictionaries as themselves,
+//! list ops as an `SdfUnregisteredValueListOp` of each item's text, and
+//! other values as text. A typed list op, which the text parser never
+//! makes, is stored as its own list-op type.
 //!
 //! Spec: AOUSD Core §7 (scene description: layers, specs, fields and
 //! metadata), §16.2 (USDA), §16.3 (crate format).

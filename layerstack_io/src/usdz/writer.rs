@@ -15,7 +15,7 @@
 //!   are no gaps between entries;
 //! - the root layer is the first entry, both in the file and in the
 //!   central directory (§16.4.1.2);
-//! - every member is a USD layer, image or audio file
+//! - every member is a USD layer, nested package, image or audio file
 //!   ([`MEMBER_EXTENSIONS`], §16.4.1.5);
 //! - 32-bit ZIP only, and the End of Central Directory record has no
 //!   comment and ends the file (§16.4.1.4).

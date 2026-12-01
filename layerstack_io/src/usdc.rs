@@ -77,9 +77,13 @@
 //! [`save_usdc`] saves an existing [`Layer`] using its interners, through
 //! the same lowering as USDA ([`usda::save`](crate::usda::save)) and with
 //! its limitations. The binary document writer additionally rejects
-//! registered metadata of the wrong type. It keeps unregistered metadata as
-//! OpenUSD's text parser does: dictionaries and list ops as themselves, and
-//! any other value as its text. Both lower the document to crate-level
+//! registered metadata of the wrong type and fields no crate value holds
+//! (an attribute's `displayUnit`, a relationship's legacy `default`). It
+//! keeps unregistered metadata as OpenUSD's text parser does: dictionaries
+//! as themselves, list ops as an `SdfUnregisteredValueListOp` of each
+//! item's text, and any other value as its text. A typed list op (a token
+//! or integer list op, say), which that parser never makes, is stored as
+//! its own list-op type. Both lower the document to crate-level
 //! specs and fields, an encoding model that is internal: the
 //! `unstable-internals` feature makes it public for this repository's
 //! tests and benchmarks.

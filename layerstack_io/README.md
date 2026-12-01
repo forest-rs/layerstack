@@ -30,8 +30,8 @@ partial result:
   (`save_usda`, or `save_usda_to` to stream). The `save` module documents
   exactly what saving supports and rejects.
 - `usdc` reads crate files 0.4 through 0.16 (`read_usdc`, `CrateFile` for
-  field-level access) and writes them from documents, layers (`save_usdc`)
-  or raw specs. With `std`, `read_usdc_lazy` retains large arrays encoded and
+  field-level access) and writes them from documents (`write_document`) and
+  layers (`save_usdc`). With `std`, `read_usdc_lazy` retains large arrays encoded and
   decodes each on first read into a shared cache.
 - `usdz` packages serialized layers and media (`write_usdz`) and imports a
   package's root layer and the members it reaches (`read_usdz`), from a
@@ -128,8 +128,8 @@ source does.
 
 For large USDC scenes, `OpenOptions::loading` takes `LoadOptions` with `UsdcArrayLoading::Retained` and an optional per-file decoder
 budget. The policy also applies to dependencies, package members and reloads.
-`retained_values(layer_id).stats()` exposes decode attempts, failures and work
-remaining. Checked attribute reads preserve deferred failures; save/export
+`retained_values(layer_id)` (`Some` for a retained USDC layer) and its
+`stats()` expose decode attempts, failures and work remaining. Checked attribute reads preserve deferred failures; save/export
 reports them as `IoErrorKind::Decode` with the original `array_read_error()`.
 Encoded files are still read completely. Package members, including nested
 archives, share checked ranges into one immutable encoded owner. Decoder units are not memory bytes or a scene-wide memory limit.

@@ -56,8 +56,8 @@
 //! [`FieldType::UnregisteredDictionary`]), an unregistered list op
 //! (`prepend key = ["a", 1]`) as an `SdfUnregisteredValueListOp` of each
 //! item's text, and any other value as the text of its USDA value. A typed
-//! list op (a token or integer list op, say) under such a key has no such
-//! form and is rejected.
+//! list op (a token or integer list op, say) under such a key, which the
+//! text parser never makes, is stored as its own list-op type.
 //!
 //! Spec: AOUSD Core §7.4 (metadata), §7.6 (core fields), §16.3 (crate
 //! format).
@@ -91,7 +91,8 @@ use layerstack::{
 ///
 /// [`UsdcWriteError::Document`] when the USDA writer would reject the
 /// document; [`UsdcWriteError::MetadataType`] for metadata of the wrong
-/// type; otherwise a [`UsdcWriteError`] for text containing NUL, a
+/// type; [`UsdcWriteError::UnencodedField`] for a field no crate value
+/// holds; otherwise a [`UsdcWriteError`] for text containing NUL, a
 /// duplicate dictionary key, an invalid list op, or a layer beyond the
 /// format's limits.
 pub fn write_document(doc: &Document) -> Result<Vec<u8>, UsdcWriteError> {

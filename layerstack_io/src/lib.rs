@@ -2178,8 +2178,12 @@ impl<B: Storage> StageDocument<B> {
             Err(SaveError { report, failures })
         }
     }
-    /// Exports an authored layer as USDA (`.usda`) or USDC (`.usd`/`.usdc`).
-    /// Writes a copy: does not rebind arcs, rename the source or mark it saved.
+    /// Exports an authored layer as USDA (`.usda`), USDC (`.usd`/`.usdc`)
+    /// or a format the document registers ([`LoadOptions::formats`]), by
+    /// the extension of the identifier storage gives `target`
+    /// ([`Storage::identify`]). A registered format writes only if it
+    /// implements [`FileFormat::write`]; otherwise the export fails with
+    /// [`IoErrorKind::Unsupported`]. Writes a copy: does not rebind arcs, rename the source or mark it saved.
     pub fn export_layer(&mut self, layer: LayerId, target: &str) -> Result<(), IoError> {
         let identifier = self
             .storage
@@ -2189,9 +2193,11 @@ impl<B: Storage> StageDocument<B> {
         self.write_layer(layer, format, &identifier)
     }
     /// The bytes [`Self::export_layer`] would write for `layer` to
-    /// `target`, returned instead of written: USDA (`.usda`) or USDC
-    /// (`.usd`/`.usdc`), by `target`'s extension, which is not resolved
-    /// and names nothing in storage. `layer` need not be in the store: a
+    /// `target`, returned instead of written: USDA (`.usda`), USDC
+    /// (`.usd`/`.usdc`) or a registered format, by `target`'s own
+    /// extension. `target` is not identified and names nothing in storage,
+    /// so the format can differ from the export's when storage identifies
+    /// `target` with another extension. `layer` need not be in the store: a
     /// flattened layer ([`layerstack::Stage::flatten`]) encodes with the
     /// store's interners, as any layer whose paths and tokens they hold.
     /// Content a format cannot hold is refused, as a save refuses it.
@@ -2199,9 +2205,11 @@ impl<B: Storage> StageDocument<B> {
     /// # Errors
     ///
     /// [`IoErrorKind::Unsupported`] for content the format cannot hold, a
-    /// `.usdz` target (a package needs [`Self::prepare_package`]) or an
-    /// unknown extension; [`IoErrorKind::Decode`] for a retained array
-    /// that fails to decode.
+    /// `.usdz` target (a package needs [`Self::prepare_package`]), an
+    /// unknown extension or a registered format that does not write;
+    /// [`IoErrorKind::Rejected`] for a layer that cannot
+    /// be written as it stands or a malformed `target`;
+    /// [`IoErrorKind::Decode`] for a retained array that fails to decode.
     pub fn encode_layer(&self, layer: &Layer, target: &str) -> Result<Vec<u8>, IoError> {
         let format = identifier_format(target, &self.formats).map_err(|e| e.at(target))?;
         let mut bytes = Vec::new();

@@ -1719,10 +1719,29 @@ fn definitions(
             definition
         })
         .collect();
-    sort::sort_by(&mut result, |a, b| {
+    // In OpenUSD's order (`Usd_ComputeClipSetDefinitionsForPrimIndex`,
+    // `clipSetDefinition.cpp`): by the layer stack each set is anchored
+    // in, the path of its anchor's site there, then the `clipSets` order.
+    // Sets applying at one node, which share its layer stack, rank in this
+    // order where they tie; across layer stacks the order is OpenUSD's
+    // pointer order, which matters nowhere, so a layer stack's
+    // identifier stands for it. AOUSD Core §12.3.4.
+    let (paths, tokens) = (store.paths(), store.tokens());
+    let site = |definition: &Definition| {
         index
             .graph
-            .cmp_nodes(a.anchor.node, b.anchor.node)
+            .node(definition.anchor.node)
+            .map(|node| (node.layer_stack_identifier(), node.site().prim_path()))
+    };
+    sort::sort_by(&mut result, |a, b| {
+        let ordered = match (site(a), site(b)) {
+            (Some((a_stack, a_path)), Some((b_stack, b_path))) => a_stack
+                .cmp(&b_stack)
+                .then_with(|| paths.cmp_paths(a_path, b_path, tokens)),
+            _ => core::cmp::Ordering::Equal,
+        };
+        ordered
+            .then_with(|| index.graph.cmp_nodes(a.anchor.node, b.anchor.node))
             .then_with(|| a.order.cmp(&b.order))
             .then_with(|| a.name.cmp(&b.name))
     });

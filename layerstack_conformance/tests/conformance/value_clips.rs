@@ -2191,8 +2191,12 @@ fn instance_clips_follow_the_contributing_nodes() {
 /// A clip set covers every node of a prim's index at or below the site
 /// it is anchored at, in that layer stack, and OpenUSD tries it at each in
 /// strength order: one node's clip path lacking the attribute does not hide
-/// another's (`_GetClipsThatApplyToNode`, `pxr/usd/usd/stage.cpp`). This
-/// holds for an instance's prims too.
+/// another's (`_GetClipsThatApplyToNode`, `pxr/usd/usd/stage.cpp`). Sets
+/// applying at one node and layer rank as
+/// `Usd_ComputeClipSetDefinitionsForPrimIndex` sorts them, by the path of
+/// the site each is anchored at (`clipSetDefinition.cpp`): `/Asset`'s set
+/// `b` before `/Asset/Alt`'s `a`, though `a`'s node is the stronger and its
+/// name sorts first. Both hold for an instance's prims too.
 #[test]
 fn clip_sets_apply_at_each_node_they_cover() {
     let clip_set = |name: &str, asset: &str, prim_path: &str| {
@@ -2209,7 +2213,7 @@ fn clip_sets_apply_at_each_node_they_cover() {
     };
     let layers = |tied: bool| -> Layers {
         let alt_clips = if tied {
-            clip_set("b", "b.usda", "/B")
+            clip_set("a", "b.usda", "/B")
         } else {
             String::new()
         };
@@ -2234,7 +2238,7 @@ fn clip_sets_apply_at_each_node_they_cover() {
                 text(&format!(
                     "def \"Asset\" (\n{}\n) {{\n def \"Child\" {{\n  double x\n }}\n \
                      def \"Alt\" (\n{alt_clips}\n ) {{\n  def \"Child\" {{\n   double x\n  }}\n }}\n}}",
-                    clip_set("a", "a.usda", "/Clip")
+                    clip_set("b", "a.usda", "/Clip")
                 )),
             ),
             (
@@ -2257,6 +2261,8 @@ fn clip_sets_apply_at_each_node_they_cover() {
     for (name, tied, path) in [
         ("weaker-node-plain", false, "/Plain/Owner/Child.x"),
         ("weaker-node-proxy", false, "/Instance/Owner/Child.x"),
+        ("tied-sets-plain", true, "/Plain/Owner/Child.x"),
+        ("tied-sets-proxy", true, "/Instance/Owner/Child.x"),
     ] {
         check(
             name,

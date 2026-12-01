@@ -623,7 +623,7 @@ impl SplineData {
             }));
         }
         if period < 0. || !period.is_finite() {
-            return Err(SplineQueryError::InvalidInput);
+            return Err(SplineQueryError::InvalidSpline);
         }
         let distance = if is_pre {
             first.time - time

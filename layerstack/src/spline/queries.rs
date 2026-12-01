@@ -9,8 +9,15 @@ use alloc::{vec, vec::Vec};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SplineQueryError {
-    /// Nonfinite input, unordered knots, negative tangent widths or bad tolerance.
-    InvalidInput,
+    /// An argument of the query is invalid: a time that is not finite, or
+    /// a sampling interval or tolerance that is not finite, empty or not
+    /// positive. The spline itself may be valid.
+    InvalidArgument,
+    /// The spline's data is invalid: knots out of order, a value, tangent
+    /// or slope that is not finite, a negative tangent width, invalid
+    /// inner-loop parameters or loop boundaries together with inner
+    /// loops, or a curve whose evaluation overflows.
+    InvalidSpline,
     /// Adaptive sampling and change intervals require loops to be baked.
     UnsupportedLoops,
     /// The query spans 2^53 or more extrapolation periods; adjacent cycle
@@ -27,9 +34,14 @@ pub enum SplineQueryError {
 impl core::fmt::Display for SplineQueryError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
-            Self::InvalidInput => {
-                "invalid spline query: an input is not finite, the knots are not in order, a \
-                 tangent width is negative or the tolerance is invalid"
+            Self::InvalidArgument => {
+                "invalid spline query: a time is not finite, or the interval or tolerance is \
+                 invalid"
+            }
+            Self::InvalidSpline => {
+                "invalid spline: the knots are not in order, a value, tangent or slope is not \
+                 finite, a tangent width is negative, the loop parameters are invalid or its \
+                 evaluation overflows"
             }
             Self::UnsupportedLoops => {
                 "invalid spline query: adaptive sampling and change intervals need the spline's \
@@ -116,7 +128,7 @@ pub(super) fn validate(spline: &SplineData) -> Result<(), SplineQueryError> {
             .iter()
             .any(|e| matches!(e,Extrapolation::Sloped(s) if !s.is_finite()))
     {
-        return Err(SplineQueryError::InvalidInput);
+        return Err(SplineQueryError::InvalidSpline);
     }
     for pair in spline.knots.windows(2) {
         if !slope(&pair[0], &pair[1]).is_finite()
@@ -125,14 +137,14 @@ pub(super) fn validate(spline: &SplineData) -> Result<(), SplineQueryError> {
                 .flatten()
                 .any(|v| !v.is_finite())
         {
-            return Err(SplineQueryError::InvalidInput);
+            return Err(SplineQueryError::InvalidSpline);
         }
     }
     Ok(())
 }
 fn finite(value: Option<f64>) -> Result<Option<f64>, SplineQueryError> {
     if value.is_some_and(|v| !v.is_finite()) {
-        Err(SplineQueryError::InvalidInput)
+        Err(SplineQueryError::InvalidSpline)
     } else {
         Ok(value)
     }
@@ -168,7 +180,7 @@ impl SplineData {
         }
         validate(self)?;
         if !time.is_finite() {
-            return Err(SplineQueryError::InvalidInput);
+            return Err(SplineQueryError::InvalidArgument);
         }
         if self.has_regressive_tangents()? {
             return Err(SplineQueryError::RegressiveTangents);
@@ -233,7 +245,7 @@ impl SplineData {
             return Err(SplineQueryError::RegressiveTangents);
         }
         if !time.is_finite() {
-            return Err(SplineQueryError::InvalidInput);
+            return Err(SplineQueryError::InvalidArgument);
         }
         let Some(mapping) = self.map_extrapolation(time, true)? else {
             return Ok(None);
@@ -290,7 +302,7 @@ impl SplineData {
         }
         validate(self)?;
         if !time.is_finite() {
-            return Err(SplineQueryError::InvalidInput);
+            return Err(SplineQueryError::InvalidArgument);
         }
         if self.knots.is_empty() {
             return Ok(None);
@@ -363,7 +375,7 @@ impl SplineData {
                     (time - a.time) / (b.time - a.time)
                 } else {
                     self.solve_bezier_time(c[0][0], c[1][0], c[2][0], c[3][0], time)
-                        .ok_or(SplineQueryError::InvalidInput)?
+                        .ok_or(SplineQueryError::InvalidSpline)?
                 };
                 let dx = cubic_bezier_deriv(c[0][0], c[1][0], c[2][0], c[3][0], u);
                 if dx == 0. {
@@ -373,7 +385,7 @@ impl SplineData {
             }
         };
         if !value.is_finite() {
-            return Err(SplineQueryError::InvalidInput);
+            return Err(SplineQueryError::InvalidSpline);
         }
         Ok(Some(value))
     }
@@ -531,7 +543,7 @@ impl SplineData {
             || !tolerance.is_finite()
             || tolerance <= 0.
         {
-            return Err(SplineQueryError::InvalidInput);
+            return Err(SplineQueryError::InvalidArgument);
         }
         if self.has_regressive_tangents()? {
             return Err(SplineQueryError::RegressiveTangents);
@@ -571,7 +583,7 @@ impl SplineData {
                 let c = controls(self, ka, kb);
                 let param = |time| {
                     self.solve_bezier_time(c[0][0], c[1][0], c[2][0], c[3][0], time)
-                        .ok_or(SplineQueryError::InvalidInput)
+                        .ok_or(SplineQueryError::InvalidSpline)
                 };
                 let u = param(a)?;
                 let v = param(b)?;
@@ -846,12 +858,12 @@ mod tests {
         assert_eq!(s.contain_tangents().unwrap(), 0);
         assert_eq!(
             s.evaluate_derivative(f64::NAN),
-            Err(SplineQueryError::InvalidInput)
+            Err(SplineQueryError::InvalidArgument)
         );
         assert_eq!(s.evaluate(f64::NAN), None);
         s.knots[1].time = 0.;
         let original = s.clone();
-        assert_eq!(s.contain_tangents(), Err(SplineQueryError::InvalidInput));
+        assert_eq!(s.contain_tangents(), Err(SplineQueryError::InvalidSpline));
         assert_eq!(s, original);
         s = spline();
         s.pre_extrapolation = Extrapolation::LoopRepeat;
@@ -871,8 +883,19 @@ mod tests {
         s.knots[0].value = -f64::MAX;
         assert_eq!(
             s.evaluate_derivative(1.),
-            Err(SplineQueryError::InvalidInput)
+            Err(SplineQueryError::InvalidSpline)
         );
+    }
+    /// Valid data whose evaluation overflows is an invalid spline, and
+    /// its message says so.
+    #[test]
+    fn an_overflowing_evaluation_is_an_invalid_spline() {
+        let mut s = spline();
+        s.knots = vec![knot(0., 0.)];
+        s.post_extrapolation = Extrapolation::Sloped(2.);
+        let error = s.evaluate_checked(f64::MAX).unwrap_err();
+        assert_eq!(error, SplineQueryError::InvalidSpline);
+        assert!(alloc::format!("{error}").ends_with("or its evaluation overflows"));
     }
     #[test]
     fn change_interval_covers_neighbors_and_extrapolation() {

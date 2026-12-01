@@ -16,7 +16,7 @@ use core::cmp::Ordering;
 
 use crate::{
     interner::{TokenId, TokenInterner},
-    path::{PathError, PathId, PathInterner, PropertyPath},
+    path::{PathId, PathInterner, PropertyPath},
 };
 
 /// A variant selection applied at a specific prim host path.
@@ -532,10 +532,18 @@ pub enum SpecPathError {
     /// `/{v=x}` (the pseudo-root holds no variant sets), or is followed by
     /// a `/`, as in `/A{v=x}/B` (written `/A{v=x}B`).
     MalformedVariantSelection,
+    /// A variant selection's set name is not an identifier. Checked by the
+    /// store helper only, as for [`Self::RootPrimNotAllowed`].
+    ///
+    /// Spec: AOUSD Core §7.3.6 (variant set names), §8.5.
+    InvalidVariantSetName,
     /// Property suffix was present but empty.
     EmptyPropertyName,
-    /// Underlying concrete prim path was invalid.
-    InvalidPrimPath(PathError),
+    /// A prim segment is not a prim name. Checked by the store helper only,
+    /// as for [`Self::RootPrimNotAllowed`].
+    ///
+    /// Spec: AOUSD Core §7.3.3 (`PrimName`).
+    InvalidPrimName,
     /// A property on the pseudo-root (`/.radius`), which holds none. The
     /// checked store helper
     /// ([`InMemoryStore::try_spec_path`](crate::InMemoryStore::try_spec_path))
@@ -548,12 +556,6 @@ pub enum SpecPathError {
     InvalidPropertyName,
 }
 
-impl From<PathError> for SpecPathError {
-    fn from(value: PathError) -> Self {
-        Self::InvalidPrimPath(value)
-    }
-}
-
 impl core::fmt::Display for SpecPathError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
@@ -564,8 +566,9 @@ impl core::fmt::Display for SpecPathError {
             Self::MalformedVariantSelection => {
                 f.write_str("a variant selection is not `{set=variant}`")
             }
+            Self::InvalidVariantSetName => f.write_str("a variant set name is not an identifier"),
             Self::EmptyPropertyName => f.write_str("the property name is empty"),
-            Self::InvalidPrimPath(error) => write!(f, "invalid prim path: {error}"),
+            Self::InvalidPrimName => f.write_str("a segment of the path is not a prim name"),
             Self::RootPrimNotAllowed => {
                 f.write_str("a property path names a prim, not the pseudo-root `/`")
             }
@@ -576,14 +579,7 @@ impl core::fmt::Display for SpecPathError {
     }
 }
 
-impl core::error::Error for SpecPathError {
-    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
-        match self {
-            Self::InvalidPrimPath(error) => Some(error),
-            _ => None,
-        }
-    }
-}
+impl core::error::Error for SpecPathError {}
 
 /// Checks the names of the spec path text `s` as [`SpecPath::parse`] reads
 /// it: each prim segment a prim name, each variant set name an identifier,
@@ -611,7 +607,7 @@ pub(crate) fn check_names(s: &str) -> Result<(), SpecPathError> {
                     .split_once('=')
                     .ok_or(SpecPathError::MalformedVariantSelection)?;
                 if !is_identifier(set) {
-                    return Err(SpecPathError::MalformedVariantSelection);
+                    return Err(SpecPathError::InvalidVariantSetName);
                 }
                 rest = &rest[close + 1..];
                 if rest.starts_with('/') {
@@ -634,7 +630,7 @@ pub(crate) fn check_names(s: &str) -> Result<(), SpecPathError> {
             _ => {
                 let end = rest.find(['/', '{', '.']).unwrap_or(rest.len());
                 if !is_identifier(&rest[..end]) {
-                    return Err(SpecPathError::InvalidPrimPath(PathError::InvalidPrimName));
+                    return Err(SpecPathError::InvalidPrimName);
                 }
                 prims += 1;
                 rest = skip_separator(&rest[end..])?;

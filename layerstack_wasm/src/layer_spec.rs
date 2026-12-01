@@ -245,16 +245,20 @@ impl Stage {
     ///
     /// # Errors
     ///
-    /// `layer.unknown`; `path.invalid` when `path` is not a spec path.
+    /// `layer.unknown`; `path.invalid` when `path` is not a spec path, its
+    /// message saying why.
     pub(crate) fn layer_spec(&self, id: u64, path: &str) -> Result<Wire, Error> {
         let store = self.document().store();
         let layer = store
             .layer(LayerId(id))
             .ok_or_else(|| Error::new("layer.unknown", "the stage has no layer with this id"))?;
-        let spec = store.try_spec_path(path).map_err(|_| {
+        let spec = store.try_spec_path(path).map_err(|error| {
             Error::new(
                 "path.invalid",
-                "not a spec path, such as /World/Rock, /World/Rock{shape=round}Pebble or /World/Rock.size",
+                alloc::format!(
+                    "{error}; a spec path is such as /World/Rock, \
+                     /World/Rock{{shape=round}}Pebble or /World/Rock.size"
+                ),
             )
             .at_path(path)
         })?;
@@ -968,6 +972,24 @@ def Xform "World" (
         for invalid in ["World", "/World/", "/World{finish}", "/.size", ""] {
             let error = stage.layer_spec(layer, invalid).unwrap_err();
             assert_eq!(error.code, "path.invalid", "{invalid}");
+        }
+        // The message says why, as the Rust error does.
+        for (invalid, why) in [
+            (
+                "/World{1finish=painted}",
+                "a variant set name is not an identifier",
+            ),
+            (
+                "/World{finish}",
+                "a variant selection is not `{set=variant}`",
+            ),
+        ] {
+            let error = stage.layer_spec(layer, invalid).unwrap_err();
+            assert!(
+                error.message.starts_with(why),
+                "{invalid}: {}",
+                error.message
+            );
         }
         let error = stage.layer_spec(u64::MAX, "/").unwrap_err();
         assert_eq!(error.code, "layer.unknown");

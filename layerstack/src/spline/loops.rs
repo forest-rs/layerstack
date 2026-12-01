@@ -32,7 +32,7 @@ impl SplineData {
             .into_iter()
             .all(f64::is_finite)
         {
-            return Err(SplineQueryError::InvalidInput);
+            return Err(SplineQueryError::InvalidSpline);
         }
         let pre = i64::from(lp.num_pre_loops.max(0));
         let post = i64::from(lp.num_post_loops.max(0));
@@ -51,13 +51,13 @@ impl SplineData {
         let low = lp.proto_start - pre as f64 * span;
         let high = lp.proto_end + post as f64 * span;
         if !span.is_finite() || !low.is_finite() || !high.is_finite() {
-            return Err(SplineQueryError::InvalidInput);
+            return Err(SplineQueryError::InvalidSpline);
         }
         if low + span == low || high - span == high {
             return Err(SplineQueryError::UnsupportedLoopRange);
         }
         if self.pre_loop_boundary.is_some() || self.post_loop_boundary.is_some() {
-            return Err(SplineQueryError::InvalidInput);
+            return Err(SplineQueryError::InvalidSpline);
         }
         Ok(Some(InnerLoops {
             prototype: first..self.knots.partition_point(|k| k.time < lp.proto_end),
@@ -82,7 +82,7 @@ impl SplineData {
             || !knot.value.is_finite()
             || knot.pre_value.is_some_and(|v| !v.is_finite())
         {
-            return Err(SplineQueryError::InvalidInput);
+            return Err(SplineQueryError::InvalidSpline);
         }
         Ok(knot)
     }
@@ -154,7 +154,7 @@ impl SplineData {
     ) -> Result<Option<f64>, SplineQueryError> {
         queries::validate(self)?;
         if !time.is_finite() {
-            return Err(SplineQueryError::InvalidInput);
+            return Err(SplineQueryError::InvalidArgument);
         }
         let loops = self.inner_loops()?.expect("active inner loops");
         let edges = self.window(&loops, time)?;
@@ -177,7 +177,7 @@ impl SplineData {
             window.evaluate_mapped(mapping)
         };
         if value.is_some_and(|v| !v.is_finite()) {
-            return Err(SplineQueryError::InvalidInput);
+            return Err(SplineQueryError::InvalidSpline);
         }
         Ok(value)
     }

@@ -105,13 +105,13 @@ fn baking_budget_and_invalid_ranges_leave_source_unchanged() {
     source.loop_params.as_mut().unwrap().value_offset = f64::NAN;
     assert_eq!(
         source.evaluate_checked(1.),
-        Err(SplineQueryError::InvalidInput)
+        Err(SplineQueryError::InvalidSpline)
     );
     source = spline();
     source.pre_loop_boundary = Some(0.);
     assert_eq!(
         source.evaluate_checked(1.),
-        Err(SplineQueryError::InvalidInput)
+        Err(SplineQueryError::InvalidSpline)
     );
 }
 #[test]

@@ -87,6 +87,15 @@ pub enum ClipAuthoringError {
     InvalidOffset(LayerId),
     /// A clip layer has an invalid start/end bound or an invalid mapped bound.
     InvalidTimeRange(LayerId),
+    /// The bundle's root time range, from [`ClipBundleOptions::start_time`]
+    /// and [`ClipBundleOptions::end_time`] or the clips' activations, is not
+    /// finite or ends before it starts.
+    InvalidBundleTimeRange {
+        /// The root's start time.
+        start: f64,
+        /// The root's end time.
+        end: f64,
+    },
     /// Two clips activate at the same stage time.
     DuplicateActivation,
     /// Overlapping clip intervals use incompatible affine time maps, or one
@@ -136,6 +145,10 @@ impl Describe for ClipAuthoringError {
             Self::InvalidTimeRange(layer) => {
                 write!(f, "the time range of {} is invalid", names.layer(*layer))
             }
+            Self::InvalidBundleTimeRange { start, end } => write!(
+                f,
+                "the bundle's time range {start} to {end} is not finite or ends before it starts"
+            ),
             Self::DuplicateActivation => f.write_str("two clips activate at the same stage time"),
             Self::ConflictingTimeMapping => {
                 f.write_str("overlapping clips map one stage time to different clip times")
@@ -567,7 +580,7 @@ pub fn stitch_clip_sequence(
     let start = options.start_time.unwrap_or(times[0][0]);
     let end = options.end_time.unwrap_or(times[times.len() - 1][0]);
     if !start.is_finite() || !end.is_finite() || end < start {
-        return Err(ClipAuthoringError::InvalidTimeRange(options.root_id));
+        return Err(ClipAuthoringError::InvalidBundleTimeRange { start, end });
     }
     let layers: Vec<_> = sources.iter().map(|s| s.layer).collect();
     let mut manifest = generate_clip_manifest_from_layers(
@@ -808,6 +821,27 @@ mod tests {
                 _ => panic!("pair"),
             })
             .collect()
+    }
+    #[test]
+    fn bundle_time_range_is_checked() {
+        let (store, _, a, _, mut options) = fixture();
+        let sources = [ClipSource {
+            layer: &a,
+            asset_path: "./a.usda",
+            offset: LayerOffset::IDENTITY,
+        }];
+        options.start_time = Some(5.);
+        options.end_time = Some(2.);
+        assert_eq!(
+            stitch_clip_sequence(&sources, &options, &store.tokens, &store.paths).unwrap_err(),
+            ClipAuthoringError::InvalidBundleTimeRange { start: 5., end: 2. }
+        );
+        options.start_time = None;
+        options.end_time = Some(f64::INFINITY);
+        assert!(matches!(
+            stitch_clip_sequence(&sources, &options, &store.tokens, &store.paths),
+            Err(ClipAuthoringError::InvalidBundleTimeRange { .. })
+        ));
     }
     #[test]
     fn cpp_sequence_and_manifest_fixture() {

@@ -23,8 +23,8 @@ For settings, document overrides, or another host's typed data, start with
 [opinionated's guide](opinionated/README.md). For USD composition over an
 in-memory or custom layer store, start with [Layerstack's guide](layerstack/README.md).
 For filesystem or custom-transport loading and saving, start with
-[layerstack_io](layerstack_io/README.md). Format crates also work directly on
-caller-owned bytes. Applications own rendering and execution policy.
+[layerstack_io](layerstack_io/README.md). Its `usda`, `usdc` and `usdz` modules
+also work directly on caller-owned bytes. Applications own rendering and execution policy.
 
 To compare the opinions authored in two layers, run
 `cargo run -p layerstack_cli --bin layerstack -- diff before.usda after.usdc`.

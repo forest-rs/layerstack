@@ -189,7 +189,9 @@ for the default invocation. Numeric requests use `meshTimes`, a comma-separated
 list of distinct stage time codes in ascending order. If clip resolution skips
 mesh evaluations, `meshFullyEvaluatedTimes` lists the times checked for every mesh. Findings carry a `status`
 of `missing`, `error`, `failed` (incomplete), or `unchecked`. Asset findings
-have the same kinds and authored fields as `deps` where available. Composition
-and topology findings have kinds `composition` and `meshTopology`.
+have the same kinds and authored fields as `deps` where available; a load
+failure no authored field accounts for, or a missing package member, has kind
+`assetLoad` (with `layer`, `asset` or `member`, `status` and `message`).
+Composition and topology findings have kinds `composition` and `meshTopology`.
 An invocation or stage-open failure produces an `error` object with a code
 and message.

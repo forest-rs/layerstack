@@ -42,6 +42,14 @@ pub fn parse_cst(source: &str) -> CstParseResult {
 }
 
 fn parse_tree<const LOSSLESS: bool>(source: &str) -> CstParseResult {
+    if crate::usda::too_large(source.len()) {
+        // Rejected before lexing: its byte offsets would wrap.
+        let mut result = parse_tree::<LOSSLESS>("");
+        result
+            .diagnostics
+            .push(crate::usda::read::too_large_diagnostic(source.len()));
+        return result;
+    }
     let tokens = tokenize(source);
     let mut parser = Parser::<LOSSLESS>::new(source, tokens);
     parser.parse_source_file();

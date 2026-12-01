@@ -71,6 +71,10 @@ impl ReadResult {
 
 /// Imports USDA directly into an authored layer using the shared grammar.
 ///
+/// A source longer than [`MAX_SOURCE_LEN`](crate::usda::MAX_SOURCE_LEN)
+/// is rejected before it is lexed ([`ReadResult::is_rejected`]), with an
+/// error diagnostic.
+///
 /// Numeric scalar, vector and quaternion property arrays (including time
 /// samples and variant branches) are consumed as events into native buffers
 /// during parsing, without retaining their element tokens or scanning them again. This avoids per-element CST nodes, generic AST values and tuple
@@ -125,7 +129,30 @@ fn read_with_registry(
     registry: Option<&SchemaRegistry>,
 ) -> ReadResult {
     let import = crate::usda::emit::LayerImport::new(layer_id, tokens, paths, resolver, registry);
+    if crate::usda::too_large(source.len()) {
+        // Rejected before lexing: its byte offsets would wrap.
+        return too_large_read(source.len(), import);
+    }
     crate::usda::parser::parse_for_read(source, import)
+}
+
+/// The read of a source of `len` bytes, longer than
+/// [`MAX_SOURCE_LEN`](crate::usda::MAX_SOURCE_LEN): an empty layer,
+/// rejected, with the error diagnostic saying why.
+fn too_large_read(len: usize, import: crate::usda::emit::LayerImport<'_>) -> ReadResult {
+    let mut read = crate::usda::parser::parse_for_read("", import);
+    read.parse_diagnostics.push(too_large_diagnostic(len));
+    read.emitted.rejected = true;
+    read
+}
+
+/// The error diagnostic of a source of `len` bytes, longer than
+/// [`MAX_SOURCE_LEN`](crate::usda::MAX_SOURCE_LEN).
+pub(crate) fn too_large_diagnostic(len: usize) -> Diagnostic {
+    Diagnostic::error(
+        Span::new(0, 0),
+        alloc::format!("{}", crate::usda::too_large_error(len)),
+    )
 }
 
 /// Numeric values read as the parser met them, by attribute statement
@@ -1324,5 +1351,33 @@ def "D\xf4" {}
         };
         assert_eq!(array.len(), 100_000);
         assert_eq!(array.capacity(), 100_000, "compact the final buffer");
+    }
+
+    /// A source past the reader's `u32` offsets is refused before it is
+    /// lexed; the guard is tested by length, as no test allocates 4 GiB.
+    #[test]
+    fn sources_past_the_offset_range_are_refused_before_lexing() {
+        assert!(!crate::usda::too_large(crate::usda::MAX_SOURCE_LEN));
+        // A document read of one fails as a source the reader cannot take.
+        assert_eq!(
+            crate::read_kind(&crate::LayerReadError::UsdaTooLarge { len: 0 }),
+            crate::IoErrorKind::Unsupported
+        );
+        let Some(len) = crate::usda::MAX_SOURCE_LEN.checked_add(1) else {
+            // A 32-bit `usize` holds no longer source.
+            return;
+        };
+        assert!(crate::usda::too_large(len));
+        let (tokens, paths) = (TokenInterner::default(), PathInterner::default());
+        let mut resolver = NoAssets;
+        let import =
+            crate::usda::emit::LayerImport::new(LayerId(1), &tokens, &paths, &mut resolver, None);
+        let read = too_large_read(len, import);
+        assert!(read.is_rejected());
+        assert!(read.has_errors());
+        assert_eq!(
+            crate::usda::too_large_error(len),
+            crate::LayerReadError::UsdaTooLarge { len }
+        );
     }
 }

@@ -3008,6 +3008,10 @@ fn read_loose(
         // order mark before parsing it, naming the mark
         // (`SdfUsdaFileFormat::_ReadFromAsset`, `pxr/usd/sdf/usdaFileFormat.cpp`).
         // Spec: AOUSD Core §16.2 (USDA is UTF-8).
+        if usda::too_large(data.len()) {
+            read.layer = Err(read_error(identifier, usda::too_large_error(data.len())));
+            return read;
+        }
         if let Some(mark) = usda::ByteOrderMark::find(data) {
             read.layer = Err(read_error(identifier, LayerReadError::ByteOrderMark(mark)));
             return read;
@@ -3501,7 +3505,8 @@ fn read_kind(error: &LayerReadError) -> IoErrorKind {
         LayerReadError::Usdc(
             UsdcError::UnsupportedVersion { .. } | UsdcError::UnsupportedFeature { .. },
         )
-        | LayerReadError::UnsupportedFormat => IoErrorKind::Unsupported,
+        | LayerReadError::UnsupportedFormat
+        | LayerReadError::UsdaTooLarge { .. } => IoErrorKind::Unsupported,
         _ => IoErrorKind::Rejected,
     }
 }

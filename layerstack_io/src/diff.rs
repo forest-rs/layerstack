@@ -256,6 +256,11 @@ fn read_authored_layer(
         if input.starts_with(b"PK\x03\x04") {
             return Err(DiffReadError::Package);
         }
+        if crate::usda::too_large(input.len()) {
+            return Err(DiffReadError::Read(crate::usda::too_large_error(
+                input.len(),
+            )));
+        }
         // A mark is refused for itself, as a document read refuses it
         // (`SdfUsdaFileFormat::_ReadFromAsset`). Spec: AOUSD Core §16.2.
         if let Some(mark) = crate::usda::ByteOrderMark::find(input) {

@@ -89,7 +89,10 @@ impl TextPosition {
 
         Self {
             line,
-            column: (offset - col_start) as u32 + 1,
+            // Saturating: an offset no source the reader takes reaches
+            // (`MAX_SOURCE_LEN` keeps every end column in range) still has
+            // a column, whatever the width of `usize`.
+            column: ((offset - col_start) as u32).saturating_add(1),
         }
     }
 }
@@ -144,5 +147,23 @@ mod tests {
             TextPosition::from_offset(src, 10),
             TextPosition { line: 3, column: 3 }
         );
+    }
+
+    /// The end of a single-line source of the longest length the reader
+    /// takes has a column a `u32` holds. The column depends only on the
+    /// offset and the line's start, so an empty source stands in for that
+    /// line without allocating it.
+    #[test]
+    fn text_position_at_the_end_of_the_longest_source() {
+        let end = u32::try_from(crate::usda::MAX_SOURCE_LEN).unwrap();
+        assert_eq!(
+            TextPosition::from_offset("", end),
+            TextPosition {
+                line: 1,
+                column: end + 1
+            }
+        );
+        // No source reaches the last offset; its column saturates.
+        assert_eq!(TextPosition::from_offset("", u32::MAX).column, u32::MAX);
     }
 }

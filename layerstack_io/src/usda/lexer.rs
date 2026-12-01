@@ -131,7 +131,19 @@ pub struct Lexer<'a> {
 
 impl<'a> Lexer<'a> {
     /// Creates a new lexer for the given source text.
+    ///
+    /// # Panics
+    ///
+    /// If `source` is longer than
+    /// [`MAX_SOURCE_LEN`](crate::usda::MAX_SOURCE_LEN), which the lexer's
+    /// `u32` offsets cannot address; the readers refuse such a source
+    /// before lexing it.
     pub fn new(source: &'a str) -> Self {
+        assert!(
+            !crate::usda::too_large(source.len()),
+            "a USDA source of {} bytes is longer than the lexer addresses",
+            source.len()
+        );
         Self {
             source,
             bytes: source.as_bytes(),
@@ -148,7 +160,11 @@ impl<'a> Lexer<'a> {
     /// Peeks at the byte `n` positions ahead.
     #[inline(always)]
     fn peek_at(&self, n: u32) -> Option<u8> {
-        self.bytes.get((self.pos + n) as usize).copied()
+        // Checked, so that lookahead from the end of the longest source
+        // reads nothing rather than overflowing, whatever the width of
+        // `usize` (32 bits on wasm32, where `u32::MAX` is `usize::MAX`).
+        let at = self.pos.checked_add(n)?;
+        self.bytes.get(at as usize).copied()
     }
 
     /// Advances the position by `n` bytes.
@@ -638,6 +654,11 @@ impl Iterator for Lexer<'_> {
 ///
 /// Useful for testing and for parsers that want random access to the
 /// token stream.
+///
+/// # Panics
+///
+/// If `source` is longer than
+/// [`MAX_SOURCE_LEN`](crate::usda::MAX_SOURCE_LEN), as [`Lexer::new`].
 pub fn tokenize(source: &str) -> alloc::vec::Vec<Token> {
     Lexer::new(source).collect()
 }
@@ -671,6 +692,19 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    /// Lookahead from the last byte of the longest source the reader
+    /// takes stays in range: the lexer looks up to three bytes past its
+    /// position (`\\@@@` in an asset path). A short source stands in for
+    /// the end of the long one, since peeking past the bytes reads none.
+    #[test]
+    fn lookahead_at_the_end_of_the_longest_source_does_not_overflow() {
+        let last = u32::try_from(crate::usda::MAX_SOURCE_LEN - 1).unwrap();
+        let lexer = Lexer::at_offset("", last);
+        for n in 0..=3 {
+            assert_eq!(lexer.peek_at(n), None);
+        }
     }
 
     /// A backslash ending the source inside a string (a minimized fuzz

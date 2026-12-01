@@ -230,8 +230,9 @@ pub enum Rejection {
     /// A copy names a variant-qualified path; copies are of prim and
     /// property specs outside variant branches.
     VariantCopy,
-    /// A copy within one layer whose destination is the source, or an
-    /// ancestor or descendant of it.
+    /// A prim copy within one layer whose destination is the source, or an
+    /// ancestor or descendant of it. A property copied onto itself is left
+    /// as it is, as OpenUSD's `SdfCopySpec` leaves it.
     CopyIntoSource,
     /// The copied specs author paths the copy cannot remap (for example
     /// an invalid path expression, or an arc whose asset is an expression).

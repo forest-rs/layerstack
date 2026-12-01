@@ -538,8 +538,10 @@ impl Transaction {
     ///
     /// A prim and a property copy only to their own kind
     /// ([`Rejection::CopyBetweenKinds`]); variant-qualified paths are
-    /// rejected ([`Rejection::VariantCopy`]), and so is a copy within one
-    /// layer onto, into or around its source ([`Rejection::CopyIntoSource`]).
+    /// rejected ([`Rejection::VariantCopy`]), and so is a prim copy within
+    /// one layer onto, into or around its source
+    /// ([`Rejection::CopyIntoSource`]). A property copied onto itself is
+    /// left as it is.
     ///
     /// OpenUSD: `SdfCopySpec`.
     ///

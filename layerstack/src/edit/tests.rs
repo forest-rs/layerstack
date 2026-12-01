@@ -3213,6 +3213,48 @@ fn copies_reject_what_they_cannot_copy() {
     ));
 }
 
+/// A property copied onto itself within its layer is left as it is, as
+/// `Sdf.CopySpec(layer, "/A.x", layer, "/A.x")` leaves it in OpenUSD
+/// 26.11, the layer still clean; only a prim copy is refused onto, into
+/// or around its source.
+///
+/// OpenUSD: `SdfCopySpec` (`pxr/usd/sdf/copyUtils.cpp`).
+#[test]
+fn a_property_copied_onto_itself_is_left_as_it_is() {
+    let mut store = rocks();
+    let before = store.layers[&ROCK].clone();
+    let generation = before.generation();
+    for name in ["/Rock.size", "/Rock.spin"] {
+        let property = spec(&mut store, name);
+        let mut txn = Transaction::new();
+        txn.copy_spec(
+            Address::spec(ROCK, property.clone()),
+            Address::spec(ROCK, property),
+        );
+        let undo = txn
+            .apply(&mut store)
+            .expect("a property copies onto itself");
+        assert_eq!(store.layers[&ROCK], before, "{name}");
+        assert_eq!(store.layers[&ROCK].generation(), generation, "{name}");
+        undo.apply(&mut store).unwrap();
+        assert_eq!(store.layers[&ROCK], before, "{name}");
+        assert_eq!(store.layers[&ROCK].generation(), generation, "{name}");
+    }
+    let missing = spec(&mut store, "/Rock.missing");
+    let mut txn = Transaction::new();
+    txn.copy_spec(
+        Address::spec(ROCK, missing.clone()),
+        Address::spec(ROCK, missing.clone()),
+    );
+    assert!(matches!(
+        txn.apply(&mut store),
+        Err(EditError::Rejected {
+            reason: Rejection::NoSuchSpec(path),
+            ..
+        }) if path == missing
+    ));
+}
+
 #[test]
 fn a_prim_copied_to_another_layer_anchors_its_internal_arcs_there() {
     let mut store = rocks();

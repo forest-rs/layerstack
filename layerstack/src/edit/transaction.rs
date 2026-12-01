@@ -49,7 +49,12 @@ use crate::{
 /// An inverse is guarded by what its transaction wrote: each of its steps
 /// restores a slot only while that slot still holds what the transaction
 /// left there, and otherwise the inverse fails with
-/// [`EditError::StaleValue`] and changes nothing. So undoing never
+/// [`EditError::StaleValue`] and changes nothing. A step the storage
+/// cannot apply at all fails it with [`EditError::Rejected`] instead, and
+/// changes nothing either: [`Rejection::Diverged`](super::Rejection::Diverged)
+/// when the spec it restores no longer has the shape it expects,
+/// [`Rejection::NoSuchLayer`](super::Rejection::NoSuchLayer) when its layer
+/// has left the store, or another storage rejection. So undoing never
 /// overwrites a later edit of the same default, sample, field, selection
 /// or spec, while later edits of other slots, even of the same spec or
 /// layer, do not stop it. Guards and value preconditions compare authored
@@ -296,7 +301,9 @@ impl Transaction {
     /// authored asset path) or an empty asset path is rejected, as OpenUSD
     /// rejects it, and so is a layer the store does not hold and a cycle (a
     /// sublayer that is `layer`, or whose own sublayers reach it), which
-    /// OpenUSD accepts and reports only when composing. An entry by asset
+    /// OpenUSD accepts and reports only when composing. Only what the edit
+    /// adds is checked: repeats and cycles the layer's list already holds
+    /// are kept. An entry by asset
     /// path ([`SublayerEntry::unresolved`]) keeps its place, and the stage
     /// asks for its asset ([`crate::Stage::asset_requests`]) until the store
     /// resolves it, as OpenUSD opens a sublayer when it recomposes.

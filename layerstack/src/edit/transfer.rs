@@ -37,7 +37,12 @@ impl Transaction {
     ///
     /// Only what differs is edited: a layer field that changed, and the
     /// prim specs (with their variant branches) that were added, removed or
-    /// changed, each written whole. So the changes a
+    /// changed. A spec that changed only in its metadata, properties or
+    /// child names is edited one field, property or child at a time, unless
+    /// those edits would leave them in another order than `content`'s, as
+    /// when existing children are only reordered (`[A, B]` becoming
+    /// `[B, A]`); that spec, and a spec that changed otherwise, is written
+    /// whole. So the changes a
     /// [`LiveStage`](crate::LiveStage) reports for the transaction name only
     /// those specs: a prim whose spec changed only in its properties reports
     /// those properties (field changes info-only, specs added or removed

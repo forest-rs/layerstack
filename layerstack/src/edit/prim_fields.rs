@@ -5,8 +5,10 @@
 //! specifier, the type name, `active`, `instanceable`, child and property
 //! order, the composition arcs and `variantSetNames`.
 //!
-//! Each edit lowers to one [`Raw::PrimField`] step, which replaces the
-//! whole field, so an inverse restores it exactly and guards it as one
+//! Each edit lowers to one step that replaces the whole field
+//! ([`Raw::PrimField`], or [`Raw::Field`] for one a variant spec or the
+//! applied schemas keep among the spec's fields), after any steps that
+//! create the spec, so an inverse restores it exactly and guards it as one
 //! slot. A list edit ([`ArcEdit`]) reads the authored list op, edits it as
 //! OpenUSD's `UsdReferences`, `UsdPayloads`, `UsdInherits` and
 //! `UsdSpecializes` do, and writes the result.

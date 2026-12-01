@@ -64,11 +64,15 @@ impl Stage {
     ///
     /// # Panics
     ///
-    /// When `store` is not the store the stage was composed from
-    /// ([`Stage::store_identity`]): its ids would name other names and
-    /// paths there, so every answer read through it would be wrong. Every
-    /// read that takes a store checks this, in every build; the check
-    /// compares two pointers.
+    /// When `store` does not hold the token and path interners the stage
+    /// was composed with ([`Stage::store_identity`]): the stage's ids would
+    /// name other names and paths there, so every answer read through it
+    /// would be wrong. The check is of the interners, not the store: a
+    /// store that shares both, such as an adapter over the store the stage
+    /// was composed from, passes, and its layers are not checked. Every
+    /// read that takes a store checks this, in every build, by comparing
+    /// pointers; a few that return a `Result` or `Option` report a foreign
+    /// store through it instead of panicking.
     #[must_use]
     #[track_caller]
     #[inline]
@@ -333,16 +337,16 @@ impl<'a> StageView<'a> {
         self.stage.prim(id, self.store)
     }
 
-    /// The stage's prims in depth-first namespace order, beneath the
-    /// pseudo-root: active, loaded, defined and non-abstract prims, as
+    /// The stage's prims in depth-first order, children in composed order,
+    /// beneath the pseudo-root: active, loaded, defined and non-abstract prims, as
     /// OpenUSD's default traversal visits them.
     #[doc(alias = "UsdStage::Traverse")]
     pub fn traverse(self) -> impl Iterator<Item = Prim<'a>> + 'a {
         self.traverse_with(PrimPredicate::default())
     }
 
-    /// The prims `predicate` admits, in depth-first namespace order beneath
-    /// the pseudo-root; a prim it rejects is skipped with its descendants.
+    /// The prims `predicate` admits, in depth-first order (children in
+    /// composed order) beneath the pseudo-root; a prim it rejects is skipped with its descendants.
     #[doc(alias = "UsdStage::Traverse")]
     pub fn traverse_with(self, predicate: PrimPredicate) -> impl Iterator<Item = Prim<'a>> + 'a {
         let root = self.store.paths().lookup(&crate::Path::root());

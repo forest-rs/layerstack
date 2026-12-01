@@ -2007,6 +2007,11 @@ impl LiveStage {
     /// referenced from several places maps to each referencing prim. It
     /// reflects the last composition; it is updated by
     /// [`recompose`](Self::recompose).
+    ///
+    /// # Panics
+    ///
+    /// When `store` does not hold the token and path interners the stage
+    /// was composed with, as [`Stage::view`] does.
     #[must_use]
     pub fn composed_prims_for_source(
         &self,
@@ -2095,11 +2100,17 @@ impl LiveStage {
 
     /// Returns the composed prims with a reference or payload, authored or
     /// reached through other arcs, that targets the `defaultPrim` of `layer`,
-    /// sorted by [`PathId`]. Prims whose arc did not resolve are included.
+    /// in namespace order ([`crate::PathInterner::cmp_paths`]). Prims whose
+    /// arc did not resolve are included.
     ///
     /// These are the prims a
     /// [`notify_default_prim_edit`](Self::notify_default_prim_edit) of
     /// `layer` recomposes. The set reflects the last composition.
+    ///
+    /// # Panics
+    ///
+    /// When `store` does not hold the token and path interners the stage
+    /// was composed with, as [`Stage::view`] does.
     #[must_use]
     pub fn prims_using_default_prim(&self, layer: LayerId, store: &dyn LayerStore) -> Vec<PathId> {
         self.stage

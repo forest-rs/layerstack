@@ -12,7 +12,9 @@ use crate::{PrimPredicate, PropertyKind, PropertyPath};
 pub struct MaskExpansionReport {
     /// Pending source and control changes synchronized before searching.
     pub synchronized: Changes,
-    /// Dependency roots admitted during expansion, in discovery order.
+    /// Dependency roots admitted during expansion, round by round in the
+    /// order the rounds ran. Each round's roots are listed in [`PathId`]
+    /// order.
     /// The final mask removes redundant descendants of admitted ancestors.
     pub added_roots: Vec<PathId>,
     /// Changes from each successive mask expansion, also published as notices.

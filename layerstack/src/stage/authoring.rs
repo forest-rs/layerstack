@@ -560,7 +560,10 @@ impl Stage {
     /// ```
     ///
     /// # Errors
-    /// Returns an error for absent prims/layers, unmappable targets,
+    /// Returns [`AuthoringInspectionError::ForeignStore`] when `store` does
+    /// not hold the token and path interners the stage was composed with
+    /// (as [`Stage::view`] checks), and an error for absent
+    /// prims/layers, unmappable targets,
     /// relationships, nonfinite or unordered times, and animation asked
     /// about at the default time. An inactive mapped site is a successful
     /// inspection with [`AuthoringInspection::target`] set to `None`.
@@ -683,7 +686,8 @@ impl Stage {
     /// [`EditTarget`] to such a site would add its node to the prim's
     /// graph; [`AuthoringInspection::target`] names it here
     /// ([`AuthoringInspection::target_culled`]). `None` when the stage has
-    /// no such prim or `store` is not its store.
+    /// no such prim or `store` does not hold the token and path interners
+    /// it was composed with.
     ///
     /// This composes the prim and its ancestors again, reading only
     /// `store`; it does not change the stage.

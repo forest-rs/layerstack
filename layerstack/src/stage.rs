@@ -475,7 +475,7 @@ pub struct StageOptions {
     /// Spec: AOUSD Core §13 (schemas), §13.3.2.3 (the prim definition).
     pub schemas: Option<Arc<SchemaRegistry>>,
     /// The most threads composition indexes prims on, the calling thread
-    /// included. `0` and `1`, the default, compose on the calling thread;
+    /// included. `0`, the default, and `1` compose on the calling thread;
     /// above that, composition starts workers while prims wait to be
     /// indexed, and reads the store from all of them: threads of its own,
     /// which wait for more prims until composition ends, or jobs of
@@ -2812,7 +2812,10 @@ impl Stage {
         self.deps.take()
     }
 
-    /// Returns `true` if dependency tracking was enabled for this composition.
+    /// Returns `true` if this stage holds the dependencies its composition
+    /// tracked ([`StageOptions::with_dependencies`]). A
+    /// [`LiveStage`](crate::live_stage::LiveStage)'s stage holds none: the
+    /// live stage takes them over.
     #[must_use]
     pub fn has_dependencies(&self) -> bool {
         self.deps.is_some()

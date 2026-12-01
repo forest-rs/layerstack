@@ -44,8 +44,9 @@ impl FlattenVerification {
 
 /// What [`Stage::verify_flattened`] compared.
 ///
-/// Every prim of the stage is compared: its specifier, type name, children
-/// in order, every composed metadata field, and the fields with dedicated
+/// Every prim [`Stage::traverse`] visits below the pseudo-root is compared:
+/// its specifier, type name, children in order, every composed metadata
+/// field, and the fields with dedicated
 /// members: `active`, `instanceable`, `reorder nameChildren` (as
 /// `primOrder`) and `reorder properties` (as `propertyOrder`). Every composed property of
 /// each prim is compared: its declaration (kind, type, variability,
@@ -53,8 +54,10 @@ impl FlattenVerification {
 /// at the default time, and its value at each of its sample times in stage
 /// time and at each of [`VerifiedScope::times`], interpolated linearly.
 /// Nothing else is: splines are compared through their values at those
-/// times only, and the prototypes a flatten adds are compared through the
-/// instances that reference them. An asset path the report records as
+/// times only, the prototypes a flatten adds are compared through the
+/// instances that reference them, and the pseudo-root is not compared at
+/// all: neither the layer metadata (`documentation`, `defaultPrim`, ...)
+/// nor the order of the root prims. An asset path the report records as
 /// anchored ([`Transformation::AssetPathAnchored`]) is expected anchored,
 /// and a property declared as OpenUSD's flatten declares it
 /// ([`Transformation::CustomFromWeakestOpinion`],

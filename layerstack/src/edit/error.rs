@@ -43,7 +43,8 @@ pub enum EditError {
         /// The slot whose value changed.
         slot: Slot,
     },
-    /// A precondition names a stage path its target does not map.
+    /// A precondition names a stage path its target does not map, or a
+    /// layer the store does not hold.
     UnresolvedPrecondition {
         /// The position of the precondition among the transaction's
         /// preconditions.

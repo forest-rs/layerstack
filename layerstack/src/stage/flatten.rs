@@ -35,10 +35,10 @@
 //!   composed specifier, type name and metadata, including `active`,
 //!   `instanceable`, `reorder nameChildren` and `reorder properties`; a
 //!   composed list op, such as `apiSchemas`, is written as the explicit
-//!   list it resolves to. Inactive prims are not composed, so they are not
-//!   written. Class prims are written as classes. Properties are written
-//!   in name order (`TfDictionaryLessThan`), with the prim's `reorder
-//!   properties` kept as its field rather than applied to them.
+//!   list it resolves to. Inactive prims, which the stage holds but
+//!   [`Stage::traverse`] skips (only [`Stage::traverse_all`] visits them),
+//!   are not written, as OpenUSD's flatten leaves them out too. Class prims
+//!   are written as classes.
 //! - An attribute keeps its composed type, variability and metadata. Its
 //!   `custom` is the weakest opinion's, as OpenUSD's flatten writes it,
 //!   although the stage reports a property custom when any opinion is
@@ -77,12 +77,21 @@
 //!
 //! What a flattened layer cannot hold is a [`Loss`], never dropped
 //! silently: value clips with unavailable assets or unsupported spline schedules;
-//! and an attribute no opinion gives a type, which OpenUSD's flatten omits too.
+//! a spline read through a layer offset that would reverse it; an asset path
+//! that could not be anchored; and an attribute no opinion gives a type,
+//! which OpenUSD's flatten omits too.
 //!
 //! Where it differs from OpenUSD:
 //!
 //! - OpenUSD's flatten drops metadata no schema registers, which it cannot
 //!   set on a spec; this keeps it.
+//! - OpenUSD's flatten creates a prim's property specs in its composed
+//!   order, `reorder properties` applied (`UsdPrim::GetProperties`), so
+//!   its layer and a USDC file saved from it hold them in that order; this
+//!   writes them in name order (`TfDictionaryLessThan`), followed by those
+//!   only value clips author. Both keep `reorder properties`, so the two
+//!   layers compose the same property order, and both USDA writers sort
+//!   properties by name, so their USDA text does not differ.
 //!
 //! Spec: AOUSD Core §10 (composition arcs), §11 (stage population and
 //! instancing, §11.3.3), §12 (value resolution; §12.3.2.1 layer offsets).

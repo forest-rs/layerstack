@@ -429,9 +429,11 @@ pub struct StageOptions {
     /// private overrides belong on the session root itself. Each stage chooses
     /// its session independently. This supplies composition, not networking,
     /// persistence, conflict resolution or globally stable layer identities.
-    /// OpenUSD: `UsdStage::Open(rootLayer, sessionLayer)`.
+    /// OpenUSD: `UsdStage::Open(rootLayer, sessionLayer)`. `None`, the
+    /// default, composes no session layer.
     pub session_layer: Option<LayerId>,
-    /// Optional population mask.
+    /// Optional population mask; `None`, the default, populates the whole
+    /// stage.
     pub mask: Option<PopulationMask>,
     /// Stage-local payload inclusion rules. Default construction loads all.
     /// The host still owns asset loading; composition never performs I/O.
@@ -440,10 +442,12 @@ pub struct StageOptions {
     /// The store retains them; other stages remain unaffected. The root layer
     /// cannot be muted and a root entry here is ignored. Hosts resolve external
     /// identifiers to stable `LayerId`s before changing these controls.
+    /// Empty by default.
     pub muted_layers: alloc::collections::BTreeSet<LayerId>,
-    /// Whether resolution APIs return provenance.
+    /// Whether resolution APIs return provenance; `false` by default.
     pub with_provenance: bool,
-    /// Whether to record dependency edges during composition.
+    /// Whether to record dependency edges during composition; `false` by
+    /// default.
     pub with_dependencies: bool,
     /// Variant fallback selections: for each variant set name, the variant
     /// names to select, in order of preference, where no opinion selects a

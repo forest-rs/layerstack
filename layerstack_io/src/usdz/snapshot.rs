@@ -20,13 +20,16 @@ use layerstack::{asset::PackagePath, encoded_bytes::EncodedBytes};
 /// keeps its default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PackageLimits {
-    /// Maximum nested archive levels beneath the outer archive, at most 31.
-    /// A final layer/resource member adds the 32nd package identifier level.
+    /// Maximum nested archive levels beneath the outer archive, at most 31,
+    /// the default. A final layer/resource member adds the 32nd package
+    /// identifier level.
     pub depth: usize,
-    /// Maximum total directory entries across all archive levels.
+    /// Maximum total directory entries across all archive levels; 1 000 000
+    /// by default.
     pub entries: usize,
     /// Maximum bytes inspected for checksums, including nested archive checks.
     /// Nested bytes count at each level where a checksum inspects them.
+    /// 4 GiB by default.
     pub verification_bytes: u64,
 }
 impl Default for PackageLimits {

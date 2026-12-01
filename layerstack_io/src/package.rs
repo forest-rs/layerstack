@@ -48,13 +48,14 @@ pub enum PackageInclusion {
 /// keeps its default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PackagePreparationLimits {
-    /// Maximum distinct layers inspected.
+    /// Maximum distinct layers inspected; 100 000 by default.
     pub layers: usize,
-    /// Maximum distinct opaque assets included.
+    /// Maximum distinct opaque assets included; 100 000 by default.
     pub assets: usize,
-    /// Maximum cumulative opaque asset bytes included.
+    /// Maximum cumulative opaque asset bytes included; 1 GiB by default.
     pub asset_bytes: u64,
-    /// Per-resource and nonresident archive transport limits.
+    /// Per-resource and nonresident archive transport limits; 1 GiB each
+    /// by default.
     pub read: AssetReadLimits,
 }
 impl Default for PackagePreparationLimits {

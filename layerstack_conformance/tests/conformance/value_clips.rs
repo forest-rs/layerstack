@@ -2187,3 +2187,209 @@ fn instance_clips_follow_the_contributing_nodes() {
         false,
     );
 }
+
+/// A clip set covers every node of a prim's index at or below the site
+/// it is anchored at, in that layer stack, and OpenUSD tries it at each in
+/// strength order: one node's clip path lacking the attribute does not hide
+/// another's (`_GetClipsThatApplyToNode`, `pxr/usd/usd/stage.cpp`). This
+/// holds for an instance's prims too.
+#[test]
+fn clip_sets_apply_at_each_node_they_cover() {
+    let clip_set = |name: &str, asset: &str, prim_path: &str| {
+        format!(
+            r#"clips = {{
+ dictionary {name} = {{
+  asset[] assetPaths = [@{asset}@]
+  string primPath = "{prim_path}"
+  double2[] active = [(0, 0)]
+  double2[] times = [(0, 0), (10, 10)]
+ }}
+}}"#
+        )
+    };
+    let layers = |tied: bool| -> Layers {
+        let alt_clips = if tied {
+            clip_set("b", "b.usda", "/B")
+        } else {
+            String::new()
+        };
+        vec![
+            (
+                "root.usda".into(),
+                text(
+                    "def \"Plain\" (\n references = @scene.usda@</Scene>\n) {}\n\
+                     def \"Instance\" (\n instanceable = true\n \
+                     references = @scene.usda@</Scene>\n) {}",
+                ),
+            ),
+            (
+                "scene.usda".into(),
+                text(
+                    "def \"Scene\" {\n def \"Owner\" (\n  references = \
+                     [@asset.usda@</Asset/Alt>, @asset.usda@</Asset>]\n ) {}\n}",
+                ),
+            ),
+            (
+                "asset.usda".into(),
+                text(&format!(
+                    "def \"Asset\" (\n{}\n) {{\n def \"Child\" {{\n  double x\n }}\n \
+                     def \"Alt\" (\n{alt_clips}\n ) {{\n  def \"Child\" {{\n   double x\n  }}\n }}\n}}",
+                    clip_set("a", "a.usda", "/Clip")
+                )),
+            ),
+            (
+                "a.usda".into(),
+                text(if tied {
+                    "def \"Clip\" {\n def \"Alt\" {\n  def \"Child\" {\n   \
+                     double x.timeSamples = {0: 5, 10: 6}\n  }\n }\n}"
+                } else {
+                    "def \"Clip\" {\n def \"Child\" {\n  double x.timeSamples = {0: 5, 10: 6}\n }\n}"
+                }),
+            ),
+            (
+                "b.usda".into(),
+                text(
+                    "def \"B\" {\n def \"Child\" {\n  double x.timeSamples = {0: 42, 10: 42}\n }\n}",
+                ),
+            ),
+        ]
+    };
+    for (name, tied, path) in [
+        ("weaker-node-plain", false, "/Plain/Owner/Child.x"),
+        ("weaker-node-proxy", false, "/Instance/Owner/Child.x"),
+    ] {
+        check(
+            name,
+            layers(tied),
+            path,
+            &[0., 5.],
+            &[Some(5.), Some(5.5)],
+            None,
+            &[0., 10.],
+            false,
+            false,
+        );
+    }
+}
+
+/// The array `path` reads at `time`, from Layerstack and, with a Python
+/// that imports OpenUSD's `pxr`, from OpenUSD, each checked against
+/// `expected`.
+fn check_array(name: &str, layers: &Layers, path: &str, time: f64, expected: &[f64]) {
+    let (store, stage) = compose(layers);
+    let view = stage.view(&store);
+    let value = view
+        .attribute(store.property_path(path))
+        .and_then(|attribute| attribute.get(Time::at(time)))
+        .map(|resolved| resolved.value);
+    let actual: Option<Vec<f64>> = value.map(|value| match value {
+        Value::TypedArray(items) => items
+            .values()
+            .map(|item| scalar(Some(item)).expect("a number"))
+            .collect(),
+        Value::Array(items) => items
+            .into_iter()
+            .map(|item| scalar(Some(item)).expect("a number"))
+            .collect(),
+        other => panic!("{name}: expected an array, got {other:?}"),
+    });
+    if let Some(python) = python() {
+        let dir = std::env::temp_dir().join(format!(
+            "layerstack-runtime-clips-{}-{name}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (file, text) in layers {
+            std::fs::write(dir.join(file), text).unwrap();
+        }
+        let output = Command::new(python)
+            .arg("-c")
+            .arg(
+                "import json,sys\nfrom pxr import Usd\n\
+                 stage=Usd.Stage.Open(sys.argv[1])\n\
+                 attr=stage.GetAttributeAtPath(sys.argv[2]); assert attr\n\
+                 value=attr.Get(float(sys.argv[3]))\n\
+                 print(json.dumps(None if value is None else [float(v) for v in value]))",
+            )
+            .arg(dir.join(&layers[0].0))
+            .arg(path)
+            .arg(time.to_string())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{name} oracle: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let oracle: Option<Vec<f64>> = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(oracle.as_deref(), Some(expected), "{name} oracle");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    assert_eq!(actual.as_deref(), Some(expected), "{name} Rust");
+}
+
+/// A sparse opinion over a clip set composes over the set's value at a
+/// weaker node it covers: with `/Owner` referencing `/Asset/Alt` and then
+/// `/Asset`, and set `a` on `/Asset` giving `[42]` at `/Asset/Alt/Child`'s
+/// clip path and `[5]` at `/Asset/Child`'s, `edit [append 9]` authored on
+/// `/Asset/Alt/Child` masks the clips there and appends to the weaker
+/// node's `[5]`, as does such an edit in the stronger clip path's samples;
+/// OpenUSD 26.11 reads `[5, 9]` either way, with or without a manifest.
+#[test]
+fn sparse_opinions_compose_over_clips_at_weaker_nodes() {
+    let layers = |authored: &str, stronger: &str, manifest: bool| -> Layers {
+        let manifest_path = if manifest {
+            "\n  asset manifestAssetPath = @manifest.usda@"
+        } else {
+            ""
+        };
+        vec![
+            (
+                "root.usda".into(),
+                text(
+                    "def \"Owner\" (\n references = \
+                     [@asset.usda@</Asset/Alt>, @asset.usda@</Asset>]\n) {}",
+                ),
+            ),
+            (
+                "asset.usda".into(),
+                text(&format!(
+                    "def \"Asset\" (\n clips = {{\n  dictionary a = {{\n   \
+                     asset[] assetPaths = [@a.usda@]\n   string primPath = \"/Clip\"\n   \
+                     double2[] active = [(0, 0)]\n   double2[] times = [(0, 0), (10, 10)]{manifest_path}\n  \
+                     }}\n }}\n) {{\n def \"Child\" {{\n  double[] x\n }}\n \
+                     def \"Alt\" {{\n  def \"Child\" {{\n   {authored}\n  }}\n }}\n}}"
+                )),
+            ),
+            (
+                "a.usda".into(),
+                text(&format!(
+                    "def \"Clip\" {{\n def \"Child\" {{\n  double[] x.timeSamples = {{0: [5]}}\n }}\n \
+                     def \"Alt\" {{\n  def \"Child\" {{\n   double[] x.timeSamples = {{0: {stronger}}}\n  }}\n }}\n}}"
+                )),
+            ),
+            (
+                "manifest.usda".into(),
+                text(
+                    "def \"Clip\" {\n def \"Child\" {\n  double[] x\n }\n \
+                     def \"Alt\" {\n  def \"Child\" {\n   double[] x\n  }\n }\n}",
+                ),
+            ),
+        ]
+    };
+    for manifest in [false, true] {
+        for (name, authored, stronger) in [
+            ("sparse-default", "double[] x = edit [append 9]", "[42]"),
+            ("sparse-clip-sample", "double[] x", "edit [append 9]"),
+        ] {
+            let name = format!("{name}{}", if manifest { "-manifest" } else { "" });
+            check_array(
+                &name,
+                &layers(authored, stronger, manifest),
+                "/Owner/Child.x",
+                0.,
+                &[5., 9.],
+            );
+        }
+    }
+}

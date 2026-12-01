@@ -293,7 +293,8 @@ struct ReadySet {
     interpolate_missing: bool,
     manifest_unavailable: bool,
     template_unresolved: bool,
-    identifiers: Vec<Arc<str>>,
+    /// What planning needs of the set, shared by every node it covers.
+    demand: Arc<demand::SetDemand>,
 }
 #[derive(Clone, Debug)]
 struct ClipProperty {
@@ -730,6 +731,14 @@ impl Catalog {
         if !template_unresolved && (clips.is_empty() || active.is_empty()) {
             return None;
         }
+        let demand = Arc::new(demand::SetDemand::new(
+            &def,
+            &active,
+            identifiers,
+            template_unresolved,
+            interpolate_missing,
+            &self.requests,
+        ));
         Some(ReadySet {
             definition: def,
             clip_root,
@@ -740,7 +749,7 @@ impl Catalog {
             interpolate_missing,
             manifest_unavailable,
             template_unresolved,
-            identifiers,
+            demand,
         })
     }
     /// `property`, authored in the clip or manifest layer `layer`, with its
@@ -808,20 +817,24 @@ impl Catalog {
             .resolve(set.definition.anchor.lookup_path)
             .clone();
         let source_spec = set.definition.anchor.spec_path.prim_spec();
-        // The clips apply at the strongest node of `prim`'s index that
-        // contributes and whose site they cover, and rank there, as
-        // `Usd_Resolver` visits nodes for `_GetResolvedValueAtTimeWithClipsImpl`
+        // The clips apply at the nodes of `prim`'s index that contribute and
+        // whose sites they cover, and rank at each, as `Usd_Resolver` visits
+        // nodes for `_GetResolvedValueAtTimeWithClipsImpl`
         // (`pxr/usd/usd/stage.cpp`) and `_ClipsApplyToNode` matches them. It
         // passes over inert nodes: those instancing prunes from an instance's
         // index, so an instance proxy sees no opinion, nor clip, from outside
         // its prototype however its arcs were introduced, and a specializes
         // arc's placeholder, whose class contributes at the root instead.
         // AOUSD Core §11.3.3, §12.3.4.
-        let target_node = index.graph.strength_order().into_iter().find(|&node| {
-            let Some(target) = index.graph.node(node) else {
-                return false;
-            };
-            target.contributes()
+        let covering: Vec<NodeId> = index
+            .graph
+            .strength_order()
+            .into_iter()
+            .filter(|&node| {
+                let Some(target) = index.graph.node(node) else {
+                    return false;
+                };
+                target.contributes()
                 && target.layer_stack_identifier() == anchor_node.layer_stack_identifier()
                 // C++ _ClipsApplyToNode compares variant-qualified paths. A
                 // variant clip belongs at that arc, below local layer opinions.
@@ -836,30 +849,54 @@ impl Catalog {
                         &owner_index.graph,
                         set.definition.anchor.node,
                     )
-        });
-        let Some(node) = target_node else {
-            return;
-        };
+            })
+            .collect();
+        // An attribute takes the set at each of them whose clip path the
+        // set holds it at (`_GetClipsThatApplyToNode` asks
+        // `ContainsValueForAttribute` of each node's spec path), each an
+        // opinion at its node: a stronger node's clip path without it does
+        // not hide a weaker one's, and value resolution reads the weaker
+        // one's value where stronger opinions are sparse or masked.
+        for node in covering {
+            self.prepare_properties_at(store, prim, index, set, &source_prefix, node);
+        }
+    }
+
+    /// Prepares the attributes of `prim` that `set` applies to at `node`,
+    /// one of the nodes it covers.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one node of the clip set's preparation"
+    )]
+    fn prepare_properties_at(
+        &mut self,
+        store: &mut dyn LayerStore,
+        prim: PathId,
+        index: &PrimIndex,
+        set: &ReadySet,
+        source_prefix: &Path,
+        node: NodeId,
+    ) {
         let source = store
             .paths()
             .resolve(index.graph.node(node).unwrap().site().prim_path())
             .clone();
-        let Some(suffix) = source.strip_prefix(&source_prefix) else {
+        let Some(suffix) = source.strip_prefix(source_prefix) else {
             return;
         };
         let clip_path = store.paths().intern(set.clip_root.join(suffix));
+        let mut key = set.definition.anchor.clone();
+        key.node = node;
         self.demands
             .entry(prim)
             .or_default()
-            .push(demand::DemandSet::new(set, clip_path, node, &self.requests));
+            .push(demand::DemandSet::new(key, &set.demand));
         if set.manifest_unavailable || set.template_unresolved {
             return;
         }
         // Clips whose sample kinds preparation could not see, for authoring
         // inspection's composability.
-        let unseen_clips = self.demands[&prim]
-            .last()
-            .is_some_and(demand::DemandSet::has_unresolved_clips);
+        let unseen_clips = set.demand.has_unresolved_clips();
         let mut manifest_props = Properties::default();
         if let Some((_, manifest)) = &set.manifest {
             if let Some(props) = manifest.at(clip_path) {

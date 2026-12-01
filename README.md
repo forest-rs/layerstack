@@ -86,7 +86,7 @@ cargo run -p layerstack_examples --example light_rig_slots
 
 ## Release verification
 
-The ten published crates and the TypeScript package share version `0.1.0`,
+The published crates and the TypeScript package share version `0.1.0`,
 except `opinionated`, which is versioned on its own (`0.2.0`); the crates need
 Rust 1.89. The conformance harness, examples, the schema generator's downstream
 fixture crate and benchmarks are repository tools marked `publish = false`.
@@ -96,15 +96,15 @@ and license files, before publishing. The archive checker requires Python 3.11
 or later:
 
 ```sh
-cargo package --workspace --exclude layerstack_conformance \
-  --exclude layerstack_examples --exclude wind_tunnel \
-  --exclude layerstack_stagehand --exclude layerstack_stagehand_wasm --locked --all-features
+cargo package -p opinionated -p layerstack -p layerstack_schemas -p layerstack_io \
+  -p layerstack_cli -p layerstack_mesh_export -p layerstack_wasm -p layerstack_schemagen \
+  --locked --all-features
 python3 .github/check_packages.py "${CARGO_TARGET_DIR:-target}/package"
 ```
 
 A dependency-compatible publication order is `opinionated`, `layerstack`,
-`layerstack_schemas`, `layerstack_io`, `layerstack_mesh_export`, `layerstack_wasm`, then
-`layerstack_schemagen`. Packaging verifies the local
+`layerstack_schemas`, `layerstack_io`, `layerstack_mesh_export`, `layerstack_wasm`,
+`layerstack_cli` (which installs the `layerstack` command), then `layerstack_schemagen`. Packaging verifies the local
 release set together; registry publication still requires those dependencies
 and appropriate crate ownership. CI runs the same archive verification.
 

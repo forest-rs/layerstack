@@ -86,7 +86,10 @@
  *   itself), `namespace.instance_proxy` (inside an instance),
  *   `namespace.unmappable`, `namespace.split_opinions`,
  *   `namespace.unsupported` (a composition case not handled yet).
- * - `flatten.failed`: the stage could not be flattened (it has no root).
+ * - `flatten.failed`: the stage could not be flattened: the flatten was
+ *   refused even with every unmet requirement accepted, the stage has no
+ *   root layer, or the document has no free layer id for the flattened
+ *   layer.
  * - `package.failed`: the stage could not be packaged (it has no root).
  * - `edit.*`: the edits were rejected and nothing changed:
  *   `edit.stale` (an undo whose slots changed since; the receipt stays

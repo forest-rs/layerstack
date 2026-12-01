@@ -671,7 +671,7 @@ exist, `subset.indices` for a face past the mesh, `coord_sys.no_binding`,
 | `receipt.affinity` | A receipt of another stage was passed in. |
 | `receipt.released` | The receipt was undone or released already. |
 | `array.released` | The array handle was released. |
-| `flatten.failed` | No layer id is free for the flattened layer. |
+| `flatten.failed` | The flatten was refused even with every unmet requirement accepted, the stage has no root layer, or no layer id is free for the flattened layer. |
 | `package.failed` | The stage has no root layer to package. |
 | `array.no_memory` | The module does not expose its memory, so a handle cannot be read. |
 | `listener.failed` | Reported, not thrown: a change listener threw; `cause` is its error. |

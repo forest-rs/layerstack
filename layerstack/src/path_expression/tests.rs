@@ -255,7 +255,7 @@ impl Predicates for Toy<'_> {
             ("even", None) => Ok(ToyCall::Even),
             ("open", None) => Ok(ToyCall::Open),
             ("named", Some(ArgValue::String(name))) => Ok(ToyCall::Named(name.clone())),
-            _ => Err(PredicateBindError::new(&call.name, "unknown")),
+            _ => Err(PredicateBindError::unknown(&call.name)),
         }
     }
 
@@ -482,7 +482,10 @@ fn linking_reports_why_it_fails() {
     assert!(matches!(link("A"), Some(MatcherError::Incomplete { .. })));
     assert!(matches!(
         link("//{odd}"),
-        Some(MatcherError::Predicate { .. })
+        Some(MatcherError::Predicate {
+            error: PredicateBindError::Unknown { .. },
+            ..
+        })
     ));
     assert!(matches!(link("/A[!]"), Some(MatcherError::Glob { .. })));
     assert_eq!(link("//{even} /B"), None);

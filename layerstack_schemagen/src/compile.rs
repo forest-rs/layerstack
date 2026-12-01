@@ -239,7 +239,7 @@ mod source;
 
 use std::path::{Path, PathBuf};
 
-pub use error::{CompileError, InvalidField, Rule};
+pub use error::{CompileError, InvalidField, Rule, RustModuleError};
 
 /// Where [`compile`] looks for the layers a schema file sublayers, and
 /// what it builds `plugInfo.json` on.
@@ -301,15 +301,15 @@ impl CompileOptions {
     ///
     /// # Errors
     ///
-    /// [`CompileError::Read`] when a plugin root cannot be listed.
+    /// [`CompileError::PluginRoot`] when a plugin root cannot be listed.
     pub fn search_paths(&self) -> Result<Vec<PathBuf>, CompileError> {
         let mut paths = Vec::new();
         for search in &self.search {
             match search {
                 Search::Directory(directory) => paths.push(directory.clone()),
                 Search::PluginRoot(root) => {
-                    let read = |e: std::io::Error| CompileError::Read {
-                        layer: root.display().to_string(),
+                    let read = |e: std::io::Error| CompileError::PluginRoot {
+                        root: root.display().to_string(),
                         message: e.to_string(),
                     };
                     let mut plugins: Vec<PathBuf> = std::fs::read_dir(root)
@@ -615,7 +615,6 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<String, Stri
     let mut rust = None;
     let mut check = false;
     let mut options = CompileOptions::new();
-    let mut plugin_roots = Vec::new();
     let mut searched = false;
     while let Some(arg) = args.next() {
         let mut value = |flag: &str| {
@@ -640,9 +639,7 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<String, Stri
             }
             "--plugin-root" => {
                 searched = true;
-                let root = value("--plugin-root")?;
-                plugin_roots.push(root.clone());
-                options = options.with_plugin_root(root);
+                options = options.with_plugin_root(value("--plugin-root")?);
             }
             "--check" => check = true,
             other if other.starts_with("--") => {
@@ -674,8 +671,8 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<String, Stri
              checkout> or --plugin-root <dir> (such as the usd-core wheel's pxr/pluginfo)",
             if searched { "" } else { " (none was given)" }
         ),
-        CompileError::Read { layer, .. } if plugin_roots.contains(layer) => {
-            format!("--plugin-root {error}: it must be a directory of schema plugins")
+        CompileError::PluginRoot { root, message } => {
+            format!("--plugin-root {root}: {message}: it must be a directory of schema plugins")
         }
         _ => error.to_string(),
     })?;

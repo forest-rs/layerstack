@@ -3564,11 +3564,24 @@ fn asset_use(layer: &Layer, asset: &str) -> AssetUse {
     }
 }
 fn asset_error(error: IoError) -> AssetResolveError {
-    match error.kind {
+    resolve_error(error.kind, &error.message)
+}
+/// The resolve error of a failure of `kind`, described by `message`.
+fn resolve_error(kind: IoErrorKind, message: &str) -> AssetResolveError {
+    match kind {
         IoErrorKind::NotFound => AssetResolveError::NotFound,
         IoErrorKind::Unavailable => AssetResolveError::Unavailable,
-        _ => AssetResolveError::LoadError(Arc::from(error.message)),
+        IoErrorKind::Rejected | IoErrorKind::Decode => {
+            AssetResolveError::Rejected(Arc::from(message))
+        }
+        IoErrorKind::Unsupported => AssetResolveError::Unsupported(Arc::from(message)),
+        IoErrorKind::LimitExceeded => AssetResolveError::LimitExceeded(Arc::from(message)),
+        _ => AssetResolveError::Failed(Arc::from(message)),
     }
+}
+/// The resolve error of a package read failure.
+fn package_resolve_error(error: &usdz::UsdzError) -> AssetResolveError {
+    resolve_error(package_kind(error), &error.to_string())
 }
 fn identifier_format(identifier: &str, formats: &FileFormats) -> Result<Format, IoError> {
     if let Some(index) = formats.index_for(identifier) {

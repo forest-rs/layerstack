@@ -13,7 +13,7 @@ use layerstack::schema::{SchemaDeclaration, read_generated_schema};
 use layerstack::{InMemoryStore, LayerId, NoAssets, PropertyKind, PropertyType, Variability};
 
 use super::classes::{ClassInfo, Parsed};
-use super::{CompileError, SchemaClass};
+use super::{CompileError, RustModuleError, SchemaClass};
 use crate::emit::{Statics, ValueTypes, module, table_imports, tables};
 use crate::model::{self, DOMAINS, Property, Schema};
 use crate::views::{self, Context, Index, Target, TestTable};
@@ -149,9 +149,14 @@ fn domain(library: &str) -> Option<(&'static str, &'static str)> {
         .map(|&(plugin, variant, _)| (plugin, variant))
 }
 
-fn error(message: impl Into<String>) -> CompileError {
-    CompileError::Rust {
-        message: message.into(),
+fn error(error: RustModuleError) -> CompileError {
+    CompileError::Rust(error)
+}
+
+/// A `plugInfo.json` that does not read.
+fn plug_info_error(message: impl core::fmt::Display) -> CompileError {
+    CompileError::PlugInfo {
+        message: message.to_string(),
     }
 }
 
@@ -175,17 +180,19 @@ pub(crate) fn module_text(
         &mut NoAssets,
     );
     if read.diagnostics().next().is_some() {
-        return Err(error(format!(
-            "generatedSchema.usda does not read back: {:?} {:?} {:?}",
-            read.parse_diagnostics, read.lower_diagnostics, read.emitted.diagnostics
-        )));
+        return Err(error(RustModuleError::GeneratedSchema {
+            message: format!(
+                "does not read back: {:?} {:?} {:?}",
+                read.parse_diagnostics, read.lower_diagnostics, read.emitted.diagnostics
+            ),
+        }));
     }
     let emitted = read.emitted;
     let plug_info_text = plug_info;
     let plug_info = plug_info
         .map(model::plug_info_text)
         .transpose()
-        .map_err(|e| error(format!("plugInfo.json: {e}")))?;
+        .map_err(plug_info_error)?;
     let plugin_infos = || {
         plug_info
             .as_ref()
@@ -250,8 +257,13 @@ pub(crate) fn module_text(
         });
     }
     let definitions =
-        read_generated_schema(&emitted.layer, &declared, store.tokens(), store.paths())
-            .map_err(|e| error(format!("generatedSchema.usda: {e}")))?;
+        read_generated_schema(&emitted.layer, &declared, store.tokens(), store.paths()).map_err(
+            |e| {
+                error(RustModuleError::GeneratedSchema {
+                    message: e.to_string(),
+                })
+            },
+        )?;
     let mut schemas = Vec::new();
     for definition in definitions {
         schemas.push(
@@ -263,7 +275,7 @@ pub(crate) fn module_text(
                 store.tokens(),
                 store.paths(),
             )
-            .map_err(error)?,
+            .map_err(|message| error(RustModuleError::GeneratedSchema { message }))?,
         );
     }
     schemas.sort_by(|a, b| a.name.cmp(&b.name));
@@ -311,17 +323,17 @@ pub(crate) fn module_text(
                 continue;
             }
             let class = upstream.get(name).ok_or_else(|| {
-                error(format!(
-                    "{}: names `{name}`, which no layer of the schema stage defines",
-                    schema.name
-                ))
+                error(RustModuleError::UndefinedSchema {
+                    schema: schema.name.clone(),
+                    name: name.to_string(),
+                })
             })?;
             let (plugin, _) = domain(&class.library).ok_or_else(|| {
-                error(format!(
-                    "{}: builds on `{name}` of the `{}` library, which `layerstack_schemas` \
-                     has no views of; only OpenUSD's domains can be built on",
-                    schema.name, class.library
-                ))
+                error(RustModuleError::UnsupportedLibrary {
+                    schema: schema.name.clone(),
+                    name: name.to_string(),
+                    library: class.library.clone(),
+                })
             })?;
             if !dependencies.contains(&plugin) {
                 dependencies.push(plugin);
@@ -337,7 +349,7 @@ pub(crate) fn module_text(
     // accepts, so any it refuses is an error.
     let declared = match plug_info_text {
         Some(text) => crate::metadata::read([("plugInfo.json", text)], store.tokens())
-            .map_err(|e| error(format!("plugInfo.json: {}", e.problem)))?,
+            .map_err(|e| plug_info_error(e.problem))?,
         None => crate::metadata::PluginMetadata::default(),
     };
     if !declared.rejected.is_empty() {
@@ -353,8 +365,9 @@ pub(crate) fn module_text(
     // The plugins' `Kinds`, as OpenUSD's `KindRegistry` reads them; the
     // module registers those it accepts, so any it refuses is an error.
     let kinds = match plug_info_text {
-        Some(text) => crate::kinds::read([("plugInfo.json", text)])
-            .map_err(|e| error(format!("plugInfo.json: {}", e.problem)))?,
+        Some(text) => {
+            crate::kinds::read([("plugInfo.json", text)]).map_err(|e| plug_info_error(e.problem))?
+        }
         None => crate::kinds::PluginKinds::default(),
     };
     if !kinds.rejected.is_empty() {
@@ -380,12 +393,18 @@ pub(crate) fn module_text(
         owner: format!("the `{library}` library's"),
     };
     let ordered: Vec<&Schema> = schemas.iter().collect();
-    let mut items = views::module_items(&cx, &ordered, &mut TestTable::default())
-        .map_err(|e| error(format!("{e} (a property's `apiName` names its accessors)")))?;
+    let mut items =
+        views::module_items(&cx, &ordered, &mut TestTable::default()).map_err(|failure| {
+            match failure {
+                views::ViewError::Accessor(message) => error(RustModuleError::Accessor { message }),
+                views::ViewError::Module(failure) => error(failure),
+            }
+        })?;
     // The typed views and edit handles of the library's metadata fields.
-    items
-        .body
-        .push_str(&crate::metadata::library_items(&metadata, store.tokens()).map_err(error)?);
+    items.body.push_str(
+        &crate::metadata::library_items(&metadata, store.tokens())
+            .map_err(|message| error(RustModuleError::Metadata { message }))?,
+    );
     check_type_names(&items.body)?;
 
     let mut types = ValueTypes::default();
@@ -404,10 +423,9 @@ pub(crate) fn module_text(
         &mut failures,
     );
     if !failures.is_empty() {
-        return Err(error(format!(
-            "values layerstack_schemas cannot express: {}",
-            failures.join("; ")
-        )));
+        return Err(error(RustModuleError::InexpressibleValues {
+            values: failures,
+        }));
     }
     let statics = types.statics("static");
     let (layerstack_items, table_items) = table_imports(&format!("{table}{statics}"));
@@ -580,16 +598,10 @@ fn check_type_names(items: &str) -> Result<(), CompileError> {
             .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
             .collect();
         if IMPORTED.contains(&name.as_str()) {
-            return Err(error(format!(
-                "the Rust type `{name}` is a name the module imports; rename the schema"
-            )));
+            return Err(error(RustModuleError::ReservedTypeName { name }));
         }
         if !seen.insert(name.clone()) {
-            return Err(error(format!(
-                "two generated Rust types are named `{name}`: a view is named for its \
-                 schema, its edit handle `<view>Edit` and a token enum `<view><Accessor>`; \
-                 rename a schema or give the property an `apiName`"
-            )));
+            return Err(error(RustModuleError::DuplicateTypeName { name }));
         }
     }
     Ok(())

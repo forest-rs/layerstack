@@ -598,10 +598,10 @@ mod third_party {
     use crate::{
         Scene,
         validation::{
-            BuiltinRule, CustomValidationProblem, RuleTimeDomain, ValidationContext,
-            ValidationProblemKind, ValidationScope, ValidationSite, ValidationSource, Validator,
-            ValidatorDomain, ValidatorFailure, ValidatorId, ValidatorMetadata,
-            ValidatorRegistrationError, ValidatorTarget,
+            BuiltinRule, CustomValidationProblem, ExecutionFailure, RuleTimeDomain,
+            ValidationContext, ValidationProblemKind, ValidationScope, ValidationSite,
+            ValidationSource, Validator, ValidatorDomain, ValidatorFailure, ValidatorId,
+            ValidatorMetadata, ValidatorRegistrationError, ValidatorTarget,
         },
     };
     use alloc::{sync::Arc, vec, vec::Vec};
@@ -879,7 +879,10 @@ mod third_party {
             ValidatorId::Custom(Arc::from("studio:stage-check"))
         );
         assert_eq!(report.failures[0].target, ValidatorTarget::Stage);
-        assert_eq!(&*report.failures[0].failure.code, "unavailable-engine");
+        assert!(matches!(
+            &report.failures[0].failure,
+            ExecutionFailure::Validator(failure) if &*failure.code == "unavailable-engine"
+        ));
         let scoped = context
             .validate(&scene, ValidationScope::Prim(root), &[Time::Default])
             .unwrap();
@@ -908,10 +911,7 @@ mod third_party {
         assert!(report.problems.is_empty());
         assert!(!report.is_complete());
         assert!(!report.is_valid());
-        assert_eq!(
-            &*report.failures[0].failure.code,
-            "validation:invalid-diagnostic-time"
-        );
+        assert_eq!(report.failures[0].failure, ExecutionFailure::NonFiniteTime);
         assert_eq!(
             report.rules,
             vec![ValidatorId::Custom(Arc::from("studio:stage-check"))]

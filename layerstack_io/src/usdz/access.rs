@@ -28,6 +28,9 @@ pub(crate) trait PackageAccess {
     fn layer(&mut self, path: &str) -> Result<PackageMember, Self::Error>;
     fn search_root(&mut self, member: &str) -> Result<Option<String>, Self::Error>;
     fn is_missing(error: &Self::Error) -> bool;
+    /// The package's own error inside `error`; `None` for a failure of the
+    /// source beneath it.
+    fn format_error(error: &Self::Error) -> Option<&UsdzError>;
 }
 impl PackageAccess for &PackageSnapshot {
     type Error = UsdzError;
@@ -42,6 +45,9 @@ impl PackageAccess for &PackageSnapshot {
     }
     fn is_missing(error: &Self::Error) -> bool {
         matches!(error, UsdzError::MissingMember { .. })
+    }
+    fn format_error(error: &Self::Error) -> Option<&UsdzError> {
+        Some(error)
     }
 }
 impl<S: RangeSource> PackageAccess for RangePackage<S>
@@ -60,5 +66,11 @@ where
     }
     fn is_missing(error: &Self::Error) -> bool {
         matches!(error, RangeError::Format(UsdzError::MissingMember { .. }))
+    }
+    fn format_error(error: &Self::Error) -> Option<&UsdzError> {
+        match error {
+            RangeError::Format(error) => Some(error),
+            _ => None,
+        }
     }
 }

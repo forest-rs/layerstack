@@ -266,6 +266,10 @@ fn errors_name_paths_and_tokens_with_the_store() {
             failed(),
             "the extent provider failed for /World/Lamp: no cached geometry",
         ),
+        (
+            ExtentError::NonFinite { prim: lamp },
+            "the extent provider returned non-finite coordinates for /World/Lamp",
+        ),
     ] {
         cases.push((error.display(s).to_string(), text));
     }

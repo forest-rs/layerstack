@@ -57,8 +57,9 @@ use layerstack::{CompositionError, LayerId, LayerStore, PathId, SpecPath, Time, 
 
 mod custom;
 pub use custom::{
-    CustomValidationProblem, ValidationExecutionFailure, Validator, ValidatorDomain,
-    ValidatorFailure, ValidatorId, ValidatorMetadata, ValidatorRegistrationError, ValidatorTarget,
+    CustomValidationProblem, ExecutionFailure, ValidationExecutionFailure, Validator,
+    ValidatorDomain, ValidatorFailure, ValidatorId, ValidatorMetadata, ValidatorRegistrationError,
+    ValidatorTarget,
 };
 mod rules;
 #[cfg(test)]

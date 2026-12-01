@@ -22,6 +22,14 @@ pub enum CompileError {
         /// What went wrong.
         message: String,
     },
+    /// A plugin root ([`CompileOptions::with_plugin_root`](super::CompileOptions::with_plugin_root))
+    /// could not be listed: it is not a directory of schema plugins.
+    PluginRoot {
+        /// The plugin root, as given.
+        root: String,
+        /// What went wrong.
+        message: String,
+    },
     /// A sublayer resolved to no file in the anchoring layer's directory or
     /// any search path ([`CompileOptions`](super::CompileOptions)).
     /// usdGenSchema only warns and goes on without the layer, which then
@@ -85,16 +93,152 @@ pub enum CompileError {
         message: String,
     },
     /// The library's Rust module could not be generated
-    /// ([`CompiledSchema::rust_module`](super::CompiledSchema::rust_module)):
-    /// an accessor's name, from a property's `apiName` or else its USD name,
-    /// is a Rust keyword or collides with another; two schemas make the
-    /// same Rust type; or a schema builds on a library that
-    /// `layerstack_schemas` has no views of.
-    Rust {
-        /// What is wrong, naming the schema.
+    /// ([`CompiledSchema::rust_module`](super::CompiledSchema::rust_module)).
+    Rust(RustModuleError),
+}
+
+/// Why a library's Rust module could not be generated
+/// ([`CompileError::Rust`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum RustModuleError {
+    /// The generated schema layer does not read back as the module needs
+    /// it. This is a gap in layerstack, not in the schema.
+    GeneratedSchema {
+        /// What does not read.
         message: String,
     },
+    /// A schema names, as a base, built-in or apply target, a schema no
+    /// layer of the schema stage defines.
+    UndefinedSchema {
+        /// The schema that names it.
+        schema: String,
+        /// The schema it names.
+        name: String,
+    },
+    /// A schema builds on a schema of a library `layerstack_schemas` has
+    /// no views of; only OpenUSD's domains can be built on.
+    UnsupportedLibrary {
+        /// The schema that builds on it.
+        schema: String,
+        /// The schema it builds on.
+        name: String,
+        /// That schema's library.
+        library: String,
+    },
+    /// An accessor cannot be named: its name, from a property's `apiName`
+    /// or else its USD name, is a Rust keyword, collides with another
+    /// accessor or hides one through `Deref`, or belongs to the instance
+    /// alone of a multiple-apply schema.
+    Accessor {
+        /// What is wrong, naming the schema and property.
+        message: String,
+    },
+    /// A property's `allowedTokens` make no token enum: a token makes the
+    /// variant `Other`, which stands for the tokens the schema does not
+    /// list, or two tokens make one variant. An `apiName` cannot resolve
+    /// it; the tokens must change.
+    TokenEnum {
+        /// The schema.
+        schema: String,
+        /// The property.
+        property: String,
+        /// The allowed token.
+        token: String,
+        /// The enum variant it makes.
+        variant: String,
+        /// The earlier allowed token that makes the same variant; `None`
+        /// when the variant is `Other`.
+        other: Option<String>,
+    },
+    /// A library metadata field's typed view cannot be generated.
+    Metadata {
+        /// What is wrong, naming the field.
+        message: String,
+    },
+    /// Fallback or allowed values `layerstack_schemas` cannot express.
+    InexpressibleValues {
+        /// Each value, naming its schema and property.
+        values: Vec<String>,
+    },
+    /// A generated Rust type has the name of a type the module imports.
+    ReservedTypeName {
+        /// The type's name.
+        name: String,
+    },
+    /// Two generated Rust types have the same name: a view is named for
+    /// its schema, its edit handle `<view>Edit` and a token enum
+    /// `<view><Accessor>`.
+    DuplicateTypeName {
+        /// The type's name.
+        name: String,
+    },
 }
+
+impl fmt::Display for RustModuleError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::GeneratedSchema { message } => write!(f, "generatedSchema.usda: {message}"),
+            Self::UndefinedSchema { schema, name } => write!(
+                f,
+                "{schema}: names `{name}`, which no layer of the schema stage defines"
+            ),
+            Self::UnsupportedLibrary {
+                schema,
+                name,
+                library,
+            } => write!(
+                f,
+                "{schema}: builds on `{name}` of the `{library}` library, which \
+                 `layerstack_schemas` has no views of; only OpenUSD's domains can be built on"
+            ),
+            Self::Accessor { message } => {
+                write!(f, "{message} (a property's `apiName` names its accessors)")
+            }
+            Self::TokenEnum {
+                schema,
+                property,
+                token,
+                variant,
+                other: None,
+            } => write!(
+                f,
+                "{schema}.{property}: the allowed token {token:?} makes the variant \
+                 `{variant}`, which stands for the tokens the schema does not list"
+            ),
+            Self::TokenEnum {
+                schema,
+                property,
+                token,
+                variant,
+                other: Some(other),
+            } => write!(
+                f,
+                "{schema}.{property}: the allowed tokens {other:?} and {token:?} both make \
+                 the variant `{variant}`; usdGenSchema requires token identifiers to map to \
+                 exactly one token value"
+            ),
+            Self::Metadata { message } => f.write_str(message),
+            Self::InexpressibleValues { values } => write!(
+                f,
+                "values layerstack_schemas cannot express: {}",
+                values.join("; ")
+            ),
+            Self::ReservedTypeName { name } => write!(
+                f,
+                "the Rust type `{name}` is a name the module imports; rename the schema"
+            ),
+            Self::DuplicateTypeName { name } => write!(
+                f,
+                "two generated Rust types are named `{name}`: a view is named for its schema, \
+                 its edit handle `<view>Edit` and a token enum `<view><Accessor>`; rename a \
+                 schema or give the property an `apiName`"
+            ),
+        }
+    }
+}
+
+impl core::error::Error for RustModuleError {}
 
 /// A field a schema cannot specify, where it is authored.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -488,6 +632,9 @@ impl fmt::Display for CompileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Read { layer, message } => write!(f, "{layer}: {message}"),
+            Self::PluginRoot { root, message } => {
+                write!(f, "plugin root {root}: {message}")
+            }
             Self::UnresolvedSublayer {
                 layer,
                 asset_path: asset,
@@ -529,9 +676,16 @@ impl fmt::Display for CompileError {
                 Ok(())
             }
             Self::Write { message } => write!(f, "writing generatedSchema.usda: {message}"),
-            Self::Rust { message } => write!(f, "generating the Rust module: {message}"),
+            Self::Rust(error) => write!(f, "generating the Rust module: {error}"),
         }
     }
 }
 
-impl core::error::Error for CompileError {}
+impl core::error::Error for CompileError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Rust(error) => Some(error),
+            _ => None,
+        }
+    }
+}

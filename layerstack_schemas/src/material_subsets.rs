@@ -223,7 +223,7 @@ impl MaterialBindingApiEdit {
     /// reused, with its indices re-authored. When the family's type, as this
     /// edit leaves it, is unauthored, empty or `unrestricted`, it becomes
     /// `nonOverlapping`, since faces bound to different materials must not
-    /// overlap; `partition` and `nonOverlapping` stay.
+    /// overlap; any other type, such as `partition` or a custom token, stays.
     ///
     /// Indices are checked against the mesh's default-time topology, where
     /// C++ authors any indices. Rejection collects no edits.

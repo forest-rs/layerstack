@@ -454,8 +454,8 @@ let schemas = layerstack_schemas::openusd(&tokens);
 Requires Rust **1.89** or later and `no_std + alloc`. Add
 `layerstack_schemas = "0.1"` to your dependencies. To select individual domains,
 disable default features and enable the domain features you need. The optional
-`std` feature forwards standard-library support to the optional SIMD backend;
-the schema APIs remain usable with `no_std` + `alloc`.
+`std` feature enables `layerstack/std` and forwards standard-library support to
+the optional SIMD backend; the schema APIs remain usable with `no_std` + `alloc`.
 
 Each domain is a Cargo feature (`usd-geom`, `usd-lux`, …); `all`, the
 default, enables every one.
@@ -470,7 +470,8 @@ validation is reported beside the subsets rather than failing the read.
 `unbind_collection` and `unbind_all` author bindings as C++
 `UsdShadeMaterialBindingAPI` does, with non-`custom` relationships and its
 `fallbackStrength` rule. `MaterialBindingApiEdit::create_material_bind_subset` authors a subset and
-types its family `nonOverlapping`, as C++ `CreateMaterialBindSubset` does.
+types its family `nonOverlapping` when its type is unauthored, empty or
+`unrestricted`, keeping any other, as C++ `CreateMaterialBindSubset` does.
 Engines own triangulation and draw grouping.
 After relevant edits, invalidate changed binding inputs and collection queries
 explicitly. Clear the cache when precise dependency tracking is unavailable.
@@ -549,8 +550,10 @@ stronger order still has ops.
 `XformableEdit::set_matrix_transform` and `set_matrix_transform_at` replace the
 local op order with one double-precision matrix op. They preflight the current
 order and matrix source strength, then collect the replacement in one atomic
-`SchemaEdit` group. The prim must already be composed; apply newly collected
-definitions first. The default setter retains existing numeric matrix samples,
+`SchemaEdit` group. A prim defined earlier in the same edit is accepted when
+the target is a local layer at its namespace path, nothing relocates its site
+and, for `set_matrix_transform_at`, no ancestor authors value clips. The
+default setter retains existing numeric matrix samples,
 and `_at` authors one sample. Raw op and order setters remain available for
 deliberately authoring masked opinions.
 
@@ -583,9 +586,10 @@ without model hints, independently of the caller’s visibility and hint policie
 nesting beyond 64 instancers are rejected. Curve bounds match OpenUSD’s control-hull
 approximation, including its possible Catmull-Rom and Hermite overshoot. Plane
 dimensions resolve at the requested time. Procedural boundables require an
-explicit registered extent provider; missing providers return errors. Common
-transform helpers do not decompose arbitrary matrices or rewrite incompatible
-op stacks. Prepared transform-operation recipes remain
+explicit registered extent provider; missing providers return errors. Reading
+a stack that is not common factors its local matrix
+(`CommonTransformSource::Decomposed`); the common transform authoring helpers
+do not rewrite incompatible op stacks. Prepared transform-operation recipes remain
 an internal cache implementation detail.
 
 The indexed and nonindexed primvar creation helpers accept `None` for
@@ -606,7 +610,7 @@ String `:idFrom` primvars resolve forwarded relationship targets with native USD
 cardinality rules; invalid target cardinality returns no value.
 
 `PrimEdit::write_property_metadata` and `clear_property_metadata` author a
-property's metadata (`doc`, `displayName`, `customData`, `bindMaterialAs`,
+property's metadata (`documentation`, USDA `doc`; `displayName`, `customData`, `bindMaterialAs`,
 `connectability`, an inbetween's `weight`, or a field a custom schema's
 plugin registers), refusing an unregistered field, a field registered for the
 other property kind, or a value of the wrong type, as C++ `SetMetadata` does.
@@ -712,7 +716,8 @@ texture. Feed a color image into the surface shader's `base_color` input.
 To tint an albedo texture, connect `ImageColor3` to `MultiplyColor3`’s `in1`,
 set the RGB tint on `in2`, and connect `out` to the surface’s `base_color`.
 For opacity stored in an RGBA texture, connect `ImageColor4` to `ExtractColor4`,
-set `index` to 3 (alpha), and connect its float output to `geometry_opacity`.
+set `index` to 3 (alpha), and connect its float output to `OpenPbrSurface`'s
+`geometry_opacity` (or `GltfPbr`'s `alpha`).
 Use `ImageFloat` directly for a scalar opacity texture. For brightness from RGB,
 connect the color to `LuminanceColor3`. Its output is grayscale `color3`.
 Connect it to `ExtractColor3` with index 0 to drive a float input. The
@@ -782,11 +787,14 @@ Author `Full` to override a weaker restriction. Use `clear_connectability` to
 remove the edit target's opinion and reveal a weaker opinion if present. The
 default is `Full`.
 
-This slice requires source ports to exist (including ports created earlier in
-the edit). It does not implement `CanConnect`, source-port auto-creation,
-individual list insertion/deletion helpers, Sdr, or connectability behaviors
-that plugins register in C++ code (those a schema's plugin metadata configures
-are found by `Scene::connectable_behavior`).
+`set_sources` requires source ports to exist (including ports created earlier
+in the edit); `connect_to_source` creates a missing source attribute and edits
+the list one connection at a time (`ConnectionModification`), and
+`disconnect_source` removes one. `Port::can_connect` checks OpenUSD's
+`CanConnect` policies, and a shader's `sdrMetadata` is read and authored as
+text. Connectability behaviors that plugins register in C++ code are not
+implemented (those a schema's plugin metadata configures are found by
+`Scene::connectable_behavior`).
 Those policies are separate from composed connection inspection.
 
 Run `cargo run -p layerstack_examples --bin shading_values` for a complete
@@ -847,10 +855,13 @@ See [CHANGELOG.md](CHANGELOG.md) for release status.
 
 The generated tables and views in `src/generated` derive from OpenUSD's schema
 definitions and are under the Tomorrow Open Source Technology License 1.0
-(`LICENSE-TOST-1.0`, `NOTICE`). The private matrix decomposition code adapts
-OpenUSD Gf under the same license. The MaterialX NodeDef excerpts and their
-generated bindings are under Apache-2.0. The rest of the crate is under
-Apache-2.0 OR MIT (`LICENSE-APACHE`, `LICENSE-MIT`).
+(`LICENSE-TOST-1.0`, `NOTICE`). Three private modules adapt OpenUSD code under
+the same license: the Gf matrix decomposition (`src/gf/decomposition.rs`), the
+physics inertia diagonalization (`src/mass/diagonalize.rs`) and the blackbody
+table and conversion (`src/light/helpers.rs`). The MaterialX NodeDef excerpts
+(`materialx/standard.mtlx`) and their generated bindings
+(`src/materialx/standard.rs`) are under Apache-2.0. The rest of the crate is
+under Apache-2.0 OR MIT (`LICENSE-APACHE`, `LICENSE-MIT`).
 
 With `usd-skel`, `Skeleton::query` prepares a validated parent-first joint
 forest and sparse animation mapping. Queries compute local, skeleton-space and
@@ -918,7 +929,7 @@ Reference fixtures cover twist, maximum-weight pivots and ties, scale, shear,
 reflections, zero/nonunit/negative weights and singular factorization.
 
 The optional `simd` feature accelerates CPU linear-blend skinning with
-`fearless_simd` 1.0. It preserves separate arithmetic and USD float rounding;
+`fearless_simd` 1.3. It preserves separate arithmetic and USD float rounding;
 dense blend shapes retain the compiler-vectorized kernel. With `std`, CPU feature
 detection selects a backend; without it, the compiled target baseline is used.
 Scalar fallback remains available, and ordinary schema builds do not pull in the
@@ -984,8 +995,9 @@ reading vertex buffers; pose/input revisions support selective adapter uploads.
 
 
 `skel::BlendShapeCache` retains morph-only definitions, mapped animation weights,
-inbetween contributions and point/normal outputs. It inherits the geometry's
-`skel:animationSource` and needs no skeleton or joint influences. Its `inputs`
+inbetween contributions and point/normal outputs. Weights come from the
+animation of the skeleton the geometry binds, or the geometry's own inherited
+`skel:animationSource` when it binds none; it needs no joint influences. Its `inputs`
 view works without vertex buffers and has independent definition/weight revisions.
 Results remain in geometry space; normal offsets are not normalized. Explicit
 time changes, edit reports, undo, counters and memory occupancy follow the same

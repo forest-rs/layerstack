@@ -53,8 +53,8 @@
 //! every schema, which reads a composed prim through a [`Scene`] (a stage
 //! composed with these schemas, and its store):
 //!
-//! - a typed schema's view (`Mesh`) is constructed with `new`, which checks
-//!   `IsA`, and derefs to the view of the schema it inherits from, down to
+//! - a typed schema's view (`Mesh`) is had with `get`, which checks `IsA`,
+//!   and derefs to the view of the schema it inherits from, down to
 //!   [`PrimView`]; an abstract schema's view (`Gprim`) reads any prim
 //!   derived from it;
 //! - a single-apply schema's view (`MaterialBindingApi`) is had with `get`,
@@ -109,7 +109,7 @@
 //! for a missing prim), or `new`, which returns `Ok(None)` for one; a view
 //! reads, and its prim's handle is had from the edit by the same path. A typed handle's `new` (`MeshEdit::new(&edit, path)`)
 //! also requires the prim to be of the schema as the edit leaves it
-//! ([`SchemaEdit::is_a`]), as the view's `new` does; for an untyped prim,
+//! ([`SchemaEdit::is_a`]), as the view's `get` does; for an untyped prim,
 //! `MeshEdit::from_prim` of a [`PrimEdit::new`] handle still authors.
 //! Each of these refuses, with [`CannotEdit`], a prim beneath a native
 //! instance or in a prototype when the edit target is a local layer that
@@ -134,7 +134,7 @@
 //! them ([`PrimEdit::write_value`], [`PrimEdit::write_targets`]). A view
 //! wraps the view of its base schema with `from_prim_unchecked` (a
 //! multiple-apply view an [`InstanceView`] with `from_instance_unchecked`),
-//! which skips the `IsA` or `HasAPI` check of its `new` or `get`; an edit
+//! which skips the `IsA` or `HasAPI` check of its `get`; an edit
 //! handle wraps a [`PrimEdit`] with `from_prim` (or an [`InstanceEdit`]
 //! with `from_instance`). A [`PrimEdit`] is had for a prim that exists and
 //! the edit may author ([`PrimEdit::new`], [`SchemaEdit::define_prim`],
@@ -404,11 +404,17 @@
 //!
 //! # License
 //!
-//! The generated tables are derived from OpenUSD's schema definitions,
-//! licensed under the Tomorrow Open Source Technology License 1.0 (a
-//! modified Apache License 2.0); see `LICENSE-TOST-1.0` and `NOTICE`. The
-//! rest of the crate is under Apache-2.0 OR MIT (`LICENSE-APACHE`,
-//! `LICENSE-MIT`).
+//! The generated tables and views in `src/generated` are derived from
+//! OpenUSD's schema definitions, licensed under the Tomorrow Open Source
+//! Technology License 1.0 (a modified Apache License 2.0); see
+//! `LICENSE-TOST-1.0` and `NOTICE`. Three private modules adapt OpenUSD
+//! code under the same license: the Gf matrix decomposition
+//! (`src/gf/decomposition.rs`), the physics inertia diagonalization
+//! (`src/mass/diagonalize.rs`) and the blackbody table and conversion
+//! (`src/light/helpers.rs`). The `MaterialX` `NodeDef` excerpts
+//! (`materialx/standard.mtlx`) and their generated bindings
+//! (`src/materialx/standard.rs`) are under Apache-2.0. The rest of the
+//! crate is under Apache-2.0 OR MIT (`LICENSE-APACHE`, `LICENSE-MIT`).
 //!
 //! Spec: AOUSD Core §13 (schemas); §13.1 leaves how schemas are defined to
 //! the implementation, and these are OpenUSD's.

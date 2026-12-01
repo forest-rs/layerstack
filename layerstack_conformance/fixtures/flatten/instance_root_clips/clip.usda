@@ -1,0 +1,16 @@
+#usda 1.0
+
+over "Asset"
+{
+    token visibility.timeSamples = {
+        1: "invisible",
+    }
+
+    over "Child"
+    {
+        token visibility.timeSamples = {
+            1: "invisible",
+            4: "inherited",
+        }
+    }
+}

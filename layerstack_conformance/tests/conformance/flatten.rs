@@ -27,6 +27,10 @@
 //! - OpenUSD must read the USDA and USDC files of Layerstack's flattened
 //!   layer as the same layer as its own flatten (every spec and field, see
 //!   the script for the two things it leaves out);
+//! - the USDC file must hold each prim's property specs in the order
+//!   OpenUSD's flatten saved as USDC holds them (USDA writers sort them by
+//!   name), even in a case [`COMPOSED_DIFFERENTLY`] lists wherever a prim
+//!   holds the same properties as OpenUSD's;
 //! - OpenUSD must compose each of those files as it composes its own
 //!   flatten: every prim, property, metadata field, target and value at
 //!   the default time, at every sample time and at [`TIMES`]. (Its own
@@ -43,12 +47,13 @@ use std::sync::Arc;
 
 use layerstack::stage::flatten::{
     ExternalDependency, FindingKind, FlattenError, FlattenReport, FlattenRequirements,
-    FlattenVerification, Loss, LossPolicy, Preserved, Requirement, SkipReason, Transformation,
+    FlattenVerification, Loss, LossPolicy, MismatchKind, Preserved, Requirement, SkipReason,
+    Transformation,
 };
 use layerstack::{
     AssetResolveError, AssetResolver, InMemoryStore, Layer, LayerId, ListOp, PathInterner,
-    PropertyDefinition, ResolvedAsset, SchemaDefinition, SchemaKind, SchemaRegistry, Stage,
-    StageOptions, TokenInterner, Value,
+    PropertyDefinition, PropertyType, ResolvedAsset, SchemaDefinition, SchemaKind, SchemaRegistry,
+    Stage, StageOptions, TimeSamples, TokenInterner, Value,
 };
 use layerstack_conformance::{usda_real::load_entry_usda, workspace_root};
 
@@ -78,7 +83,8 @@ const UNREGISTERED: &[(&str, &str)] = &[("BasicVariantWithConnections_root", "av
 
 /// Cases where OpenUSD's composition differs from Layerstack's in what the
 /// strict comparison does not cover, so the flattened layers differ too.
-/// Each must still differ, so the table cannot go stale.
+/// Each must still differ, so the table cannot go stale. The order of a
+/// prim's properties is still compared where both hold the same ones.
 const COMPOSED_DIFFERENTLY: &[(&str, &str)] = &[
     (
         "ErrorArcCycle_root",
@@ -233,26 +239,36 @@ fn flatten_with(case: &Case, requirements: FlattenRequirements) -> Result<Flatte
 }
 
 /// The `UsdGeom` schema properties the cases author, as OpenUSD 26.11
-/// defines them (`pxr/usd/usdGeom/schema.usda`): `Imageable`'s `visibility`
-/// and uniform `purpose`, and `Xformable`'s uniform `xformOpOrder`.
+/// defines them (`pxr/usd/usdGeom/schema.usda`): `Imageable`'s `token
+/// visibility`, `uniform token purpose` and `rel proxyPrim`, and
+/// `Xformable`'s `uniform token[] xformOpOrder`.
 fn schemas(store: &mut InMemoryStore) -> SchemaRegistry {
     let token = |name: &str| store.tokens().intern(name);
     let (imageable, xformable, xform) = (token("Imageable"), token("Xformable"), token("Xform"));
-    let (visibility, purpose, order) =
-        (token("visibility"), token("purpose"), token("xformOpOrder"));
+    let (visibility, purpose, proxy_prim, order) = (
+        token("visibility"),
+        token("purpose"),
+        token("proxyPrim"),
+        token("xformOpOrder"),
+    );
     let (inherited, default) = (token("inherited"), token("default"));
-    let property = |name, fallback| PropertyDefinition::attribute(name).with_fallback(fallback);
+    let property = |name, type_name, fallback| {
+        PropertyDefinition::attribute(name)
+            .with_type(PropertyType::parse(type_name).expect("a value type"))
+            .with_fallback(fallback)
+    };
     let mut builder = SchemaRegistry::builder();
     builder
         .register(
             SchemaDefinition::new(imageable, SchemaKind::AbstractTyped)
-                .with_property(property(visibility, Value::Token(inherited)))
-                .with_property(property(purpose, Value::Token(default)).uniform()),
+                .with_property(property(visibility, "token", Value::Token(inherited)))
+                .with_property(property(purpose, "token", Value::Token(default)).uniform())
+                .with_property(PropertyDefinition::relationship(proxy_prim)),
         )
         .register(
             SchemaDefinition::new(xformable, SchemaKind::AbstractTyped)
                 .with_parent(imageable)
-                .with_property(property(order, Value::Array(Vec::new())).uniform()),
+                .with_property(property(order, "token[]", Value::Array(Vec::new())).uniform()),
         )
         .register(SchemaDefinition::typed(xform).with_parent(xformable));
     builder.build(store.tokens())
@@ -416,8 +432,18 @@ fn mismatches(verification: &FlattenVerification) -> String {
 }
 
 /// Composes layer `id` of `flat.store` on its own and verifies it against
-/// the case, returning the verification.
+/// the case at [`TIMES`], returning the verification.
 fn verify(flat: &mut Flattened, id: LayerId) -> Result<FlattenVerification, String> {
+    verify_at(flat, id, TIMES)
+}
+
+/// As [`verify`], comparing values at `times` beside each property's own
+/// sample times.
+fn verify_at(
+    flat: &mut Flattened,
+    id: LayerId,
+    times: &[f64],
+) -> Result<FlattenVerification, String> {
     let stage = Stage::compose(&mut flat.store, id, StageOptions::default());
     let errors = stage.composition_errors();
     if !errors.is_empty() {
@@ -425,7 +451,7 @@ fn verify(flat: &mut Flattened, id: LayerId) -> Result<FlattenVerification, Stri
     }
     Ok(flat
         .stage
-        .verify_flattened(&stage, &flat.store, &flat.report, TIMES))
+        .verify_flattened(&stage, &flat.store, &flat.report, times))
 }
 
 /// Every case flattens without loss under the default requirements; its
@@ -691,6 +717,144 @@ fn declarations_follow_the_schema_and_the_weakest_opinion() {
     );
 }
 
+/// The schema properties only value clips give values are written as
+/// OpenUSD 26.11's flatten writes them, in its order: of
+/// `fixtures/flatten/property_order`'s `/Shape`, the attribute
+/// `visibility` but neither `zz`, which no schema defines, nor the
+/// relationship `proxyPrim`; of `fixtures/flatten/instance_root_clips`,
+/// `visibility` on the instance whose referenced prim authors the clips
+/// and not on its prototype's child, but on the prototype's child when
+/// that child's own prim authors them.
+#[test]
+fn clip_only_properties_are_written_as_openusd_writes_them() {
+    let names = |case: &str, prims: &[&str]| -> Vec<Vec<String>> {
+        let case = fixture_cases("flatten")
+            .into_iter()
+            .find(|c| c.name == case)
+            .expect("the scene");
+        let flat = flatten(&case).expect("flattens");
+        let (paths, tokens) = (flat.store.paths(), flat.store.tokens());
+        let spec = |path: &str| flat.layer.prim(flat.store.path(path));
+        // `/Instance/Child` names the child of the prototype `/Instance`
+        // references.
+        let prototype_child = |path: &str| {
+            let (instance, child) = path.rsplit_once('/').unwrap();
+            let references = &spec(instance)?.references;
+            let reference = references
+                .explicit
+                .iter()
+                .flatten()
+                .chain(&references.prepend)
+                .chain(&references.append)
+                .next()?;
+            let layerstack::ReferenceTarget::Prim(prototype) = reference.target else {
+                return None;
+            };
+            let child = paths.lookup_child(prototype, tokens.intern(child))?;
+            flat.layer.prim(child)
+        };
+        prims
+            .iter()
+            .map(|path| {
+                let spec = match path.strip_prefix("prototype:") {
+                    Some(path) => prototype_child(path),
+                    None => spec(path),
+                };
+                let spec = spec.unwrap_or_else(|| panic!("{path} is written"));
+                spec.properties
+                    .iter()
+                    .map(|p| tokens.resolve(p.name).to_owned())
+                    .collect()
+            })
+            .collect()
+    };
+    assert_eq!(
+        names("property_order", &["/Shape", "/Shape/Plain"]),
+        [
+            vec!["b", "purpose", "a", "C", "visibility"],
+            vec!["b", "a", "C"]
+        ]
+    );
+    assert_eq!(
+        names(
+            "instance_root_clips",
+            &[
+                "/RootInstance",
+                "prototype:/RootInstance/Child",
+                "/RootPlain/Child",
+                "/ChildInstance",
+                "prototype:/ChildInstance/Child",
+                "/ChildPlain/Child",
+            ]
+        ),
+        [
+            vec!["visibility"],
+            vec![],
+            vec!["visibility"],
+            vec![],
+            vec!["visibility"],
+            vec!["visibility"],
+        ]
+    );
+}
+
+/// Verification compares each property at the sample times value clips
+/// give it, not only at those its opinions author: with
+/// `fixtures/flatten/property_order`'s clip-only `visibility` kept
+/// declared but its samples dropped from the flattened layer, verifying
+/// with no extra times finds it animated differently at the clips' times.
+#[test]
+fn verification_compares_values_at_clip_sample_times() {
+    let case = fixture_cases("flatten")
+        .into_iter()
+        .find(|case| case.name == "property_order")
+        .expect("the property_order scene");
+    for strip in [false, true] {
+        let mut flat = flatten(&case).expect("flattens");
+        let shape = flat.store.path("/Shape");
+        let visibility = flat.store.tokens().intern("visibility");
+        let mut spec = flat.layer.prim(shape).expect("/Shape").clone();
+        let entry = spec
+            .properties
+            .iter_mut()
+            .find(|entry| entry.name == visibility)
+            .expect("visibility is written");
+        assert!(entry.spec.time_samples.is_authored());
+        if strip {
+            Arc::make_mut(&mut entry.spec).time_samples = TimeSamples::default();
+        }
+        flat.layer.insert_prim(shape, spec);
+        let id = flat.layer.id();
+        flat.store.insert_layer(flat.layer.clone());
+        let verification = verify_at(&mut flat, id, &[]).expect("composes");
+        let times: Vec<f64> = verification
+            .mismatches
+            .iter()
+            .filter(|m| m.path.to_string() == "/Shape.visibility")
+            .filter_map(|m| match m.kind {
+                MismatchKind::ValueAt { time } => Some(time),
+                _ => None,
+            })
+            .collect();
+        if strip {
+            // The clips' samples, at stage times 1 and 4, and the ends of
+            // their clip times, 0 and 10.
+            assert_eq!(
+                times,
+                [0.0, 1.0, 4.0, 10.0],
+                "{}",
+                mismatches(&verification)
+            );
+        } else {
+            assert!(
+                verification.is_equivalent(),
+                "{}",
+                mismatches(&verification)
+            );
+        }
+    }
+}
+
 /// The flattened layer saved as USDA and as USDC.
 fn save(layer: &Layer, store: &InMemoryStore) -> (Result<String, String>, Result<Vec<u8>, String>) {
     let (tokens, paths) = (&store.tokens(), &store.paths());
@@ -784,6 +948,27 @@ fn flatten_matches_openusd() {
         serde_json::from_str(&std::fs::read_to_string(&results_path).unwrap()).unwrap();
     for (name, result) in names.iter().zip(&results) {
         let mut differences = Vec::new();
+        // USDC keeps the order property specs were created in, which
+        // USDA's sorted writers do not. A prim whose properties differ
+        // from OpenUSD's is a difference a case may be known to have; one
+        // with the same properties in another order is a failure in any
+        // case.
+        let orders = &result["property_orders"][1];
+        let (reordered, other) =
+            property_order_differences(&result["openusd_property_orders"], orders);
+        for prim in reordered {
+            failures.push(format!(
+                "{name} (usdc): {prim}'s property specs in another order than OpenUSD's flatten: \
+                 {} / {}",
+                result["openusd_property_orders"][&prim], orders[&prim]
+            ));
+        }
+        if other {
+            differences.push(format!(
+                "{name} (usdc): property specs other than OpenUSD's flatten\n{}",
+                json_difference(&result["openusd_property_orders"], orders)
+            ));
+        }
         for (i, format) in ["usda", "usdc"].iter().enumerate() {
             if result["ours"][i] != result["openusd"] {
                 differences.push(format!(
@@ -818,6 +1003,47 @@ fn flatten_matches_openusd() {
     }
     eprintln!("compared {} cases with OpenUSD {version}", names.len());
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// The prims of two property order dumps (prim path to property names)
+/// that hold the same properties in another order, and whether any prim
+/// holds other properties, or is in only one.
+fn property_order_differences(
+    want: &serde_json::Value,
+    got: &serde_json::Value,
+) -> (Vec<String>, bool) {
+    let empty = serde_json::Map::new();
+    let (want, got) = (
+        want.as_object().unwrap_or(&empty),
+        got.as_object().unwrap_or(&empty),
+    );
+    let mut reordered = Vec::new();
+    let mut other = want.keys().any(|prim| !got.contains_key(prim))
+        || got.keys().any(|prim| !want.contains_key(prim));
+    for (prim, want) in want {
+        let Some(got) = got.get(prim) else {
+            continue;
+        };
+        if want == got {
+            continue;
+        }
+        let names = |order: &serde_json::Value| {
+            let mut names: Vec<String> = order
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(ToString::to_string)
+                .collect();
+            names.sort();
+            names
+        };
+        if names(want) == names(got) {
+            reordered.push(prim.clone());
+        } else {
+            other = true;
+        }
+    }
+    (reordered, other)
 }
 
 /// A stage dump without the property metadata fields `fields`.

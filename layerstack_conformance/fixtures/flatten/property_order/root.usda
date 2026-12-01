@@ -1,0 +1,37 @@
+#usda 1.0
+(
+    defaultPrim = "Shape"
+)
+
+# OpenUSD's flatten creates a prim's property specs in the order of
+# `UsdPrim::GetProperties`: the names in dictionary order with `reorder
+# properties` applied, among them a schema property only value clips give
+# a value (`visibility`); `zz`, which only the clips author and no schema
+# defines, is not a property of the prim and is not written, nor is
+# `proxyPrim`, which the clips author as an attribute but the schema
+# defines as a relationship, which clips cannot give a value.
+def Xform "Shape" (
+    clips = {
+        dictionary default = {
+            asset[] assetPaths = [@./clip.usda@]
+            string primPath = "/Shape"
+            double2[] active = [(0, 0)]
+            double2[] times = [(0, 0), (10, 10)]
+        }
+    }
+)
+{
+    reorder properties = ["zz", "b", "purpose"]
+    double b = 1
+    double C = 2
+    double a = 3
+    uniform token purpose = "render"
+
+    def "Plain"
+    {
+        reorder properties = ["b", "a"]
+        double b
+        double C
+        double a
+    }
+}

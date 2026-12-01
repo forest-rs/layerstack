@@ -1,0 +1,21 @@
+#usda 1.0
+
+def Xform "RootOuter"
+{
+    def Xform "Nested" (
+        instanceable = true
+        references = @./asset.usda@</RootClips>
+    )
+    {
+    }
+}
+
+def Xform "ChildOuter"
+{
+    def Xform "Nested" (
+        instanceable = true
+        references = @./asset.usda@</ChildClips>
+    )
+    {
+    }
+}

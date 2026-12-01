@@ -786,12 +786,15 @@ fn instances_share_a_prototype_or_expand() {
     );
 }
 
-/// Properties are written in name order and the prim keeps its `reorder
-/// properties`, as `UsdStage::Flatten` writes them (OpenUSD's
-/// `testUsdGenSchema` baseline flattens `reorder properties = ["b", "a"]`
-/// to `a` then `b`); composing the layer applies the order again.
+/// Property specs are written in the prim's composed property order,
+/// `reorder properties` applied to dictionary order, and the prim keeps its
+/// `reorder properties`, as `UsdStage::Flatten` writes them: OpenUSD 26.11
+/// flattens this prim to property specs `b`, `a`, `C`, in memory and saved
+/// as USDC (its USDA writer sorts them by name). Composing the layer
+/// applies the order again. `fixtures/flatten/property_order` in
+/// `layerstack_conformance` checks this against OpenUSD.
 #[test]
-fn properties_are_flattened_in_name_order_with_their_order_kept() {
+fn properties_are_flattened_in_composed_order_with_their_order_kept() {
     let mut store = InMemoryStore::default();
     let (a, b, c) = (
         store.tokens.intern("a"),
@@ -811,7 +814,7 @@ fn properties_are_flattened_in_name_order_with_their_order_kept() {
     let flat = flatten(&mut store, &FlattenRequirements::default()).expect("flattens");
     let flattened = &flat.layer.prims[&prim];
     let names: Vec<TokenId> = flattened.properties.iter().map(|p| p.name).collect();
-    assert_eq!(names, [a, b, c], "dictionary order, ignoring case");
+    assert_eq!(names, [b, a, c], "the order applied to dictionary order");
     assert_eq!(
         flattened.property_order(),
         Some(&[b, a][..]),

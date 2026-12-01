@@ -1,0 +1,31 @@
+#usda 1.0
+
+# Clips authored on the prim an instance references give the instance its
+# values but not the prims of its prototype, which OpenUSD composes from a
+# root with no clips; clips authored on the referenced prim's child reach
+# the prototype's child. Plain references keep both.
+def Xform "RootInstance" (
+    instanceable = true
+    references = @./asset.usda@</RootClips>
+)
+{
+}
+
+def Xform "RootPlain" (
+    references = @./asset.usda@</RootClips>
+)
+{
+}
+
+def Xform "ChildInstance" (
+    instanceable = true
+    references = @./asset.usda@</ChildClips>
+)
+{
+}
+
+def Xform "ChildPlain" (
+    references = @./asset.usda@</ChildClips>
+)
+{
+}

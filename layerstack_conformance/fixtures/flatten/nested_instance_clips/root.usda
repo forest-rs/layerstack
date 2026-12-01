@@ -1,0 +1,23 @@
+#usda 1.0
+
+# As `instance_root_clips`, one instance deeper: each `Nested` is an
+# instance inside the prototype of an instance here, its arc authored in
+# `outer.usda`. Clips on the prim it references give `Nested` its values,
+# and clips on that prim's child give the child of `Nested`'s prototype
+# its own.
+def Xform "Shot"
+{
+    def Xform "RootNested" (
+        instanceable = true
+        references = @./outer.usda@</RootOuter>
+    )
+    {
+    }
+
+    def Xform "ChildNested" (
+        instanceable = true
+        references = @./outer.usda@</ChildOuter>
+    )
+    {
+    }
+}

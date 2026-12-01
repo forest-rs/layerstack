@@ -120,6 +120,11 @@ Generators:
 Options:
   --check        Write nothing; fail when a checked-in file differs.
   -h, --help     Print this help.
+
+Requirements:
+  Every mode formats the Rust it writes, and --check compares, with rustfmt, so
+  rustfmt must be on PATH (rustup component add rustfmt). The library functions
+  build scripts call, such as generate_shader_library, do not run it.
 ";
 
 /// What `layerstack_schemagen compile --help` prints.
@@ -136,7 +141,8 @@ Outputs (at least one):
                      usdGenSchema does, building on a plugInfo.json already there.
   --install <dir>    Write both into <dir>/resources, installed, ready to register
                      (PXR_PLUGINPATH_NAME=<dir>/resources).
-  --rust <file.rs>   Write the library's Rust views and registration, formatted.
+  --rust <file.rs>   Write the library's Rust views and registration, formatted
+                     with rustfmt, which must be on PATH.
 
 Where sublayers such as @usdGeom/schema.usda@ resolve, after the directory of the
 layer naming them, in order:
@@ -262,14 +268,15 @@ fn generate(args: impl Iterator<Item = String>) -> Result<String, String> {
             return Err("--shader-defs cannot be combined with --pxr or --source".into());
         }
         let output = output.ok_or("--out <Rust file> is required for shader libraries")?;
-        let text = if materialx.is_some() {
-            rustfmt(&generate_materialx_library(
+        // Formatted, as a checked-in module is, so `--check` passes on one.
+        let text = rustfmt(&if materialx.is_some() {
+            generate_materialx_library(
                 path,
                 &selected.iter().map(String::as_str).collect::<Vec<_>>(),
-            )?)?
+            )?
         } else {
             generate_shader_library(path)?
-        };
+        })?;
         if check {
             if fs::read_to_string(&output).ok().as_deref() != Some(text.as_str()) {
                 return Err(format!("{} is stale", output.display()));
@@ -403,7 +410,7 @@ pub(crate) fn rustfmt(source: &str) -> Result<String, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("running rustfmt: {e}"))?;
+        .map_err(|e| rustfmt_launch_error(&e))?;
     child
         .stdin
         .take()
@@ -418,6 +425,19 @@ pub(crate) fn rustfmt(source: &str) -> Result<String, String> {
         return Err(format!("rustfmt failed: {}", stderr.trim()));
     }
     String::from_utf8(output.stdout).map_err(|e| e.to_string())
+}
+
+/// Why `rustfmt` could not be started: when it is not on `PATH`, how to
+/// install it, since every CLI mode formats the Rust it writes.
+fn rustfmt_launch_error(error: &std::io::Error) -> String {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        format!(
+            "rustfmt is not on PATH; the CLI formats the Rust it writes with it \
+             (install it with `rustup component add rustfmt`): {error}"
+        )
+    } else {
+        format!("running rustfmt: {error}")
+    }
 }
 
 /// Generates a standalone Rust module for a local `shaderDefs.usda` library.
@@ -566,6 +586,22 @@ mod tests {
         );
         assert!(cli(&["--frobnicate"]).unwrap_err().contains("--help"));
     }
+    /// The help names the `rustfmt` the CLI formats with, and a missing
+    /// one says how to install it.
+    #[test]
+    fn a_missing_rustfmt_says_how_to_install_it() {
+        assert!(USAGE.contains("rustup component add rustfmt"));
+        assert!(COMPILE_USAGE.contains("rustfmt"));
+        let missing = std::io::Error::from(std::io::ErrorKind::NotFound);
+        let message = rustfmt_launch_error(&missing);
+        assert!(
+            message.starts_with("rustfmt is not on PATH")
+                && message.contains("rustup component add rustfmt"),
+            "{message}"
+        );
+        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert!(rustfmt_launch_error(&denied).starts_with("running rustfmt: "));
+    }
     #[test]
     fn rejects_colliding_and_invalid_generated_names() {
         for ports in [
@@ -646,6 +682,39 @@ mod tests {
                 .unwrap_err()
                 .contains("duplicate")
         );
+    }
+    /// The CLI formats a shader module as it does a `MaterialX` one, so a
+    /// module formatted before check-in passes `--check`.
+    #[test]
+    fn shader_defs_cli_writes_and_checks_a_formatted_module() {
+        let definitions = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../layerstack_conformance/fixtures/custom_nodes/shaderDefs.usda");
+        let out = std::env::temp_dir().join(format!(
+            "layerstack-schemagen-shader-defs-{}.rs",
+            std::process::id()
+        ));
+        let (definitions, out_text) =
+            (definitions.display().to_string(), out.display().to_string());
+        let args = [
+            "--shader-defs",
+            definitions.as_str(),
+            "--out",
+            out_text.as_str(),
+        ];
+        let check = [&args[..], &["--check"]].concat();
+        let run = || -> Result<(String, String), String> {
+            cli(&args)?;
+            let written = fs::read_to_string(&out).map_err(|e| e.to_string())?;
+            // As a module is checked in: formatted.
+            let formatted = rustfmt(&written)?;
+            fs::write(&out, &formatted).map_err(|e| e.to_string())?;
+            cli(&check)?;
+            Ok((written, formatted))
+        };
+        let result = run();
+        let _ = fs::remove_file(&out);
+        let (written, formatted) = result.unwrap();
+        assert_eq!(written, formatted, "the CLI writes formatted Rust");
     }
     #[test]
     fn missing_assets_fail_instead_of_dropping_ports() {

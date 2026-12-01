@@ -1,0 +1,11 @@
+#usda 1.0
+
+def Xform "Outer"
+{
+    def Xform "Nested" (
+        instanceable = true
+        references = @./asset.usda@</Asset>
+    )
+    {
+    }
+}

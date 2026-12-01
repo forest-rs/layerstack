@@ -133,13 +133,45 @@ pub struct PluginKinds {
 pub struct PlugInfoError {
     /// The file's label.
     pub file: String,
-    /// What is wrong: unreadable, not JSON, or no `Plugins` list.
-    pub message: String,
+    /// What is wrong.
+    pub problem: PlugInfoProblem,
+}
+
+/// What is wrong with a `plugInfo.json` file as a whole.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PlugInfoProblem {
+    /// The file could not be read, with the reader's error.
+    Unreadable(String),
+    /// The file is not JSON (after its whole-line `#` comments), with the
+    /// parser's error.
+    NotJson(String),
+    /// The file has no `Plugins` list.
+    NoPlugins,
+}
+
+impl PlugInfoError {
+    pub(crate) fn new(file: impl Into<String>, problem: PlugInfoProblem) -> Self {
+        Self {
+            file: file.into(),
+            problem,
+        }
+    }
+}
+
+impl fmt::Display for PlugInfoProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unreadable(error) => write!(f, "cannot be read: {error}"),
+            Self::NotJson(error) => write!(f, "not JSON: {error}"),
+            Self::NoPlugins => f.write_str("no `Plugins` list"),
+        }
+    }
 }
 
 impl fmt::Display for PlugInfoError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {}", self.file, self.message)
+        write!(f, "{}: {}", self.file, self.problem)
     }
 }
 
@@ -198,14 +230,11 @@ pub fn read<'a>(
     let mut out = PluginKinds::default();
     let mut declared: BTreeMap<String, String> = BTreeMap::new();
     for &(file, text) in &files {
-        let error = |message: String| PlugInfoError {
-            file: file.into(),
-            message,
-        };
-        let json = crate::model::plug_info_text(text).map_err(error)?;
+        let json = crate::model::plug_info_text(text)
+            .map_err(|e| PlugInfoError::new(file, PlugInfoProblem::NotJson(e)))?;
         let plugins = json["Plugins"]
             .as_array()
-            .ok_or_else(|| error("no `Plugins` list".into()))?;
+            .ok_or_else(|| PlugInfoError::new(file, PlugInfoProblem::NoPlugins))?;
         for (index, plugin) in plugins.iter().enumerate() {
             let name = plugin["Name"]
                 .as_str()
@@ -313,10 +342,10 @@ pub(crate) fn generate(paths: &[impl AsRef<Path>]) -> Result<String, KindLibrary
     for path in paths {
         let path = path.as_ref();
         let text = std::fs::read_to_string(path).map_err(|e| {
-            KindLibraryError::PlugInfo(PlugInfoError {
-                file: path.display().to_string(),
-                message: e.to_string(),
-            })
+            KindLibraryError::PlugInfo(PlugInfoError::new(
+                path.display().to_string(),
+                PlugInfoProblem::Unreadable(e.to_string()),
+            ))
         })?;
         texts.push((path.display().to_string(), text));
     }
@@ -371,6 +400,25 @@ mod tests {
             field,
             reason,
         }
+    }
+
+    #[test]
+    fn files_that_are_not_plug_infos_say_why() {
+        let problem = |text: &str| read([("plugInfo.json", text)]).unwrap_err().problem;
+        assert!(matches!(problem("{"), PlugInfoProblem::NotJson(_)));
+        assert_eq!(problem("{}"), PlugInfoProblem::NoPlugins);
+        assert_eq!(
+            read([("plugInfo.json", "{}")]).unwrap_err().to_string(),
+            "plugInfo.json: no `Plugins` list"
+        );
+        let missing = generate(&["/nonexistent/plugInfo.json"]).unwrap_err();
+        assert!(matches!(
+            missing,
+            KindLibraryError::PlugInfo(PlugInfoError {
+                problem: PlugInfoProblem::Unreadable(_),
+                ..
+            })
+        ));
     }
 
     /// OpenUSD 26.11's `KindRegistry` registers forward and unknown bases

@@ -337,7 +337,7 @@ pub(crate) fn module_text(
     // accepts, so any it refuses is an error.
     let declared = match plug_info_text {
         Some(text) => crate::metadata::read([("plugInfo.json", text)], store.tokens())
-            .map_err(|e| error(format!("plugInfo.json: {}", e.message)))?,
+            .map_err(|e| error(format!("plugInfo.json: {}", e.problem)))?,
         None => crate::metadata::PluginMetadata::default(),
     };
     if !declared.rejected.is_empty() {
@@ -354,7 +354,7 @@ pub(crate) fn module_text(
     // module registers those it accepts, so any it refuses is an error.
     let kinds = match plug_info_text {
         Some(text) => crate::kinds::read([("plugInfo.json", text)])
-            .map_err(|e| error(format!("plugInfo.json: {}", e.message)))?,
+            .map_err(|e| error(format!("plugInfo.json: {}", e.problem)))?,
         None => crate::kinds::PluginKinds::default(),
     };
     if !kinds.rejected.is_empty() {

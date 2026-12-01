@@ -49,7 +49,7 @@
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
 
-use crate::kinds::PlugInfoError;
+use crate::kinds::{PlugInfoError, PlugInfoProblem};
 use crate::model::Model;
 use layerstack::{
     MetadataDefinition, MetadataField, MetadataTarget, MetadataType, TokenInterner, Value,
@@ -210,14 +210,11 @@ pub fn read<'a>(
     let mut out = PluginMetadata::default();
     let mut declared = BTreeMap::new();
     for &(file, text) in &files {
-        let error = |message: String| PlugInfoError {
-            file: file.into(),
-            message,
-        };
-        let json = crate::model::plug_info_text(text).map_err(error)?;
+        let json = crate::model::plug_info_text(text)
+            .map_err(|e| PlugInfoError::new(file, PlugInfoProblem::NotJson(e)))?;
         let plugins = json["Plugins"]
             .as_array()
-            .ok_or_else(|| error("no `Plugins` list".into()))?;
+            .ok_or_else(|| PlugInfoError::new(file, PlugInfoProblem::NoPlugins))?;
         for (index, plugin) in plugins.iter().enumerate() {
             let name = plugin["Name"]
                 .as_str()

@@ -2513,7 +2513,8 @@ impl Stage {
     /// `layer.unknown`; `argument.invalid` for another format; the
     /// writer's `io.unsupported` for content the format cannot hold, and
     /// `io.rejected` for a layer that cannot be written as it stands (an
-    /// attribute with no type, ...).
+    /// attribute with no type, a list op mixing an explicit list with
+    /// edits, ...).
     pub(crate) fn export_layer(&self, layer: u64, format: &str) -> Result<Vec<u8>, Error> {
         let layer = LayerId(layer);
         self.check_layer(layer)?;

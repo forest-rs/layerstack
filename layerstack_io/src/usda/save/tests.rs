@@ -527,9 +527,9 @@ fn rejects_unsupported_slots_built_through_the_api() {
     targets.prepend = targets.explicit.clone().unwrap();
     assert_eq!(
         imported.save(),
-        Err(LayerSaveError::Unsupported {
+        Err(LayerSaveError::Invalid {
             path: "/A.r".into(),
-            feature: Unsupported::MixedListOp
+            problem: Invalid::MixedListOp
         }),
         "explicit list and edits"
     );

@@ -2679,7 +2679,8 @@ export class Stage implements Disposable {
    *
    * Throws `argument.invalid` for another format, `io.unsupported` for
    * content the format cannot hold, and `io.rejected` for a layer that
-   * cannot be written as it stands (an attribute with no type, ...).
+   * cannot be written as it stands (an attribute with no type, a list op
+   * mixing an explicit list with edits, ...).
    */
   exportLayer(layer: Layer, format: LayerFormat): Uint8Array {
     this.#own("exportLayer", layer);

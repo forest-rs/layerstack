@@ -107,8 +107,9 @@ fn prepare_with(
     // Whether every snapshot was proven current by its layer generations.
     let mut current = retained.is_some();
     for (i, stage) in stages.iter().enumerate() {
-        current &= validate_snapshot(stage, store, indexes.get(i).copied())?;
-        let root = stage.root_layer().ok_or(NamespaceError::NoSuchObject)?;
+        let dependent = i.checked_sub(1);
+        current &= validate_snapshot(stage, dependent, store, indexes.get(i).copied())?;
+        let root = stage.root_layer().ok_or(NamespaceError::NoRootLayer)?;
         inspected.extend(match indexes.get(i) {
             Some(index) => retained::reachable_layers(store, indexes, index, root),
             None => reachable_layers(stage, store, root),
@@ -123,7 +124,7 @@ fn prepare_with(
     let mut links = HashMap::new();
     let mut repairable: HashMap<LayerId, Vec<PathId>> = HashMap::new();
     for id in &inspected {
-        let layer = store.layer(*id).ok_or(NamespaceError::NoSuchObject)?;
+        let layer = store.layer(*id).ok_or(NamespaceError::MissingLayer(*id))?;
         if retained.is_some() {
             // Only specs that author arcs can fail these checks.
             let arcs = retained::arcs_of(indexes, layer);
@@ -132,14 +133,14 @@ fn prepare_with(
                 .iter()
                 .any(|id| store.layer(*id).is_none() && !primary.is_layer_muted(*id))
             {
-                return Err(unresolved_arcs());
+                return Err(NamespaceError::UnresolvedArc { layer: *id });
             }
             for spec in arcs
                 .unresolved()
                 .iter()
                 .filter_map(|path| layer.prims.get(path))
             {
-                validate_arcs(primary, store, spec)?;
+                validate_arcs(primary, store, *id, spec)?;
             }
             if stages.iter().any(|stage| stage.layer_stack().contains(id)) {
                 links.insert(*id, retained::links_of(indexes, layer));
@@ -161,7 +162,7 @@ fn prepare_with(
             continue;
         }
         for spec in layer.prims.values() {
-            validate_arcs(primary, store, spec)?;
+            validate_arcs(primary, store, *id, spec)?;
         }
     }
 
@@ -308,7 +309,7 @@ fn prepare_with(
     let mut edited = HashMap::new();
     let mut dormant: HashMap<LayerId, Dormant> = HashMap::new();
     for id in &inspected {
-        let original = store.layer(*id).ok_or(NamespaceError::NoSuchObject)?;
+        let original = store.layer(*id).ok_or(NamespaceError::MissingLayer(*id))?;
         let local = stages.iter().any(|stage| stage.layer_stack().contains(id));
         let mut layer = match (indexes.first(), links.get(id), repairable.get(id)) {
             (Some(index), Some(slots), _) => {
@@ -505,7 +506,7 @@ fn prepare_with(
     if retained.is_some() {
         let mut edits = HashMap::new();
         for (id, paths) in &delta {
-            let original = store.layer(*id).ok_or(NamespaceError::NoSuchObject)?;
+            let original = store.layer(*id).ok_or(NamespaceError::MissingLayer(*id))?;
             if let Some(edit) = retained::layer_edit(original, &edited[id], paths) {
                 edits.insert(*id, edit);
             }
@@ -736,15 +737,8 @@ pub(super) fn dormant_variants(
     out
 }
 
-/// The error for an arc preparation cannot follow ([`validate_arcs`]).
-fn unresolved_arcs() -> NamespaceError {
-    NamespaceError::UnsupportedComposition(
-        "unloaded or expression-based assets require resolved dependency coordination",
-    )
-}
-
-/// Rejects a spec whose references or payloads target an unloaded or
-/// unresolved layer, or an asset expression. A spec inside a variant
+/// Rejects a spec of `layer` whose references or payloads target an
+/// unloaded or unresolved layer, or an asset expression. A spec inside a variant
 /// passes: a selected variant's unresolved arc is a composition error the
 /// snapshot check rejects, and one in a variant no prim selects composes
 /// nothing for the edit to keep.
@@ -755,22 +749,23 @@ fn unresolved_arcs() -> NamespaceError {
 fn validate_arcs(
     stage: &Stage,
     store: &dyn LayerStore,
+    layer: LayerId,
     spec: &PrimSpec,
 ) -> Result<(), NamespaceError> {
     if !spec.outer_variant_sites().is_empty() {
         return Ok(());
     }
-    if spec
-        .references
-        .items()
-        .chain(spec.payloads.items())
-        .any(|r| {
-            r.stored_target_layer(store)
-                .is_none_or(|target| store.layer(target).is_none() && !stage.is_layer_muted(target))
-                || r.is_expression()
-        })
-    {
-        return Err(unresolved_arcs());
+    let arcs = || spec.references.items().chain(spec.payloads.items());
+    if arcs().any(Reference::is_expression) {
+        return Err(NamespaceError::UnsupportedComposition(
+            "reference/payload asset expressions require resolved dependency editing",
+        ));
+    }
+    if arcs().any(|r| {
+        r.stored_target_layer(store)
+            .is_none_or(|target| store.layer(target).is_none() && !stage.is_layer_muted(target))
+    }) {
+        return Err(NamespaceError::UnresolvedArc { layer });
     }
     Ok(())
 }
@@ -826,31 +821,35 @@ fn working_slots(
 /// match; any other is composed again and compared.
 fn validate_snapshot(
     stage: &Stage,
+    dependent: Option<usize>,
     store: &mut dyn LayerStore,
     index: Option<&PreparationIndex>,
 ) -> Result<bool, NamespaceError> {
     if stage.store_identity() != Some(&store.identity()) {
-        return Err(NamespaceError::UnsupportedComposition(
-            "dependent stages must share the store's token/path domains",
-        ));
+        return Err(NamespaceError::ForeignStore { dependent });
     }
-    if stage.population_mask().is_some()
-        || stage
-            .load_rules()
-            .rules()
-            .any(|(_, r)| r != crate::PayloadRule::All)
-        || blocking_errors(stage)
+    let incomplete = if stage.population_mask().is_some() {
+        Some(IncompleteReason::PopulationMask)
+    } else if stage
+        .load_rules()
+        .rules()
+        .any(|(_, r)| r != crate::PayloadRule::All)
     {
-        return Err(NamespaceError::UnsupportedComposition(
-            "masked, unloaded or unresolved composition requires explicit dependency coordination",
-        ));
+        Some(IncompleteReason::UnloadedPayloads)
+    } else if blocking_errors(stage) {
+        Some(IncompleteReason::CompositionErrors)
+    } else {
+        None
+    };
+    if let Some(reason) = incomplete {
+        return Err(NamespaceError::IncompleteComposition { dependent, reason });
     }
     if index.is_some_and(|index| index.is_current(store)) {
         return Ok(true);
     }
     let fresh = Stage::compose(
         store,
-        stage.root_layer().ok_or(NamespaceError::NoSuchObject)?,
+        stage.root_layer().ok_or(NamespaceError::NoRootLayer)?,
         stage.options().clone(),
     );
     let mut old: Vec<_> = stage.prim_paths().collect();
@@ -863,9 +862,7 @@ fn validate_snapshot(
                 || graph_signature(stage, *p) != graph_signature(&fresh, *p)
         })
     {
-        return Err(NamespaceError::UnsupportedComposition(
-            "namespace preparation requires current stage snapshots",
-        ));
+        return Err(NamespaceError::StaleStage { dependent });
     }
     Ok(false)
 }
@@ -1577,10 +1574,11 @@ fn update_relocates(
     for id in roots {
         for r in layers[id].relocates() {
             if r.target == Some(mapping.from.prim_path()) {
-                if old_source.is_some_and(|p| p != r.source) {
-                    return Err(NamespaceError::UnsupportedComposition(
-                        "conflicting authored relocate targets",
-                    ));
+                if let Some(first) = old_source.filter(|p| *p != r.source) {
+                    return Err(NamespaceError::ConflictingRelocates {
+                        target: mapping.from.prim_path(),
+                        sources: [first, r.source],
+                    });
                 }
                 old_source = Some(r.source);
             }
@@ -2103,7 +2101,7 @@ fn validate_projection_retained(
     let scope = if current {
         let mut projected = Vec::new();
         for (id, edit) in edits {
-            let original = store.layer(*id).ok_or(NamespaceError::NoSuchObject)?;
+            let original = store.layer(*id).ok_or(NamespaceError::MissingLayer(*id))?;
             projected.push((original, &edited[id], edit.slots.as_slice()));
         }
         let children = indexes
@@ -2125,7 +2123,7 @@ fn validate_projection_retained(
     drop(in_place);
     let mut layers = HashMap::new();
     for (id, edit) in edits {
-        let original = store.layer(*id).ok_or(NamespaceError::NoSuchObject)?;
+        let original = store.layer(*id).ok_or(NamespaceError::MissingLayer(*id))?;
         layers.insert(*id, retained::materialize(original, &edited[id], edit));
     }
     let mut overlay = Overlay {

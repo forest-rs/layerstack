@@ -125,7 +125,7 @@ pub(crate) use changes::PropertyChange;
 pub use changes::{Changes, PrimFieldChange, PrimInfoField, PropertyField, PropertyFieldChange};
 pub use error::{EditError, Rejection, Slot};
 pub use history::{HistoryError, HistoryMark, HistoryStep, Recorded, UndoHistory};
-pub use namespace::{NamespaceEdit, NamespaceError, PathField, UnrepairedPath};
+pub use namespace::{IncompleteReason, NamespaceEdit, NamespaceError, PathField, UnrepairedPath};
 pub use prim_fields::{ListPosition, PrimField};
 pub use target::{Address, EditTarget};
 pub use transaction::Transaction;

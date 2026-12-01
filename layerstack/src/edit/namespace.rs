@@ -14,6 +14,7 @@ use alloc::{boxed::Box, sync::Arc, vec::Vec};
 use core::fmt;
 
 use crate::diagnostic::{Describe, Names, with_store};
+use crate::path_expression::ParseError;
 
 mod coordinated;
 mod delete;
@@ -119,7 +120,10 @@ pub enum NamespaceError {
         /// Authored spec that would require another namespace edit.
         spec: SpecPath,
     },
-    /// A composition case cannot yet be handled without changing its meaning.
+    /// A composition case the editor cannot yet handle without changing
+    /// its meaning: inactive namespace, an asset expression, a relocate
+    /// it would have to merge, an ambiguous dependent mapping. The text
+    /// says which.
     UnsupportedComposition(&'static str),
     /// The edit would change a layer that cannot be saved where it was
     /// read ([`LayerStore::layer_read_only`]): an asset's package member
@@ -144,6 +148,102 @@ pub enum NamespaceError {
         /// Why the layer cannot be saved.
         reason: ReadOnlyReason,
     },
+    /// The stage has no root layer ([`Stage::root_layer`]): it was
+    /// composed from a root the store did not hold.
+    NoRootLayer,
+    /// A layer the stage reaches is missing from the store: the store
+    /// changed since the stage was composed. Compose the stage again.
+    MissingLayer(LayerId),
+    /// The edit target's layer is not one the stage reaches: neither in
+    /// its layer stack nor behind any of its arcs.
+    TargetNotOnStage(LayerId),
+    /// A stage was composed from another store: its token and path ids
+    /// would name other names and paths in this one.
+    ForeignStore {
+        /// Which stage: `None` for the edited stage, else its index in
+        /// the dependents passed to
+        /// [`NamespaceEdit::prepare_with_dependents`].
+        dependent: Option<usize>,
+    },
+    /// A stage does not reflect the store: a layer changed since it was
+    /// composed. Synchronize or compose it again before preparing.
+    StaleStage {
+        /// Which stage: `None` for the edited stage, else its index in
+        /// the dependents passed to
+        /// [`NamespaceEdit::prepare_with_dependents`].
+        dependent: Option<usize>,
+    },
+    /// A dependent stage mutes other layers than the edited stage does
+    /// ([`Stage::muted_layers`]). The edit neither reads nor edits a
+    /// muted layer, so every stage must agree on which those are.
+    MismatchedMuting {
+        /// The first dependent, by its index in the dependents passed
+        /// to [`NamespaceEdit::prepare_with_dependents`], whose muted
+        /// layers differ.
+        dependent: usize,
+    },
+    /// A stage does not compose everything the edit has to coordinate,
+    /// so the edit could leave the namespace it does not see
+    /// inconsistent.
+    IncompleteComposition {
+        /// Which stage: `None` for the edited stage, else its index in
+        /// the dependents passed to
+        /// [`NamespaceEdit::prepare_with_dependents`].
+        dependent: Option<usize>,
+        /// What it leaves out.
+        reason: IncompleteReason,
+    },
+    /// A reference or payload authored in `layer` targets a layer the
+    /// store does not hold and the stage does not mute: an asset not
+    /// loaded or not resolved. The edit cannot repair what that layer
+    /// would compose; load it, or mute it, first.
+    UnresolvedArc {
+        /// The layer that authors the arc.
+        layer: LayerId,
+    },
+    /// An authored path expression the edit would repair does not
+    /// parse, so the paths it names cannot be found.
+    InvalidPathExpression {
+        /// The expression as authored.
+        expression: Arc<str>,
+        /// Why it does not parse.
+        error: ParseError,
+    },
+    /// The root layer stack authors two relocates to the same target,
+    /// from different sources, so which one a move of that target
+    /// continues is ambiguous. AOUSD Core §10.3.2.6 (relocates).
+    ConflictingRelocates {
+        /// The target both relocates name.
+        target: PathId,
+        /// Their sources, in layer stack order.
+        sources: [PathId; 2],
+    },
+}
+
+/// What a stage leaves out of its composition that a namespace edit must
+/// coordinate ([`NamespaceError::IncompleteComposition`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum IncompleteReason {
+    /// The stage is composed through a population mask
+    /// ([`Stage::population_mask`]).
+    PopulationMask,
+    /// The stage's load rules unload a payload
+    /// ([`Stage::load_rules`]).
+    UnloadedPayloads,
+    /// The stage composes with errors ([`Stage::composition_errors`])
+    /// other than an arc to a muted layer.
+    CompositionErrors,
+}
+
+impl fmt::Display for IncompleteReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::PopulationMask => "it is composed through a population mask",
+            Self::UnloadedPayloads => "its load rules unload a payload",
+            Self::CompositionErrors => "it composes with errors",
+        })
+    }
 }
 
 impl NamespaceError {
@@ -198,7 +298,80 @@ impl Describe for NamespaceError {
                     names.layer(*layer)
                 );
             }
+            Self::NoRootLayer => "the stage has no root layer",
+            Self::MissingLayer(layer) => {
+                return write!(f, "{} is missing from the store", names.layer(*layer));
+            }
+            Self::TargetNotOnStage(layer) => {
+                return write!(
+                    f,
+                    "the edit target's layer {} is not one the stage reaches",
+                    names.layer(*layer)
+                );
+            }
+            Self::ForeignStore { dependent } => {
+                return write!(
+                    f,
+                    "{} was composed from another store",
+                    StageName(*dependent)
+                );
+            }
+            Self::StaleStage { dependent } => {
+                return write!(
+                    f,
+                    "{} does not reflect the store; compose it again",
+                    StageName(*dependent)
+                );
+            }
+            Self::MismatchedMuting { dependent } => {
+                return write!(
+                    f,
+                    "dependent stage {dependent} does not mute the layers the edited stage mutes"
+                );
+            }
+            Self::IncompleteComposition { dependent, reason } => {
+                return write!(
+                    f,
+                    "{} does not compose everything the edit coordinates: {reason}",
+                    StageName(*dependent)
+                );
+            }
+            Self::UnresolvedArc { layer } => {
+                return write!(
+                    f,
+                    "a reference or payload in {} targets a layer that is not loaded",
+                    names.layer(*layer)
+                );
+            }
+            Self::InvalidPathExpression { expression, error } => {
+                return write!(
+                    f,
+                    "the authored path expression {expression:?} is invalid: {error}"
+                );
+            }
+            Self::ConflictingRelocates { target, sources } => {
+                return write!(
+                    f,
+                    "relocates from {} and {} both target {}",
+                    names.path(sources[0]),
+                    names.path(sources[1]),
+                    names.path(*target)
+                );
+            }
         })
+    }
+}
+
+/// A stage as a namespace error names it: the edited stage, or a
+/// dependent by its index.
+struct StageName(Option<usize>);
+
+impl fmt::Display for StageName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            None => f.write_str("the edited stage"),
+            Some(i) => write!(f, "dependent stage {i}"),
+        }
     }
 }
 
@@ -224,6 +397,17 @@ impl NamespaceEdit {
     /// stays listed and its new one is not, as `UsdNamespaceEditor` leaves
     /// them (unlike `SdfPrimSpec::SetName`, which renames the parent's
     /// `primOrder` entry).
+    ///
+    /// # Errors
+    ///
+    /// A [`NamespaceError`] when the edit cannot be prepared: the paths are
+    /// not a pair to move ([`NamespaceError::InvalidPaths`],
+    /// [`NamespaceError::Cycle`]); the source is not composed or the
+    /// destination is taken or has no parent; the target does not map the
+    /// paths or is not on the stage; the stage is stale, incomplete or from
+    /// another store; or the composition is one the editor cannot change
+    /// without changing its meaning ([`NamespaceError::UnsupportedComposition`]).
+    /// No layer changes.
     ///
     /// ```
     /// use layerstack::{EditTarget, InMemoryStore, Layer, LayerId, LiveStage,
@@ -282,14 +466,17 @@ impl NamespaceEdit {
             ));
         }
         let id = target.layer();
-        let root = stage.root_layer().ok_or(NamespaceError::NoSuchObject)?;
+        let root = stage.root_layer().ok_or(NamespaceError::NoRootLayer)?;
         let root_layers = LayerStack::gather(store, root).layers;
         let layers = reachable_layers(stage, store, root);
         if !layers.contains(&id) {
-            return Err(NamespaceError::NoSuchObject);
+            return Err(NamespaceError::TargetNotOnStage(id));
         }
         validate_opinions(stage, store, source, id, &from)?;
-        let before = store.layer(id).ok_or(NamespaceError::NoSuchObject)?.clone();
+        let before = store
+            .layer(id)
+            .ok_or(NamespaceError::MissingLayer(id))?
+            .clone();
         let mut moved = before.clone();
         move_specs(store, &mut moved, &from, &to)?;
         let source_move = PathMove::new(spec_target(&from), spec_target(&to));
@@ -300,7 +487,7 @@ impl NamespaceEdit {
         for layer_id in layers {
             let original = store
                 .layer(layer_id)
-                .ok_or(NamespaceError::NoSuchObject)?
+                .ok_or(NamespaceError::MissingLayer(layer_id))?
                 .clone();
             transaction.expect_generation(layer_id, original.generation());
             let mut edited = if layer_id == id {
@@ -594,6 +781,11 @@ impl NamespaceEdit {
     /// edited layers to check that the object is gone before returning;
     /// against a live stage's snapshot, only the object and its ancestors.
     ///
+    /// # Errors
+    ///
+    /// A [`NamespaceError`], as for [`Self::prepare`], when the delete
+    /// cannot be prepared. No layer changes.
+    ///
     /// OpenUSD: `UsdNamespaceEditor::DeletePrimAtPath` and
     /// `DeletePropertyAtPath`, which remove arcs to the deleted namespace
     /// only where a prim index depends on it, so an inherit whose site
@@ -648,6 +840,14 @@ impl NamespaceEdit {
     /// refresh other live stages after applying the shared transaction.
     /// AOUSD Core §8, §10.3.2.6 (relocates); OpenUSD `UsdNamespaceEditor` and
     /// `PcpGatherDependentNamespaceEdits`.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Self::prepare`], for any of the stages, and
+    /// [`NamespaceError::MismatchedMuting`] when a dependent mutes other
+    /// layers than `stage`. Errors about one stage name it
+    /// (`dependent: None` for `stage`, else its index in `dependents`).
+    /// No layer changes.
     pub fn prepare_with_dependents(
         stage: &Stage,
         dependents: &[&Stage],
@@ -656,13 +856,11 @@ impl NamespaceEdit {
         source: TargetPath,
         destination: TargetPath,
     ) -> Result<Self, NamespaceError> {
-        if dependents
+        if let Some(dependent) = dependents
             .iter()
-            .any(|dependent| dependent.muted_layers() != stage.muted_layers())
+            .position(|dependent| dependent.muted_layers() != stage.muted_layers())
         {
-            return Err(NamespaceError::UnsupportedComposition(
-                "dependent stages must mute the layers the edited stage mutes",
-            ));
+            return Err(NamespaceError::MismatchedMuting { dependent });
         }
         unmuted(stage, store, |store| {
             coordinated::prepare(stage, dependents, store, target, source, destination)
@@ -685,7 +883,7 @@ fn unmuted<R>(
     if stage.muted_layers().is_empty() {
         return prepare(store);
     }
-    let root = stage.root_layer().ok_or(NamespaceError::NoSuchObject)?;
+    let root = stage.root_layer().ok_or(NamespaceError::NoRootLayer)?;
     let mut view = crate::stage::ControlledStore {
         inner: store,
         root,
@@ -1585,10 +1783,11 @@ fn repair_value(
     match value {
         Value::PathExpression(text) => {
             if let Some(mapping) = local {
-                let expression = crate::PathExpression::parse(text).map_err(|_| {
-                    NamespaceError::UnsupportedComposition(
-                        "invalid authored path expression prevents namespace editing",
-                    )
+                let expression = crate::PathExpression::parse(text).map_err(|error| {
+                    NamespaceError::InvalidPathExpression {
+                        expression: text.clone(),
+                        error,
+                    }
                 })?;
                 let source = path_names(store, mapping.from.prim_path());
                 let destination = path_names(store, mapping.to.prim_path());

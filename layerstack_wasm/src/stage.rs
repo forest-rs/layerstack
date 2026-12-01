@@ -4131,6 +4131,23 @@ fn package_member(identifier: &str) -> &str {
 ///   the target.
 /// - `namespace.unsupported`: a composition case the editor cannot yet
 ///   change without changing its meaning.
+/// - `namespace.incomplete_composition`: the stage does not compose
+///   everything the edit coordinates (a population mask, an unloaded
+///   payload, composition errors).
+/// - `namespace.unresolved_arc`: a reference or payload the stage does not
+///   compose targets a layer that is not loaded; the error names the layer
+///   that authors it.
+/// - `namespace.invalid_path_expression`: an authored path expression the
+///   edit would repair does not parse.
+/// - `namespace.conflicting_relocates`: two relocates move different prims
+///   to the same target.
+/// - `namespace.stale_stage`, `namespace.foreign_store`,
+///   `namespace.mismatched_muting`, `namespace.target_not_on_stage`,
+///   `namespace.missing_layer`, `namespace.no_root_layer`: the stage or
+///   target does not fit the store; the bindings keep them in step, so
+///   these mean a bug.
+/// - `namespace.invalid`: a case this module does not know
+///   ([`NamespaceError`] is non-exhaustive).
 fn namespace_code(error: &NamespaceError) -> &'static str {
     match error {
         NamespaceError::InvalidPaths => "namespace.invalid_paths",
@@ -4142,16 +4159,31 @@ fn namespace_code(error: &NamespaceError) -> &'static str {
         NamespaceError::Unmappable => "namespace.unmappable",
         NamespaceError::SplitOpinions { .. } => "namespace.split_opinions",
         NamespaceError::ReadOnlyLayer { .. } => "layer.read_only",
-        _ => "namespace.unsupported",
+        NamespaceError::UnsupportedComposition(_) => "namespace.unsupported",
+        NamespaceError::IncompleteComposition { .. } => "namespace.incomplete_composition",
+        NamespaceError::UnresolvedArc { .. } => "namespace.unresolved_arc",
+        NamespaceError::InvalidPathExpression { .. } => "namespace.invalid_path_expression",
+        NamespaceError::ConflictingRelocates { .. } => "namespace.conflicting_relocates",
+        NamespaceError::StaleStage { .. } => "namespace.stale_stage",
+        NamespaceError::ForeignStore { .. } => "namespace.foreign_store",
+        NamespaceError::MismatchedMuting { .. } => "namespace.mismatched_muting",
+        NamespaceError::TargetNotOnStage(_) => "namespace.target_not_on_stage",
+        NamespaceError::MissingLayer(_) => "namespace.missing_layer",
+        NamespaceError::NoRootLayer => "namespace.no_root_layer",
+        _ => "namespace.invalid",
     }
 }
 
 /// `error` as the bindings throw it, its layer and spec written with
-/// `store`, and the identifier of the read-only layer a namespace edit
-/// would change.
+/// `store`, and the identifier of the layer it names: the read-only layer
+/// a namespace edit would change, the layer authoring an unresolved arc,
+/// a target layer off the stage or one missing from the store.
 fn namespace_error(error: &NamespaceError, store: &dyn LayerStore, path: &str) -> Error {
     let identifier = match error {
-        NamespaceError::ReadOnlyLayer { layer, .. } => {
+        NamespaceError::ReadOnlyLayer { layer, .. }
+        | NamespaceError::UnresolvedArc { layer }
+        | NamespaceError::TargetNotOnStage(layer)
+        | NamespaceError::MissingLayer(layer) => {
             store.layer_identifier(*layer).map(ToString::to_string)
         }
         _ => None,

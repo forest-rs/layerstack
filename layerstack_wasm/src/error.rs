@@ -51,7 +51,15 @@ use crate::wire::Wire;
 ///   `namespace.not_found`, `namespace.collision`,
 ///   `namespace.missing_parent`, `namespace.cycle`,
 ///   `namespace.instance_proxy`, `namespace.unmappable`,
-///   `namespace.split_opinions`, `namespace.unsupported`.
+///   `namespace.split_opinions`, `namespace.unsupported`,
+///   `namespace.incomplete_composition`, `namespace.unresolved_arc`,
+///   `namespace.invalid_path_expression`,
+///   `namespace.conflicting_relocates`, and, for a stage or target out of
+///   step with the store (a bug in the bindings), `namespace.stale_stage`,
+///   `namespace.foreign_store`, `namespace.mismatched_muting`,
+///   `namespace.target_not_on_stage`, `namespace.missing_layer`,
+///   `namespace.no_root_layer`; `namespace.invalid` for a case this
+///   module does not know.
 /// - `subset.*`: `subset.geometry`, a subset read or created on a prim
 ///   that is not geometry of the subsets' element type (the material
 ///   subsets of a prim that is not a mesh), from

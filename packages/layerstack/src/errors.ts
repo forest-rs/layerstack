@@ -85,7 +85,20 @@
  *   `namespace.missing_parent`, `namespace.cycle` (a prim beneath
  *   itself), `namespace.instance_proxy` (inside an instance),
  *   `namespace.unmappable`, `namespace.split_opinions`,
- *   `namespace.unsupported` (a composition case not handled yet).
+ *   `namespace.unsupported` (a composition case not handled yet),
+ *   `namespace.incomplete_composition` (the stage does not compose
+ *   everything the edit coordinates: a population mask, an unloaded
+ *   payload, composition errors), `namespace.unresolved_arc` (an arc the
+ *   stage does not compose targets a layer that is not loaded;
+ *   `identifier` is the layer authoring it),
+ *   `namespace.invalid_path_expression` (an authored path expression the
+ *   edit would repair does not parse), `namespace.conflicting_relocates`
+ *   (two relocates move different prims to one target). The module keeps
+ *   its stage in step with its layers, so `namespace.stale_stage`,
+ *   `namespace.foreign_store`, `namespace.mismatched_muting`,
+ *   `namespace.target_not_on_stage`, `namespace.missing_layer` and
+ *   `namespace.no_root_layer` mean a bug; `namespace.invalid` is a case
+ *   this package does not know yet.
  * - `flatten.failed`: the stage could not be flattened: the flatten was
  *   refused even with every unmet requirement accepted, the stage has no
  *   root layer, or the document has no free layer id for the flattened

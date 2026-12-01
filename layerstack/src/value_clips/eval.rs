@@ -1213,10 +1213,17 @@ mod tests {
     }
     #[test]
     fn spline_gap_left_limit_uses_preceding_reversed_mapping_section() {
-        // OpenUSD 26.08: a gap beginning at a reversed-to-forward mapping
-        // knot approaches the source knot from the right, so its pre-value -10
-        // is not used. Native values at external10/15/19 are 0/5/9. OpenUSD
-        // 26.11 starts the gap at the pre-value instead: -10/0/8.
+        // A gap beginning at a reversed-to-forward mapping knot starts at the
+        // left limit: the clip is read through the preceding, reversed
+        // section, which approaches the source knot from the right, so its
+        // pre-value -10 is not used. Native values at external 10/15/19 are
+        // 0/5/9. OpenUSD 26.11 answers -10/0/8: its pre-time bracketing
+        // (`_GetBracketingTimeSegment`, pxr/usd/usd/clip.cpp) moves a query
+        // at a knot that is not a jump onto the following, forward section,
+        // so the gap starts from the source knot's pre-value -10, though the
+        // clip approaches 0 as stage time nears 10 from the left. That
+        // disagrees with the attribute's own `GetSpline().EvalPreValue`,
+        // which gives 0. This keeps the left limit.
         let mut a = (*spline_clip(0., 10.).unwrap()).clone();
         a.spline.as_mut().unwrap().knots[0].pre_value = Some(-10.);
         let p = PreparedClipProperty::new_spline(

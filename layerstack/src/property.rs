@@ -458,7 +458,7 @@ pub struct PropertySpec {
     /// `targetPaths` for a relationship.
     ///
     /// Connections are inspected separately from attribute value resolution
-    /// (see [`crate::Relationship::targets`]).
+    /// (see [`crate::Attribute::connections`]).
     ///
     /// Spec: AOUSD Core §7.6.4.2.3 (`connectionPaths`), §7.6.5.1.1
     /// (`targetPaths`), §12.4. Boxed: most properties are attributes

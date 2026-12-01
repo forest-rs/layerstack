@@ -178,7 +178,7 @@ pub enum MatcherError {
         /// Why.
         error: PredicateBindError,
     },
-    /// A glob does not compile (an unclosed `[`).
+    /// A glob does not compile (an unclosed `[` or a trailing `\`).
     Glob {
         /// The pattern's text.
         pattern: String,

@@ -378,7 +378,7 @@ pub(crate) fn resolve_sparse_default_matching(
 /// `_GetValueFromResolveInfoImpl` (numeric times, `UsdAttributeQuery`);
 /// OpenUSD 26.11's default-time `UsdAttribute::Get` keeps the weaker opinion
 /// instead (`MetadataValueComposer::ConsumeAuthored`), the named divergence
-/// `default-time-edit-yields-to-weaker`.
+/// `default-time-edits-over-other-type`.
 pub(crate) fn resolve_sparse_default_matching_source(
     opinions: &[Opinion],
     property_type: Option<&PropertyType>,

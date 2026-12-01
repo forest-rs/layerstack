@@ -33,7 +33,8 @@
 //!   zeros dropped and an exponent of at least two digits, signed, when
 //!   the decimal exponent is below -4 or six or more (`1.00136e-05`,
 //!   `1.23457e+06`). The C library spells the specials: `inf`, `-inf`
-//!   and `nan`, but glibc's `-nan` for a NaN with its sign bit set.
+//!   and `nan`, but glibc's `-nan` for a NaN with its sign bit set; this
+//!   module writes `nan` for every NaN, as Apple's C library does.
 //!
 //! Six digits are always enough for a `half`, so its spelling reads back
 //! as the same half. They are not enough for every `timecode`: OpenUSD's

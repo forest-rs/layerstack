@@ -543,7 +543,11 @@ impl PathExpression {
     ///
     /// # Errors
     ///
-    /// [`ParseError`] with the byte offset where parsing failed.
+    /// [`ParseError`] with the byte offset where parsing failed, including
+    /// where groups and predicates nest more than 64 levels deep, or a run
+    /// of `not`s takes the depth it starts at past 64: limits OpenUSD does
+    /// not have. A run of `not`s does not add to the depth of a group
+    /// inside it, so the expression's total nesting can exceed 64.
     pub fn parse(text: &str) -> Result<Self, ParseError> {
         parse::parse_expression(text)
     }

@@ -107,8 +107,8 @@ pub enum LayerStackFlattenError {
 impl LayerStackFlattenError {
     /// The error in words, its layers and names written with `store`, the
     /// store the layer stack was read from ("cannot consolidate the layer
-    /// stack: @./set.usda@ authors `timeCodesPerSecond`, which has no
-    /// exact reduction"). `Display` writes the same with ids.
+    /// stack: @./set.usda@ authors sparse array edits, which has no exact
+    /// reduction"). `Display` writes the same with ids.
     #[must_use]
     pub fn display<'a>(&'a self, store: &'a dyn LayerStore) -> impl core::fmt::Display + 'a {
         crate::diagnostic::with_store(self, store)
@@ -201,7 +201,7 @@ impl core::error::Error for LayerStackFlattenError {}
 /// mixed property declarations that would change composed custom/variability,
 /// historical `add`/`reorder` list operations (`variantSetNames` among them),
 /// sparse-array edits, empty authored sample maps, and path
-/// expressions referring to a weaker opinion. Clip assets and active/times schedules are anchored and retimed;
+/// expressions that do not parse or refer to a weaker opinion. Clip assets and active/times schedules are anchored and retimed;
 /// clip dictionaries at one spec must share a timeline. Retimed template clips
 /// are refused. Deferred timecode arrays with nonidentity offsets are refused
 /// instead of hiding decoding failures. Inputs are never modified.

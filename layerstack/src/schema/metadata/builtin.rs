@@ -5,8 +5,9 @@
 //! own: Sdf's (`_RegisterStandardFields`, `pxr/usd/sdf/schema.cpp`) and those
 //! the `SdfMetadata` of its own plugins declare (`pxr/usd/sdf`, `usd`,
 //! `usdGeom`, `usdPhysics`, `usdRender`, `usdShade`, `usdSkel` and `usdUI`
-//! `plugInfo.json`). `tests/registry_metadata.rs` checks the table against
-//! the fields usd-core registers, kind of spec by kind of spec.
+//! `plugInfo.json`). The conformance suite's `registry_metadata.rs` checks
+//! the table against the fields usd-core registers, kind of spec by kind of
+//! spec.
 
 use core::fmt;
 

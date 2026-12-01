@@ -116,10 +116,10 @@
 //!
 //! This crate owns in-memory composition, not file I/O, geometry evaluation, or
 //! material interpretation. Companion crates in the [repository][repo] provide
-//! USDA and USDC readers/writers, USDZ packaging, mesh export, and generated OpenUSD
-//! schema views with transform, bounds and shading queries.
-//! [`layerstack_io`](https://docs.rs/layerstack_io) adds retained stage documents
-//! with host-owned storage, explicit saving and reload policies. Applications supply
+//! file I/O, mesh export, and generated OpenUSD schema views with transform,
+//! bounds and shading queries. [`layerstack_io`](https://docs.rs/layerstack_io)
+//! holds the USDA and USDC readers/writers and USDZ packaging, and adds retained
+//! stage documents with host-owned storage, explicit saving and reload policies. Applications supply
 //! their own domain behavior.
 //!
 //! Assets reach composition through one of three seams, by when the host
@@ -180,7 +180,8 @@
 //!
 //! Requires **Rust 1.89** or later. The default feature set is empty, and the crate
 //! uses `no_std` with `alloc` (a global allocator is required). The optional `std`
-//! feature currently adds no composition capabilities.
+//! feature lets composition run on several threads ([`StageOptions::threads`],
+//! [`StageOptions::executor`]), and so requires a [`LayerStore`] to be `Sync`.
 
 #![no_std]
 

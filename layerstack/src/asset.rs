@@ -778,7 +778,8 @@ fn drive_root(path: &str) -> Option<(&str, &str)> {
 /// joined to the layer's directory and normalized
 /// ([`normalize_asset_path`]); any other path is normalized and kept, a
 /// search path staying a search path. `None` for an expression
-/// (`` `...` ``) or an unknown location.
+/// (`` `...` ``), or for a path relative to the layer when the location is
+/// unknown (empty).
 ///
 /// Inside a package (`pkg.usdz[set/rock.usda]`), a path relative to the
 /// layer is anchored to the innermost packaged layer, as OpenUSD's

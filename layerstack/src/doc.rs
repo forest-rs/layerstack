@@ -2716,7 +2716,8 @@ pub struct PrimSpec {
     pub payloads: SparseListOp<Reference>,
     /// Whether this prim is instanceable.
     ///
-    /// When `true` and the prim has composition arcs (references, payloads),
+    /// When `true` and the prim has a direct composition arc that contributes
+    /// specs (a reference, payload, inherit, specialize or variant),
     /// descendant local opinions are stripped — only opinions from composition
     /// arc targets survive. This enables prototype sharing for identical
     /// composition structures.
@@ -2725,8 +2726,9 @@ pub struct PrimSpec {
     pub instanceable: Option<bool>,
     /// Whether this prim is active.
     ///
-    /// When `false`, the prim and all its namespace descendants are excluded
-    /// from the composed stage. The strongest opinion wins.
+    /// When `false`, the prim stays on the composed stage but all its
+    /// namespace descendants are excluded from it. The strongest opinion
+    /// wins.
     ///
     /// Spec: AOUSD Core §7.6 (active metadata), §11 (stage population).
     pub active: Option<bool>,
@@ -3172,8 +3174,8 @@ impl PrimSpec {
 
     /// Marks this prim as active (or not).
     ///
-    /// When `false`, the prim and all its namespace descendants are excluded
-    /// from the composed stage.
+    /// When `false`, the prim stays on the composed stage but all its
+    /// namespace descendants are excluded from it.
     ///
     /// Spec: AOUSD Core §7.6 (active metadata).
     pub fn with_active(mut self, active: bool) -> Self {
@@ -4438,13 +4440,6 @@ impl Layer {
         }
     }
 
-    /// Returns the paths of the prim specs whose deferred references or
-    /// payloads ([`Reference::deferred`]) name one of `assets`, in their own
-    /// lists or in their variant branches, sorted; `None` when some asset
-    /// is named by no deferred arc, whose binding no prim path bounds, or
-    /// may be one of the layer's sublayers by asset path
-    /// ([`SublayerEntry::unresolved`]), whose binding changes the layer
-    /// stacks holding the layer.
     /// Whether an arc composition has yet to resolve names `asset`: an
     /// unresolved sublayer (or one authored as an expression), or a
     /// deferred reference or payload of a prim or variant spec.
@@ -4516,6 +4511,13 @@ impl Layer {
             })
     }
 
+    /// Returns the paths of the prim specs whose deferred references or
+    /// payloads ([`Reference::deferred`]) name one of `assets`, in their own
+    /// lists or in their variant branches, sorted; `None` when some asset
+    /// is named by no deferred arc, whose binding no prim path bounds, or
+    /// may be one of the layer's sublayers by asset path
+    /// ([`SublayerEntry::unresolved`]), whose binding changes the layer
+    /// stacks holding the layer.
     fn deferred_arc_paths(&self, assets: &[&str]) -> Option<Vec<PathId>> {
         if self.known_without_reference_arcs()
             || self.sublayers.iter().any(|sublayer| {
@@ -5022,9 +5024,11 @@ pub trait LayerStore: MaybeSync {
     /// the asset path of a variable expression
     /// ([`crate::variable_expression`]) is only known once composition
     /// evaluates it, with the expression variables of the layer stack that
-    /// authors it. Composition asks the store for the evaluated path here,
-    /// and reports one that does not resolve as
-    /// [`CompositionError::UnresolvedAsset`] or
+    /// authors it. Composition asks the store for an evaluated reference or
+    /// payload path here, and reports one that does not resolve as
+    /// [`CompositionError::UnresolvedAsset`]; it asks for a sublayer path
+    /// through [`Self::asset_availability`], whose default asks here, and
+    /// reports one that is [`AssetAvailability::Missing`] as
     /// [`CompositionError::UnresolvedSublayer`]. A host loads the paths
     /// [`crate::asset::expression_asset_paths`] lists before composing.
     ///

@@ -104,7 +104,7 @@ pub struct ResolvedDependency {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DependencyReport {
-    /// Loaded layers visited once, sorted by identifier.
+    /// Loaded layers visited once, sorted by [`LayerId`].
     pub layers: Vec<LayerId>,
     /// Authored uses and their explicit host resolutions.
     pub dependencies: Vec<ResolvedDependency>,

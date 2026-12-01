@@ -158,7 +158,7 @@ pub(crate) fn drop_inconsistent_property_kinds(
 
 /// How an arc maps the paths its specs author into the stage namespace:
 /// through its own map function composed with those of the arcs above it
-/// (see `TargetMap` in `compose.rs`).
+/// (the node's map to the root, built in `prim_indexing`).
 ///
 /// OpenUSD: a node's map-to-root function (`PcpNodeRef::GetMapToRoot`,
 /// `PcpMapExpression` in `pxr/usd/pcp/mapExpression.cpp`).

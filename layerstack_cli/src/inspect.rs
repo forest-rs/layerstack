@@ -25,16 +25,15 @@ pub(super) fn query(args: Arguments) -> Result<Vec<Record>, QueryError> {
             ));
         }
     };
-    let limit = args
-        .options
-        .last()
-        .map_or(Ok(25), |(_, v)| v.parse::<usize>())
-        .map_err(|_| {
+    let mut limit = 25_usize;
+    for (_, value) in &args.options {
+        limit = value.parse::<usize>().map_err(|_| {
             QueryError(
                 "usage",
                 "--limit expects a non-negative whole number".into(),
             )
         })?;
+    }
     let doc = stage::open(root)?;
     let store = doc.store();
     let id = store.try_path(path).map_err(|e| {

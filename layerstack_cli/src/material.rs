@@ -35,14 +35,20 @@ pub(super) fn query(args: Arguments) -> Result<Vec<Record>, QueryError> {
         }
     }
     let doc = stage::open_with(root, stage::schema_options())?;
-    let scene = Scene::new(doc.stage().stage(), doc.store());
-    let prim = doc.view().prim(path).ok_or_else(|| {
+    let store = doc.store();
+    let id = store.try_path(path).map_err(|e| {
+        QueryError(
+            "invalid_path",
+            format!("{path}: {e}. Use an absolute prim path such as /World/Model"),
+        )
+    })?;
+    let scene = Scene::new(doc.stage().stage(), store);
+    let prim = doc.view().prim(id).ok_or_else(|| {
         QueryError(
             "missing_prim",
             format!("{root}: no composed prim at {path}"),
         )
     })?;
-    let store = doc.store();
     let display = |p: PropertyPath| p.display(store.paths(), store.tokens());
     let display_prim = |p| store.paths().display(p, store.tokens());
     let bound = PrimView::new(scene, prim.path())

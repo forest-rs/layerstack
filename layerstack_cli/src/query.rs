@@ -47,15 +47,14 @@ pub(super) fn run_with_status(
     status: impl FnOnce(&[Record]) -> u8,
 ) -> Result<u8, String> {
     let args: Vec<_> = args.collect();
-    let flags = || args.iter().take_while(|arg| *arg != "--");
-    if flags().any(|arg| is_help(arg)) {
+    if scan_help(&args, value_flags) {
         return out
             .write_all(help.as_bytes())
             .and_then(|()| out.flush())
             .map(|()| 0)
             .map_err(|e| e.to_string());
     }
-    let json = flags().any(|arg| arg == "--json");
+    let json = scan_flag(&args, value_flags, "--json");
     let result = parse(args, value_flags).and_then(query);
     let write = match &result {
         Ok(records) => report(out, records, json),
@@ -72,6 +71,37 @@ pub(super) fn run_with_status(
         .and_then(|()| out.flush())
         .map_err(|e| e.to_string())?;
     result.map(|records| status(&records)).map_err(|e| e.1)
+}
+
+fn scan_help(args: &[OsString], value_flags: &[&str]) -> bool {
+    scan_flag_with(args, value_flags, |arg| is_help(arg))
+}
+
+fn scan_flag(args: &[OsString], value_flags: &[&str], target: &str) -> bool {
+    scan_flag_with(args, value_flags, |arg| arg == target)
+}
+
+fn scan_flag_with(
+    args: &[OsString],
+    value_flags: &[&str],
+    predicate: impl Fn(&OsString) -> bool,
+) -> bool {
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        if arg == "--" {
+            break;
+        }
+        if predicate(arg) {
+            return true;
+        }
+        if arg.to_str().is_some_and(|flag| value_flags.contains(&flag)) {
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    false
 }
 
 fn parse(args: Vec<OsString>, value_flags: &[&str]) -> Result<Arguments, QueryError> {

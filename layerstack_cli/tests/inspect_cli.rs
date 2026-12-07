@@ -28,4 +28,18 @@ fn root_child_and_property_paths_can_be_used_for_the_next_query() {
     );
     assert!(run(&["explain", stage, "/World.material:binding"], 0).contains("/Looks/Paint"));
     assert!(run(&["inspect", "--json", stage, "/Absent"], 2).contains("missing_prim"));
+    // Value-taking flags must not let their value trigger --help or --json,
+    // and every repeated --limit occurrence must be validated.
+    assert!(
+        run(&["inspect", "--json", "--limit", "--help", stage], 2).contains(r#""code":"usage""#)
+    );
+    assert!(
+        run(
+            &[
+                "inspect", "--json", "--limit", "bogus", "--limit", "5", stage
+            ],
+            2
+        )
+        .contains(r#""code":"usage""#)
+    );
 }

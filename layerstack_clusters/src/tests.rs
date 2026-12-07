@@ -624,3 +624,42 @@ fn a_file_round_trips_and_refuses_damage() {
         Err(DecodeError::Inconsistent(_))
     ));
 }
+
+#[test]
+fn file_decode_refuses_cyclic_nodes_and_nan_fields() {
+    use crate::{ClusterFile, DecodeError, NO_GROUP, NodeTable};
+
+    let grid = grid(8);
+    let mut file = ClusterFile {
+        set: build(&ClusterInput::new(&grid.positions, &grid.indices)),
+        positions: grid.positions.clone(),
+        normals: None,
+        uvs: None,
+    };
+
+    // A self-looping internal node must be refused rather than looping in select_cut.
+    let mut cyclic = file.clone();
+    cyclic.set.nodes = NodeTable {
+        bounds: vec![[0.0, 0.0, 0.0, 1.0]],
+        error: vec![f32::INFINITY],
+        group: vec![NO_GROUP],
+        child_start: vec![0],
+        child_count: vec![1],
+    };
+    cyclic.set.levels = 1;
+    let bytes = cyclic.encode();
+    assert_eq!(
+        ClusterFile::decode(&bytes),
+        Err(DecodeError::Inconsistent("a cycle in the node hierarchy")),
+        "cyclic node hierarchy must be rejected on decode"
+    );
+
+    // Non-finite vertex positions must be rejected on decode.
+    file.positions[0][0] = f32::NAN;
+    let nan_bytes = file.encode();
+    assert_eq!(
+        ClusterFile::decode(&nan_bytes),
+        Err(DecodeError::Inconsistent("a non-finite vertex attribute")),
+        "NaN vertex position must be rejected on decode"
+    );
+}

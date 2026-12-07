@@ -88,7 +88,16 @@ export function loadLayerstack(
   if (isNativeModule(source)) {
     return Promise.resolve(new Layerstack(source));
   }
-  own ??= instantiate(source);
+  if (own !== undefined) {
+    return own.then((instance) => {
+      if (instance.trapped()) {
+        own = instantiate(source);
+        return own;
+      }
+      return instance;
+    });
+  }
+  own = instantiate(source);
   return own;
 }
 
@@ -106,19 +115,24 @@ async function instantiate(source: URL | string | BufferSource | WebAssembly.Mod
       cause: error,
     });
   }
-  return new Layerstack({
-    Stage: GlueStage,
-    EditBatch: GlueEditBatch,
-    nativeVersion,
-    skinPoints,
-    skinNormals,
-    skinTransform,
-    blackbodyTemperatureRgb,
-    trapCause,
-    valueTypes,
-    materialxNodes,
-    memory,
-  });
+  try {
+    return new Layerstack({
+      Stage: GlueStage,
+      EditBatch: GlueEditBatch,
+      nativeVersion,
+      skinPoints,
+      skinNormals,
+      skinTransform,
+      blackbodyTemperatureRgb,
+      trapCause,
+      valueTypes,
+      materialxNodes,
+      memory,
+    });
+  } catch (error) {
+    own = undefined;
+    throw error;
+  }
 }
 
 /**

@@ -8,6 +8,16 @@ import type { ScalarInput, Value, ValueInput } from "@forest-rs/layerstack";
 /** The most elements an array's text shows. */
 const SHOWN_ELEMENTS = 4;
 
+/** Decodes an IEEE-754 binary16 bit pattern to a JavaScript number. */
+function fromHalf(bits: number): number {
+  const sign = bits & 0x8000 ? -1 : 1;
+  const exponent = (bits >> 10) & 0x1f;
+  const fraction = bits & 0x03ff;
+  if (exponent === 0) return sign * fraction * 2 ** -24;
+  if (exponent === 0x1f) return fraction === 0 ? sign * Infinity : NaN;
+  return sign * (1 + fraction / 1024) * 2 ** (exponent - 15);
+}
+
 /** A number as the inspector shows it: a `float` read as a double keeps 6 significant digits. */
 export function formatNumber(value: number | bigint): string {
   if (typeof value === "bigint" || Number.isInteger(value)) return String(value);
@@ -37,7 +47,8 @@ export function formatValue(value: Value | null): string {
       for (let element = 0; element < Math.min(array.length, SHOWN_ELEMENTS); element += 1) {
         const scalars: string[] = [];
         for (let component = 0; component < array.components; component += 1) {
-          const scalar = view[element * array.components + component];
+          const raw = view[element * array.components + component];
+          const scalar = array.scalar === "f16" ? fromHalf(raw as number) : raw;
           scalars.push(typeof scalar === "string" ? JSON.stringify(scalar) : formatNumber(scalar as number | bigint));
         }
         shown.push(array.components === 1 ? (scalars[0] ?? "") : `(${scalars.join(", ")})`);

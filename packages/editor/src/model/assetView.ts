@@ -13,6 +13,7 @@
 import type { Stage } from "@forest-rs/layerstack";
 import { anchorAssetPath, type BudgetReport, type DrawBudget, type DrawScope } from "@forest-rs/layerstack_stagehand";
 import { enclosingMaterial, parentPath } from "./network.ts";
+import { releaseValue } from "./values.ts";
 
 /** What the viewport draws: the whole scene, the selection alone, or nothing. */
 export type DrawScopeChoice = "scene" | "selection" | "nothing";
@@ -120,8 +121,12 @@ export function assetFocus(stage: Stage, selection: string | null, property: str
 /** The asset path the attribute at `path` holds at `time`, when it is an asset naming an image; `null` otherwise. */
 export function imageAsset(stage: Stage, path: string, time: number | undefined): string | null {
   const value = stage.attribute(path)?.get(time) ?? null;
-  if (value?.kind !== "scalar" || value.type !== "asset" || typeof value.value !== "string") return null;
-  return IMAGE.test(value.value.replace(/<UDIM>/g, "1001")) ? value.value : null;
+  try {
+    if (value?.kind !== "scalar" || value.type !== "asset" || typeof value.value !== "string") return null;
+    return IMAGE.test(value.value.replace(/<UDIM>/g, "1001")) ? value.value : null;
+  } finally {
+    releaseValue(value);
+  }
 }
 
 /** The draw list scope for `choice`, given the asset view's focus. */
@@ -143,9 +148,19 @@ export interface TextureAddress {
 
 /** The file the attribute at `attribute` names at `time`. */
 export function textureAddress(stage: Stage, attribute: string, time: number | undefined): TextureAddress {
-  const value = stage.attribute(attribute)?.get(time) ?? null;
-  const assetPath = value?.kind === "scalar" && value.type === "asset" && typeof value.value === "string" ? value.value : "";
-  const explanation = stage.attribute(attribute)?.explain(time);
-  const layer = explanation?.opinions.find((opinion) => opinion.role === "contributed")?.layer.identifier ?? null;
-  return { assetPath, layer, identifier: anchorAssetPath(assetPath.replace("<UDIM>", "1001"), layer) };
+  const handle = stage.attribute(attribute);
+  const value = handle?.get(time) ?? null;
+  let assetPath = "";
+  try {
+    assetPath = value?.kind === "scalar" && value.type === "asset" && typeof value.value === "string" ? value.value : "";
+  } finally {
+    releaseValue(value);
+  }
+  const explanation = handle?.explain(time) ?? null;
+  try {
+    const layer = explanation?.opinions.find((opinion) => opinion.role === "contributed")?.layer.identifier ?? null;
+    return { assetPath, layer, identifier: anchorAssetPath(assetPath.replace(/<UDIM>/g, "1001"), layer) };
+  } finally {
+    releaseValue(explanation?.value ?? null);
+  }
 }

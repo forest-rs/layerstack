@@ -6,7 +6,7 @@
 // point, nothing to lay out).
 import type { ArrayData, Stage, Value } from "@forest-rs/layerstack";
 import type { CurvesBuilder, StagehandCurves as NativeCurves } from "../wasm/layerstack_stagehand.js";
-import type { StagehandMesh } from "./index.js";
+import { StagehandError, type StagehandMesh } from "./index.js";
 import type {
   ChannelState,
   CurveForm,
@@ -24,13 +24,23 @@ const INTERPOLATIONS = new Set<string>(["constant", "uniform", "varying", "verte
 /** The schemas drawn as curves, as `layerstack_stagehand`'s draw list matches them. */
 export const CURVE_SCHEMAS = ["BasisCurves", "NurbsCurves", "HermiteCurves"] as const;
 
-/** An array value's elements, copied and released; `null` (released) when not numeric of `components` each. */
-function elements(value: Value | null, components: number): ArrayLike<number | bigint> | null {
+/** Decodes an IEEE-754 binary16 bit pattern to a JavaScript number. */
+function fromHalf(bits: number): number {
+  const sign = bits & 0x8000 ? -1 : 1;
+  const exponent = (bits >> 10) & 0x1f;
+  const fraction = bits & 0x03ff;
+  if (exponent === 0) return sign * fraction * 2 ** -24;
+  if (exponent === 0x1f) return fraction === 0 ? sign * Infinity : NaN;
+  return sign * (1 + fraction / 1024) * 2 ** (exponent - 15);
+}
+
+/** An array value's elements and scalar kind, copied and released; `null` (released) when not numeric of `components` each. */
+function elements(value: Value | null, components: number): { readonly data: ArrayLike<number | bigint>; readonly f16: boolean } | null {
   if (value?.kind !== "array") return null;
   const array: ArrayData = value.array;
   try {
     if (array.components !== components || array.scalar === "string") return null;
-    return array.copy() as ArrayLike<number | bigint>;
+    return { data: array.copy() as ArrayLike<number | bigint>, f16: array.scalar === "f16" };
   } finally {
     array.release();
   }
@@ -38,17 +48,41 @@ function elements(value: Value | null, components: number): ArrayLike<number | b
 
 function float32(value: Value | null, components: number): Float32Array | null {
   const found = elements(value, components);
-  return found === null ? null : found instanceof Float32Array ? found : Float32Array.from(found as ArrayLike<number>);
+  if (found === null) return null;
+  if (found.data instanceof Float32Array) return found.data;
+  const out = new Float32Array(found.data.length);
+  if (found.f16) {
+    for (let i = 0; i < found.data.length; i += 1) out[i] = fromHalf(found.data[i] as number);
+  } else {
+    for (let i = 0; i < found.data.length; i += 1) out[i] = Number(found.data[i]);
+  }
+  return out;
 }
 
 function float64(value: Value | null, components: number): Float64Array | null {
   const found = elements(value, components);
-  return found === null ? null : found instanceof Float64Array ? found : Float64Array.from(found as ArrayLike<number>);
+  if (found === null) return null;
+  if (found.data instanceof Float64Array) return found.data;
+  const out = new Float64Array(found.data.length);
+  if (found.f16) {
+    for (let i = 0; i < found.data.length; i += 1) out[i] = fromHalf(found.data[i] as number);
+  } else {
+    for (let i = 0; i < found.data.length; i += 1) out[i] = Number(found.data[i]);
+  }
+  return out;
 }
 
 function int32(value: Value | null): Int32Array | null {
   const found = elements(value, 1);
-  return found === null ? null : found instanceof Int32Array ? found : Int32Array.from(found as ArrayLike<number>);
+  if (found === null) return null;
+  if (found.data instanceof Int32Array) return found.data;
+  const out = new Int32Array(found.data.length);
+  if (found.f16) {
+    for (let i = 0; i < found.data.length; i += 1) out[i] = fromHalf(found.data[i] as number);
+  } else {
+    for (let i = 0; i < found.data.length; i += 1) out[i] = Number(found.data[i]);
+  }
+  return out;
 }
 
 function token(stage: Stage, path: string, fallback: string): string {
@@ -67,7 +101,12 @@ function primvar(stage: Stage, path: string, name: string, components: number, t
   if (indices !== null) {
     try {
       const copied = indices.copy();
-      flat = copied instanceof Int32Array ? copied : Int32Array.from(copied as ArrayLike<number>);
+      if (copied instanceof Int32Array) {
+        flat = copied;
+      } else {
+        flat = new Int32Array(copied.length);
+        for (let i = 0; i < copied.length; i += 1) flat[i] = Number(copied[i]);
+      }
     } finally {
       indices.release();
     }
@@ -149,14 +188,29 @@ export function readPointSet(stage: Stage, path: string, options: { readonly tim
   const { time } = options;
   const prim = stage.prim(path);
   if (prim === null || !(prim.typeName === "Points" || prim.isA("Points"))) return null;
-  const ids = elements(stage.attribute(`${path}.ids`)?.get(time) ?? null, 1);
+  const rawIds = elements(stage.attribute(`${path}.ids`)?.get(time) ?? null, 1);
+  let ids: BigInt64Array | null = null;
+  if (rawIds !== null && !rawIds.f16) {
+    if (rawIds.data instanceof BigInt64Array) {
+      ids = rawIds.data;
+    } else if (
+      rawIds.data instanceof BigUint64Array ||
+      rawIds.data instanceof Int32Array ||
+      rawIds.data instanceof Uint32Array ||
+      rawIds.data instanceof Uint16Array ||
+      rawIds.data instanceof Uint8Array
+    ) {
+      ids = new BigInt64Array(rawIds.data.length);
+      for (let i = 0; i < rawIds.data.length; i += 1) ids[i] = BigInt(rawIds.data[i]!);
+    }
+  }
   return {
     points: float32(stage.attribute(`${path}.points`)?.get(time) ?? null, 3) ?? new Float32Array(),
     widths: interpolated(stage, path, "widths", 1, time),
     normals: interpolated(stage, path, "normals", 3, time),
     displayColor: primvar(stage, path, "displayColor", 3, time, true),
     displayOpacity: primvar(stage, path, "displayOpacity", 1, time, true),
-    ids: ids === null ? null : ids instanceof BigInt64Array ? ids : BigInt64Array.from(Array.from(ids, (id) => BigInt(id))),
+    ids,
   };
 }
 
@@ -334,7 +388,12 @@ export function curvesExtent(points: Float32Array, widths: Float32Array | null):
     }
   }
   let widest = 0;
-  if (widths !== null && widths.length > 0) widest = Math.max(...widths);
+  if (widths !== null) {
+    for (let i = 0; i < widths.length; i += 1) {
+      const width = widths[i]!;
+      if (width > widest) widest = width;
+    }
+  }
   const half = Math.fround(widest * 0.5);
   return [
     [Math.fround(min[0]! - half), Math.fround(min[1]! - half), Math.fround(min[2]! - half)],
@@ -421,7 +480,7 @@ export class StagehandCurves implements Disposable {
    */
   refillWith(builder: CurvesBuilder): void {
     const native = this.#native;
-    if (native === null) throw new Error("refillFrom: the curves were disposed");
+    if (native === null) throw new StagehandError("mesh.disposed", "refillFrom", "the curves were disposed");
     native.refillFrom(builder);
     this.positions = native.positions();
     this.widths = native.widths();

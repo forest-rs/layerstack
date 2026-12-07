@@ -20,6 +20,8 @@ export interface NativeArrayHandle {
 export interface ArrayHost {
   /** The module's memory, `undefined` for a module that does not expose it. */
   memory(): WebAssembly.Memory | undefined;
+  /** Whether the underlying Wasm instance has trapped. */
+  trapped(): boolean;
   /** Counts bytes copied out, or exposed through a view. */
   count(direction: "out" | "view", bytes: number): void;
 }
@@ -118,9 +120,12 @@ export class ArrayHandle implements ArrayData {
     if (this.released) {
       throw new LayerstackError("array.released", "view", "the array handle was released");
     }
+    if (this.#host.trapped()) {
+      throw new LayerstackError("module.trapped", "view", "the module trapped earlier; load a new instance");
+    }
     const memory = this.#host.memory();
     if (memory === undefined) {
-      throw new LayerstackError("array.no_memory", "view", "the module does not expose its memory; use copy()");
+      throw new LayerstackError("array.no_memory", "view", "the module does not expose its memory");
     }
     const buffer = memory.buffer;
     if (this.#view === null || this.#buffer !== buffer) {
@@ -137,6 +142,9 @@ export class ArrayHandle implements ArrayData {
     if (this.released) {
       throw new LayerstackError("array.released", "copy", "the array handle was released");
     }
+    if (this.#host.trapped()) {
+      throw new LayerstackError("module.trapped", "copy", "the module trapped earlier; load a new instance");
+    }
     if (this.#host.memory() === undefined) {
       throw new LayerstackError("array.no_memory", "copy", "the module does not expose its memory");
     }
@@ -151,7 +159,9 @@ export class ArrayHandle implements ArrayData {
     natives.delete(this);
     this.#view = null;
     this.#buffer = null;
-    native?.free();
+    if (!this.#host.trapped()) {
+      native?.free();
+    }
   }
 
   /** Releases it, for `using`. */

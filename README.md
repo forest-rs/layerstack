@@ -9,12 +9,14 @@ opinion-resolution kernel from USD scene composition and file formats.
 | [`layerstack`](layerstack/) | USD layer stacks, composed prims, references, payloads, inherits, specializes, variants, relocates, atomic authoring, flattening, value queries, and provenance |
 | [`layerstack_schemas`](layerstack_schemas/) | Generated OpenUSD schema definitions and typed views, authoring, transforms, bounds, collections, bindings, shading sources, and retained queries |
 | [`layerstack_io`](layerstack_io/) | USDA, USDC and USDZ reading and writing; host-owned storage, dependency loading, retained stage documents, explicit saves, exports and reload policies |
+| [`layerstack_cli`](layerstack_cli/) | Command-line tool (`layerstack`) for authored/composed diffs, property explanations, inspection, dependency inventory, material tracing and stage checks |
 | [`layerstack_mesh_export`](layerstack_mesh_export/) | Meshes, Preview Surface materials, and static point instancers exported to USD |
 | [`layerstack_wasm`](layerstack_wasm/) | WebAssembly bindings: the native side of the TypeScript package |
 | [`@forest-rs/layerstack`](packages/layerstack/) | TypeScript package: open, resolve, inspect, explain, edit and save stages in the browser or Node |
 | [`layerstack_stagehand`](layerstack_stagehand/) | Render-ready buffers from a stage: triangulated meshes, face-varying primvars, normals, subset draw ranges and tessellated implicit shapes, with reports |
 | [`layerstack_stagehand_wasm`](layerstack_stagehand_wasm/) | WebAssembly module of the stagehand TypeScript package |
 | [`@forest-rs/layerstack_stagehand`](packages/layerstack_stagehand/) | TypeScript package: mesh and shape buffers from a stage read through `@forest-rs/layerstack` |
+| [`layerstack_clusters`](layerstack_clusters/) | Experimental cluster level-of-detail DAGs for triangle meshes: locked-border simplification, monotonic errors and screen-space cuts |
 | [`layerstack_schemagen`](layerstack_schemagen/) | Generates the OpenUSD schema tables and views, and compiles a custom `schema.usda` library into `generatedSchema.usda`, `plugInfo.json` and Rust views (`cargo install layerstack_schemagen`) |
 
 ## Getting started

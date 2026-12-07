@@ -77,50 +77,51 @@ fn every_crate_file_in_the_repository_reads() {
     files.sort();
     assert!(files.len() > 600, "found only {} crate files", files.len());
 
-    let hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
     let mut failures = Vec::new();
-    for path in &files {
-        let name = path
-            .strip_prefix(&root)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        let data = std::fs::read(path).expect("crate file");
-        let result = catch_unwind(AssertUnwindSafe(|| {
-            layerstack_io::usdc::read_usdc(
-                &data,
-                LayerId(1),
-                &TokenInterner::default(),
-                &PathInterner::default(),
-                &mut NoAssets,
-            )
-            .map(|result| {
-                // Every variant set, variant and variant property spec,
-                // nested ones included, belongs to a prim spec of the
-                // layer.
-                result
-                    .diagnostics
-                    .into_iter()
-                    .filter(|diagnostic| diagnostic.message.contains("variant"))
-                    .map(|diagnostic| format!("{}: {}", diagnostic.spec_path, diagnostic.message))
-                    .collect::<Vec<_>>()
-            })
-        }));
-        let expected = EXPECTED_ERRORS
-            .iter()
-            .find(|(file, _)| *file == name)
-            .map(|(_, error)| error);
-        match (result, expected) {
-            (Err(_), _) => failures.push(format!("{name}: panicked")),
-            (Ok(Ok(unplaced)), None) if unplaced.is_empty() => {}
-            (Ok(Err(error)), Some(expected)) if error == *expected => {}
-            (Ok(result), expected) => {
-                failures.push(format!("{name}: {result:?}, expected {expected:?}"));
+    crate::support::with_silent_panics(|| {
+        for path in &files {
+            let name = path
+                .strip_prefix(&root)
+                .unwrap_or(path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let data = std::fs::read(path).expect("crate file");
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                layerstack_io::usdc::read_usdc(
+                    &data,
+                    LayerId(1),
+                    &TokenInterner::default(),
+                    &PathInterner::default(),
+                    &mut NoAssets,
+                )
+                .map(|result| {
+                    // Every variant set, variant and variant property spec,
+                    // nested ones included, belongs to a prim spec of the
+                    // layer.
+                    result
+                        .diagnostics
+                        .into_iter()
+                        .filter(|diagnostic| diagnostic.message.contains("variant"))
+                        .map(|diagnostic| {
+                            format!("{}: {}", diagnostic.spec_path, diagnostic.message)
+                        })
+                        .collect::<Vec<_>>()
+                })
+            }));
+            let expected = EXPECTED_ERRORS
+                .iter()
+                .find(|(file, _)| *file == name)
+                .map(|(_, error)| error);
+            match (result, expected) {
+                (Err(_), _) => failures.push(format!("{name}: panicked")),
+                (Ok(Ok(unplaced)), None) if unplaced.is_empty() => {}
+                (Ok(Err(error)), Some(expected)) if error == *expected => {}
+                (Ok(result), expected) => {
+                    failures.push(format!("{name}: {result:?}, expected {expected:?}"));
+                }
             }
         }
-    }
-    std::panic::set_hook(hook);
+    });
     assert!(
         failures.is_empty(),
         "{} of {} crate files failed:\n{}",

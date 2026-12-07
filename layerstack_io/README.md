@@ -331,3 +331,9 @@ CRCs remain unverified. Inspect `RangeStats` for actual read and verification
 work and use `RangeLimits` to bound it. `StageDocument` continues to open completely
 verified package snapshots, including unused members. Range transport is an
 explicit choice for hosts assembling their own import/store workflow.
+
+The [range storage example](../layerstack_examples/examples/range_storage.rs)
+runs that workflow with an offline HTTP Range simulation. It anchors a deferred
+payload request to its authoring member, retries a temporary transport error, and
+reports transfer, CRC verification, and retained USDC decode work independently.
+Run it with `cargo run -p layerstack_examples --example range_storage`.

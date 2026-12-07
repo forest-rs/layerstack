@@ -158,10 +158,11 @@ does not schedule background I/O or evict retained arrays. This builds on the
 ## Range-based package reads
 
 Run `cargo run -p layerstack_examples --example range_storage` to inspect a
-USDZ hierarchy through a simulated HTTP Range endpoint. The example fetches
-one mesh payload, reads its points with retained USDC loading, and reports the
-ranges transferred and arrays decoded. It generates the package in memory and
-requires no network access.
+USDZ hierarchy through a simulated HTTP Range endpoint. The example resolves
+one deferred mesh payload against its authoring member, retries a temporary
+transport failure, and decodes its points on demand. It reports range attempts,
+transferred bytes, CRC-verified bytes, and materialized array bytes separately.
+It generates the package in memory and requires no network access.
 
 ## Package export
 

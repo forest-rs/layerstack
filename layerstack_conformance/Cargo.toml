@@ -26,6 +26,7 @@ serde_json = { features = ["float_roundtrip"], version = "1.0.154" }
 [dev-dependencies]
 # The map type of a spec's variant sets, which some tests walk.
 hashbrown = { workspace = true }
+layerstack_mtlx = { features = ["io", "std"], workspace = true }
 
 # The schema compiler, compared with OpenUSD's usdGenSchema, and the Rust
 # modules it generates for the fixtures. Like the compiler itself, its

@@ -53,6 +53,10 @@ const TARGETS: &[Target] = &[
         name: "stage",
         run: harness::stage,
     },
+    Target {
+        name: "mtlx",
+        run: harness::mtlx,
+    },
 ];
 
 #[test]

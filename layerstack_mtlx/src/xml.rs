@@ -20,7 +20,8 @@ use crate::{
     error::{MtlxError, MtlxErrorKind},
     model::{
         Collection, IncludeDirective, Look, MaterialAssign, MtlxDocument, MtlxProperty, NodeDef,
-        NodeGraph, PortInput, PortOutput, PropertySet, ShaderNode, Variant, VariantSet,
+        NodeGraph, PortInput, PortOutput, PropertySet, ShaderNode, Variant, VariantAssign,
+        VariantSet,
     },
 };
 
@@ -444,18 +445,35 @@ impl<'a, 'input> XmlParser<'a, 'input> {
             if child.tag_name().name() == "materialassign" {
                 let assign_name = self.require_attr(child, "name")?;
                 let material = self.require_attr(child, "material")?;
+                let mut variant_assigns = Vec::new();
+                for vchild in child.children().filter(Node::is_element) {
+                    self.enter_element(vchild, depth + 2)?;
+                    if vchild.tag_name().name() == "variantassign" {
+                        let va_name = self.require_attr(vchild, "name")?;
+                        let variant_set = self.require_attr(vchild, "variantset")?;
+                        let variant = self.require_attr(vchild, "variant")?;
+                        variant_assigns.push(VariantAssign {
+                            name: va_name,
+                            variant_set,
+                            variant,
+                        });
+                    }
+                }
                 material_assigns.push(MaterialAssign {
                     name: assign_name,
                     material,
                     geom: attr(child, "geom").map(ToString::to_string),
                     collection: attr(child, "collection").map(ToString::to_string),
                     exclusive: matches!(attr(child, "exclusive"), Some("true" | "1")),
+                    doc: attr(child, "doc").map(ToString::to_string),
+                    variant_assigns,
                 });
             }
         }
         Ok(Look {
             name,
             inherit: attr(node, "inherit").map(ToString::to_string),
+            doc: attr(node, "doc").map(ToString::to_string),
             material_assigns,
         })
     }
@@ -467,6 +485,7 @@ impl<'a, 'input> XmlParser<'a, 'input> {
             include_geom: attr(node, "includegeom").map(ToString::to_string),
             exclude_geom: attr(node, "excludegeom").map(ToString::to_string),
             include_collection: attr(node, "includecollection").map(ToString::to_string),
+            doc: attr(node, "doc").map(ToString::to_string),
         })
     }
 

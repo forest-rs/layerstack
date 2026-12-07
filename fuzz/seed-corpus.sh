@@ -16,6 +16,7 @@ case "$target" in
   usda | usda_round_trip) patterns=('*.usda' '*.usd') ;;
   usdc) patterns=('*.usdc' '*.usd') ;;
   usdz) patterns=('*.usdz') ;;
+  mtlx) patterns=('*.mtlx') ;;
   stage) patterns=('*.usda' '*.usdc' '*.usd' '*.usdz') ;;
   *) patterns=() ;;
 esac
@@ -32,7 +33,11 @@ if [ ${#patterns[@]} -gt 0 ]; then
     copy "$root/$file"
   done
 fi
-if [ -n "${OPENUSD:-}" ] && [ ${#patterns[@]} -gt 0 ] && [ "$target" != usdc ] && [ "$target" != usdz ]; then
+if [ -n "${OPENUSD:-}" ] && [ "$target" = mtlx ]; then
+  find "$OPENUSD/pxr/usd/usdMtlx/testenv" -name '*.mtlx' | while IFS= read -r file; do
+    copy "$file"
+  done
+elif [ -n "${OPENUSD:-}" ] && [ ${#patterns[@]} -gt 0 ] && [ "$target" != usdc ] && [ "$target" != usdz ]; then
   find "$OPENUSD/pxr/usd/sdf/testenv/testSdfParsing.testenv" -name '*.usda' | while IFS= read -r file; do
     copy "$file"
   done

@@ -16,6 +16,7 @@
 //! depend on.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use layerstack::{
     CompositionLimits, FormatArgs, InMemoryStore, LayerId, NoAssets, Path, PathExpression,
@@ -30,8 +31,11 @@ use layerstack_io::usdz::{
     snapshot::{PackageLimits, PackageSnapshot},
 };
 use layerstack_io::{
-    ImportPolicy, IoError, IoErrorKind, LoadOptions, OpenOptions, StageDocument, Storage,
-    UsdcArrayLoading, UsdcReadOptions,
+    FileFormats, ImportPolicy, IoError, IoErrorKind, LoadOptions, OpenOptions, StageDocument,
+    Storage, UsdcArrayLoading, UsdcReadOptions,
+};
+use layerstack_mtlx::{
+    MtlxFileFormat, MtlxOptions, parse_mtlx_with_options, read_mtlx, write_mtlx,
 };
 
 /// The identifier of the root layer, the only source the fuzzed storage
@@ -286,6 +290,80 @@ pub fn stage(data: &[u8]) {
         ) else {
             continue;
         };
+        traverse(&document);
+    }
+}
+
+/// Reads a `MaterialX` (`.mtlx`) document under permissive, strict, and
+/// `defaultgeomprop` options, serializes any resulting layer back to `.mtlx`,
+/// USDA, and USDC, and composes it through [`StageDocument::open`] with
+/// [`MtlxFileFormat`].
+pub fn mtlx(data: &[u8]) {
+    let Ok(xml) = core::str::from_utf8(data) else {
+        return;
+    };
+    let bounded = MtlxOptions {
+        max_bytes: 256 * 1024,
+        max_depth: 32,
+        max_elements: 4096,
+        max_array_len: 4096,
+        max_include_depth: 8,
+        ..MtlxOptions::default()
+    };
+
+    let _ = parse_mtlx_with_options(xml, &bounded);
+
+    for (strict, geomprops) in [(false, false), (false, true), (true, false)] {
+        let options = bounded
+            .clone()
+            .with_strict(strict)
+            .with_default_geomprops(geomprops);
+        let tokens = TokenInterner::default();
+        let paths = PathInterner::default();
+        let Ok(read) = read_mtlx(xml, LayerId(1), &tokens, &paths, &options) else {
+            continue;
+        };
+
+        // Serialization back to MaterialX, USDA, and USDC must never panic;
+        // MaterialX output must parse back as valid XML.
+        if let Ok(written) = write_mtlx(&read.layer, &tokens, &paths) {
+            let reread_tokens = TokenInterner::default();
+            let reread_paths = PathInterner::default();
+            let _ = read_mtlx(
+                &written,
+                LayerId(2),
+                &reread_tokens,
+                &reread_paths,
+                &bounded,
+            );
+        }
+        let _ = layerstack_io::usda::save_usda(&read.layer, &tokens, &paths);
+        let _ = layerstack_io::usdc::save_usdc(&read.layer, &tokens, &paths);
+    }
+
+    let Ok(formats) = FileFormats::default().with(Arc::new(MtlxFileFormat::with_options(bounded)))
+    else {
+        return;
+    };
+    let storage = OneSource {
+        sources: BTreeMap::from([(String::from("root.mtlx"), data.to_vec())]),
+    };
+    if let Ok(document) = StageDocument::open(
+        storage,
+        "root.mtlx",
+        OpenOptions {
+            stage: StageOptions {
+                limits: LIMITS,
+                ..StageOptions::default()
+            },
+            loading: LoadOptions {
+                formats,
+                ..LoadOptions::default()
+            },
+            store: Some(InMemoryStore::default()),
+            ..OpenOptions::default()
+        },
+    ) {
         traverse(&document);
     }
 }

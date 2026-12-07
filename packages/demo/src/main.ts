@@ -486,8 +486,12 @@ function editForm(editor: Editor, path: string): HTMLElement | null {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const now = attribute.get(time ?? undefined);
-    const value = parseValue(typeName, input.value, now);
-    releaseValue(now);
+    let value;
+    try {
+      value = parseValue(typeName, input.value, now);
+    } finally {
+      releaseValue(now);
+    }
     void act(() => (through === null ? editor.setValue(path, value, time) : editor.setValueThrough(through, path, value, time)));
   });
   releaseValue(current);

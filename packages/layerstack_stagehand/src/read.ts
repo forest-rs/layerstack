@@ -8,11 +8,28 @@ import type { Axis, Interpolation, MeshInput, PrimvarInput, Shape, SubsetInput }
 
 const INTERPOLATIONS = new Set<string>(["constant", "uniform", "varying", "vertex", "faceVarying"]);
 
+/** Decodes an IEEE-754 binary16 bit pattern to a JavaScript number. */
+function fromHalf(bits: number): number {
+  const sign = bits & 0x8000 ? -1 : 1;
+  const exponent = (bits >> 10) & 0x1f;
+  const fraction = bits & 0x03ff;
+  if (exponent === 0) return sign * fraction * 2 ** -24;
+  if (exponent === 0x1f) return fraction === 0 ? sign * Infinity : NaN;
+  return sign * (1 + fraction / 1024) * 2 ** (exponent - 15);
+}
+
 /** The numbers of a numeric array as a new `Float32Array`, releasing it. */
 function floats(array: ArrayData): Float32Array {
   try {
     const elements = array.copy();
-    return elements instanceof Float32Array ? elements : Float32Array.from(elements as ArrayLike<number>);
+    if (elements instanceof Float32Array) return elements;
+    const out = new Float32Array(elements.length);
+    if (array.scalar === "f16") {
+      for (let i = 0; i < elements.length; i += 1) out[i] = fromHalf(elements[i] as number);
+    } else {
+      for (let i = 0; i < elements.length; i += 1) out[i] = Number(elements[i]);
+    }
+    return out;
   } finally {
     array.release();
   }
@@ -22,7 +39,14 @@ function floats(array: ArrayData): Float32Array {
 function ints(array: ArrayData): Int32Array {
   try {
     const elements = array.copy();
-    return elements instanceof Int32Array ? elements : Int32Array.from(elements as ArrayLike<number>);
+    if (elements instanceof Int32Array) return elements;
+    const out = new Int32Array(elements.length);
+    if (array.scalar === "f16") {
+      for (let i = 0; i < elements.length; i += 1) out[i] = fromHalf(elements[i] as number);
+    } else {
+      for (let i = 0; i < elements.length; i += 1) out[i] = Number(elements[i]);
+    }
+    return out;
   } finally {
     array.release();
   }
@@ -107,12 +131,22 @@ export function readMesh(
       normals = { values, interpolation };
     }
   }
-  const subsets: SubsetInput[] = prim
-    .geomSubsets({ elementType: "face", familyName: "materialBind", ...(time === undefined ? {} : { time }) })
-    .map((subset) => ({
-      path: subset.path,
-      faces: subset.indices === null ? new Int32Array() : ints(subset.indices),
-    }));
+  const rawSubsets = prim.geomSubsets({
+    elementType: "face",
+    familyName: "materialBind",
+    ...(time === undefined ? {} : { time }),
+  });
+  const subsets: SubsetInput[] = [];
+  try {
+    for (const subset of rawSubsets) {
+      subsets.push({
+        path: subset.path,
+        faces: subset.indices === null ? new Int32Array() : ints(subset.indices),
+      });
+    }
+  } finally {
+    for (const subset of rawSubsets) subset.indices?.release();
+  }
   return {
     faceVertexCounts: topology.faceVertexCounts,
     faceVertexIndices: topology.faceVertexIndices,

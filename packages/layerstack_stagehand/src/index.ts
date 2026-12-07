@@ -124,11 +124,16 @@ export class StagehandError extends Error {
   }
 }
 
+let stagehandTrapped = false;
+
 /** Calls into the module, turning its thrown text into a {@link StagehandError} of `code`. */
 function call<T>(code: StagehandError["code"], operation: string, body: () => T): T {
   try {
     return body();
   } catch (error) {
+    if (error instanceof WebAssembly.RuntimeError) {
+      stagehandTrapped = true;
+    }
     if (typeof error === "string") {
       const text = error.startsWith(`${operation}: `) ? error.slice(operation.length + 2) : error;
       throw new StagehandError(code, operation, text);
@@ -373,6 +378,7 @@ export class Stagehand {
    * worker) starts a new one. Read before any trap, it means nothing.
    */
   trapCause(): "outOfMemory" | "panic" | "unknown" {
+    if (!stagehandTrapped) return "unknown";
     const cause = trapCause();
     return cause === 2 ? "outOfMemory" : cause === 1 ? "panic" : "unknown";
   }

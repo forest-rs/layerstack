@@ -3,9 +3,7 @@
   "version": "0.1.0",
   "description": "Render-ready mesh buffers from a Layerstack stage: triangulated meshes, face-varying primvars, normals, subset draw ranges and tessellated implicit shapes, in WebAssembly.",
   "license": "Apache-2.0 OR MIT",
-  "publishConfig": {
-    "access": "public"
-  },
+  "private": true,
   "repository": {
     "type": "git",
     "url": "https://github.com/forest-rs/layerstack",

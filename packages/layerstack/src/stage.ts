@@ -628,6 +628,11 @@ export class Layerstack {
     return this.#module.memory;
   }
 
+  /** @internal Whether the underlying Wasm instance has trapped. */
+  trapped(): boolean {
+    return this.#trapped !== undefined;
+  }
+
   /** @internal Counts bytes copied in or out, or a view built over the module's memory. */
   count(direction: "in" | "out" | "view", bytes: number): void {
     if (direction === "in") this.#bytesIn += bytes;
@@ -2448,15 +2453,17 @@ export class Stage implements Disposable {
    */
   apply(edits: readonly Edit[], target?: Layer | EditTarget): EditReceipt {
     const through = this.#target("apply", target);
-    const batch = this.#ls.batch();
+    const batch = this.#ls.call("apply", () => this.#ls.batch());
     try {
-      lowerEdits(batch, edits, "apply", this.#ls);
+      this.#ls.call("apply", () => lowerEdits(batch, edits, "apply", this.#ls));
       const native = this.#call("apply", (stage) => stage.applyTarget(...through, batch));
       const receipt = this.#receipt(native);
       this.#notify();
       return receipt;
     } finally {
-      batch.free();
+      if (!this.#ls.trapped()) {
+        batch.free();
+      }
     }
   }
 
@@ -2510,7 +2517,7 @@ export class Stage implements Disposable {
     try {
       native = this.#call("undo", (stage) => stage.undo(combined));
     } finally {
-      if (combined !== newest) combined.free();
+      if (combined !== newest && !this.#ls.trapped()) combined.free();
     }
     for (const each of receipts) each.release();
     const redo = this.#receipt(native);
@@ -2775,11 +2782,18 @@ export class Stage implements Disposable {
     };
   }
 
+  /** @internal Whether the receipt's underlying Wasm instance has trapped. */
+  trapped(): boolean {
+    return this.#ls.trapped();
+  }
+
   /** Disposes the native stage. Idempotent. */
   free(): void {
     const native = this.#native;
     this.#native = null;
-    native?.free();
+    if (!this.#ls.trapped()) {
+      native?.free();
+    }
   }
 
   /** Disposes the native stage, for `using`. */
@@ -3618,7 +3632,9 @@ export class EditReceipt implements Disposable {
   release(): void {
     const native = receiptNatives.get(this);
     receiptNatives.delete(this);
-    native?.free();
+    if (!this.stage.trapped()) {
+      native?.free();
+    }
   }
 
   /** Releases it, for `using`. */

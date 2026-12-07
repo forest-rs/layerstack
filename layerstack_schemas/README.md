@@ -751,9 +751,17 @@ to the input's `connect_to_materialx_source` method. For a custom node library,
 pass its generated `NODE_DEFINITIONS` table. An editor can call
 `check_materialx_source` to get the same diagnostic before recording a wire.
 
-The bindings use the pinned `materialx/standard.mtlx` NodeDef excerpts
-(see `NOTICE`). Regenerate from the workspace root with Python 3, rustfmt
-and cached Cargo dependencies. Add `--check` to verify the checked-in bindings.
+`materialx::standard_library` lists the signature of every NodeDef of the
+MaterialX libraries OpenUSD loads as its standard library: name, node,
+version and ports, what `usdMtlx` matches a node against when it picks the
+node's `info:id`. `materialx::standard_node_defs` lists a node's overloads.
+The table is packed text (about 30 KB) since every build that reads `.mtlx`
+carries it, the WebAssembly module included.
+
+The bindings and the table use the pinned `materialx/standard.mtlx`, every
+NodeDef of the MaterialX v1.39.5 libraries (see `NOTICE`). Regenerate both
+from the workspace root with Python 3, rustfmt and cached Cargo dependencies.
+Add `--check` to verify the checked-in files.
 
 ```sh
 bash layerstack_schemas/materialx/generate.sh
@@ -858,10 +866,11 @@ definitions and are under the Tomorrow Open Source Technology License 1.0
 (`LICENSE-TOST-1.0`, `NOTICE`). Three private modules adapt OpenUSD code under
 the same license: the Gf matrix decomposition (`src/gf/decomposition.rs`), the
 physics inertia diagonalization (`src/mass/diagonalize.rs`) and the blackbody
-table and conversion (`src/light/helpers.rs`). The MaterialX NodeDef excerpts
-(`materialx/standard.mtlx`) and their generated bindings
-(`src/materialx/standard.rs`) are under Apache-2.0. The rest of the crate is
-under Apache-2.0 OR MIT (`LICENSE-APACHE`, `LICENSE-MIT`).
+table and conversion (`src/light/helpers.rs`). The MaterialX NodeDefs
+(`materialx/standard.mtlx`), their generated bindings
+(`src/materialx/standard.rs`) and signature table (`src/materialx/library.rs`)
+are under Apache-2.0. The rest of the crate is under Apache-2.0 OR MIT
+(`LICENSE-APACHE`, `LICENSE-MIT`).
 
 With `usd-skel`, `Skeleton::query` prepares a validated parent-first joint
 forest and sparse animation mapping. Queries compute local, skeleton-space and

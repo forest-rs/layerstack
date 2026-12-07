@@ -1,7 +1,8 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Convert selected `MaterialX` XML interfaces to the shader code generator's model.
+//! Convert selected `MaterialX` XML interfaces to the shader code generator's
+//! model, and every `NodeDef`'s signature to a table.
 
 use crate::shader_nodes::{Node, NodePort, finite_default};
 use layerstack::{PropertyType, Value, Variability};
@@ -39,12 +40,23 @@ pub(crate) struct PortDefinition {
     default: Option<Default>,
 }
 
-pub(crate) fn read(path: &Path, definitions: &[&str]) -> Result<Vec<Node>, String> {
+/// A `NodeDef`'s name, node, own `version` and `isdefaultversion`, and its
+/// input and output `(name, type)` pairs, inherited ones included.
+type XmlSignature = (
+    String,
+    String,
+    String,
+    bool,
+    Vec<(String, String)>,
+    Vec<(String, String)>,
+);
+
+/// Runs `materialx.py` with `args`: the JSON it prints.
+fn extract(args: &[&std::ffi::OsStr]) -> Result<Vec<u8>, String> {
     let output = Command::new("python3")
         .arg("-c")
         .arg(include_str!("materialx.py"))
-        .arg(path)
-        .args(definitions)
+        .args(args)
         .output()
         .map_err(|e| format!("`MaterialX` generation needs python3: {e}"))?;
     if !output.status.success() {
@@ -53,7 +65,13 @@ pub(crate) fn read(path: &Path, definitions: &[&str]) -> Result<Vec<Node>, Strin
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
-    let xml: Vec<XmlNode> = serde_json::from_slice(&output.stdout)
+    Ok(output.stdout)
+}
+
+pub(crate) fn read(path: &Path, definitions: &[&str]) -> Result<Vec<Node>, String> {
+    let mut args = vec![path.as_os_str()];
+    args.extend(definitions.iter().map(std::ffi::OsStr::new));
+    let xml: Vec<XmlNode> = serde_json::from_slice(&extract(&args)?)
         .map_err(|error| format!("invalid extracted MaterialX interface: {error}"))?;
     let mut nodes = xml
         .into_iter()
@@ -269,9 +287,140 @@ pub(crate) fn render_definition(out: &mut String, node: &Node, schema_crate: &st
     out.push_str("    ] };\n");
 }
 
+/// Renders the signature of every `NodeDef` in `path`, packed into the
+/// `STANDARD_LIBRARY` text `layerstack_schemas`' `materialx` module reads
+/// (its `Packed` documents the form), with the `PORT_TYPES` its type
+/// letters index. Definitions are ordered by
+/// node and, within a node, as the documents declare them: the order
+/// `MaterialX`'s `Document::getMatchingNodeDefs` returns, which OpenUSD's
+/// `_FindMatchingNodeDef` (`pxr/usd/usdMtlx/reader.cpp`) depends on.
+///
+/// The text is packed because it ships in every build that reads `.mtlx`,
+/// the WebAssembly module included.
+pub(crate) fn render_signatures(path: &Path) -> Result<String, String> {
+    const LETTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    let json = extract(&[std::ffi::OsStr::new("--signatures"), path.as_os_str()])?;
+    let mut signatures: Vec<XmlSignature> = serde_json::from_slice(&json)
+        .map_err(|error| format!("invalid extracted MaterialX signatures: {error}"))?;
+    // A stable sort keeps each node's declaration order.
+    signatures.sort_by(|left, right| left.1.cmp(&right.1));
+
+    // Every word must survive the packing: no separators, nothing a Rust
+    // raw string or the markers could mistake.
+    let plain = |word: &str| {
+        !word.is_empty()
+            && word.is_ascii()
+            && !word.contains([' ', '|', '@', '=', '~', '^', '*', '"', '#', '\n', '\r'])
+    };
+    let mut types: Vec<&str> = Vec::new();
+    for (name, node, version, _, inputs, outputs) in &signatures {
+        if !plain(name) || !plain(node) || !(version.is_empty() || plain(version)) {
+            return Err(format!("{name}: unsupported name, node or version"));
+        }
+        for (port, ty) in inputs.iter().chain(outputs) {
+            if !plain(port) || !plain(ty) {
+                return Err(format!(
+                    "{name}.{port}: unsupported port name or type {ty:?}"
+                ));
+            }
+            types.push(ty);
+        }
+    }
+    types.sort_unstable();
+    types.dedup();
+    if types.len() > LETTERS.len() {
+        return Err(format!(
+            "{} port types; the packing spells {}",
+            types.len(),
+            LETTERS.len()
+        ));
+    }
+    let letter = |ty: &str| {
+        let index = types.binary_search(&ty).unwrap_or_default();
+        char::from(LETTERS[index])
+    };
+
+    let mut text = String::new();
+    let mut lists: Vec<String> = Vec::new();
+    let mut current: Option<&str> = None;
+    for (name, node, version, default_version, inputs, outputs) in &signatures {
+        if current != Some(node.as_str()) {
+            current = Some(node);
+            lists.clear();
+            let _ = write!(text, "\n@{node}");
+        }
+        let names = |ports: &[(String, String)]| {
+            ports
+                .iter()
+                .map(|(port, _)| port.as_str())
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let list = format!("{}|{}", names(inputs), names(outputs));
+        let number = match lists.iter().position(|known| *known == list) {
+            Some(number) => number,
+            None => {
+                let _ = write!(text, "\n={list}");
+                lists.push(list);
+                lists.len() - 1
+            }
+        };
+        if number > 9 {
+            return Err(format!("{node}: more than ten port lists"));
+        }
+        let prefix = format!("ND_{node}");
+        let packed_name = match name.strip_prefix(&prefix) {
+            Some("") => String::from("~"),
+            Some(rest) if rest.len() > 1 && rest.starts_with('_') => {
+                let suffix = &rest[1..];
+                // Most overloads are named for a port type: `^` and the
+                // type's letter spell it.
+                let ty = types
+                    .iter()
+                    .filter(|ty| suffix.starts_with(**ty))
+                    .max_by_key(|ty| ty.len());
+                match ty {
+                    Some(ty) => format!("^{}{}", letter(ty), &suffix[ty.len()..]),
+                    None => format!("~{suffix}"),
+                }
+            }
+            _ => name.clone(),
+        };
+        let _ = write!(text, "\n{packed_name} {number}");
+        for (_, ty) in inputs.iter().chain(outputs) {
+            text.push(letter(ty));
+        }
+        if !version.is_empty() {
+            let _ = write!(text, " {version}");
+        }
+        if *default_version {
+            text.push('*');
+        }
+    }
+
+    let mut out = String::from(
+        "//! Every `MaterialX` `<nodedef>` signature of the bundled libraries,\n\
+         //! generated from `materialx/standard.mtlx`.\n\n\
+         /// The port types `STANDARD_LIBRARY`'s type letters index, `a` first.\n\
+         pub(super) static PORT_TYPES: &[&str] = &[\n",
+    );
+    for ty in &types {
+        let _ = writeln!(out, "    {ty:?},");
+    }
+    out.push_str(
+        "];\n\n\
+         /// Every `<nodedef>` of the bundled `MaterialX` libraries, by node,\n\
+         /// in the packed form `super::standard_library` reads.\n\
+         pub(super) static STANDARD_LIBRARY: &str = r\"",
+    );
+    out.push_str(text.trim_start_matches('\n'));
+    out.push_str("\n\";\n");
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
-    use crate::generate_materialx_library;
+    use crate::{generate_materialx_library, generate_materialx_signatures};
     use std::fs;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -373,6 +522,42 @@ mod tests {
         assert!(other.contains(r#"name: "beauty", direction: PortKind::Output, type_name: "surfaceshader", usd_name: "outputs:beauty", usd_type_name: "token""#));
         assert!(other.contains(r#"name: "out", direction: PortKind::Output, type_name: "surfaceshader", usd_name: "outputs:out", usd_type_name: "token""#));
         assert!(other.contains(r#"name: "surface", direction: PortKind::Output, type_name: "float", usd_name: "outputs:surface", usd_type_name: "float""#));
+    }
+
+    #[test]
+    fn signatures_cover_every_definition_by_node_in_declaration_order() {
+        let source = Source::new(
+            r#"<materialx>
+                <nodedef name="ND_b_float" node="b"><input name="in" type="float"/><output name="out" type="float"/></nodedef>
+                <nodedef name="ND_a_new" node="a" version="2" isdefaultversion="true">
+                    <input name="x" type="color3"/>
+                    <output name="out" type="color3"/>
+                    <output name="alpha" type="float"/>
+                </nodedef>
+                <nodedef name="ND_a_old" node="a" version="1" inherit="ND_a_new"><input name="y" type="BSDF"/></nodedef>
+                <nodedef name="ND_legacy" node="a" type="vector2"/>
+            </materialx>"#,
+        );
+        let text = generate_materialx_signatures(source.0.join("nodes.mtlx")).unwrap();
+        assert!(text.contains(
+            "pub(super) static PORT_TYPES: &[&str] = &[\n    \"BSDF\",\n    \"color3\",\n    \"float\",\n    \"vector2\",\n];"
+        ));
+        assert!(text.ends_with(concat!(
+            "pub(super) static STANDARD_LIBRARY: &str = r\"@a\n",
+            "=x|out alpha\n",
+            "~new 0bbc 2*\n",
+            // Inherited ports, the definition's own version attributes.
+            "=x y|out alpha\n",
+            "~old 1babc 1\n",
+            "=|out\n",
+            "ND_legacy 2d\n",
+            "@b\n",
+            "=in|out\n",
+            "^c 0cc\n",
+            "\";\n",
+        )));
+        let unnamed = Source::new(r#"<materialx><nodedef name="ND_x"/></materialx>"#);
+        assert!(generate_materialx_signatures(unnamed.0.join("nodes.mtlx")).is_err());
     }
 
     #[test]

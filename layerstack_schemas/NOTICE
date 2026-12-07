@@ -22,17 +22,42 @@ This product includes software developed at:
 
 Pixar (http://www.pixar.com/).
 
-The NodeDef excerpts in `materialx/standard.mtlx` and their generated
-bindings in `src/materialx/standard.rs` derive from the Academy Software
-Foundation's MaterialX v1.39.5 (7b64921ef1d42f2d57871e9d2c43dc11f041f26b),
-under Apache-2.0. See `LICENSE-APACHE`.
+The NodeDefs in `materialx/standard.mtlx`, their generated bindings in
+`src/materialx/standard.rs` and their signature table in
+`src/materialx/library.rs` derive from the Academy Software Foundation's
+MaterialX v1.39.5 (7b64921ef1d42f2d57871e9d2c43dc11f041f26b), under
+Apache-2.0. See `LICENSE-APACHE`.
 Copyright Contributors to the MaterialX Project
 
 Upstream NodeDef sources
-https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/stdlib/stdlib_defs.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/disney_principled.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/gltf_pbr.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/lama/lama_add.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/lama/lama_conductor.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/lama/lama_dielectric.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/lama/lama_diffuse.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/lama/lama_emission.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/lama/lama_generalized_schlick.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/lama/lama_iridescence.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/lama/lama_layer.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/lama/lama_mix.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/lama/lama_sheen.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/lama/lama_sss.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/lama/lama_surface.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/lama/lama_translucent.mtlx
 https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/open_pbr_surface.mtlx
 https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/standard_surface.mtlx
-https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/gltf_pbr.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/translation/open_pbr_to_standard_surface.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/translation/standard_surface_to_gltf_pbr.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/translation/standard_surface_to_open_pbr.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/translation/standard_surface_to_usd.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/usd_preview_surface.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/cmlib/cmlib_defs.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/lights/lights_defs.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/nprlib/nprlib_defs.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/pbrlib/pbrlib_defs.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/stdlib/genosl/stdlib_genosl_impl.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/stdlib/stdlib_defs.mtlx
 
 The rest of this crate is copyright the LayerStack Authors and licensed
 under Apache-2.0 OR MIT; see `LICENSE-APACHE` and `LICENSE-MIT`.

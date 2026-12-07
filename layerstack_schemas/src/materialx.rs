@@ -8,7 +8,9 @@
 //! USD representation. Defaults describe what the node implementation supplies
 //! when an input is left unauthored.
 //!
-//! With `usd-mtlx`, this module ships selected `MaterialX` 1.39.5 bindings for
+//! With `usd-mtlx`, [`standard_library`] lists the signature of every
+//! `<nodedef>` of the `MaterialX` 1.39.5 libraries ([`MaterialXNodeDef`]),
+//! and this module ships selected bindings for
 //! image and tiled-image sampling, texture coordinates and placement, normal
 //! and bump mapping, channel operations, math and color adjustment, and
 //! `OpenPBR` Surface, Standard Surface and `glTF` PBR. Their descriptors are
@@ -41,6 +43,7 @@
 //! ```
 
 use crate::shading::PortKind;
+use alloc::{borrow::Cow, format};
 
 mod connections;
 pub use connections::MaterialXConnectionError;
@@ -87,6 +90,289 @@ pub enum MaterialXDefault {
     },
 }
 
+/// A `MaterialX` `<nodedef>`'s signature: its name, the node it defines, its
+/// version, and the names and types of its ports, inherited ones included.
+///
+/// This is what OpenUSD's `usdMtlx` matches a node against to choose the
+/// node's definition, and so its `info:id` (`_FindMatchingNodeDef` in
+/// `pxr/usd/usdMtlx/reader.cpp`): the node's category, its type against
+/// [`Self::type_name`], and each of its inputs against an input of the same
+/// name and type. With `usd-mtlx`, [`standard_library`] lists the signature
+/// of every definition of the bundled `MaterialX` libraries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MaterialXNodeDef {
+    node: &'static str,
+    /// The name as packed: `~` for `ND_<node>`, `~x` for `ND_<node>_x`,
+    /// `^tx` for `ND_<node>_<type t>x`.
+    name: &'static str,
+    version: &'static str,
+    default_version: bool,
+    /// Input names, separated by spaces.
+    input_names: &'static str,
+    /// Output names, separated by spaces.
+    output_names: &'static str,
+    /// One letter per port, inputs then outputs, indexing `types`.
+    port_types: &'static str,
+    types: &'static [&'static str],
+}
+
+/// A port of a [`MaterialXNodeDef`]: its name and `MaterialX` type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MaterialXPortSignature {
+    /// Local port name in the `MaterialX` interface.
+    pub name: &'static str,
+    /// `MaterialX` type name, such as `color3` or `surfaceshader`.
+    pub type_name: &'static str,
+}
+
+impl MaterialXNodeDef {
+    /// The `<nodedef>` name, which a USD `Shader` authors as its `info:id`.
+    #[must_use]
+    pub fn name(&self) -> Cow<'static, str> {
+        match self.name_suffix() {
+            None => Cow::Borrowed(self.name),
+            Some(None) => Cow::Owned(format!("ND_{}", self.node)),
+            Some(Some((ty, rest))) => Cow::Owned(format!("ND_{}_{ty}{rest}", self.node)),
+        }
+    }
+
+    /// Whether the definition is named `name`, without spelling its name.
+    #[must_use]
+    pub fn is_named(&self, name: &str) -> bool {
+        let Some(suffix) = self.name_suffix() else {
+            return self.name == name;
+        };
+        let Some(name) = name
+            .strip_prefix("ND_")
+            .and_then(|name| name.strip_prefix(self.node))
+        else {
+            return false;
+        };
+        match (suffix, name.strip_prefix('_')) {
+            (None, _) => name.is_empty(),
+            (Some((ty, rest)), Some(name)) => name.strip_prefix(ty) == Some(rest),
+            (Some(_), None) => false,
+        }
+    }
+
+    /// The packed name past `ND_<node>`: `None` for a name spelled out,
+    /// `Some(None)` for `ND_<node>` itself, else the suffix past its `_`,
+    /// split after the port type that starts it (empty when none does).
+    fn name_suffix(&self) -> Option<Option<(&'static str, &'static str)>> {
+        if let Some(rest) = self.name.strip_prefix('~') {
+            return Some((!rest.is_empty()).then_some(("", rest)));
+        }
+        let rest = self.name.strip_prefix('^')?;
+        let letter = rest.bytes().next().unwrap_or_default();
+        Some(Some((
+            self.type_of(letter),
+            rest.get(1..).unwrap_or_default(),
+        )))
+    }
+
+    /// The type a port type letter indexes.
+    fn type_of(&self, letter: u8) -> &'static str {
+        let index = match letter {
+            b'a'..=b'z' => usize::from(letter - b'a'),
+            _ => usize::from(letter.wrapping_sub(b'A')) + 26,
+        };
+        self.types.get(index).copied().unwrap_or_default()
+    }
+
+    /// The node category it defines, such as `mix`.
+    #[must_use]
+    pub const fn node(&self) -> &'static str {
+        self.node
+    }
+
+    /// The `version` attribute as authored, if any.
+    #[must_use]
+    pub fn version(&self) -> Option<&'static str> {
+        (!self.version.is_empty()).then_some(self.version)
+    }
+
+    /// Whether `isdefaultversion="true"` marks it as its node's default
+    /// version. The flag is the definition's own, not inherited.
+    #[must_use]
+    pub const fn is_default_version(&self) -> bool {
+        self.default_version
+    }
+
+    /// The inputs, inherited ones included.
+    pub fn inputs(&self) -> impl Iterator<Item = MaterialXPortSignature> + use<> {
+        self.ports(self.input_names, 0)
+    }
+
+    /// The outputs, inherited ones included.
+    pub fn outputs(&self) -> impl Iterator<Item = MaterialXPortSignature> + use<> {
+        self.ports(self.output_names, self.inputs().count())
+    }
+
+    /// The type of the input `name`, if it has one.
+    #[must_use]
+    pub fn input_type(&self, name: &str) -> Option<&'static str> {
+        self.inputs()
+            .find(|port| port.name == name)
+            .map(|port| port.type_name)
+    }
+
+    /// The definition's type, as `MaterialX`'s `NodeDef::getType` gives it:
+    /// `multioutput` with several outputs, else its output's type.
+    #[must_use]
+    pub fn type_name(&self) -> &'static str {
+        let mut outputs = self.outputs();
+        match (outputs.next(), outputs.next()) {
+            (Some(_), Some(_)) => "multioutput",
+            (Some(output), None) => output.type_name,
+            // `DEFAULT_TYPE_STRING`; every generated signature has an output.
+            (None, _) => "color3",
+        }
+    }
+
+    fn ports(
+        &self,
+        names: &'static str,
+        first: usize,
+    ) -> impl Iterator<Item = MaterialXPortSignature> + use<> {
+        let def = *self;
+        let letters = self.port_types.as_bytes().get(first..).unwrap_or_default();
+        names
+            .split(' ')
+            .filter(|name| !name.is_empty())
+            .zip(letters)
+            .map(move |(name, letter)| MaterialXPortSignature {
+                name,
+                type_name: def.type_of(*letter),
+            })
+    }
+}
+
+/// Signatures packed one line per item, as `layerstack_schemagen
+/// --materialx-library` writes them, with the type names `types` their
+/// letters index:
+///
+/// - `@node` starts a node's block;
+/// - `=in1 in2|out` lists port names, inputs then outputs: the block's port
+///   lists, numbered from `0` in order, each before its first use;
+/// - `name 0abc[ version][*]` is a definition: its name (`~` for
+///   `ND_<node>`, `~x` for `ND_<node>_x`, `^cx` for `ND_<node>_<type c>x`),
+///   its port list's number followed by one letter per port type (`a` to
+///   `z`, then `A` to `Z`), its `version`, and `*` when
+///   `isdefaultversion="true"`.
+///
+/// The bundled library is packed because every build that reads `.mtlx`
+/// ships it, the WebAssembly module included.
+#[cfg_attr(
+    not(feature = "usd-mtlx"),
+    expect(dead_code, reason = "only the bundled library is packed")
+)]
+#[derive(Clone, Copy, Debug)]
+struct Packed {
+    text: &'static str,
+    types: &'static [&'static str],
+}
+
+#[cfg_attr(
+    not(feature = "usd-mtlx"),
+    expect(dead_code, reason = "only the bundled library is packed")
+)]
+impl Packed {
+    /// Every node's block: the node, then its lines.
+    fn blocks(self) -> impl Iterator<Item = (&'static str, &'static str)> {
+        self.text
+            .split('@')
+            .filter_map(|block| block.split_once('\n'))
+    }
+
+    /// The definitions of a block.
+    fn definitions(
+        self,
+        node: &'static str,
+        lines: &'static str,
+    ) -> impl Iterator<Item = MaterialXNodeDef> {
+        let lists = || lines.lines().filter(|line| line.starts_with('='));
+        lines
+            .lines()
+            .filter(|line| !line.is_empty() && !line.starts_with('='))
+            .map(move |line| {
+                let (line, default_version) = match line.strip_suffix('*') {
+                    Some(line) => (line, true),
+                    None => (line, false),
+                };
+                let mut fields = line.split(' ');
+                let name = fields.next().unwrap_or_default();
+                let ports = fields.next().unwrap_or_default();
+                let version = fields.next().unwrap_or_default();
+                let number = ports
+                    .bytes()
+                    .next()
+                    .map_or(0, |digit| digit.wrapping_sub(b'0'));
+                let list = lists().nth(usize::from(number)).unwrap_or_default();
+                let (input_names, output_names) = list
+                    .trim_start_matches('=')
+                    .split_once('|')
+                    .unwrap_or_default();
+                MaterialXNodeDef {
+                    node,
+                    name,
+                    version,
+                    default_version,
+                    input_names,
+                    output_names,
+                    port_types: ports.get(1..).unwrap_or_default(),
+                    types: self.types,
+                }
+            })
+    }
+
+    fn all(self) -> impl Iterator<Item = MaterialXNodeDef> {
+        self.blocks()
+            .flat_map(move |(node, lines)| self.definitions(node, lines))
+    }
+
+    fn node(self, node: &str) -> impl Iterator<Item = MaterialXNodeDef> {
+        self.blocks()
+            .filter(move |(name, _)| *name == node)
+            .flat_map(move |(node, lines)| self.definitions(node, lines))
+    }
+}
+
+#[cfg(feature = "usd-mtlx")]
+mod library;
+
+#[cfg(feature = "usd-mtlx")]
+const STANDARD_LIBRARY: Packed = Packed {
+    text: library::STANDARD_LIBRARY,
+    types: library::PORT_TYPES,
+};
+
+/// Every `<nodedef>` of the `MaterialX` 1.39.5 libraries OpenUSD's `usdMtlx`
+/// loads as its standard library (`UsdMtlxStandardLibraryPaths`), ordered by
+/// [`MaterialXNodeDef::node`] and, within a node, as the libraries declare
+/// them. Files are taken in path order, where OpenUSD takes them in
+/// directory order; only nodes defined in several files could tell, and
+/// those overloads (`add`, `mix` and `multiply` on closures) never share a
+/// type.
+#[cfg(feature = "usd-mtlx")]
+pub fn standard_library() -> impl Iterator<Item = MaterialXNodeDef> {
+    STANDARD_LIBRARY.all()
+}
+
+/// The bundled definitions of `node`, in the order `MaterialX` declares
+/// them (`Document::getMatchingNodeDefs`), which decides among equally
+/// good matches.
+#[cfg(feature = "usd-mtlx")]
+pub fn standard_node_defs(node: &str) -> impl Iterator<Item = MaterialXNodeDef> {
+    STANDARD_LIBRARY.node(node)
+}
+
+/// The bundled definition named `name`, as `Document::getNodeDef` finds it.
+#[cfg(feature = "usd-mtlx")]
+#[must_use]
+pub fn standard_node_def(name: &str) -> Option<MaterialXNodeDef> {
+    standard_library().find(|def| def.is_named(name))
+}
+
 #[cfg(feature = "usd-mtlx")]
 mod pbr;
 #[cfg(feature = "usd-mtlx")]
@@ -128,3 +414,74 @@ pub use standard::{
     NdTiledimageFloat as TiledImageFloat, NdTiledimageFloatEdit as TiledImageFloatEdit,
     NdTiledimageVector3 as TiledImageVector3, NdTiledimageVector3Edit as TiledImageVector3Edit,
 };
+
+#[cfg(all(test, feature = "usd-mtlx"))]
+mod tests {
+    use super::{MaterialXPortSignature, standard_library, standard_node_def, standard_node_defs};
+    use alloc::vec::Vec;
+
+    #[test]
+    fn the_standard_library_lists_every_overload_by_node() {
+        let all: Vec<_> = standard_library().collect();
+        assert_eq!(all.len(), 807);
+        // Commented out upstream (`usd_preview_surface.mtlx`), so no
+        // library MaterialX loads declares it.
+        assert_eq!(standard_node_def("ND_UsdPrimvarReader_matrix44"), None);
+        assert!(all.windows(2).all(|pair| pair[0].node() <= pair[1].node()));
+        // Every name, however packed, finds its definition.
+        for def in &all {
+            assert_eq!(standard_node_def(&def.name()), Some(*def));
+        }
+        let mixes: Vec<_> = standard_node_defs("mix")
+            .map(|def| def.name())
+            .filter(|name| name.starts_with("ND_mix_color3"))
+            .collect();
+        // Declaration order, which decides among equally good matches.
+        assert_eq!(mixes, ["ND_mix_color3", "ND_mix_color3_color3"]);
+        assert_eq!(standard_node_defs("no_such_node").count(), 0);
+        assert_eq!(standard_node_def("ND_mix"), None);
+        assert_eq!(standard_node_def("ND_mix_"), None);
+        assert_eq!(
+            standard_node_def("ND_logical_and").map(|def| def.node()),
+            Some("and")
+        );
+        assert_eq!(
+            standard_node_def("ND_blackbody").map(|def| def.node()),
+            Some("blackbody")
+        );
+    }
+
+    #[test]
+    fn signatures_carry_port_types_versions_and_inheritance() {
+        let clamp = standard_node_def("ND_clamp_color3FA").expect("clamp");
+        assert_eq!(clamp.node(), "clamp");
+        assert_eq!(clamp.type_name(), "color3");
+        assert_eq!(clamp.input_type("in"), Some("color3"));
+        assert_eq!(clamp.input_type("low"), Some("float"));
+        assert_eq!(clamp.input_type("missing"), None);
+        assert_eq!(
+            clamp.outputs().collect::<Vec<_>>(),
+            [MaterialXPortSignature {
+                name: "out",
+                type_name: "color3"
+            }]
+        );
+        assert_eq!(clamp.version(), None);
+        assert!(!clamp.is_default_version());
+
+        let separate = standard_node_def("ND_separate3_color3").expect("separate3");
+        assert_eq!(separate.type_name(), "multioutput");
+
+        // `ND_UsdUVTexture` inherits its ports from the default version but
+        // not its `isdefaultversion`.
+        let old = standard_node_def("ND_UsdUVTexture").expect("UsdUVTexture 2.2");
+        assert_eq!(old.version(), Some("2.2"));
+        assert!(!old.is_default_version());
+        assert_eq!(old.input_type("file"), Some("filename"));
+        let current = standard_node_def("ND_UsdUVTexture_23").expect("UsdUVTexture 2.3");
+        assert!(current.is_default_version());
+        assert_eq!(current.version(), Some("2.3"));
+        assert_eq!(current.inputs().count(), 7);
+        assert_eq!(current.outputs().count(), 5);
+    }
+}

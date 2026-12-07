@@ -155,6 +155,14 @@ keep their old pools alive. Decoding happens during demand reads; the library
 does not schedule background I/O or evict retained arrays. This builds on the
 [OpenUSD binary layer format workflow](https://openusd.org/release/tut_converting_between_layer_formats.html).
 
+## Range-based package reads
+
+Run `cargo run -p layerstack_examples --example range_storage` to inspect a
+USDZ hierarchy through a simulated HTTP Range endpoint. The example fetches
+one mesh payload, reads its points with retained USDC loading, and reports the
+ranges transferred and arrays decoded. It generates the package in memory and
+requires no network access.
+
 ## Package export
 
 | Command | What it writes |

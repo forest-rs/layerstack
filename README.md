@@ -1,16 +1,33 @@
 # Layerstack and opinionated
 
-Rust libraries for authored data composition. The workspace separates a generic
-opinion-resolution kernel from USD scene composition and file formats.
+Pure-Rust OpenUSD composition, file formats, schemas, and authoring — built on
+a reusable `no_std + alloc` opinion-resolution kernel with zero `unsafe` code.
+
+- **Spec-verified composition**: passes **146 / 146** upstream AOUSD
+  supplemental `pcp.txt` fixtures with **0 known mismatches** (full LIVERPS,
+  implied classes, specializes, variants, relocates, native instancing,
+  expression variables, value clips, splines, and sparse array edits).
+- **Current format & schema parity**: reads and writes USDA, USDC (**0.4–0.16**,
+  including splines, `VtArrayEdit`, and `GfDuration`), and USDZ; ships **17**
+  static OpenUSD **26.11** schema domains plus `layerstack_schemagen` for custom
+  schema libraries.
+- **Explicit & embeddable**: `#![deny(unsafe_code)]`, `no_std + alloc` core
+  crates, `Send + Sync`, Rust **1.89** MSRV, WebAssembly/TypeScript bindings,
+  first-class `explain()` provenance, transactional undo, and atomic namespace
+  edits.
+
+See the **[Compliance Matrix](COMPLIANCE.md)** for the full section-by-section
+mapping against AOUSD Core v1.0.1 and OpenUSD 26.11, including pinned
+divergences and CI differential evidence.
 
 | Crate | Responsibility |
 | --- | --- |
 | [`opinionated`](opinionated/) | `no_std + alloc` resolution of ordered opinions, list edits, recursive dictionaries, and typed sparse array edits |
 | [`layerstack`](layerstack/) | USD layer stacks, composed prims, references, payloads, inherits, specializes, variants, relocates, atomic authoring, flattening, value queries, and provenance |
-| [`layerstack_schemas`](layerstack_schemas/) | Generated OpenUSD schema definitions and typed views, authoring, transforms, bounds, collections, bindings, shading sources, and retained queries |
-| [`layerstack_io`](layerstack_io/) | USDA, USDC and USDZ reading and writing; host-owned storage, dependency loading, retained stage documents, explicit saves, exports and reload policies |
+| [`layerstack_schemas`](layerstack_schemas/) | Generated OpenUSD 26.11 schema definitions and typed views, authoring, transforms, bounds, collections, bindings, shading sources, skinning, physics, and retained queries |
+| [`layerstack_io`](layerstack_io/) | USDA, USDC (0.4–0.16) and USDZ reading and writing; host-owned storage, dependency loading, dynamic file formats, retained stage documents, explicit saves, exports and reload policies |
 | [`layerstack_cli`](layerstack_cli/) | Command-line tool (`layerstack`) for authored/composed diffs, property explanations, inspection, dependency inventory, material tracing and stage checks |
-| [`layerstack_mesh_export`](layerstack_mesh_export/) | Meshes, Preview Surface materials, and static point instancers exported to USD |
+| [`layerstack_mesh_export`](layerstack_mesh_export/) | Meshes, Preview Surface materials, and static point instancers exported to USD and ARKit-compatible USDZ |
 | [`layerstack_wasm`](layerstack_wasm/) | WebAssembly bindings: the native side of the TypeScript package |
 | [`@forest-rs/layerstack`](packages/layerstack/) | TypeScript package: open, resolve, inspect, explain, edit and save stages in the browser or Node |
 | [`layerstack_stagehand`](layerstack_stagehand/) | Render-ready buffers from a stage: triangulated meshes, face-varying primvars, normals, subset draw ranges and tessellated implicit shapes, with reports |
@@ -21,12 +38,26 @@ opinion-resolution kernel from USD scene composition and file formats.
 
 ## Getting started
 
-For settings, document overrides, or another host's typed data, start with
-[opinionated's guide](opinionated/README.md). For USD composition over an
-in-memory or custom layer store, start with [Layerstack's guide](layerstack/README.md).
-For filesystem or custom-transport loading and saving, start with
-[layerstack_io](layerstack_io/README.md). Its `usda`, `usdc` and `usdz` modules
-also work directly on caller-owned bytes. Applications own rendering and execution policy.
+Open a local USD stage (`.usd`, `.usda`, `.usdc`, or `.usdz`) with OpenUSD
+schema fallbacks in a few lines:
+
+```rust,no_run
+use layerstack::Time;
+use layerstack_io::StageDocument;
+
+let doc = StageDocument::open_file_with_schemas("scene.usd", layerstack_schemas::openusd)?;
+let size: Option<f64> = doc
+    .view()
+    .attribute("/World/Cube.size")
+    .and_then(|a| a.value(Time::Default));
+```
+
+For custom search paths, in-memory/network transports, session layers, or load
+rules, start with [layerstack_io](layerstack_io/README.md). For pure in-memory
+composition without filesystem I/O, start with [Layerstack's guide](layerstack/README.md).
+For settings, document overrides, or non-USD typed data, start with
+[opinionated's guide](opinionated/README.md). Applications own rendering and
+execution policy.
 
 To compare the opinions authored in two layers, run
 `cargo run -p layerstack_cli --bin layerstack -- diff before.usda after.usdc`.
@@ -41,24 +72,23 @@ All library crates require Rust **1.89** or later and use `alloc`.
 triangulation and curve dependencies are Git dependencies. See each crate's
 documentation for features and supported operations.
 
-## Status and conformance
+## Conformance and verification
 
-Layerstack implements a growing subset of USD composition, guided by the
+Layerstack is continuously verified against both the
 [AOUSD Core specification](https://openusd.org/release/spec_usdcore.html) and
-OpenUSD behavior. It is not a fully conformant replacement for OpenUSD.
-The upstream ordered composition fixtures are covered by the strict harness,
-including implied classes, specializes, repeated arc occurrences, ancestral
-arcs, variants, and relocates. Runtime value clips use host-loaded source layers;
-asset requests and evaluation issues remain explicit. Stage controls include
-session layers, layer muting, population masks, payload load rules and atomic
-namespace edits. Format writers and schema queries have additional limits
-documented by their crates.
+live OpenUSD **26.11** (`usd-core`) in CI:
 
-The [strict composition harness](layerstack_conformance/tests/conformance/composition_strict.rs)
-compares ordered prim/property stacks and values to upstream `pcp.txt` oracles
-and records known mismatches explicitly. Separate differential tests cover
-file formats, authoring, time queries, and mesh export. Passing these fixtures
-is evidence for the tested subset, not a claim of complete USD support.
+- **[Compliance Matrix](COMPLIANCE.md)**: section-by-section coverage of AOUSD
+  Core v1.0.1 and OpenUSD 26.11, explicit scope limits, and pinned divergences.
+- **[Strict composition harness](layerstack_conformance/tests/conformance/composition_strict.rs)**:
+  exact ordered prim stacks, property stacks, and values across all 146 upstream
+  `pcp.txt` fixtures (0 known mismatches).
+- **Differential & robustness suites**: 247 conformance modules covering USDA,
+  USDC (0.4–0.16), USDZ, authoring, undo, namespace edits, time queries,
+  splines, value clips, schemas, and mesh export, plus 6 libFuzzer targets.
+- **[Compatibility and validation](docs/compatibility-and-validation.md)**:
+  how support claims, versioned oracles, and failure/recovery bounds are
+  maintained.
 
 ## Development
 

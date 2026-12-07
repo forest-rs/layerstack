@@ -1,7 +1,8 @@
 # Compatibility and validation
 
 Support is a claim about a specific operation, representation and tested scope.
-The [workspace status](../README.md#status-and-conformance) and individual crate
+The [compliance matrix](../COMPLIANCE.md),
+[conformance summary](../README.md#conformance-and-verification), and individual crate
 guides describe the current subset. This note defines how to extend that evidence
 without turning fixture coverage into a blanket conformance claim.
 

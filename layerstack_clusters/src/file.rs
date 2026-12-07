@@ -203,7 +203,8 @@ impl ClusterFile {
     ///
     /// A [`DecodeError`] when the bytes are not a cluster file of
     /// [`FILE_VERSION`], end early, or hold counts or indices that do not
-    /// agree.
+    /// agree, or the hierarchy is not a forest with one tree per level
+    /// and one leaf per group (see [`NodeTable`]).
     pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
         if bytes.len() < HEADER_BYTES || bytes[..8] != FILE_MAGIC {
             return Err(DecodeError::Magic);
@@ -315,9 +316,8 @@ impl ClusterFile {
     }
 }
 
-/// Checks that every index and float in `file` is valid and the node
-/// hierarchy is acyclic, so a renderer can trust a decoded set as it trusts
-/// a built one.
+/// Checks indices, floats, cluster ownership and the bounding forest's
+/// structure before a renderer traverses it without a visited set.
 fn check(file: &ClusterFile) -> Result<(), DecodeError> {
     let set = &file.set;
     if file
@@ -342,6 +342,7 @@ fn check(file: &ClusterFile) -> Result<(), DecodeError> {
     let groups = set.groups.len();
     let clusters = set.clusters.len();
     let c = &set.clusters;
+    let g = &set.groups;
     for cluster in 0..clusters {
         let start = c.index_start[cluster] as usize;
         let end = (c.triangle_count[cluster] as usize)
@@ -354,8 +355,13 @@ fn check(file: &ClusterFile) -> Result<(), DecodeError> {
         {
             return Err(DecodeError::Inconsistent("a cluster out of range"));
         }
+        let group = c.group[cluster] as usize;
+        if cluster < g.cluster_start[group] as usize
+            || cluster - g.cluster_start[group] as usize >= g.cluster_count[group] as usize
+        {
+            return Err(DecodeError::Inconsistent("a cluster outside its group"));
+        }
     }
-    let g = &set.groups;
     for group in 0..groups {
         let end = (g.cluster_start[group] as usize).checked_add(g.cluster_count[group] as usize);
         if end.is_none_or(|end| end > clusters)
@@ -363,6 +369,16 @@ fn check(file: &ClusterFile) -> Result<(), DecodeError> {
             || g.error[group].is_nan()
         {
             return Err(DecodeError::Inconsistent("a group out of range"));
+        }
+        let start = g.cluster_start[group] as usize;
+        let end = start + g.cluster_count[group] as usize;
+        if c.group[start..end]
+            .iter()
+            .any(|&owner| owner as usize != group)
+        {
+            return Err(DecodeError::Inconsistent(
+                "a cluster in another group's range",
+            ));
         }
     }
     let n = &set.nodes;
@@ -382,45 +398,60 @@ fn check(file: &ClusterFile) -> Result<(), DecodeError> {
         {
             return Err(DecodeError::Inconsistent("a node out of range"));
         }
-    }
-    // Verify the node hierarchy reachable from any node is acyclic so
-    // `select_cut` always terminates.
-    const UNVISITED: u8 = 0;
-    const VISITING: u8 = 1;
-    const VISITED: u8 = 2;
-    let mut state = vec![UNVISITED; n.len()];
-    let mut stack: Vec<(usize, bool)> = Vec::new();
-    for root in 0..n.len() {
-        if state[root] != UNVISITED {
-            continue;
+        if n.group[node] != crate::NO_GROUP && n.child_count[node] != 0 {
+            return Err(DecodeError::Inconsistent("a leaf node with children"));
         }
-        stack.push((root, false));
-        while let Some((node, exiting)) = stack.pop() {
-            if exiting {
-                state[node] = VISITED;
-                continue;
-            }
-            match state[node] {
-                VISITED => continue,
-                VISITING => return Err(DecodeError::Inconsistent("a cycle in the node hierarchy")),
-                _ => {}
-            }
-            state[node] = VISITING;
-            stack.push((node, true));
+        if n.group[node] == crate::NO_GROUP
+            && n.child_count[node] == 0
+            && node >= set.levels as usize
+        {
+            return Err(DecodeError::Inconsistent("an empty non-root node"));
+        }
+    }
+    // These are disjoint bounding trees, not the simplification DAG.
+    // Claim all roots first, and every child before pushing it: a cycle,
+    // shared descendant or root used as a child then fails immediately.
+    // Even on malformed input, at most n.len() nodes enter the stack.
+    let mut seen = vec![false; n.len()];
+    seen[..set.levels as usize].fill(true);
+    let mut seen_groups = vec![false; groups];
+    let mut stack = Vec::new();
+    for root in 0..set.levels as usize {
+        stack.push(root);
+        while let Some(node) = stack.pop() {
             if n.group[node] == crate::NO_GROUP {
                 let start = n.child_start[node] as usize;
                 let end = start + n.child_count[node] as usize;
-                for (child, &child_state) in state.iter().enumerate().take(end).skip(start) {
-                    match child_state {
-                        VISITING => {
-                            return Err(DecodeError::Inconsistent("a cycle in the node hierarchy"));
-                        }
-                        UNVISITED => stack.push((child, false)),
-                        _ => {}
+                for (child, visited) in seen.iter_mut().enumerate().take(end).skip(start) {
+                    if core::mem::replace(visited, true) {
+                        return Err(DecodeError::Inconsistent("a node reached more than once"));
                     }
+                    stack.push(child);
+                }
+            } else {
+                let group = n.group[node] as usize;
+                if core::mem::replace(&mut seen_groups[group], true) {
+                    return Err(DecodeError::Inconsistent(
+                        "a group referenced by multiple leaves",
+                    ));
+                }
+                if g.depth[group] as usize != root {
+                    return Err(DecodeError::Inconsistent(
+                        "a group under the wrong level's root",
+                    ));
                 }
             }
         }
+    }
+    if seen.contains(&false) {
+        return Err(DecodeError::Inconsistent(
+            "a node unreachable from the level roots",
+        ));
+    }
+    if seen_groups.contains(&false) {
+        return Err(DecodeError::Inconsistent(
+            "a group missing from the node hierarchy",
+        ));
     }
     Ok(())
 }

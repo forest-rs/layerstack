@@ -10,43 +10,55 @@ if [[ $# -gt 1 ]] || [[ $# -eq 1 && $1 != --check ]]; then
 fi
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
-output=layerstack_schemas/src/materialx/standard.rs
+bindings=layerstack_schemas/src/materialx/standard.rs
+library=layerstack_schemas/src/materialx/library.rs
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
 definitions=layerstack_schemas/materialx/standard.mtlx
-# Non-default versions in the bundled library supply inherited ports.
-names=$(python3 - "$definitions" <<'XML'
-import sys
-import xml.etree.ElementTree as ET
-
-for definition in ET.parse(sys.argv[1]).getroot().findall("nodedef"):
-    if "version" not in definition.attrib or definition.get("isdefaultversion") == "true":
-        print(definition.attrib["name"])
-XML
+# The NodeDefs with typed bindings; every NodeDef in the file has a
+# signature in the library table.
+names=(
+    ND_image_float ND_image_color3 ND_image_color4 ND_image_vector3
+    ND_tiledimage_float ND_tiledimage_color3 ND_tiledimage_vector3
+    ND_texcoord_vector2 ND_bump_vector3
+    ND_add_float ND_add_color3 ND_multiply_float ND_multiply_color3
+    ND_multiply_color3FA ND_invert_float ND_clamp_float ND_normalmap_float
+    ND_place2d_vector2 ND_remap_float ND_luminance_color3
+    ND_colorcorrect_color3 ND_mix_float ND_mix_color3 ND_combine3_color3
+    ND_extract_color3 ND_extract_color4 ND_extract_vector3
+    ND_separate3_vector3 ND_open_pbr_surface_surfaceshader
+    ND_standard_surface_surfaceshader ND_gltf_pbr_surfaceshader
 )
 nodes=()
-while IFS= read -r name; do
+for name in "${names[@]}"; do
     nodes+=(--node "$name")
-done <<< "$names"
+done
 
 cargo run --locked -p layerstack_schemagen -- \
     --materialx "$definitions" \
     "${nodes[@]}" \
-    --out "$tmp/generated.rs"
+    --out "$tmp/bindings.rs"
+cargo run --locked -p layerstack_schemagen -- \
+    --materialx-library "$definitions" \
+    --out "$tmp/library.rs"
 
-{
-    cat <<'HEADER'
+for file in bindings library; do
+    {
+        cat <<'HEADER'
 // Copyright Contributors to the MaterialX Project
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0
 
 HEADER
-    cat "$tmp/generated.rs"
-} > "$tmp/standard.rs"
+        cat "$tmp/$file.rs"
+    } > "$tmp/$file.out.rs"
+done
 
 if [[ "${1:-}" == --check ]]; then
-    diff -u "$output" "$tmp/standard.rs"
+    diff -u "$bindings" "$tmp/bindings.out.rs"
+    diff -u "$library" "$tmp/library.out.rs"
 else
-    cp "$tmp/standard.rs" "$output"
+    cp "$tmp/bindings.out.rs" "$bindings"
+    cp "$tmp/library.out.rs" "$library"
 fi

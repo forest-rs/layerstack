@@ -1,8 +1,10 @@
 # Copyright 2026 the LayerStack Authors
 # SPDX-License-Identifier: Apache-2.0 OR MIT
-"""Extract selected MaterialX NodeDef interfaces using Python's XML reader.
+"""Extract MaterialX NodeDef interfaces using Python's XML reader.
 
-This does not convert node graphs, implementations, looks or material bindings.
+`extract` gives the selected NodeDefs' ports and attributes; `signatures`
+gives every NodeDef's name, node, version and port types. This does not
+convert node graphs, implementations, looks or material bindings.
 """
 import json
 from pathlib import Path
@@ -10,7 +12,8 @@ import sys
 import xml.etree.ElementTree as ET
 
 
-def extract(path, selected):
+def load_definitions(path):
+    """Every NodeDef of `path` and its includes, by name, in document order."""
     definitions, loaded, active = {}, set(), set()
 
     def load(path):
@@ -45,10 +48,11 @@ def extract(path, selected):
         loaded.add(path)
 
     load(path)
-    if not selected:
-        raise ValueError("select at least one NodeDef")
-    if len(set(selected)) != len(selected):
-        raise ValueError("duplicate NodeDef selection")
+    return definitions
+
+
+def interfaces(definitions):
+    """A function giving a NodeDef's ports and attributes, inherited ones included."""
 
     def interface(name, ancestors=()):
         if name in ancestors:
@@ -84,14 +88,27 @@ def extract(path, selected):
             ports[key] = merged
         return ports, attrs
 
+    return interface
+
+
+def with_legacy_output(ports, attrs):
+    """Infer a legacy single output after all inherited attributes are overlaid."""
+    if not any(key[0] == "output" for key in ports):
+        if attrs.get("type") == "multioutput":
+            raise ValueError("multioutput NodeDef has no outputs")
+        ports[("output", "out")] = {"type": attrs.get("type", "")}
+    return ports
+
+
+def extract(path, selected):
+    if not selected:
+        raise ValueError("select at least one NodeDef")
+    if len(set(selected)) != len(selected):
+        raise ValueError("duplicate NodeDef selection")
+    interface = interfaces(load_definitions(path))
     nodes = []
     for name in selected:
-        ports, attrs = interface(name)
-        # Infer legacy single outputs after all inherited attributes are overlaid.
-        if not any(key[0] == "output" for key in ports):
-            if attrs.get("type") == "multioutput":
-                raise ValueError("multioutput NodeDef has no outputs")
-            ports[("output", "out")] = {"type": attrs.get("type", "")}
+        ports = with_legacy_output(*interface(name))
         nodes.append((name, [
             (direction, port_name, port)
             for (direction, port_name), port in sorted(ports.items())
@@ -99,9 +116,42 @@ def extract(path, selected):
     return nodes
 
 
+def signatures(path):
+    """[name, node, version, isdefaultversion, inputs, outputs] of every NodeDef,
+    in document order; ports are [name, type] pairs, inherited ones included.
+    The version attributes are the NodeDef's own, as MaterialX reads them."""
+    definitions = load_definitions(path)
+    interface = interfaces(definitions)
+    result = []
+    for name, element in definitions.items():
+        if not element.get("node"):
+            raise ValueError(f"NodeDef {name!r} names no node")
+        ports = with_legacy_output(*interface(name))
+
+        def typed(direction):
+            return [
+                [port_name, port.get("type", "")]
+                for (tag, port_name), port in ports.items()
+                if tag == direction
+            ]
+
+        result.append([
+            name,
+            element.get("node"),
+            element.get("version", ""),
+            element.get("isdefaultversion") == "true",
+            typed("input"),
+            typed("output"),
+        ])
+    return result
+
+
 if __name__ == "__main__":
     try:
-        json.dump(extract(Path(sys.argv[1]), sys.argv[2:]), sys.stdout)
+        if sys.argv[1] == "--signatures":
+            json.dump(signatures(Path(sys.argv[2])), sys.stdout)
+        else:
+            json.dump(extract(Path(sys.argv[1]), sys.argv[2:]), sys.stdout)
     except (OSError, ValueError, ET.ParseError) as error:
         print(str(error), file=sys.stderr)
         sys.exit(1)

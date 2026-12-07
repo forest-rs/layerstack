@@ -4,6 +4,11 @@
 
 Initial release.
 
+- `materialx::standard_library` lists the signature of every NodeDef of the
+  MaterialX 1.39.5 libraries (`MaterialXNodeDef`: name, node, version,
+  ports), `standard_node_defs` a node's overloads and `standard_node_def`
+  one by name, for choosing a node's definition as OpenUSD's `usdMtlx` does.
+
 - `PrimEdit::write_value`, `InstanceEdit::write_value`, and their `_at`
   versions return `Result<(), AttributeWriteError>`. Propagate or handle the
   result, and give new custom attributes a type with

@@ -10,4 +10,5 @@ Initial release.
   `plugInfo.json` OpenUSD's usdGenSchema writes, checked against its rules, and
   into a Rust module of typed views, edit handles and token enums
   (`--rust`, or `CompiledSchema::rust_module` from a build script).
-- Shader-node, MaterialX node and kind-plugin generators.
+- Shader-node, MaterialX node and kind-plugin generators, and
+  `--materialx-library`: every MaterialX NodeDef's signature as a table.

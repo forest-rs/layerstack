@@ -1,0 +1,32 @@
+[package]
+name = "layerstack_mtlx"
+description = "MaterialX (.mtlx) reader and UsdShade layer translator for layerstack."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/layerstack_mtlx"
+keywords = ["usd", "materialx", "mtlx", "shading", "no-std"]
+categories = ["graphics", "encoding", "parser-implementations"]
+
+[features]
+default = ["io", "std"]
+io = ["dep:layerstack_io"]
+std = ["layerstack/std", "layerstack_io?/std"]
+
+[dependencies]
+hashbrown = { workspace = true }
+layerstack = { workspace = true }
+# Optional FileFormat integration so StageDocument can load .mtlx layers directly.
+layerstack_io = { optional = true, workspace = true }
+# Pure-Rust, zero-unsafe, no_std + alloc XML parser with zero transitive dependencies.
+roxmltree = { workspace = true }
+
+[dev-dependencies]
+layerstack_io = { features = ["std", "unstable-internals"], workspace = true }
+layerstack_schemas = { default-features = false, features = ["usd-mtlx", "usd-shade"], workspace = true }
+
+[lints]
+workspace = true

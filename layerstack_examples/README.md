@@ -92,6 +92,7 @@ Run an example with `cargo run -p layerstack_examples --example NAME`.
 | `camera_frustum` | Sampled projection, frustum culling and picking of moving point instances |
 | `morph_animation` | Retained morph definitions and weights with cached geometry outputs |
 | `deformation_inputs` | Renderer-owned binding buffers and shared rig palettes for GPU deformation |
+| `materialx` | Load `.mtlx` materials (with `<xi:include>` and `NodeGraph` textures) into a USD stage through `MtlxFileFormat`, override a parameter in USDA, and trace `UsdShade` / `MaterialXConfigAPI` |
 | `light_rig_slots` | Sparse slot edits using `opinionated` alone |
 
 These additional workflows are binaries: use

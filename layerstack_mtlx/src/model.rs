@@ -1,0 +1,302 @@
+// Copyright 2026 the LayerStack Authors
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+
+//! Parsed `MaterialX` document intermediate representation (IR).
+//!
+//! Represents the XML elements of a `.mtlx` file (`MaterialX` 1.38/1.39) cleanly
+//! before lowering to a [`layerstack::Layer`].
+
+use alloc::{string::String, vec::Vec};
+
+/// A parsed `MaterialX` (`.mtlx`) document.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MtlxDocument {
+    /// Declared `version` attribute on `<materialx>` (for example `"1.39"`).
+    pub version: Option<String>,
+    /// Document-level `colorspace` attribute (for example `"lin_rec709"`).
+    pub color_space: Option<String>,
+    /// Document-level `cms` (color management system) attribute (for example
+    /// `"ocio"`).
+    pub cms: Option<String>,
+    /// Document-level `cmsconfig` (color management configuration URI) attribute.
+    pub cms_config: Option<String>,
+    /// Document-level `fileprefix` attribute.
+    pub file_prefix: Option<String>,
+    /// Document-level `namespace` attribute.
+    pub namespace: Option<String>,
+    /// `<xi:include href="..." />` directives encountered in document order.
+    pub includes: Vec<IncludeDirective>,
+    /// `<nodedef>` declarations in document order.
+    pub node_defs: Vec<NodeDef>,
+    /// Top-level `<nodegraph>` elements in document order.
+    pub node_graphs: Vec<NodeGraph>,
+    /// Top-level shader and material nodes (such as `<standard_surface>`,
+    /// `<open_pbr_surface>`, `<surfacematerial>`, `<volumematerial>`).
+    pub nodes: Vec<ShaderNode>,
+    /// Top-level `<look>` elements in document order.
+    pub looks: Vec<Look>,
+    /// Top-level `<collection>` elements in document order.
+    pub collections: Vec<Collection>,
+    /// Top-level `<propertyset>` elements in document order.
+    pub property_sets: Vec<PropertySet>,
+    /// Top-level `<variantset>` elements in document order.
+    pub variant_sets: Vec<VariantSet>,
+}
+
+impl MtlxDocument {
+    /// Merges elements from an included `MaterialX` document into `self`.
+    ///
+    /// Included `<nodedef>`, `<nodegraph>`, node, `<look>`, `<collection>`,
+    /// `<propertyset>`, and `<variantset>` entries are prepended so that
+    /// definitions in the including document take precedence on lookup.
+    pub fn merge_include(&mut self, mut included: Self) {
+        included.node_defs.append(&mut self.node_defs);
+        self.node_defs = included.node_defs;
+
+        included.node_graphs.append(&mut self.node_graphs);
+        self.node_graphs = included.node_graphs;
+
+        included.nodes.append(&mut self.nodes);
+        self.nodes = included.nodes;
+
+        included.looks.append(&mut self.looks);
+        self.looks = included.looks;
+
+        included.collections.append(&mut self.collections);
+        self.collections = included.collections;
+
+        included.property_sets.append(&mut self.property_sets);
+        self.property_sets = included.property_sets;
+
+        included.variant_sets.append(&mut self.variant_sets);
+        self.variant_sets = included.variant_sets;
+    }
+}
+
+/// An `<xi:include href="..." />` directive inside a `MaterialX` document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IncludeDirective {
+    /// Referenced relative or absolute `.mtlx` path.
+    pub href: String,
+}
+
+/// A `<nodedef>` element declaring a `MaterialX` node interface.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NodeDef {
+    /// Unique `NodeDef` name (for example `"ND_standard_surface_surfaceshader"`).
+    pub name: String,
+    /// Node category name (for example `"standard_surface"`).
+    pub node: Option<String>,
+    /// Optional `nodegroup` classification (for example `"pbr"` or `"texture2d"`).
+    pub node_group: Option<String>,
+    /// Optional parent `<nodedef>` name inherited via `inherit="..."`.
+    pub inherit: Option<String>,
+    /// Legacy shorthand output `type="..."` when no `<output>` child is given.
+    pub type_name: Option<String>,
+    /// Optional documentation string (`doc="..."`).
+    pub doc: Option<String>,
+    /// Declared input ports.
+    pub inputs: Vec<PortInput>,
+    /// Declared output ports.
+    pub outputs: Vec<PortOutput>,
+}
+
+/// A `<nodegraph>` element grouping shader nodes with explicit interface inputs
+/// and outputs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NodeGraph {
+    /// `NodeGraph` name.
+    pub name: String,
+    /// Optional `nodedef` implemented by this functional node graph.
+    pub node_def: Option<String>,
+    /// Effective `fileprefix` at this node graph scope.
+    pub file_prefix: Option<String>,
+    /// Effective `colorspace` at this node graph scope.
+    pub color_space: Option<String>,
+    /// Optional documentation string (`doc="..."`).
+    pub doc: Option<String>,
+    /// Interface `<input>` ports published on the `NodeGraph` prim.
+    pub inputs: Vec<PortInput>,
+    /// Internal shader nodes inside the node graph.
+    pub nodes: Vec<ShaderNode>,
+    /// Output `<output>` ports published on the `NodeGraph` prim.
+    pub outputs: Vec<PortOutput>,
+}
+
+/// A shader or material node element (such as `<standard_surface>`,
+/// `<open_pbr_surface>`, `<image>`, `<surfacematerial>`, `<volumematerial>`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShaderNode {
+    /// XML tag name (node category), e.g. `"standard_surface"`, `"image"`,
+    /// `"surfacematerial"`.
+    pub category: String,
+    /// Element `name` attribute.
+    pub name: String,
+    /// Optional `type` attribute (e.g. `"surfaceshader"`, `"color3"`, `"material"`).
+    pub type_name: Option<String>,
+    /// Optional explicit `nodedef` attribute.
+    pub node_def: Option<String>,
+    /// Effective `fileprefix` at this node scope.
+    pub file_prefix: Option<String>,
+    /// Effective `colorspace` at this node scope.
+    pub color_space: Option<String>,
+    /// Optional documentation string (`doc="..."`).
+    pub doc: Option<String>,
+    /// Node `<input>` elements.
+    pub inputs: Vec<PortInput>,
+    /// Node `<output>` elements (present on `multioutput` nodes).
+    pub outputs: Vec<PortOutput>,
+}
+
+impl ShaderNode {
+    /// Returns whether this node is a material terminal element
+    /// (`<surfacematerial>` or `<volumematerial>`).
+    #[must_use]
+    pub fn is_material(&self) -> bool {
+        matches!(self.category.as_str(), "surfacematerial" | "volumematerial")
+            || self.type_name.as_deref() == Some("material")
+    }
+}
+
+/// An `<input>` element on a `<nodedef>`, `<nodegraph>`, or shader/material node.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PortInput {
+    /// Input port name.
+    pub name: String,
+    /// Declared `MaterialX` type name.
+    pub type_name: Option<String>,
+    /// Literal `value="..."` attribute, if authored.
+    pub value: Option<String>,
+    /// Upstream sibling node connection (`nodename="..."`).
+    pub node_name: Option<String>,
+    /// Upstream node graph connection (`nodegraph="..."`).
+    pub node_graph: Option<String>,
+    /// Enclosing node graph interface input connection (`interfacename="..."`).
+    pub interface_name: Option<String>,
+    /// Specific output port name on the connected node or node graph (`output="..."`).
+    pub output: Option<String>,
+    /// Channel swizzle specifier (`channels="..."`), if present.
+    pub channels: Option<String>,
+    /// Effective `colorspace` attribute on this input (explicit or inherited).
+    pub color_space: Option<String>,
+    /// Whether `colorspace` was explicitly authored on this input element.
+    pub explicit_color_space: Option<String>,
+    /// Effective `fileprefix` for `filename` values.
+    pub file_prefix: Option<String>,
+    /// Optional physical unit (`unit="..."`).
+    pub unit: Option<String>,
+    /// Optional physical unit type (`unittype="..."`).
+    pub unit_type: Option<String>,
+    /// Optional default geometric property (`defaultgeomprop="..."`).
+    pub default_geom_prop: Option<String>,
+    /// Whether `uniform="true"` was specified.
+    pub uniform: bool,
+    /// Optional UI display name (`uiname="..."`).
+    pub ui_name: Option<String>,
+    /// Optional documentation string (`doc="..."`).
+    pub doc: Option<String>,
+}
+
+/// An `<output>` element on a `<nodedef>`, `<nodegraph>`, or multi-output node.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PortOutput {
+    /// Output port name.
+    pub name: String,
+    /// Declared `MaterialX` type name.
+    pub type_name: Option<String>,
+    /// Literal `value="..."` attribute, if authored.
+    pub value: Option<String>,
+    /// Default fallback literal (`default="..."`).
+    pub default: Option<String>,
+    /// Default pass-through input (`defaultinput="..."`).
+    pub default_input: Option<String>,
+    /// Internal node connection (`nodename="..."`).
+    pub node_name: Option<String>,
+    /// Upstream node graph connection (`nodegraph="..."`).
+    pub node_graph: Option<String>,
+    /// Enclosing node graph interface input (`interfacename="..."`).
+    pub interface_name: Option<String>,
+    /// Specific output port name on the connected node (`output="..."`).
+    pub output: Option<String>,
+    /// Channel swizzle specifier (`channels="..."`), if present.
+    pub channels: Option<String>,
+}
+
+/// A `<look>` element assigning materials and properties to geometry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Look {
+    /// Look name.
+    pub name: String,
+    /// Optional inherited look (`inherit="..."`).
+    pub inherit: Option<String>,
+    /// `<materialassign>` bindings inside this look.
+    pub material_assigns: Vec<MaterialAssign>,
+}
+
+/// A `<materialassign>` element inside a `<look>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MaterialAssign {
+    /// Assignment element name.
+    pub name: String,
+    /// Name of the referenced `<surfacematerial>` / `<volumematerial>`.
+    pub material: String,
+    /// Optional geometry path pattern (`geom="..."`).
+    pub geom: Option<String>,
+    /// Optional collection name (`collection="..."`).
+    pub collection: Option<String>,
+    /// Optional `exclusive="true"` flag.
+    pub exclusive: bool,
+}
+
+/// A `<collection>` element grouping geometry path patterns.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Collection {
+    /// Collection name.
+    pub name: String,
+    /// Included geometry patterns (`includegeom="..."`).
+    pub include_geom: Option<String>,
+    /// Excluded geometry patterns (`excludegeom="..."`).
+    pub exclude_geom: Option<String>,
+    /// Included child collection names (`includecollection="..."`).
+    pub include_collection: Option<String>,
+}
+
+/// A `<propertyset>` element grouping `<property>` values.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PropertySet {
+    /// Property set name.
+    pub name: String,
+    /// Properties within this set.
+    pub properties: Vec<MtlxProperty>,
+}
+
+/// A `<property>` element inside a `<propertyset>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MtlxProperty {
+    /// Property name.
+    pub name: String,
+    /// Optional target renderer/application (`target="..."`).
+    pub target: Option<String>,
+    /// Declared `MaterialX` type name.
+    pub type_name: Option<String>,
+    /// Literal value string.
+    pub value: Option<String>,
+}
+
+/// A `<variantset>` element containing named `<variant>` overrides.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VariantSet {
+    /// Variant set name.
+    pub name: String,
+    /// Variants inside the set.
+    pub variants: Vec<Variant>,
+}
+
+/// A `<variant>` element inside a `<variantset>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Variant {
+    /// Variant name.
+    pub name: String,
+    /// Overridden `<input>` values for this variant.
+    pub inputs: Vec<PortInput>,
+}

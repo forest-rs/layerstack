@@ -1,0 +1,84 @@
+# layerstack_mtlx
+
+Pure-Rust, `no_std + alloc`, zero-`unsafe` MaterialX (`.mtlx`) reader and
+`UsdShade` layer translator for [`layerstack`](../layerstack/).
+
+## What it does
+
+- Parses MaterialX 1.38/1.39 XML documents directly over `roxmltree` (zero
+  transitive dependencies, DTD disabled, explicit byte/depth/element/array limits).
+- Translates `<surfacematerial>`, `<volumematerial>`, `<nodegraph>`, shader
+  nodes (`standard_surface`, `open_pbr_surface`, `gltf_pbr`, `UsdPreviewSurface`,
+  `image`, `tiledimage`, `geompropvalue`, math/color/channel nodes, and arbitrary
+  custom `<nodedef>`s), `<look>` material assignments, `<collection>`s, and
+  `<variantset>`s into a `layerstack::Layer` matching OpenUSD `usdMtlx`
+  conventions (`/MaterialX`, `MaterialXConfigAPI`, `Materials`, `NodeGraphs`,
+  `Shader` `info:id`, `outputs:mtlx:*`, `colorSpace` metadata, and `fileprefix`
+  asset paths).
+- Extracts explicit external dependencies (`<xi:include>` documents and
+  `filename` texture assets) for host packaging, reload, and USDZ workflows.
+- Provides `MtlxFileFormat` (under the default `io` feature) implementing
+  `layerstack_io::FileFormat`, so `StageDocument` can open `.mtlx` files
+  directly or compose `.mtlx` layers referenced from `.usda`, `.usdc`, or
+  `.usdz` stages.
+
+## Quickstart
+
+```rust
+use layerstack::{InMemoryStore, LayerId, Stage, StageOptions, Time};
+use layerstack_mtlx::{MtlxOptions, read_mtlx};
+
+let xml = r#"<?xml version="1.0"?>
+<materialx version="1.39" colorspace="lin_rec709">
+  <standard_surface name="SR_paint" type="surfaceshader">
+    <input name="base_color" type="color3" value="0.8, 0.2, 0.1" />
+    <input name="specular_roughness" type="float" value="0.35" />
+  </standard_surface>
+  <surfacematerial name="M_paint" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="SR_paint" />
+  </surfacematerial>
+</materialx>"#;
+
+let mut store = InMemoryStore::default();
+let read = read_mtlx(xml, LayerId(1), store.tokens(), store.paths(), &MtlxOptions::default())?;
+store.insert_layer(read.layer);
+
+let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
+let view = stage.view(&store);
+assert_eq!(
+    view.attribute("/MaterialX/Materials/M_paint.inputs:specular_roughness")
+        .and_then(|a| a.value::<f32>(Time::Default)),
+    Some(0.35)
+);
+# Ok::<(), layerstack_mtlx::MtlxError>(())
+```
+
+Register `.mtlx` with `layerstack_io::StageDocument`:
+
+```rust
+# #[cfg(feature = "io")]
+# fn run() -> Result<(), Box<dyn std::error::Error>> {
+use std::sync::Arc;
+use layerstack_io::{FileFormats, MemoryStorage, OpenOptions, StageDocument};
+use layerstack_mtlx::MtlxFileFormat;
+
+let mut storage = MemoryStorage::new();
+storage.insert("look.mtlx", br#"<materialx version="1.39">
+  <open_pbr_surface name="SR_metal" type="surfaceshader">
+    <input name="base_metalness" type="float" value="1.0" />
+  </open_pbr_surface>
+  <surfacematerial name="M_metal" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="SR_metal" />
+  </surfacematerial>
+</materialx>"#.to_vec())?;
+
+let mut open = OpenOptions::default();
+open.loading.formats = FileFormats::default().with(Arc::new(MtlxFileFormat::new()))?;
+let doc = StageDocument::open(storage, "look.mtlx", open)?;
+assert!(doc.view().prim("/MaterialX/Materials/M_metal").is_some());
+# Ok(()) }
+# #[cfg(feature = "io")]
+# run().unwrap();
+```
+
+Requires Rust **1.89** or later. Licensed under Apache-2.0 OR MIT.

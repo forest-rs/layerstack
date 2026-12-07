@@ -1,0 +1,1390 @@
+// Copyright 2026 the LayerStack Authors
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+
+//! Translates a parsed [`MtlxDocument`] into a [`layerstack::Layer`] following
+//! OpenUSD 26.11 `usdMtlx` conventions.
+//!
+//! Reference: OpenUSD 26.11 `pxr/usd/usdMtlx/reader.cpp`, `MaterialX`
+//! Specification v1.39, and AOUSD Core Specification v1.0.1 (§6–§7 prim and
+//! property specs, §9 asset paths, §10 internal references).
+//!
+//! ## USD Layer Layout (OpenUSD 26.11 `usdMtlx`)
+//!
+//! ```text
+//! #usda 1.0
+//! (
+//!     colorManagementSystem = "ocio"
+//!     customLayerData = {
+//!         string colorSpace = "lin_rec709"
+//!     }
+//!     defaultPrim = "MaterialX"
+//! )
+//!
+//! def "MaterialX" {
+//!     def "Materials" {
+//!         def Material "<mat>" (
+//!             prepend apiSchemas = ["MaterialXConfigAPI"]
+//!         ) {
+//!             string config:mtlx:version = "1.39"
+//!             color3f inputs:base_color = (0.8, 0.2, 0.1)
+//!             token outputs:mtlx:surface.connect = </MaterialX/Materials/<mat>/<shader>.outputs:surface>
+//!
+//!             def Shader "<shader>" (
+//!                 prepend references = </MaterialX/Shaders/<shader>>
+//!             ) {
+//!                 color3f inputs:base_color.connect = </MaterialX/Materials/<mat>.inputs:base_color>
+//!             }
+//!
+//!             def NodeGraph "<ng>" (
+//!                 prepend references = </MaterialX/NodeGraphs/<ng>>
+//!             ) {}
+//!         }
+//!     }
+//!     def "Shaders" {
+//!         def Shader "<shader>" {
+//!             uniform token info:id = "ND_..."
+//!             token outputs:surface
+//!         }
+//!     }
+//!     def "NodeGraphs" {
+//!         def NodeGraph "<ng>" { ... }
+//!     }
+//! }
+//! ```
+
+use alloc::{
+    format,
+    string::{String, ToString},
+    sync::Arc,
+    vec,
+    vec::Vec,
+};
+use hashbrown::{HashMap, HashSet};
+
+use layerstack::{
+    FieldValue, Layer, LayerId, ListOp, Path, PathId, PathInterner, PrimSpec, PropertyEntry,
+    PropertyPath, PropertySpec, PropertyType, Reference, TargetPath, TokenInterner, Value,
+};
+
+use crate::{
+    ExternalDependencies, MtlxOptions, MtlxReadResult,
+    error::{MtlxDiagnostic, MtlxError, MtlxErrorKind},
+    model::{Look, MtlxDocument, NodeGraph, PortInput, PortOutput, ShaderNode},
+    nodedef::{NodeDefIndex, ResolvedNodeDef, usd_shader_output_name},
+    types::{
+        MtlxType, apply_file_prefix, parse_mtlx_value, sanitize_usd_identifier,
+        sanitize_usd_property_name,
+    },
+};
+
+/// Translates a parsed [`MtlxDocument`] into a USD [`Layer`] and dependency
+/// inventory.
+///
+/// # Errors
+///
+/// Returns [`MtlxError`] when `<nodedef>` inheritance is cyclic, an element
+/// fails strict validation, or a literal value cannot be parsed.
+pub fn translate_document(
+    doc: &MtlxDocument,
+    layer_id: LayerId,
+    tokens: &TokenInterner,
+    paths: &PathInterner,
+    options: &MtlxOptions,
+) -> Result<MtlxReadResult, MtlxError> {
+    let nodedefs = NodeDefIndex::build(doc)?;
+    let mut ctx = Translator {
+        doc,
+        nodedefs: &nodedefs,
+        tokens,
+        paths,
+        options,
+        layer_id,
+        layer: Layer::new(layer_id),
+        deps: ExternalDependencies::default(),
+        diagnostics: Vec::new(),
+        nodegraph_paths: HashMap::new(),
+        nodegraph_outputs: HashMap::new(),
+        shader_impl_paths: HashMap::new(),
+        shader_outputs: HashMap::new(),
+        graphless_paths: HashMap::new(),
+        graphless_outputs: HashMap::new(),
+        material_paths: HashMap::new(),
+        nodegraphs_scope: None,
+    };
+
+    ctx.translate()?;
+
+    Ok(MtlxReadResult {
+        layer: ctx.layer,
+        document: doc.clone(),
+        dependencies: ctx.deps,
+        diagnostics: ctx.diagnostics,
+    })
+}
+
+/// Resolved output-port metadata for wiring connections to a shader or
+/// `NodeGraph` prim.
+#[derive(Clone, Debug)]
+struct NodeOutputs {
+    /// Ordered `(mtlx_port_name, usd_attr_name, mtlx_type)` entries.
+    ports: Vec<(String, String, MtlxType)>,
+}
+
+impl NodeOutputs {
+    fn resolve_usd_output(&self, requested: Option<&str>) -> String {
+        if let Some(name) = requested {
+            if let Some((_, usd, _)) = self.ports.iter().find(|(mtlx, _, _)| mtlx == name) {
+                return usd.clone();
+            }
+            return format!("outputs:{}", sanitize_usd_property_name(name));
+        }
+        if let Some((_, usd, _)) = self.ports.first() {
+            return usd.clone();
+        }
+        String::from("outputs:out")
+    }
+}
+
+struct Translator<'a> {
+    doc: &'a MtlxDocument,
+    nodedefs: &'a NodeDefIndex,
+    tokens: &'a TokenInterner,
+    paths: &'a PathInterner,
+    options: &'a MtlxOptions,
+    layer_id: LayerId,
+    layer: Layer,
+    deps: ExternalDependencies,
+    diagnostics: Vec<MtlxDiagnostic>,
+    nodegraph_paths: HashMap<String, PathId>,
+    nodegraph_outputs: HashMap<String, NodeOutputs>,
+    shader_impl_paths: HashMap<String, PathId>,
+    shader_outputs: HashMap<String, NodeOutputs>,
+    graphless_paths: HashMap<String, PathId>,
+    graphless_outputs: HashMap<String, NodeOutputs>,
+    material_paths: HashMap<String, PathId>,
+    nodegraphs_scope: Option<PathId>,
+}
+
+impl<'a> Translator<'a> {
+    fn intern_child(&self, parent: PathId, raw_name: &str) -> PathId {
+        let ident = sanitize_usd_identifier(raw_name);
+        let tok = self.tokens.intern(&ident);
+        self.paths.intern_child(parent, tok)
+    }
+
+    fn intern_root(&self, raw_name: &str) -> PathId {
+        let ident = sanitize_usd_identifier(raw_name);
+        let tok = self.tokens.intern(&ident);
+        let root_path = Path::root().join(&[tok]);
+        self.paths.intern(root_path)
+    }
+
+    fn define_untyped(&mut self, path: PathId) {
+        self.layer.define_prim(path, PrimSpec::def(), self.paths);
+    }
+
+    fn translate(&mut self) -> Result<(), MtlxError> {
+        // Record external `<xi:include>` dependencies.
+        for inc in &self.doc.includes {
+            if !self.deps.includes.contains(&inc.href) {
+                self.deps.includes.push(inc.href.clone());
+            }
+        }
+
+        // Layer color management metadata (OpenUSD `usdMtlx/reader.cpp:2602-2617`).
+        if let Some(cms) = &self.doc.cms {
+            let key = self.tokens.intern("colorManagementSystem");
+            self.layer
+                .set_metadata(key, Value::Token(self.tokens.intern(cms)));
+        }
+        if let Some(cfg) = &self.doc.cms_config {
+            let key = self.tokens.intern("colorConfiguration");
+            self.layer
+                .set_metadata(key, Value::Asset(Arc::from(cfg.as_str())));
+        }
+        if let Some(cs) = &self.doc.color_space {
+            let key = self.tokens.intern("customLayerData");
+            let dict = Value::dictionary([(
+                "colorSpace",
+                FieldValue::Value(Value::String(Arc::from(cs.as_str()))),
+            )]);
+            self.layer.set_metadata(key, dict);
+        }
+
+        // Empty `<materialx>` document produces an empty layer
+        // (OpenUSD `test_EmptyMaterialXDocument`).
+        let has_content = !self.doc.nodes.is_empty()
+            || !self.doc.node_graphs.is_empty()
+            || (self.options.include_looks && !self.doc.looks.is_empty())
+            || !self.doc.variant_sets.is_empty();
+        if !has_content {
+            return Ok(());
+        }
+
+        // Root prim `/MaterialX` (untyped `def`, matching OpenUSD `usdMtlx`).
+        let root_name = sanitize_usd_identifier(&self.options.root_prim_name);
+        let root_tok = self.tokens.intern(&root_name);
+        self.layer.set_default_prim(Some(root_tok));
+        let root_path = self.intern_root(&root_name);
+        self.define_untyped(root_path);
+
+        // Partition top-level nodes into:
+        // 1. Materials (`<surfacematerial>`, `<volumematerial>`).
+        // 2. Shader nodes (referenced by a material, or typed as a shader).
+        // 3. Graphless pattern/utility nodes (placed inside `/MaterialX/NodeGraphs`,
+        //    matching OpenUSD `GraphlessNodes.usda`).
+        let mut materials: Vec<&ShaderNode> = Vec::new();
+        let mut mat_referenced_shaders: HashSet<&str> = HashSet::new();
+        for node in &self.doc.nodes {
+            if node.is_material() {
+                materials.push(node);
+                for input in &node.inputs {
+                    if let Some(target) = &input.node_name {
+                        mat_referenced_shaders.insert(target.as_str());
+                    }
+                }
+            }
+        }
+
+        let mut top_shaders: Vec<&ShaderNode> = Vec::new();
+        let mut graphless_nodes: Vec<&ShaderNode> = Vec::new();
+        for node in &self.doc.nodes {
+            if node.is_material() {
+                continue;
+            }
+            let is_shader = mat_referenced_shaders.contains(node.name.as_str())
+                || node
+                    .type_name
+                    .as_deref()
+                    .is_some_and(|t| MtlxType::parse(t).is_shader_or_closure());
+            if is_shader {
+                top_shaders.push(node);
+            } else {
+                graphless_nodes.push(node);
+            }
+        }
+
+        // Pre-index `/MaterialX/NodeGraphs` (either untyped container for named
+        // `<nodegraph>`s or `def NodeGraph "NodeGraphs"` when top-level
+        // graphless nodes exist, matching OpenUSD `GraphlessNodes.usda`).
+        let has_nodegraphs = !self.doc.node_graphs.is_empty() || !graphless_nodes.is_empty();
+        if has_nodegraphs {
+            let ng_scope = self.intern_child(root_path, "NodeGraphs");
+            self.nodegraphs_scope = Some(ng_scope);
+            let spec = if !graphless_nodes.is_empty() && self.doc.node_graphs.is_empty() {
+                PrimSpec::def().with_type_name(self.tokens.intern("NodeGraph"))
+            } else {
+                PrimSpec::def()
+            };
+            self.layer.define_prim(ng_scope, spec, self.paths);
+
+            let mut seen_ng = HashSet::new();
+            for ng in &self.doc.node_graphs {
+                if !seen_ng.insert(ng.name.as_str()) && self.options.strict {
+                    return Err(MtlxError::new(
+                        MtlxErrorKind::DuplicateName,
+                        format!("duplicate `<nodegraph>` name `{}`", ng.name),
+                    )
+                    .at_element(&ng.name));
+                }
+                let ng_path = self.intern_child(ng_scope, &ng.name);
+                self.nodegraph_paths.insert(ng.name.clone(), ng_path);
+                let outputs = self.compute_nodegraph_outputs(ng);
+                self.nodegraph_outputs.insert(ng.name.clone(), outputs);
+            }
+
+            let mut seen_gl = HashSet::new();
+            for node in &graphless_nodes {
+                if !seen_gl.insert(node.name.as_str()) && self.options.strict {
+                    return Err(MtlxError::new(
+                        MtlxErrorKind::DuplicateName,
+                        format!("duplicate top-level node name `{}`", node.name),
+                    )
+                    .at_element(&node.name));
+                }
+                let node_path = self.intern_child(ng_scope, &node.name);
+                self.graphless_paths.insert(node.name.clone(), node_path);
+                let outputs = self.compute_shader_outputs(node, &graphless_nodes);
+                self.graphless_outputs.insert(node.name.clone(), outputs);
+            }
+        }
+
+        // Pre-index `/MaterialX/Materials` and `/MaterialX/Shaders`.
+        let materials_scope = if !materials.is_empty() {
+            let scope = self.intern_child(root_path, "Materials");
+            self.define_untyped(scope);
+            Some(scope)
+        } else {
+            None
+        };
+        if let Some(scope) = materials_scope {
+            let mut seen = HashSet::new();
+            for mat in &materials {
+                if !seen.insert(mat.name.as_str()) && self.options.strict {
+                    return Err(MtlxError::new(
+                        MtlxErrorKind::DuplicateName,
+                        format!("duplicate material name `{}`", mat.name),
+                    )
+                    .at_element(&mat.name));
+                }
+                let mat_path = self.intern_child(scope, &mat.name);
+                self.material_paths.insert(mat.name.clone(), mat_path);
+            }
+        }
+
+        let shaders_scope = if !top_shaders.is_empty() {
+            let scope = self.intern_child(root_path, "Shaders");
+            self.define_untyped(scope);
+            Some(scope)
+        } else {
+            None
+        };
+        let mut shaders_by_name: HashMap<&str, &ShaderNode> = HashMap::new();
+        if let Some(scope) = shaders_scope {
+            let mut seen = HashSet::new();
+            for shader in &top_shaders {
+                if !seen.insert(shader.name.as_str()) && self.options.strict {
+                    return Err(MtlxError::new(
+                        MtlxErrorKind::DuplicateName,
+                        format!("duplicate shader name `{}`", shader.name),
+                    )
+                    .at_element(&shader.name));
+                }
+                let impl_path = self.intern_child(scope, &shader.name);
+                self.shader_impl_paths
+                    .insert(shader.name.clone(), impl_path);
+                let outputs = self.compute_shader_outputs(shader, &top_shaders);
+                self.shader_outputs.insert(shader.name.clone(), outputs);
+                shaders_by_name.insert(shader.name.as_str(), shader);
+            }
+        }
+
+        // Emit named `<nodegraph>`s under `/MaterialX/NodeGraphs`.
+        for ng in &self.doc.node_graphs {
+            self.emit_nodegraph(ng)?;
+        }
+
+        // Emit top-level graphless nodes under `/MaterialX/NodeGraphs`.
+        let gl_paths = self.graphless_paths.clone();
+        let gl_outputs = self.graphless_outputs.clone();
+        for node in &graphless_nodes {
+            let node_path = gl_paths[&node.name];
+            self.emit_shader_node(
+                node,
+                node_path,
+                self.nodegraphs_scope,
+                &gl_paths,
+                &gl_outputs,
+                &graphless_nodes,
+            )?;
+        }
+
+        // Emit `/MaterialX/Shaders/<shader>` definitions.
+        // Shaders referenced by a material emit their `info:id` + outputs here
+        // (matching `usd_preview_surface_gold.usda`), while standalone shaders
+        // (not referenced by any material) also keep their authored inputs here.
+        for shader in &top_shaders {
+            let impl_path = self.shader_impl_paths[&shader.name];
+            if mat_referenced_shaders.contains(shader.name.as_str()) {
+                self.emit_shader_prototype(shader, impl_path);
+            } else {
+                self.emit_shader_node(
+                    shader,
+                    impl_path,
+                    None,
+                    &gl_paths,
+                    &gl_outputs,
+                    &top_shaders,
+                )?;
+            }
+        }
+
+        // Emit each `Material` prim under `/MaterialX/Materials/<mat>`,
+        // applying `MaterialXConfigAPI`, promoting literal shader inputs to
+        // Material interface inputs, and internally referencing shaders and
+        // consumed `NodeGraph`s into the Material (OpenUSD `usdMtlx/reader.cpp`).
+        for mat in &materials {
+            self.emit_material(mat, &shaders_by_name)?;
+        }
+
+        // Emit `<look>`s if enabled and present.
+        if self.options.include_looks && !self.doc.looks.is_empty() {
+            let looks_scope = self.intern_child(root_path, "Looks");
+            self.define_untyped(looks_scope);
+            for look in &self.doc.looks {
+                self.emit_look(look, looks_scope);
+            }
+        }
+
+        // Emit `<variantset>`s when present.
+        if !self.doc.variant_sets.is_empty() {
+            self.emit_variant_sets(root_path)?;
+        }
+
+        Ok(())
+    }
+
+    fn compute_nodegraph_outputs(&self, ng: &NodeGraph) -> NodeOutputs {
+        let mut ports = Vec::with_capacity(ng.outputs.len());
+        for out in &ng.outputs {
+            let mtlx_ty = out
+                .type_name
+                .as_deref()
+                .map_or(MtlxType::Float, MtlxType::parse);
+            let usd_name = format!("outputs:{}", sanitize_usd_property_name(&out.name));
+            ports.push((out.name.clone(), usd_name, mtlx_ty));
+        }
+        NodeOutputs { ports }
+    }
+
+    fn compute_shader_outputs(&self, node: &ShaderNode, siblings: &[&ShaderNode]) -> NodeOutputs {
+        let (_, nodedef) = self.nodedefs.resolve_shader_id(node);
+        if !node.outputs.is_empty() {
+            let single = node.outputs.len() == 1;
+            let ports = node
+                .outputs
+                .iter()
+                .map(|o| {
+                    let ty = o
+                        .type_name
+                        .as_deref()
+                        .or_else(|| {
+                            nodedef
+                                .and_then(|d| d.output(&o.name))
+                                .and_then(|d| d.type_name.as_deref())
+                        })
+                        .map_or(MtlxType::Float, MtlxType::parse);
+                    let usd = usd_shader_output_name(&o.name, &ty, single);
+                    (o.name.clone(), usd, ty)
+                })
+                .collect();
+            return NodeOutputs { ports };
+        }
+        if let Some(def) = nodedef
+            && !def.outputs.is_empty()
+        {
+            let single = def.outputs.len() == 1;
+            let ports = def
+                .outputs
+                .iter()
+                .map(|o| {
+                    let ty = o
+                        .type_name
+                        .as_deref()
+                        .map_or(MtlxType::Float, MtlxType::parse);
+                    let usd = usd_shader_output_name(&o.name, &ty, single);
+                    (o.name.clone(), usd, ty)
+                })
+                .collect();
+            return NodeOutputs { ports };
+        }
+
+        // For `type="multioutput"` nodes without explicit `<output>` children or
+        // an in-document `<nodedef>` (for example `<artistic_ior type="multioutput">`),
+        // discover referenced output names and types from sibling inputs.
+        if node.type_name.as_deref() == Some("multioutput") {
+            let mut ports: Vec<(String, String, MtlxType)> = Vec::new();
+            for sib in siblings {
+                for input in &sib.inputs {
+                    if input.node_name.as_deref() == Some(node.name.as_str())
+                        && let Some(out_name) = &input.output
+                        && !ports.iter().any(|(n, _, _)| n == out_name)
+                    {
+                        let ty = input
+                            .type_name
+                            .as_deref()
+                            .map_or(MtlxType::Float, MtlxType::parse);
+                        let usd = format!("outputs:{}", sanitize_usd_property_name(out_name));
+                        ports.push((out_name.clone(), usd, ty));
+                    }
+                }
+            }
+            if !ports.is_empty() {
+                return NodeOutputs { ports };
+            }
+        }
+
+        let ty = node
+            .type_name
+            .as_deref()
+            .map_or(MtlxType::Float, MtlxType::parse);
+        let usd = usd_shader_output_name("out", &ty, true);
+        NodeOutputs {
+            ports: vec![(String::from("out"), usd, ty)],
+        }
+    }
+
+    /// Emits a shader prototype under `/MaterialX/Shaders/<name>` carrying
+    /// `info:id` and declared outputs (OpenUSD `usdMtlx/reader.cpp:1506-1522`).
+    fn emit_shader_prototype(&mut self, node: &ShaderNode, prim_path: PathId) {
+        let (info_id, _) = self.nodedefs.resolve_shader_id(node);
+        let mut spec = PrimSpec::def().with_type_name(self.tokens.intern("Shader"));
+        if let Some(doc) = &node.doc {
+            spec.set_field(
+                self.tokens.intern("documentation"),
+                Value::String(Arc::from(doc.as_str())),
+            );
+        }
+        let id_prop =
+            PropertySpec::typed_attribute(PropertyType::parse("token").expect("token type"))
+                .uniform()
+                .with_default(Value::Token(self.tokens.intern(&info_id)));
+        spec.set_property(self.tokens.intern("info:id"), id_prop);
+
+        if let Some(outputs) = self.shader_outputs.get(&node.name).cloned() {
+            for (_, usd_name, mtlx_ty) in &outputs.ports {
+                let usd_ty = mtlx_ty
+                    .usd_property_type()
+                    .unwrap_or_else(|| PropertyType::parse("token").expect("token type"));
+                spec.set_property(
+                    self.tokens.intern(usd_name),
+                    PropertySpec::typed_attribute(usd_ty),
+                );
+            }
+        }
+        self.layer.define_prim(prim_path, spec, self.paths);
+    }
+
+    fn emit_nodegraph(&mut self, ng: &NodeGraph) -> Result<(), MtlxError> {
+        let ng_path = self.nodegraph_paths[&ng.name];
+        let mut ng_spec = PrimSpec::def().with_type_name(self.tokens.intern("NodeGraph"));
+        if let Some(doc) = &ng.doc {
+            ng_spec.set_field(
+                self.tokens.intern("documentation"),
+                Value::String(Arc::from(doc.as_str())),
+            );
+        }
+
+        let node_refs: Vec<&ShaderNode> = ng.nodes.iter().collect();
+        let mut internal_paths: HashMap<String, PathId> = HashMap::new();
+        let mut internal_outputs: HashMap<String, NodeOutputs> = HashMap::new();
+        for node in &ng.nodes {
+            let p = self.intern_child(ng_path, &node.name);
+            if internal_paths.insert(node.name.clone(), p).is_some() && self.options.strict {
+                return Err(MtlxError::new(
+                    MtlxErrorKind::DuplicateName,
+                    format!(
+                        "duplicate node `{}` inside `<nodegraph name=\"{}\">`",
+                        node.name, ng.name
+                    ),
+                )
+                .at_element(format!("{}.{}", ng.name, node.name)));
+            }
+            let outs = self.compute_shader_outputs(node, &node_refs);
+            internal_outputs.insert(node.name.clone(), outs);
+        }
+
+        // Interface `<input>` ports on the `NodeGraph` prim.
+        for input in &ng.inputs {
+            let prop_name = format!("inputs:{}", sanitize_usd_property_name(&input.name));
+            let spec = self.build_input_spec(
+                input,
+                None,
+                None,
+                &internal_paths,
+                &internal_outputs,
+                &ng.name,
+            )?;
+            ng_spec.set_property(self.tokens.intern(&prop_name), spec);
+        }
+
+        // `<output>` ports on the `NodeGraph` prim.
+        for out in &ng.outputs {
+            let prop_name = format!("outputs:{}", sanitize_usd_property_name(&out.name));
+            let spec = self.build_nodegraph_output_spec(
+                out,
+                ng_path,
+                &internal_paths,
+                &internal_outputs,
+                &ng.name,
+            )?;
+            ng_spec.set_property(self.tokens.intern(&prop_name), spec);
+        }
+
+        self.layer.define_prim(ng_path, ng_spec, self.paths);
+
+        for node in &ng.nodes {
+            let node_path = internal_paths[&node.name];
+            self.emit_shader_node(
+                node,
+                node_path,
+                Some(ng_path),
+                &internal_paths,
+                &internal_outputs,
+                &node_refs,
+            )?;
+        }
+
+        Ok(())
+    }
+
+    /// Emits a `Material` prim under `/MaterialX/Materials/<mat>`, applying
+    /// `MaterialXConfigAPI`, promoting literal inputs of its shaders to
+    /// Material interface inputs, and referencing its shaders and consumed
+    /// `NodeGraph`s inside the Material (OpenUSD `usdMtlx/reader.cpp:1440-1560`).
+    fn emit_material(
+        &mut self,
+        mat: &ShaderNode,
+        shaders_by_name: &HashMap<&str, &ShaderNode>,
+    ) -> Result<(), MtlxError> {
+        let mat_path = self.material_paths[&mat.name];
+        let mut mat_spec = PrimSpec::def().with_type_name(self.tokens.intern("Material"));
+        if let Some(doc) = &mat.doc {
+            mat_spec.set_field(
+                self.tokens.intern("documentation"),
+                Value::String(Arc::from(doc.as_str())),
+            );
+        }
+
+        // OpenUSD `usdMtlx/reader.cpp:1447-1451`: apply `MaterialXConfigAPI`
+        // and `config:mtlx:version` on every `Material` prim.
+        if let Some(version) = &self.doc.version {
+            let api_key = self.tokens.intern("apiSchemas");
+            let api_tok = self.tokens.intern("MaterialXConfigAPI");
+            mat_spec.set_field(
+                api_key,
+                FieldValue::TokenListOp(Arc::new(ListOp::prepended(vec![api_tok]))),
+            );
+            let ver_prop =
+                PropertySpec::typed_attribute(PropertyType::parse("string").expect("string type"))
+                    .with_default(Value::String(Arc::from(version.as_str())));
+            mat_spec.set_property(self.tokens.intern("config:mtlx:version"), ver_prop);
+        }
+
+        // Track referenced shader nodes and referenced NodeGraphs for this material.
+        let mut attached_shaders: Vec<&ShaderNode> = Vec::new();
+        let mut referenced_nodegraphs: Vec<String> = Vec::new();
+        let mut uses_graphless = false;
+
+        for input in &mat.inputs {
+            let terminal_name = match input.name.as_str() {
+                "surfaceshader" => "outputs:mtlx:surface",
+                "displacementshader" => "outputs:mtlx:displacement",
+                "volumeshader" => "outputs:mtlx:volume",
+                "lightshader" => "outputs:light",
+                _ => {
+                    let prop_name = format!("inputs:{}", sanitize_usd_property_name(&input.name));
+                    let spec = self.build_input_spec(
+                        input,
+                        None,
+                        None,
+                        &HashMap::new(),
+                        &HashMap::new(),
+                        &mat.name,
+                    )?;
+                    mat_spec.set_property(self.tokens.intern(&prop_name), spec);
+                    continue;
+                }
+            };
+
+            let mut prop =
+                PropertySpec::typed_attribute(PropertyType::parse("token").expect("token type"));
+            if let Some(sh_name) = &input.node_name {
+                if let Some(&shader) = shaders_by_name.get(sh_name.as_str()) {
+                    let local_shader_path = self.intern_child(mat_path, &shader.name);
+                    let usd_out = self.shader_outputs.get(&shader.name).map_or_else(
+                        || String::from("outputs:surface"),
+                        |outs| outs.resolve_usd_output(input.output.as_deref()),
+                    );
+                    let target = TargetPath::Property(PropertyPath::new(
+                        local_shader_path,
+                        self.tokens.intern(&usd_out),
+                    ));
+                    prop = prop.with_targets(ListOp::prepended(vec![target]));
+                    if !attached_shaders.iter().any(|s| s.name == shader.name) {
+                        attached_shaders.push(shader);
+                    }
+                } else {
+                    self.handle_bad_connection(
+                        &format!("{}.{}", mat.name, input.name),
+                        format!("unresolved `nodename=\"{sh_name}\"`"),
+                    )?;
+                }
+            } else if let Some(ng_name) = &input.node_graph {
+                if self.nodegraph_paths.contains_key(ng_name) {
+                    if !referenced_nodegraphs.contains(ng_name) {
+                        referenced_nodegraphs.push(ng_name.clone());
+                    }
+                    let local_ng_path = self.intern_child(mat_path, ng_name);
+                    let usd_out = self.nodegraph_outputs.get(ng_name).map_or_else(
+                        || String::from("outputs:out"),
+                        |outs| outs.resolve_usd_output(input.output.as_deref()),
+                    );
+                    let target = TargetPath::Property(PropertyPath::new(
+                        local_ng_path,
+                        self.tokens.intern(&usd_out),
+                    ));
+                    prop = prop.with_targets(ListOp::prepended(vec![target]));
+                } else {
+                    self.handle_bad_connection(
+                        &format!("{}.{}", mat.name, input.name),
+                        format!("unresolved `nodegraph=\"{ng_name}\"`"),
+                    )?;
+                }
+            }
+            mat_spec.set_property(self.tokens.intern(terminal_name), prop);
+        }
+
+        // Collect all `NodeGraph`s and graphless nodes consumed by the
+        // material's attached shaders.
+        for shader in &attached_shaders {
+            for input in &shader.inputs {
+                if let Some(ng_name) = &input.node_graph
+                    && self.nodegraph_paths.contains_key(ng_name)
+                    && !referenced_nodegraphs.contains(ng_name)
+                {
+                    referenced_nodegraphs.push(ng_name.clone());
+                }
+                if let Some(nodename) = &input.node_name
+                    && self.graphless_paths.contains_key(nodename)
+                {
+                    uses_graphless = true;
+                }
+            }
+        }
+
+        // Build local Material-scoped shader prim specs and promote literal
+        // shader inputs onto the Material prim (matching OpenUSD `usdMtlx`).
+        let mut child_shader_specs: Vec<(PathId, PrimSpec)> = Vec::new();
+        let local_ng_scope = if uses_graphless {
+            Some(self.intern_child(mat_path, "NodeGraphs"))
+        } else {
+            None
+        };
+
+        for shader in &attached_shaders {
+            let local_shader_path = self.intern_child(mat_path, &shader.name);
+            let impl_path = self.shader_impl_paths[&shader.name];
+            let mut sh_spec = PrimSpec::def().with_type_name(self.tokens.intern("Shader"));
+            sh_spec
+                .references
+                .make_mut()
+                .prepend
+                .push(Reference::new(self.layer_id, impl_path));
+
+            let (_, nodedef) = self.nodedefs.resolve_shader_id(shader);
+
+            for input in &shader.inputs {
+                let prop_name = format!("inputs:{}", sanitize_usd_property_name(&input.name));
+                let prop_tok = self.tokens.intern(&prop_name);
+                let has_connection = input.node_name.is_some()
+                    || input.node_graph.is_some()
+                    || input.interface_name.is_some();
+
+                if has_connection {
+                    let target = self.resolve_material_shader_connection(
+                        input,
+                        mat_path,
+                        local_ng_scope,
+                        &format!("{}.{}", shader.name, input.name),
+                    )?;
+                    let (prop_ty, render_type) = self.resolve_input_type(
+                        input,
+                        nodedef,
+                        &format!("{}.{}", shader.name, input.name),
+                    )?;
+                    let mut sh_prop = PropertySpec::typed_attribute(prop_ty);
+                    if let Some(rt) = render_type {
+                        sh_prop.set_metadata(
+                            self.tokens.intern("renderType"),
+                            Value::Token(self.tokens.intern(&rt)),
+                        );
+                    }
+                    if let Some(t) = target {
+                        sh_prop = sh_prop.with_targets(ListOp::prepended(vec![t]));
+                    }
+                    sh_spec.set_property(prop_tok, sh_prop);
+                } else {
+                    // Promote literal input onto the Material prim, and wire the
+                    // encapsulated shader's input to `</MaterialX/Materials/<mat>.inputs:<name>>`.
+                    let mat_prop = self.build_input_spec(
+                        input,
+                        nodedef,
+                        None,
+                        &HashMap::new(),
+                        &HashMap::new(),
+                        &shader.name,
+                    )?;
+                    let (prop_ty, render_type) = self.resolve_input_type(
+                        input,
+                        nodedef,
+                        &format!("{}.{}", shader.name, input.name),
+                    )?;
+                    mat_spec.set_property(prop_tok, mat_prop);
+
+                    let mut sh_prop = PropertySpec::typed_attribute(prop_ty);
+                    if let Some(rt) = render_type {
+                        sh_prop.set_metadata(
+                            self.tokens.intern("renderType"),
+                            Value::Token(self.tokens.intern(&rt)),
+                        );
+                    }
+                    let mat_target = TargetPath::Property(PropertyPath::new(mat_path, prop_tok));
+                    sh_prop = sh_prop.with_targets(ListOp::prepended(vec![mat_target]));
+                    sh_spec.set_property(prop_tok, sh_prop);
+                }
+            }
+
+            child_shader_specs.push((local_shader_path, sh_spec));
+        }
+
+        self.layer.define_prim(mat_path, mat_spec, self.paths);
+
+        for (sh_path, sh_spec) in child_shader_specs {
+            self.layer.define_prim(sh_path, sh_spec, self.paths);
+        }
+
+        // Internally reference every consumed `<nodegraph>` under the Material
+        // (`def NodeGraph "<ng>" (prepend references = </MaterialX/NodeGraphs/<ng>>)`).
+        for ng_name in &referenced_nodegraphs {
+            let local_ng_path = self.intern_child(mat_path, ng_name);
+            let target_ng_path = self.nodegraph_paths[ng_name];
+            let mut ng_ref = PrimSpec::def().with_type_name(self.tokens.intern("NodeGraph"));
+            ng_ref
+                .references
+                .make_mut()
+                .prepend
+                .push(Reference::new(self.layer_id, target_ng_path));
+            self.layer.define_prim(local_ng_path, ng_ref, self.paths);
+        }
+
+        // Internally reference `/MaterialX/NodeGraphs` under the Material when
+        // graphless top-level nodes are used (matching OpenUSD `GraphlessNodes.usda`).
+        if let (Some(local_scope), Some(target_scope)) = (local_ng_scope, self.nodegraphs_scope) {
+            let mut ref_spec = PrimSpec::def();
+            ref_spec
+                .references
+                .make_mut()
+                .prepend
+                .push(Reference::new(self.layer_id, target_scope));
+            self.layer.define_prim(local_scope, ref_spec, self.paths);
+        }
+
+        Ok(())
+    }
+
+    fn resolve_material_shader_connection(
+        &mut self,
+        input: &PortInput,
+        mat_path: PathId,
+        local_ng_scope: Option<PathId>,
+        ctx_label: &str,
+    ) -> Result<Option<TargetPath>, MtlxError> {
+        if let Some(ng_name) = &input.node_graph {
+            if self.nodegraph_paths.contains_key(ng_name) {
+                let local_ng = self.intern_child(mat_path, ng_name);
+                let usd_out = self.nodegraph_outputs.get(ng_name).map_or_else(
+                    || {
+                        format!(
+                            "outputs:{}",
+                            sanitize_usd_property_name(input.output.as_deref().unwrap_or("out"))
+                        )
+                    },
+                    |outs| outs.resolve_usd_output(input.output.as_deref()),
+                );
+                return Ok(Some(TargetPath::Property(PropertyPath::new(
+                    local_ng,
+                    self.tokens.intern(&usd_out),
+                ))));
+            }
+            return self
+                .handle_bad_connection(ctx_label, format!("unresolved `nodegraph=\"{ng_name}\"`"));
+        }
+
+        if let Some(target_node) = &input.node_name {
+            if self.graphless_paths.contains_key(target_node)
+                && let Some(scope) = local_ng_scope
+            {
+                let local_node = self.intern_child(scope, target_node);
+                let usd_out = self.graphless_outputs.get(target_node).map_or_else(
+                    || String::from("outputs:out"),
+                    |outs| outs.resolve_usd_output(input.output.as_deref()),
+                );
+                return Ok(Some(TargetPath::Property(PropertyPath::new(
+                    local_node,
+                    self.tokens.intern(&usd_out),
+                ))));
+            }
+            if let Some(&sh_path) = self.shader_impl_paths.get(target_node) {
+                let usd_out = self.shader_outputs.get(target_node).map_or_else(
+                    || String::from("outputs:out"),
+                    |outs| outs.resolve_usd_output(input.output.as_deref()),
+                );
+                return Ok(Some(TargetPath::Property(PropertyPath::new(
+                    sh_path,
+                    self.tokens.intern(&usd_out),
+                ))));
+            }
+            return self.handle_bad_connection(
+                ctx_label,
+                format!("unresolved `nodename=\"{target_node}\"`"),
+            );
+        }
+
+        if let Some(iface) = &input.interface_name {
+            return self.handle_bad_connection(
+                ctx_label,
+                format!("`interfacename=\"{iface}\"` used outside of a `<nodegraph>`"),
+            );
+        }
+
+        Ok(None)
+    }
+
+    fn emit_shader_node(
+        &mut self,
+        node: &ShaderNode,
+        prim_path: PathId,
+        enclosing_nodegraph: Option<PathId>,
+        sibling_paths: &HashMap<String, PathId>,
+        sibling_outputs: &HashMap<String, NodeOutputs>,
+        siblings: &[&ShaderNode],
+    ) -> Result<(), MtlxError> {
+        let (info_id, nodedef) = self.nodedefs.resolve_shader_id(node);
+        let mut spec = PrimSpec::def().with_type_name(self.tokens.intern("Shader"));
+        if let Some(doc) = &node.doc {
+            spec.set_field(
+                self.tokens.intern("documentation"),
+                Value::String(Arc::from(doc.as_str())),
+            );
+        }
+
+        let id_prop =
+            PropertySpec::typed_attribute(PropertyType::parse("token").expect("token type"))
+                .uniform()
+                .with_default(Value::Token(self.tokens.intern(&info_id)));
+        spec.set_property(self.tokens.intern("info:id"), id_prop);
+
+        for input in &node.inputs {
+            let prop_name = format!("inputs:{}", sanitize_usd_property_name(&input.name));
+            let prop_spec = self.build_input_spec(
+                input,
+                nodedef,
+                enclosing_nodegraph,
+                sibling_paths,
+                sibling_outputs,
+                &node.name,
+            )?;
+            spec.set_property(self.tokens.intern(&prop_name), prop_spec);
+        }
+
+        let outputs = self.compute_shader_outputs(node, siblings);
+        for (_, usd_name, mtlx_ty) in &outputs.ports {
+            let usd_ty = mtlx_ty
+                .usd_property_type()
+                .unwrap_or_else(|| PropertyType::parse("token").expect("token type"));
+            spec.set_property(
+                self.tokens.intern(usd_name),
+                PropertySpec::typed_attribute(usd_ty),
+            );
+        }
+
+        self.layer.define_prim(prim_path, spec, self.paths);
+        Ok(())
+    }
+
+    /// Resolves a `MaterialX` input's USD [`PropertyType`] and optional
+    /// `renderType` token for custom types (OpenUSD `usdMtlx/reader.cpp:250-262`).
+    fn resolve_input_type(
+        &mut self,
+        input: &PortInput,
+        nodedef: Option<&ResolvedNodeDef>,
+        ctx_label: &str,
+    ) -> Result<(PropertyType, Option<String>), MtlxError> {
+        let type_str = input
+            .type_name
+            .as_deref()
+            .or_else(|| {
+                nodedef
+                    .and_then(|d| d.input(&input.name))
+                    .and_then(|p| p.type_name.as_deref())
+            })
+            .unwrap_or("float");
+        let mtlx_ty = MtlxType::parse(type_str);
+        match mtlx_ty.usd_property_type() {
+            Some(ty) => Ok((ty, None)),
+            None => {
+                if self.options.strict {
+                    return Err(MtlxError::new(
+                        MtlxErrorKind::UnknownType,
+                        format!("unknown MaterialX type `{type_str}`"),
+                    )
+                    .at_element(ctx_label));
+                }
+                self.diagnostics.push(MtlxDiagnostic::warning(
+                    Some(ctx_label.to_string()),
+                    format!(
+                        "custom MaterialX type `{type_str}` lowered as `token` with `renderType`"
+                    ),
+                ));
+                Ok((
+                    PropertyType::parse("token").expect("token type"),
+                    Some(type_str.to_string()),
+                ))
+            }
+        }
+    }
+
+    fn build_input_spec(
+        &mut self,
+        input: &PortInput,
+        nodedef: Option<&ResolvedNodeDef>,
+        enclosing_nodegraph: Option<PathId>,
+        sibling_paths: &HashMap<String, PathId>,
+        sibling_outputs: &HashMap<String, NodeOutputs>,
+        owner_name: &str,
+    ) -> Result<PropertySpec, MtlxError> {
+        let ctx_label = format!("{owner_name}.{}", input.name);
+        let type_str = input
+            .type_name
+            .as_deref()
+            .or_else(|| {
+                nodedef
+                    .and_then(|d| d.input(&input.name))
+                    .and_then(|p| p.type_name.as_deref())
+            })
+            .unwrap_or("float");
+        let mtlx_ty = MtlxType::parse(type_str);
+        let (prop_ty, render_type) = self.resolve_input_type(input, nodedef, &ctx_label)?;
+
+        let mut prop = PropertySpec::typed_attribute(prop_ty);
+        if input.uniform {
+            prop = prop.uniform();
+        }
+        if let Some(rt) = render_type {
+            prop.set_metadata(
+                self.tokens.intern("renderType"),
+                Value::Token(self.tokens.intern(&rt)),
+            );
+        }
+
+        let has_connection = input.node_name.is_some()
+            || input.node_graph.is_some()
+            || input.interface_name.is_some();
+
+        if has_connection {
+            if let Some(target) = self.resolve_connection_target(
+                input.node_name.as_deref(),
+                input.node_graph.as_deref(),
+                input.interface_name.as_deref(),
+                input.output.as_deref(),
+                enclosing_nodegraph,
+                sibling_paths,
+                sibling_outputs,
+                &ctx_label,
+            )? {
+                prop = prop.with_targets(ListOp::prepended(vec![target]));
+            }
+        } else if let Some(raw_value) = &input.value {
+            if matches!(mtlx_ty, MtlxType::Filename) {
+                let resolved = apply_file_prefix(input.file_prefix.as_deref(), raw_value);
+                if !resolved.is_empty() && !self.deps.assets.contains(&resolved) {
+                    self.deps.assets.push(resolved.clone());
+                }
+                prop = prop.with_default(Value::Asset(Arc::from(resolved)));
+            } else if matches!(mtlx_ty, MtlxType::Custom(_)) {
+                prop = prop.with_default(Value::Token(self.tokens.intern(raw_value)));
+            } else if !mtlx_ty.is_shader_or_closure() {
+                let value = parse_mtlx_value(
+                    &mtlx_ty,
+                    raw_value,
+                    input.file_prefix.as_deref(),
+                    self.options.max_array_len,
+                    self.tokens,
+                )
+                .map_err(|e| e.at_element(&ctx_label))?;
+                prop = prop.with_default(value);
+            }
+        }
+
+        // Preserve explicit `colorSpace` metadata on color/filename ports
+        // (OpenUSD `usdMtlx`: only authored when explicitly specified on the
+        // input or overriding the document default).
+        if mtlx_ty.supports_color_space()
+            && let Some(cs) = input.explicit_color_space.as_deref()
+        {
+            let key = self.tokens.intern("colorSpace");
+            prop.set_metadata(key, Value::Token(self.tokens.intern(cs)));
+        }
+
+        if let Some(channels) = &input.channels {
+            let key = self.tokens.intern("mtlx:channels");
+            prop.set_metadata(key, Value::String(Arc::from(channels.as_str())));
+        }
+        if let Some(unit) = &input.unit {
+            let key = self.tokens.intern("mtlx:unit");
+            prop.set_metadata(key, Value::String(Arc::from(unit.as_str())));
+        }
+        if let Some(ui_name) = &input.ui_name {
+            let key = self.tokens.intern("displayName");
+            prop.set_metadata(key, Value::String(Arc::from(ui_name.as_str())));
+        }
+        if let Some(doc) = &input.doc {
+            let key = self.tokens.intern("documentation");
+            prop.set_metadata(key, Value::String(Arc::from(doc.as_str())));
+        }
+
+        Ok(prop)
+    }
+
+    fn build_nodegraph_output_spec(
+        &mut self,
+        output: &PortOutput,
+        ng_path: PathId,
+        internal_paths: &HashMap<String, PathId>,
+        internal_outputs: &HashMap<String, NodeOutputs>,
+        ng_name: &str,
+    ) -> Result<PropertySpec, MtlxError> {
+        let ctx_label = format!("{ng_name}.{}", output.name);
+        let type_str = output.type_name.as_deref().unwrap_or("float");
+        let mtlx_ty = MtlxType::parse(type_str);
+        let prop_ty = mtlx_ty
+            .usd_property_type()
+            .unwrap_or_else(|| PropertyType::parse("token").expect("token type"));
+        let mut prop = PropertySpec::typed_attribute(prop_ty);
+
+        let has_connection = output.node_name.is_some()
+            || output.node_graph.is_some()
+            || output.interface_name.is_some();
+
+        if has_connection {
+            if let Some(target) = self.resolve_connection_target(
+                output.node_name.as_deref(),
+                output.node_graph.as_deref(),
+                output.interface_name.as_deref(),
+                output.output.as_deref(),
+                Some(ng_path),
+                internal_paths,
+                internal_outputs,
+                &ctx_label,
+            )? {
+                prop = prop.with_targets(ListOp::prepended(vec![target]));
+            }
+        } else if let Some(raw_value) = &output.value
+            && !mtlx_ty.is_shader_or_closure()
+            && !matches!(mtlx_ty, MtlxType::Custom(_) | MtlxType::MultiOutput)
+        {
+            let val = parse_mtlx_value(
+                &mtlx_ty,
+                raw_value,
+                None,
+                self.options.max_array_len,
+                self.tokens,
+            )
+            .map_err(|e| e.at_element(&ctx_label))?;
+            prop = prop.with_default(val);
+        }
+
+        if let Some(channels) = &output.channels {
+            let key = self.tokens.intern("mtlx:channels");
+            prop.set_metadata(key, Value::String(Arc::from(channels.as_str())));
+        }
+
+        Ok(prop)
+    }
+
+    fn resolve_connection_target(
+        &mut self,
+        node_name: Option<&str>,
+        node_graph: Option<&str>,
+        interface_name: Option<&str>,
+        output: Option<&str>,
+        enclosing_nodegraph: Option<PathId>,
+        sibling_paths: &HashMap<String, PathId>,
+        sibling_outputs: &HashMap<String, NodeOutputs>,
+        ctx_label: &str,
+    ) -> Result<Option<TargetPath>, MtlxError> {
+        if let Some(iface) = interface_name {
+            let Some(ng_path) = enclosing_nodegraph else {
+                return self.handle_bad_connection(
+                    ctx_label,
+                    format!("`interfacename=\"{iface}\"` used outside of a `<nodegraph>`"),
+                );
+            };
+            let attr_name = format!("inputs:{}", sanitize_usd_property_name(iface));
+            return Ok(Some(TargetPath::Property(PropertyPath::new(
+                ng_path,
+                self.tokens.intern(&attr_name),
+            ))));
+        }
+
+        if let Some(ng_name) = node_graph {
+            let Some(&ng_path) = self.nodegraph_paths.get(ng_name) else {
+                return self.handle_bad_connection(
+                    ctx_label,
+                    format!("unresolved `nodegraph=\"{ng_name}\"`"),
+                );
+            };
+            let usd_out = self.nodegraph_outputs.get(ng_name).map_or_else(
+                || {
+                    format!(
+                        "outputs:{}",
+                        sanitize_usd_property_name(output.unwrap_or("out"))
+                    )
+                },
+                |outs| outs.resolve_usd_output(output),
+            );
+            return Ok(Some(TargetPath::Property(PropertyPath::new(
+                ng_path,
+                self.tokens.intern(&usd_out),
+            ))));
+        }
+
+        if let Some(target_node) = node_name {
+            if let Some(&sib_path) = sibling_paths.get(target_node) {
+                let usd_out = sibling_outputs.get(target_node).map_or_else(
+                    || {
+                        format!(
+                            "outputs:{}",
+                            sanitize_usd_property_name(output.unwrap_or("out"))
+                        )
+                    },
+                    |outs| outs.resolve_usd_output(output),
+                );
+                return Ok(Some(TargetPath::Property(PropertyPath::new(
+                    sib_path,
+                    self.tokens.intern(&usd_out),
+                ))));
+            }
+            if let Some(&gl_path) = self.graphless_paths.get(target_node) {
+                let usd_out = self.graphless_outputs.get(target_node).map_or_else(
+                    || String::from("outputs:out"),
+                    |outs| outs.resolve_usd_output(output),
+                );
+                return Ok(Some(TargetPath::Property(PropertyPath::new(
+                    gl_path,
+                    self.tokens.intern(&usd_out),
+                ))));
+            }
+            if let Some(&top_path) = self.shader_impl_paths.get(target_node) {
+                let usd_out = self.shader_outputs.get(target_node).map_or_else(
+                    || {
+                        format!(
+                            "outputs:{}",
+                            sanitize_usd_property_name(output.unwrap_or("out"))
+                        )
+                    },
+                    |outs| outs.resolve_usd_output(output),
+                );
+                return Ok(Some(TargetPath::Property(PropertyPath::new(
+                    top_path,
+                    self.tokens.intern(&usd_out),
+                ))));
+            }
+            return self.handle_bad_connection(
+                ctx_label,
+                format!("unresolved `nodename=\"{target_node}\"`"),
+            );
+        }
+
+        Ok(None)
+    }
+
+    fn handle_bad_connection(
+        &mut self,
+        ctx_label: &str,
+        message: String,
+    ) -> Result<Option<TargetPath>, MtlxError> {
+        if self.options.strict {
+            return Err(
+                MtlxError::new(MtlxErrorKind::InvalidConnection, message).at_element(ctx_label)
+            );
+        }
+        self.diagnostics.push(MtlxDiagnostic::warning(
+            Some(ctx_label.to_string()),
+            message,
+        ));
+        Ok(None)
+    }
+
+    fn emit_look(&mut self, look: &Look, looks_scope: PathId) {
+        let look_path = self.intern_child(looks_scope, &look.name);
+        let look_spec = PrimSpec::def();
+        self.layer.define_prim(look_path, look_spec, self.paths);
+
+        for assign in &look.material_assigns {
+            let assign_path = self.intern_child(look_path, &assign.name);
+            let mut spec = PrimSpec::def();
+            if let Some(&mat_path) = self.material_paths.get(&assign.material) {
+                let api_key = self.tokens.intern("apiSchemas");
+                let api_tok = self.tokens.intern("MaterialBindingAPI");
+                spec.set_field(
+                    api_key,
+                    FieldValue::TokenListOp(Arc::new(ListOp::prepended(vec![api_tok]))),
+                );
+                let rel = PropertySpec::relationship()
+                    .with_targets(ListOp::prepended(vec![TargetPath::Prim(mat_path)]));
+                spec.set_property(self.tokens.intern("material:binding"), rel);
+            } else {
+                self.diagnostics.push(MtlxDiagnostic::warning(
+                    Some(format!("{}.{}", look.name, assign.name)),
+                    format!(
+                        "`<materialassign>` references unknown material `{}`",
+                        assign.material
+                    ),
+                ));
+            }
+            if let Some(geom) = &assign.geom {
+                let prop = PropertySpec::typed_attribute(
+                    PropertyType::parse("string").expect("string type"),
+                )
+                .with_default(Value::String(Arc::from(geom.as_str())));
+                spec.set_property(self.tokens.intern("mtlx:geom"), prop);
+            }
+            if let Some(coll) = &assign.collection {
+                let prop = PropertySpec::typed_attribute(
+                    PropertyType::parse("string").expect("string type"),
+                )
+                .with_default(Value::String(Arc::from(coll.as_str())));
+                spec.set_property(self.tokens.intern("mtlx:collection"), prop);
+            }
+            self.layer.define_prim(assign_path, spec, self.paths);
+        }
+    }
+
+    fn emit_variant_sets(&mut self, root_path: PathId) -> Result<(), MtlxError> {
+        let mut set_names = Vec::with_capacity(self.doc.variant_sets.len());
+        let mut authored_sets = Vec::with_capacity(self.doc.variant_sets.len());
+
+        for vs in &self.doc.variant_sets {
+            let set_tok = self.tokens.intern(sanitize_usd_identifier(&vs.name));
+            set_names.push(set_tok);
+
+            let mut variant_entries = Vec::with_capacity(vs.variants.len());
+            for variant in &vs.variants {
+                let var_tok = self.tokens.intern(sanitize_usd_identifier(&variant.name));
+                let mut vspec = layerstack::VariantSpec::default();
+                for input in &variant.inputs {
+                    let prop_name = format!("inputs:{}", sanitize_usd_property_name(&input.name));
+                    let prop = self.build_input_spec(
+                        input,
+                        None,
+                        None,
+                        &HashMap::new(),
+                        &HashMap::new(),
+                        &format!("{}:{}", vs.name, variant.name),
+                    )?;
+                    vspec.properties.push(PropertyEntry {
+                        name: self.tokens.intern(&prop_name),
+                        spec: Arc::new(prop),
+                    });
+                }
+                variant_entries.push((var_tok, vspec));
+            }
+            authored_sets.push((set_tok, variant_entries));
+        }
+
+        if let Some(root_prim) = self.layer.prim_mut(root_path) {
+            let rare = root_prim.rare_mut();
+            rare.variant_set_names = ListOp::prepended(set_names).into();
+            for (set_tok, entries) in authored_sets {
+                let set_spec = rare.variant_sets.get_or_insert_default(set_tok);
+                for (var_tok, vspec) in entries {
+                    set_spec.variants.insert(var_tok, vspec);
+                }
+            }
+        }
+
+        Ok(())
+    }
+}

@@ -9,8 +9,10 @@ use super::{
 use std::collections::BTreeSet;
 
 use layerstack::{
-    CompositionError, LayerId, OpinionRole, Path, PathId, PropertyPath, SpecPath, Time,
+    AssetResolveError, CompositionError, LayerId, OpinionRole, Path, PathId, PropertyPath,
+    SpecPath, Time,
 };
+use layerstack_io::usdz::ImportDiagnostic;
 use layerstack_schemas::{
     Scene,
     subset::MeshTopologyError,
@@ -80,6 +82,13 @@ pub(super) fn query(args: Arguments) -> Result<Vec<Record>, QueryError> {
     // resolver diagnostics even when the affected variant is unselected.
     for diagnostic in &doc.load_report().diagnostics {
         if diagnostic.diagnostic.is_error() {
+            let status = match &diagnostic.diagnostic {
+                ImportDiagnostic::AssetResolve {
+                    error: AssetResolveError::NotFound,
+                    ..
+                } => "missing",
+                _ => "failed",
+            };
             records.push(Record {
                 kind: "assetLoad",
                 fields: vec![
@@ -88,8 +97,8 @@ pub(super) fn query(args: Arguments) -> Result<Vec<Record>, QueryError> {
                         doc.identifier(diagnostic.layer).unwrap_or(root).into(),
                     ),
                     ("member", diagnostic.member.to_string()),
-                    ("status", "missing".into()),
-                    ("message", format!("{:?}", diagnostic.diagnostic)),
+                    ("status", status.into()),
+                    ("message", diagnostic.diagnostic.to_string()),
                 ],
             });
         }

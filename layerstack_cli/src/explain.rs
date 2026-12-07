@@ -33,14 +33,33 @@ pub(super) fn run(
     out: &mut impl Write,
 ) -> Result<(), String> {
     let args: Vec<_> = args.collect();
-    let options = || args.iter().take_while(|arg| *arg != "--");
-    if options().any(|arg| is_help(arg)) {
+    let mut help = false;
+    let mut json = false;
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        if arg == "--" {
+            break;
+        }
+        if is_help(arg) {
+            help = true;
+            break;
+        }
+        if arg == "--json" {
+            json = true;
+            i += 1;
+        } else if arg == "--time" {
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    if help {
         return out
             .write_all(HELP.as_bytes())
             .and_then(|()| out.flush())
             .map_err(|e| e.to_string());
     }
-    let json = options().any(|arg| arg == "--json");
     let result = parse(args.into_iter()).and_then(|(stage, path, time)| {
         let sections = query(&stage, &path, time)?;
         Ok((stage, path, time, sections))

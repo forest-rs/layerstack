@@ -136,7 +136,8 @@ impl Storage for Filesystem {
     /// both as they were when it was read. OpenUSD's `ArDefaultResolver`
     /// compares the modification time alone.
     fn version(&self, identifier: &str) -> Result<Option<SourceVersion>, IoError> {
-        let metadata = fs::metadata(identifier).map_err(storage_error)?;
+        let metadata =
+            retry_transient(self.lock_retry, || fs::metadata(identifier)).map_err(storage_error)?;
         let modified = metadata
             .modified()
             .ok()
@@ -195,7 +196,7 @@ impl Storage for Filesystem {
         let Some(directory) = Path::new(identifier).parent() else {
             return Ok(Some(Vec::new()));
         };
-        let entries = match fs::read_dir(directory) {
+        let entries = match retry_transient(self.lock_retry, || fs::read_dir(directory)) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(Some(Vec::new()));
@@ -324,6 +325,37 @@ impl usdz::range::RangeSource for FileRanges {
 
 static NEXT_CANDIDATE: AtomicU64 = AtomicU64::new(0);
 
+/// Resolves `path` for atomic replacement, following symlinks including
+/// dangling ones whose target does not exist yet so replacement writes the
+/// link's target instead of failing or overwriting the link itself.
+fn resolve_write_target(path: &Path, lock_retry: Duration) -> std::io::Result<PathBuf> {
+    const MAX_SYMLINKS: usize = 40;
+    let mut current = path.to_path_buf();
+    for _ in 0..MAX_SYMLINKS {
+        match retry_transient(lock_retry, || fs::symlink_metadata(&current)) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                let link_target = retry_transient(lock_retry, || fs::read_link(&current))?;
+                current = if link_target.is_absolute() {
+                    link_target
+                } else {
+                    current
+                        .parent()
+                        .filter(|p| !p.as_os_str().is_empty())
+                        .unwrap_or(Path::new("."))
+                        .join(link_target)
+                };
+            }
+            Ok(_) => return Ok(current),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(current),
+            Err(error) => return Err(error),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::InvalidInput,
+        "too many levels of symbolic links",
+    ))
+}
+
 /// The callback seam permits deterministic partial-write failures in tests.
 /// `lock_retry` is the [`retry_transient`] budget of each open, query and
 /// rename.
@@ -332,12 +364,7 @@ fn atomic_write(
     lock_retry: Duration,
     write: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
-    let target = match retry_transient(lock_retry, || fs::symlink_metadata(path)) {
-        Ok(metadata) if metadata.file_type().is_symlink() => fs::canonicalize(path)?,
-        Ok(_) => path.to_path_buf(),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => path.to_path_buf(),
-        Err(error) => return Err(error),
-    };
+    let target = resolve_write_target(path, lock_retry)?;
     let metadata = match retry_transient(lock_retry, || fs::metadata(&target)) {
         Ok(metadata) => {
             // WASI exposes filesystem rights rather than file permission bits.
@@ -865,6 +892,34 @@ mod tests {
             .is_err()
         );
         assert_eq!(fs::read(&target).unwrap(), b"new");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replacement_follows_dangling_symlink_to_create_target() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(alloc::format!(
+            "layerstack-save-dangling-link-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let target = root.join("created.usda");
+        let link = root.join("link.usda");
+        symlink(&target, &link).unwrap();
+        atomic_write(&link, Filesystem::DEFAULT_LOCK_RETRY, |file| {
+            file.write_all(b"#usda 1.0\n")
+        })
+        .unwrap();
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "symlink itself is preserved"
+        );
+        assert_eq!(fs::read(&target).unwrap(), b"#usda 1.0\n");
         fs::remove_dir_all(root).unwrap();
     }
 

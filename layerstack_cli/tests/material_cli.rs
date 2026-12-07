@@ -42,4 +42,11 @@ fn inherited_binding_points_to_the_relationship_and_terminal_source() {
             .contains(r#""kind":"unbound""#)
     );
     assert_eq!(run("/Missing").status.code(), Some(2));
+    let invalid = run("not/a/path");
+    assert_eq!(invalid.status.code(), Some(2), "{invalid:?}");
+    let invalid_out = String::from_utf8(invalid.stdout).unwrap();
+    assert!(
+        invalid_out.contains(r#""code":"invalid_path""#),
+        "{invalid_out}"
+    );
 }

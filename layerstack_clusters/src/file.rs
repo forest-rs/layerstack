@@ -310,14 +310,31 @@ impl ClusterFile {
                 })
                 .collect(),
         };
-        check(set)?;
+        check(&file)?;
         Ok(file)
     }
 }
 
-/// Checks that every index in `set` is in range, so a renderer can trust
-/// a decoded set as it trusts a built one.
-fn check(set: &ClusterSet) -> Result<(), DecodeError> {
+/// Checks that every index and float in `file` is valid and the node
+/// hierarchy is acyclic, so a renderer can trust a decoded set as it trusts
+/// a built one.
+fn check(file: &ClusterFile) -> Result<(), DecodeError> {
+    let set = &file.set;
+    if file
+        .positions
+        .iter()
+        .any(|p| !p.iter().all(|v| v.is_finite()))
+        || file
+            .normals
+            .as_ref()
+            .is_some_and(|n| n.iter().any(|p| !p.iter().all(|v| v.is_finite())))
+        || file
+            .uvs
+            .as_ref()
+            .is_some_and(|u| u.iter().any(|p| !p.iter().all(|v| v.is_finite())))
+    {
+        return Err(DecodeError::Inconsistent("a non-finite vertex attribute"));
+    }
     let vertices = set.vertex_count;
     if !set.indices.len().is_multiple_of(3) || set.indices.iter().any(|&i| i >= vertices) {
         return Err(DecodeError::Inconsistent("an index out of range"));
@@ -327,17 +344,24 @@ fn check(set: &ClusterSet) -> Result<(), DecodeError> {
     let c = &set.clusters;
     for cluster in 0..clusters {
         let start = c.index_start[cluster] as usize;
-        let end = start + c.triangle_count[cluster] as usize * 3;
-        if end > set.indices.len()
+        let end = (c.triangle_count[cluster] as usize)
+            .checked_mul(3)
+            .and_then(|count| start.checked_add(count));
+        if end.is_none_or(|end| end > set.indices.len())
             || c.group[cluster] as usize >= groups
             || (c.refined[cluster] != crate::NO_GROUP && c.refined[cluster] as usize >= groups)
+            || !c.bounds[cluster].iter().all(|v| v.is_finite())
         {
             return Err(DecodeError::Inconsistent("a cluster out of range"));
         }
     }
     let g = &set.groups;
     for group in 0..groups {
-        if g.cluster_start[group] as usize + g.cluster_count[group] as usize > clusters {
+        let end = (g.cluster_start[group] as usize).checked_add(g.cluster_count[group] as usize);
+        if end.is_none_or(|end| end > clusters)
+            || !g.bounds[group].iter().all(|v| v.is_finite())
+            || g.error[group].is_nan()
+        {
             return Err(DecodeError::Inconsistent("a group out of range"));
         }
     }
@@ -348,9 +372,54 @@ fn check(set: &ClusterSet) -> Result<(), DecodeError> {
     for node in 0..n.len() {
         let leaf_bad = n.group[node] != crate::NO_GROUP && n.group[node] as usize >= groups;
         let children_bad = n.group[node] == crate::NO_GROUP
-            && n.child_start[node] as usize + n.child_count[node] as usize > n.len();
-        if leaf_bad || children_bad {
+            && (n.child_start[node] as usize)
+                .checked_add(n.child_count[node] as usize)
+                .is_none_or(|end| end > n.len());
+        if leaf_bad
+            || children_bad
+            || !n.bounds[node].iter().all(|v| v.is_finite())
+            || n.error[node].is_nan()
+        {
             return Err(DecodeError::Inconsistent("a node out of range"));
+        }
+    }
+    // Verify the node hierarchy reachable from any node is acyclic so
+    // `select_cut` always terminates.
+    const UNVISITED: u8 = 0;
+    const VISITING: u8 = 1;
+    const VISITED: u8 = 2;
+    let mut state = vec![UNVISITED; n.len()];
+    let mut stack: Vec<(usize, bool)> = Vec::new();
+    for root in 0..n.len() {
+        if state[root] != UNVISITED {
+            continue;
+        }
+        stack.push((root, false));
+        while let Some((node, exiting)) = stack.pop() {
+            if exiting {
+                state[node] = VISITED;
+                continue;
+            }
+            match state[node] {
+                VISITED => continue,
+                VISITING => return Err(DecodeError::Inconsistent("a cycle in the node hierarchy")),
+                _ => {}
+            }
+            state[node] = VISITING;
+            stack.push((node, true));
+            if n.group[node] == crate::NO_GROUP {
+                let start = n.child_start[node] as usize;
+                let end = start + n.child_count[node] as usize;
+                for (child, &child_state) in state.iter().enumerate().take(end).skip(start) {
+                    match child_state {
+                        VISITING => {
+                            return Err(DecodeError::Inconsistent("a cycle in the node hierarchy"));
+                        }
+                        UNVISITED => stack.push((child, false)),
+                        _ => {}
+                    }
+                }
+            }
         }
     }
     Ok(())

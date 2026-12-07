@@ -393,7 +393,8 @@ fn write_stage_error(
         out,
         "{{\"mode\":\"composed\",\"error\":{{\"side\":\"{side}\",\"stage\":"
     )?;
-    json_string(out, path.to_str())?;
+    let stage = path.to_string_lossy();
+    json_string(out, Some(&stage))?;
     out.write_all(b",\"code\":")?;
     json_string(out, Some(error.0))?;
     out.write_all(b",\"message\":")?;
@@ -409,7 +410,11 @@ fn write_change(out: &mut impl Write, change: &Change) -> io::Result<()> {
     out.write_all(b",\"field\":")?;
     json_string(out, change.field.as_deref())?;
     if let Some(time) = change.time {
-        write!(out, ",\"time\":{time}")?;
+        if time.is_finite() {
+            write!(out, ",\"time\":{time}")?;
+        } else {
+            out.write_all(b",\"time\":null")?;
+        }
     }
     out.write_all(b",\"before\":")?;
     json_string(out, change.before.as_deref())?;

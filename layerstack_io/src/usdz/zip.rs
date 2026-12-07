@@ -99,14 +99,36 @@ impl<'a> ZipArchive<'a> {
                 reason: "EOCD comment must be empty in USDZ",
             });
         }
+        if eocd_offset + EOCD_MIN_SIZE != data.len() {
+            return Err(UsdzError::ConstraintViolation {
+                reason: "EOCD must end the USDZ archive",
+            });
+        }
+        let disk_number = read_u16(data, eocd_offset + 4)?;
+        let cd_disk = read_u16(data, eocd_offset + 6)?;
+        let disk_entries = read_u16(data, eocd_offset + 8)?;
+        let total_entries_u16 = read_u16(data, eocd_offset + 10)?;
+        let cd_size_u32 = read_u32(data, eocd_offset + 12)?;
+        let cd_offset_u32 = read_u32(data, eocd_offset + 16)?;
+        if disk_number != 0
+            || cd_disk != 0
+            || disk_entries != total_entries_u16
+            || total_entries_u16 == u16::MAX
+            || cd_size_u32 == u32::MAX
+            || cd_offset_u32 == u32::MAX
+        {
+            return Err(UsdzError::ConstraintViolation {
+                reason: "Zip64 or multi-disk archives are unsupported in USDZ",
+            });
+        }
 
-        let total_entries = read_u16(data, eocd_offset + 10)? as usize;
+        let total_entries = usize::from(total_entries_u16);
         if total_entries > max_entries {
             return Err(UsdzError::LimitExceeded {
                 limit: PackageLimit::Entries,
             });
         }
-        let cd_offset = read_u32(data, eocd_offset + 16)? as usize;
+        let cd_offset = cd_offset_u32 as usize;
 
         // 3. Parse Central Directory entries.
         let mut entries = Vec::with_capacity(total_entries);
@@ -503,6 +525,43 @@ mod tests {
                 reason: "entry data must be 64-byte aligned",
             },
             "alignment error"
+        );
+    }
+
+    #[test]
+    fn rejects_trailing_bytes_after_eocd() {
+        let (mut bytes, _) = build_zip(&[RawEntry {
+            name: "a.usda",
+            extra_len: 28,
+            data: b"#usda 1.0\n",
+        }]);
+        bytes.extend_from_slice(b"junk");
+        let err = ZipArchive::parse(&bytes).expect_err("trailing bytes after EOCD must fail");
+        assert_eq!(
+            err,
+            UsdzError::ConstraintViolation {
+                reason: "EOCD must end the USDZ archive",
+            },
+            "trailing bytes error"
+        );
+    }
+
+    #[test]
+    fn rejects_zip64_or_multidisk_eocd() {
+        let (mut bytes, _) = build_zip(&[RawEntry {
+            name: "a.usda",
+            extra_len: 28,
+            data: b"#usda 1.0\n",
+        }]);
+        let eocd = bytes.len() - 22;
+        bytes[eocd + 4..eocd + 6].copy_from_slice(&1_u16.to_le_bytes());
+        let err = ZipArchive::parse(&bytes).expect_err("multi-disk EOCD must fail");
+        assert_eq!(
+            err,
+            UsdzError::ConstraintViolation {
+                reason: "Zip64 or multi-disk archives are unsupported in USDZ",
+            },
+            "multi-disk error"
         );
     }
 }

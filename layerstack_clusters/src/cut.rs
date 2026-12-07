@@ -60,7 +60,11 @@ impl ClusterSet {
         let mut stack: Vec<u32> = (0..self.levels).rev().collect();
         while let Some(node) = stack.pop() {
             let n = node as usize;
-            if camera.projected_error(nodes.bounds[n], nodes.error[n]) <= pixel_error {
+            if camera
+                .projected_error(nodes.bounds[n], nodes.error[n])
+                .partial_cmp(&pixel_error)
+                != Some(core::cmp::Ordering::Greater)
+            {
                 continue;
             }
             let group = nodes.group[n];

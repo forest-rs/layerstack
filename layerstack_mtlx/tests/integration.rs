@@ -8,9 +8,12 @@ use std::sync::Arc;
 
 use layerstack::{InMemoryStore, LayerId, Stage, StageOptions, Time, TokenId, Value};
 use layerstack_io::usda::save::save_usda;
+#[cfg(feature = "io")]
 use layerstack_io::{FileFormats, MemoryStorage, OpenOptions, StageDocument};
+#[cfg(feature = "io")]
+use layerstack_mtlx::MtlxFileFormat;
 use layerstack_mtlx::{
-    MtlxErrorKind, MtlxFileFormat, MtlxOptions, MtlxType, parse_mtlx, parse_mtlx_value, read_mtlx,
+    MtlxErrorKind, MtlxOptions, MtlxType, parse_mtlx, parse_mtlx_value, read_mtlx,
     resolve_includes_with, sanitize_usd_identifier, translate_document,
 };
 
@@ -628,6 +631,7 @@ fn resolves_xi_include_and_detects_cycles() {
     assert_eq!(err.kind, MtlxErrorKind::CyclicReference);
 }
 
+#[cfg(feature = "io")]
 #[test]
 fn mtlx_file_format_loads_directly_and_through_usda_references_and_includes() {
     let mut storage = MemoryStorage::new();

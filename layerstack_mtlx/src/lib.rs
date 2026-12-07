@@ -1,0 +1,206 @@
+// Copyright 2026 the LayerStack Authors
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+
+//! Pure-Rust, `no_std + alloc`, zero-`unsafe` `MaterialX` (`.mtlx`) reader and
+//! USD `UsdShade` layer translator for [`layerstack`].
+//!
+//! Translates `MaterialX` 1.38/1.39 XML documents directly into
+//! [`layerstack::Layer`]s following OpenUSD 26.11 `usdMtlx`
+//! (`pxr/usd/usdMtlx/reader.cpp`) conventions:
+//!
+//! - Root `/MaterialX` prim containing `Materials`, `Shaders`, `NodeGraphs`,
+//!   and `Looks`.
+//! - `<surfacematerial>` / `<volumematerial>` → `Material` prims under
+//!   `/MaterialX/Materials` with `MaterialXConfigAPI`, `config:mtlx:version`,
+//!   promoted interface `inputs:*`, and `outputs:mtlx:surface`,
+//!   `outputs:mtlx:displacement`, and `outputs:mtlx:volume` connections.
+//! - Shader nodes (`standard_surface`, `open_pbr_surface`, `gltf_pbr`,
+//!   `UsdPreviewSurface`, `image`, `tiledimage`, `geompropvalue`, math/color
+//!   nodes, and arbitrary custom `<nodedef>`s) → `Shader` definitions under
+//!   `/MaterialX/Shaders` internally referenced into each owning `Material`,
+//!   preserving strict `UsdShadeMaterial` encapsulation even for shared shaders.
+//! - `<nodegraph>` → `NodeGraph` prims under `/MaterialX/NodeGraphs` with
+//!   interface inputs, internal shader nodes, and connected outputs, internally
+//!   referenced into each material that consumes them.
+//! - Top-level graphless pattern/utility nodes → `Shader` prims inside a
+//!   `NodeGraph` at `/MaterialX/NodeGraphs`, internally referenced by materials
+//!   that connect to them.
+//! - Layer color management (`cms` → `colorManagementSystem`, `cmsconfig` →
+//!   `colorConfiguration`, `colorspace` → `customLayerData.colorSpace`),
+//!   per-port `colorSpace` metadata, `renderType` on custom types, and
+//!   active `fileprefix`-resolved `asset` paths.
+//! - `<xi:include>` and `filename` texture paths reported explicitly in
+//!   [`ExternalDependencies`].
+//!
+//! With the default `io` feature enabled, [`MtlxFileFormat`] implements
+//! [`layerstack_io::FileFormat`] so `StageDocument` can open `.mtlx` files
+//! directly or compose `.mtlx` layers referenced from `.usda`, `.usdc`, or
+//! `.usdz` stages.
+//!
+//! # Example
+//!
+//! ```
+//! use layerstack::{InMemoryStore, LayerId, Stage, StageOptions, Time};
+//! use layerstack_mtlx::{MtlxOptions, read_mtlx};
+//!
+//! let xml = r#"<materialx version="1.39">
+//!   <standard_surface name="SR_paint" type="surfaceshader">
+//!     <input name="specular_roughness" type="float" value="0.25" />
+//!   </standard_surface>
+//!   <surfacematerial name="M_paint" type="material">
+//!     <input name="surfaceshader" type="surfaceshader" nodename="SR_paint" />
+//!   </surfacematerial>
+//! </materialx>"#;
+//!
+//! let mut store = InMemoryStore::default();
+//! let read = read_mtlx(xml, LayerId(1), store.tokens(), store.paths(), &MtlxOptions::default())?;
+//! store.insert_layer(read.layer);
+//!
+//! let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
+//! assert_eq!(
+//!     stage
+//!         .view(&store)
+//!         .attribute("/MaterialX/Materials/M_paint.inputs:specular_roughness")
+//!         .and_then(|a| a.value::<f32>(Time::Default)),
+//!     Some(0.25)
+//! );
+//! # Ok::<(), layerstack_mtlx::MtlxError>(())
+//! ```
+
+#![no_std]
+
+extern crate alloc;
+
+use alloc::{string::String, vec::Vec};
+
+use layerstack::{Layer, LayerId, PathInterner, TokenInterner};
+
+pub mod error;
+#[cfg(feature = "io")]
+pub mod format;
+pub mod model;
+mod nodedef;
+pub mod translate;
+pub mod types;
+pub mod xml;
+
+pub use error::{DiagnosticSeverity, MtlxDiagnostic, MtlxError, MtlxErrorKind};
+#[cfg(feature = "io")]
+pub use format::MtlxFileFormat;
+pub use model::{
+    Collection, IncludeDirective, Look, MaterialAssign, MtlxDocument, MtlxProperty, NodeDef,
+    NodeGraph, PortInput, PortOutput, PropertySet, ShaderNode, Variant, VariantSet,
+};
+pub use translate::translate_document;
+pub use types::{MtlxType, apply_file_prefix, parse_mtlx_value, sanitize_usd_identifier};
+pub use xml::{parse_mtlx_with_options, resolve_includes_with};
+
+/// Configuration and explicit resource limits for reading `.mtlx` documents.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MtlxOptions {
+    /// Maximum accepted XML input size in bytes (default: 16 MiB).
+    pub max_bytes: usize,
+    /// Maximum XML element nesting depth (default: 64).
+    pub max_depth: usize,
+    /// Maximum number of XML elements processed per document (default: 100,000).
+    pub max_elements: usize,
+    /// Maximum element count for a single `MaterialX` array literal (default: 1,000,000).
+    pub max_array_len: usize,
+    /// Maximum transitive `<xi:include>` nesting depth (default: 16).
+    pub max_include_depth: usize,
+    /// Name of the top-level USD `Scope` prim (default: `"MaterialX"`).
+    pub root_prim_name: String,
+    /// Whether to emit `<look>` / `<materialassign>` elements under
+    /// `/MaterialX/Looks` (default: `true`).
+    pub include_looks: bool,
+    /// When `true`, unresolved connections, unknown types, and duplicate
+    /// sibling names fail with [`MtlxError`]; when `false` (default), they are
+    /// recorded in [`MtlxReadResult::diagnostics`] so partial material
+    /// libraries remain inspectable.
+    pub strict: bool,
+}
+
+impl Default for MtlxOptions {
+    fn default() -> Self {
+        Self {
+            max_bytes: 16 * 1024 * 1024,
+            max_depth: 64,
+            max_elements: 100_000,
+            max_array_len: 1_000_000,
+            max_include_depth: 16,
+            root_prim_name: String::from("MaterialX"),
+            include_looks: true,
+            strict: false,
+        }
+    }
+}
+
+impl MtlxOptions {
+    /// Sets strict validation mode.
+    #[must_use]
+    pub const fn with_strict(mut self, strict: bool) -> Self {
+        self.strict = strict;
+        self
+    }
+
+    /// Sets the root `Scope` prim name (default: `"MaterialX"`).
+    #[must_use]
+    pub fn with_root_prim_name(mut self, name: impl Into<String>) -> Self {
+        self.root_prim_name = name.into();
+        self
+    }
+}
+
+/// External files referenced by a `MaterialX` document.
+///
+/// Returned by [`read_mtlx`] and [`translate_document`] so hosts can prefetch
+/// includes, package textures into USDZ archives, or track reload dependencies.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExternalDependencies {
+    /// Targets of `<xi:include href="..." />` directives, deduplicated in
+    /// document order.
+    pub includes: Vec<String>,
+    /// Resolved `filename` input asset paths (with `fileprefix` applied),
+    /// deduplicated in document order.
+    pub assets: Vec<String>,
+}
+
+/// Output of reading and translating a `MaterialX` document into a USD layer.
+#[derive(Clone, Debug)]
+pub struct MtlxReadResult {
+    /// The translated USD [`Layer`].
+    pub layer: Layer,
+    /// The parsed [`MtlxDocument`] IR.
+    pub document: MtlxDocument,
+    /// External `<xi:include>` and `filename` dependencies discovered in the
+    /// document.
+    pub dependencies: ExternalDependencies,
+    /// Non-fatal warnings or notes produced during translation.
+    pub diagnostics: Vec<MtlxDiagnostic>,
+}
+
+/// Parses a `MaterialX` XML string using default [`MtlxOptions`].
+///
+/// # Errors
+///
+/// Returns [`MtlxError`] if the XML is malformed or exceeds default limits.
+pub fn parse_mtlx(xml: &str) -> Result<MtlxDocument, MtlxError> {
+    parse_mtlx_with_options(xml, &MtlxOptions::default())
+}
+
+/// Parses a `MaterialX` XML string and translates it into a USD [`Layer`].
+///
+/// # Errors
+///
+/// Returns [`MtlxError`] if parsing fails, resource limits are exceeded,
+/// `<nodedef>` inheritance is cyclic, or strict validation fails.
+pub fn read_mtlx(
+    xml: &str,
+    layer_id: LayerId,
+    tokens: &TokenInterner,
+    paths: &PathInterner,
+    options: &MtlxOptions,
+) -> Result<MtlxReadResult, MtlxError> {
+    let document = parse_mtlx_with_options(xml, options)?;
+    translate_document(&document, layer_id, tokens, paths, options)
+}

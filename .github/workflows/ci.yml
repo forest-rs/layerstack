@@ -18,6 +18,7 @@ env:
     -p layerstack_io
     -p layerstack_cli
     -p layerstack_mesh_export
+    -p layerstack_mtlx
     -p layerstack_wasm
     -p layerstack_schemagen
   # Packages that hold to the minimum supported Rust version but are not

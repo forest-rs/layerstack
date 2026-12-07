@@ -21,9 +21,10 @@ layerstack_io = { features = ["std"], workspace = true }
 layerstack_schemas = { features = ["all"], workspace = true }
 opinionated = { workspace = true }
 
-# Only the mesh export examples use it.
+# Only the mesh export and MaterialX examples use these.
 [dev-dependencies]
 layerstack_mesh_export = { workspace = true }
+layerstack_mtlx = { workspace = true }
 
 [build-dependencies]
 layerstack_schemagen = { path = "../layerstack_schemagen" }

@@ -21,7 +21,7 @@ use crate::support::scratch::fresh_scratch_dir;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use layerstack::{
     FlattenError, FlattenRequirements, InMemoryStore, LayerId, ResolvedValue, Stage, StageOptions,
@@ -342,14 +342,20 @@ fn mismatches(got: &Json, want: &Json, paths: &[&str]) -> Vec<String> {
     out
 }
 
-/// usd-core's reads of the scene, or `None` without usd-core.
-fn oracle() -> Option<Json> {
-    let python = python()?;
-    let dir = fresh_scratch_dir("time_values");
-    for (name, text) in LAYERS {
-        std::fs::write(dir.join(name), text).unwrap();
-    }
-    Some(openusd(&python, &dir))
+/// usd-core's reads of the scene, cached across tests, or `None` without
+/// usd-core.
+fn oracle() -> Option<&'static Json> {
+    static ORACLE_RESULT: OnceLock<Option<Json>> = OnceLock::new();
+    ORACLE_RESULT
+        .get_or_init(|| {
+            let python = python()?;
+            let dir = fresh_scratch_dir("time_values");
+            for (name, text) in LAYERS {
+                std::fs::write(dir.join(name), text).unwrap();
+            }
+            Some(openusd(&python, &dir))
+        })
+        .as_ref()
 }
 
 /// A resolved dictionary as [`ORACLE`] renders one.
@@ -379,7 +385,7 @@ fn time_values_read_through_offsets_and_clips_as_openusd_reads_them() {
     };
     let document = open();
     let got = reads(document.stage().stage(), document.store(), ATTRIBUTES);
-    let mismatches = mismatches(&got, &want, ATTRIBUTES);
+    let mismatches = mismatches(&got, want, ATTRIBUTES);
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
 }
 
@@ -422,6 +428,6 @@ fn flattened_time_values_read_as_composed() {
         .filter(|path| path.starts_with("/R."))
         .collect();
     let got = reads(&flattened, store, &referenced);
-    let mismatches = mismatches(&got, &want, &referenced);
+    let mismatches = mismatches(&got, want, &referenced);
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
 }

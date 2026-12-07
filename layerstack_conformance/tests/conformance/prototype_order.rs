@@ -19,7 +19,7 @@
 //! Spec: AOUSD Core §11.3.3 (instances share a prototype).
 #![cfg(not(target_arch = "wasm32"))]
 
-use crate::support::scratch::{fresh_scratch_dir, scratch_dir};
+use crate::support::scratch::fresh_scratch_dir;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
@@ -118,7 +118,7 @@ def "Hidden"
 "#;
 
 /// The second scene's root layer, generated with its parts.
-fn many_scene() -> String {
+fn many_scene(dir: &Path) -> String {
     let mut library = String::from(LIBRARY);
     let mut root = String::from("#usda 1.0\n");
     for part in 0..11 {
@@ -148,7 +148,7 @@ fn many_scene() -> String {
     root.push_str(
         "def \"n\" (\n    instanceable = true\n    references = @library.usda@</Nest>\n)\n{\n}\n",
     );
-    std::fs::write(scratch_dir("prototype_order").join("library.usda"), library).unwrap();
+    std::fs::write(dir.join("library.usda"), library).unwrap();
     root
 }
 
@@ -207,7 +207,7 @@ fn flattened_prototypes_follow_deterministic_assignment() {
     let dir = fresh_scratch_dir("prototype_order");
     for (name, text) in [
         ("scene.usda", SCENE.to_owned()),
-        ("many.usda", many_scene()),
+        ("many.usda", many_scene(&dir)),
     ] {
         let scene = dir.join(name);
         std::fs::write(&scene, text).unwrap();

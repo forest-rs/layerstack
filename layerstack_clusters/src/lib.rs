@@ -425,6 +425,14 @@ impl GroupTable {
 /// node's bounds contain its subtree's group bounds and its error is the
 /// largest of their errors, so a cut descends into a node only while its
 /// projected error is above the threshold.
+///
+/// Unlike the simplification DAG ([`ClusterTable::refined`]), this is a
+/// forest: roots have no parents, every other node has exactly one, and
+/// every node is reachable from a root. Each group occurs at exactly one
+/// leaf under the root matching [`GroupTable::depth`]. Leaves have no
+/// children; only an empty level's root may have neither group nor children.
+/// These structural invariants are checked on decode, so a cut visits each
+/// node and group at most once without tracking visited nodes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NodeTable {
     /// The node's bounding sphere: center and radius.

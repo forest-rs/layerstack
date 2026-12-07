@@ -650,7 +650,7 @@ fn file_decode_refuses_cyclic_nodes_and_nan_fields() {
     let bytes = cyclic.encode();
     assert_eq!(
         ClusterFile::decode(&bytes),
-        Err(DecodeError::Inconsistent("a cycle in the node hierarchy")),
+        Err(DecodeError::Inconsistent("a node reached more than once")),
         "cyclic node hierarchy must be rejected on decode"
     );
 
@@ -662,4 +662,276 @@ fn file_decode_refuses_cyclic_nodes_and_nan_fields() {
         Err(DecodeError::Inconsistent("a non-finite vertex attribute")),
         "NaN vertex position must be rejected on decode"
     );
+}
+
+/// One original cluster per group; `(group, first child, child count)`
+/// describes each hierarchy node. Infinite errors make every node visible.
+fn hierarchy_file(depths: &[u32], levels: u32, nodes: &[(u32, u32, u32)]) -> crate::ClusterFile {
+    use crate::{ClusterFile, ClusterTable, GroupTable, NodeTable};
+
+    let groups = depths.len();
+    let bounds = [0.0, 0.0, 0.0, 1.0];
+    ClusterFile {
+        set: ClusterSet {
+            vertex_count: 3,
+            indices: vec![0, 1, 2],
+            clusters: ClusterTable {
+                index_start: vec![0; groups],
+                triangle_count: vec![1; groups],
+                vertex_count: vec![3; groups],
+                group: (0..to_u32(groups)).collect(),
+                refined: vec![NO_GROUP; groups],
+                subset: vec![0; groups],
+                bounds: vec![bounds; groups],
+            },
+            groups: GroupTable {
+                depth: depths.to_vec(),
+                bounds: vec![bounds; groups],
+                error: vec![f32::INFINITY; groups],
+                cluster_start: (0..to_u32(groups)).collect(),
+                cluster_count: vec![1; groups],
+            },
+            nodes: NodeTable {
+                bounds: vec![bounds; nodes.len()],
+                error: vec![f32::INFINITY; nodes.len()],
+                group: nodes.iter().map(|n| n.0).collect(),
+                child_start: nodes.iter().map(|n| n.1).collect(),
+                child_count: nodes.iter().map(|n| n.2).collect(),
+            },
+            levels,
+            ..ClusterSet::default()
+        },
+        positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        ..ClusterFile::default()
+    }
+}
+
+fn refuses_hierarchy(file: &crate::ClusterFile) {
+    assert!(
+        matches!(
+            crate::ClusterFile::decode(&file.encode()),
+            Err(crate::DecodeError::Inconsistent(_))
+        ),
+        "malformed hierarchy must be refused on decode"
+    );
+}
+
+#[test]
+fn file_decode_refuses_shared_descendants() {
+    // A diamond: root -> two parents -> the same leaf. All indices are
+    // in range and there is no cycle, but the cluster would be drawn twice.
+    let file = hierarchy_file(
+        &[0],
+        1,
+        &[
+            (NO_GROUP, 1, 2),
+            (NO_GROUP, 3, 1),
+            (NO_GROUP, 3, 1),
+            (0, 0, 0),
+        ],
+    );
+    let mut cut = Vec::new();
+    file.set.select_cut(&far_camera(1.0), 0.0, &mut cut);
+    assert_eq!(cut, vec![0, 0], "the unchecked diamond repeats its leaf");
+    refuses_hierarchy(&file);
+}
+
+#[test]
+fn file_decode_refuses_overlapping_child_ranges() {
+    // The parents' ranges [3, 5) and [4, 6) partially overlap.
+    refuses_hierarchy(&hierarchy_file(
+        &[0, 0, 0],
+        1,
+        &[
+            (NO_GROUP, 1, 2),
+            (NO_GROUP, 3, 2),
+            (NO_GROUP, 4, 2),
+            (0, 0, 0),
+            (1, 0, 0),
+            (2, 0, 0),
+        ],
+    ));
+}
+
+#[test]
+fn file_decode_refuses_overlapping_roots() {
+    // An earlier root reaches a later root, and then the reverse order.
+    for nodes in [
+        vec![(NO_GROUP, 1, 1), (1, 0, 0)],
+        vec![(0, 0, 0), (NO_GROUP, 0, 1)],
+    ] {
+        refuses_hierarchy(&hierarchy_file(&[0, 1], 2, &nodes));
+    }
+    // Separate roots sharing a descendant are invalid too.
+    refuses_hierarchy(&hierarchy_file(
+        &[0],
+        2,
+        &[(NO_GROUP, 2, 1), (NO_GROUP, 2, 1), (0, 0, 0)],
+    ));
+}
+
+#[test]
+fn file_decode_refuses_repeated_group_leaves() {
+    // Distinct nodes do not suffice: each group must occur only once.
+    refuses_hierarchy(&hierarchy_file(
+        &[0],
+        1,
+        &[(NO_GROUP, 1, 2), (0, 0, 0), (0, 0, 0)],
+    ));
+    refuses_hierarchy(&hierarchy_file(&[0], 2, &[(0, 0, 0), (0, 0, 0)]));
+}
+
+#[test]
+fn file_decode_refuses_incomplete_or_misplaced_hierarchy() {
+    for file in [
+        // An unreachable leaf, and an unreachable cycle.
+        hierarchy_file(&[0, 0], 1, &[(0, 0, 0), (1, 0, 0)]),
+        hierarchy_file(&[0], 1, &[(0, 0, 0), (NO_GROUP, 1, 1)]),
+        // A multi-node cycle reachable from the root.
+        hierarchy_file(
+            &[0],
+            1,
+            &[(NO_GROUP, 1, 1), (NO_GROUP, 2, 1), (NO_GROUP, 1, 1)],
+        ),
+        // A missing group and a leaf under the wrong level's root.
+        hierarchy_file(&[0, 0], 1, &[(0, 0, 0)]),
+        hierarchy_file(&[1, 0], 2, &[(0, 0, 0), (1, 0, 0)]),
+        // A leaf cannot also have children; an empty internal node is
+        // allowed only as an empty level's root.
+        hierarchy_file(&[0], 1, &[(0, 0, 1)]),
+        hierarchy_file(&[], 1, &[(NO_GROUP, 1, 1), (NO_GROUP, 0, 0)]),
+        hierarchy_file(&[], 0, &[(NO_GROUP, 0, 0)]),
+    ] {
+        refuses_hierarchy(&file);
+    }
+}
+
+#[test]
+fn file_decode_refuses_overlapping_or_missing_group_clusters() {
+    let file = hierarchy_file(&[0, 0], 1, &[(NO_GROUP, 1, 2), (0, 0, 0), (1, 0, 0)]);
+    let mut overlap = file.clone();
+    // Both clusters remain inside their owner's range, but group 0 also
+    // includes group 1's cluster. Checking only the owners would miss it.
+    overlap.set.groups.cluster_count[0] = 2;
+    refuses_hierarchy(&overlap);
+    let mut missing = file;
+    missing.set.groups.cluster_count[0] = 0;
+    refuses_hierarchy(&missing);
+}
+
+#[test]
+fn file_decode_refuses_amplifying_node_dag() {
+    // Only 49 nodes, but a cut of this acyclic DAG reaches the last pair
+    // of leaves 2^24 times. Never traverse it: decode must reject it.
+    let layers = 24;
+    let mut nodes = vec![(NO_GROUP, 1, 2)];
+    for layer in 1..layers {
+        nodes.extend([(NO_GROUP, 1 + 2 * layer, 2); 2]);
+    }
+    nodes.extend([(0, 0, 0), (1, 0, 0)]);
+    refuses_hierarchy(&hierarchy_file(&[0, 0], 1, &nodes));
+}
+
+#[test]
+fn file_decode_refuses_dense_acyclic_child_ranges() {
+    // An early claim must reject this without expanding the quadratic
+    // number of edges encoded by the overlapping ranges.
+    let count = 4096;
+    let mut nodes: Vec<_> = (0..count - 1)
+        .map(|node| (NO_GROUP, node + 1, count - node - 1))
+        .collect();
+    nodes.push((0, 0, 0));
+    refuses_hierarchy(&hierarchy_file(&[0], 1, &nodes));
+}
+
+#[test]
+fn decoded_deep_and_wide_trees_select_each_cluster_once() {
+    use crate::ClusterFile;
+
+    // Both shapes are linear in stored nodes. The deep case also ensures
+    // validation and cut traversal do not depend on the native call stack.
+    let count = 16_384;
+    let mut deep: Vec<_> = (0..count - 1).map(|node| (NO_GROUP, node + 1, 1)).collect();
+    deep.push((0, 0, 0));
+    let mut wide = vec![(NO_GROUP, 1, count)];
+    wide.extend((0..count).map(|group| (group, 0, 0)));
+    for file in [
+        hierarchy_file(&[0], 1, &deep),
+        hierarchy_file(&vec![0; count as usize], 1, &wide),
+        hierarchy_file(&[0], 1, &[(0, 0, 0)]),
+        hierarchy_file(&[], 1, &[(NO_GROUP, 0, 0)]),
+        ClusterFile::default(),
+    ] {
+        let decoded = ClusterFile::decode(&file.encode()).expect("a disjoint bounding forest");
+        assert_eq!(decoded, file, "forest shape survives encoding");
+        let mut cut = Vec::new();
+        decoded.set.select_cut(&far_camera(1.0), 0.0, &mut cut);
+        cut.sort_unstable();
+        assert_eq!(
+            cut,
+            (0..to_u32(file.set.clusters.len())).collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn file_decode_keeps_shared_simplification_sources() {
+    use crate::ClusterFile;
+
+    // Groups 1 and 2 both contain a cluster simplified from group 0.
+    // That sharing belongs to the LOD DAG, not to the bounding trees.
+    let mut file = hierarchy_file(
+        &[0, 1, 1],
+        2,
+        &[(0, 0, 0), (NO_GROUP, 2, 2), (1, 0, 0), (2, 0, 0)],
+    );
+    file.set.clusters.refined = vec![NO_GROUP, 0, 0];
+    file.set.groups.error[0] = 0.1;
+    file.set.nodes.error[0] = 0.1;
+    let decoded = ClusterFile::decode(&file.encode()).expect("shared simplification sources");
+    assert_eq!(decoded, file);
+    for (threshold, expected) in [(0.0, vec![0]), (f32::MAX, vec![1, 2])] {
+        let mut cut = Vec::new();
+        decoded
+            .set
+            .select_cut(&far_camera(1.0), threshold, &mut cut);
+        assert_eq!(cut, expected, "cut at {threshold}");
+    }
+}
+
+#[test]
+fn built_forests_round_trip_and_match_linear_cuts() {
+    use crate::ClusterFile;
+
+    let grid = grid(32);
+    let input = ClusterInput::new(&grid.positions, &grid.indices);
+    for hierarchy_width in [2, 3, 8, 64] {
+        let config = ClusterConfig {
+            hierarchy_width,
+            partition_size: 2,
+            ..ClusterConfig::default()
+        };
+        let file = ClusterFile {
+            set: ClusterSet::build(&input, &config).expect("a valid grid"),
+            positions: grid.positions.clone(),
+            ..ClusterFile::default()
+        };
+        let decoded = ClusterFile::decode(&file.encode()).expect("a built forest");
+        assert_eq!(decoded, file, "hierarchy width {hierarchy_width}");
+        let (mut cut, mut linear) = (Vec::new(), Vec::new());
+        for camera in cameras() {
+            for threshold in THRESHOLDS {
+                decoded.set.select_cut(&camera, threshold, &mut cut);
+                decoded
+                    .set
+                    .select_cut_linear(&camera, threshold, &mut linear);
+                cut.sort_unstable();
+                assert_eq!(cut, linear, "hierarchy width {hierarchy_width}");
+                assert!(
+                    cut.windows(2).all(|pair| pair[0] != pair[1]),
+                    "each cluster is selected at most once"
+                );
+            }
+        }
+    }
 }

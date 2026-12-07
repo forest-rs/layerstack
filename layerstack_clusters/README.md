@@ -103,7 +103,12 @@ editor in the browser, until the WebAssembly build works). Format version
   infinity.
 - **Checked on read**: a reader refuses another version, a length the
   counts do not account for, and any index, cluster, group or node out of
-  range, so a decoded set is as safe to draw as a built one.
+  range. Group cluster ranges must partition the clusters and agree with
+  each cluster's owner. The bounding hierarchy must be a disjoint tree per
+  level, with every node reachable and every group appearing exactly once
+  at its depth. Unlike the simplification DAG, these trees cannot share
+  descendants. Decode checks this in linear time; cut traversal needs no
+  visited set and visits each node, group and cluster at most once.
 
 The production element below writes 2,302 files of 101 MB in all (sets
 plus `f32` vertices), 3.6 s to build and write. No compression yet:

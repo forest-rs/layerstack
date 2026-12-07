@@ -1692,3 +1692,469 @@ fn mtlx_file_format_names_the_layer_as_the_custom_node_source() {
         .map(|read| read.value);
     assert_eq!(asset.as_deref(), Some("looks/custom.mtlx"));
 }
+
+/// The composed `info:id` of `path`, if authored.
+fn info_id(store: &InMemoryStore, view: &layerstack::StageView<'_>, path: &str) -> Option<String> {
+    view.attribute(&format!("{path}.info:id"))
+        .and_then(|attr| attr.value::<TokenId>(Time::Default))
+        .map(|token| store.tokens().resolve(token).to_string())
+}
+
+#[test]
+fn nodes_take_the_standard_definition_their_input_types_match() {
+    // OpenUSD `_FindMatchingNodeDef` (`pxr/usd/usdMtlx/reader.cpp`) over the
+    // MaterialX 1.39.5 standard library: category, type, the type of every
+    // authored input, and version.
+    let xml = r#"<materialx version="1.39">
+  <nodegraph name="NG">
+    <clamp name="clamp_fa" type="color3"><input name="in" type="color3" value="0.5,0.5,0.5"/><input name="low" type="float" value="0"/><input name="high" type="float" value="1"/></clamp>
+    <clamp name="clamp_c3" type="color3"><input name="low" type="color3" value="0,0,0"/></clamp>
+    <mix name="mix_c3" type="color3"><input name="fg" type="color3" value="1,1,1"/><input name="mix" type="color3" value="0.5,0.5,0.5"/></mix>
+    <mix name="mix_f" type="color3"><input name="fg" type="color3" value="1,1,1"/><input name="mix" type="float" value="0.5"/></mix>
+    <power name="power_fa" type="vector3"><input name="in1" type="vector3" value="1,1,1"/><input name="in2" type="float" value="2"/></power>
+    <normalmap name="normalmap_f" type="vector3"><input name="scale" type="float" value="1"/></normalmap>
+    <normalmap name="normalmap_bare" type="vector3"/>
+    <UsdUVTexture name="uv_default" type="multioutput"/>
+    <UsdUVTexture name="uv_22" type="multioutput" version="2.2"/>
+    <output name="o" type="color3" nodename="clamp_fa"/>
+  </nodegraph>
+</materialx>"#;
+    let (mut store, result, _) = translate_and_save(xml, &MtlxOptions::default());
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+    store.insert_layer(result.layer);
+    let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
+    let view = stage.view(&store);
+    for (node, id) in [
+        ("clamp_fa", "ND_clamp_color3FA"),
+        ("clamp_c3", "ND_clamp_color3"),
+        ("mix_c3", "ND_mix_color3_color3"),
+        ("mix_f", "ND_mix_color3"),
+        ("power_fa", "ND_power_vector3FA"),
+        ("normalmap_f", "ND_normalmap_float"),
+        // Without a distinguishing input both overloads match, and the last
+        // one declared that is not marked as a default version wins.
+        ("normalmap_bare", "ND_normalmap_vector2"),
+        // The explicit default version, and an explicit version.
+        ("uv_default", "ND_UsdUVTexture_23"),
+        ("uv_22", "ND_UsdUVTexture"),
+    ] {
+        let path = format!("/MaterialX/NodeGraphs/NG/{node}");
+        assert_eq!(info_id(&store, &view, &path).as_deref(), Some(id), "{node}");
+    }
+    // Outputs come from the definition: version 2.3 has `rgb`, not `rgba`.
+    let output = |name: &str| {
+        view.attribute(&format!(
+            "/MaterialX/NodeGraphs/NG/uv_default.outputs:{name}"
+        ))
+        .is_some()
+    };
+    assert!(output("rgb") && output("a") && !output("rgba"));
+}
+
+#[test]
+fn nodes_without_a_matching_definition_get_no_id_or_outputs() {
+    // OpenUSD `_NodeGraphBuilder::_AddNode`: no `info:id`, no outputs, and
+    // `_ConnectPorts` leaves a connection to it unconnected. A material's
+    // shader no definition matches is not created at all
+    // (`_Context::AddShaderNode`), nor is its material terminal.
+    let xml = r#"<materialx version="1.39">
+  <nodegraph name="NG">
+    <unknown_node name="u" type="float"><input name="x" type="float" value="1"/></unknown_node>
+    <add name="a" type="float"><input name="in1" type="float" nodename="u"/></add>
+    <output name="o" type="float" nodename="a"/>
+  </nodegraph>
+  <standard_surface name="SR_typo" type="surfaceshader">
+    <input name="base_colour" type="color3" value="1,0,0"/>
+  </standard_surface>
+  <surfacematerial name="M" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="SR_typo"/>
+  </surfacematerial>
+</materialx>"#;
+    let (mut store, result, usda) = translate_and_save(xml, &MtlxOptions::default());
+    let warned: Vec<_> = result
+        .diagnostics
+        .iter()
+        .map(|diagnostic| diagnostic.element.as_deref().unwrap_or_default())
+        .collect();
+    assert_eq!(
+        warned,
+        ["SR_typo", "u", "a.in1"],
+        "{:?}",
+        result.diagnostics
+    );
+    store.insert_layer(result.layer);
+    let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
+    let view = stage.view(&store);
+    assert_eq!(
+        info_id(&store, &view, "/MaterialX/NodeGraphs/NG/u"),
+        None,
+        "{usda}"
+    );
+    assert_eq!(
+        view.attribute("/MaterialX/NodeGraphs/NG/u.inputs:x")
+            .and_then(|attr| attr.value::<f32>(Time::Default)),
+        Some(1.0)
+    );
+    assert!(
+        view.attribute("/MaterialX/NodeGraphs/NG/u.outputs:out")
+            .is_none()
+    );
+    let in1 = view
+        .attribute("/MaterialX/NodeGraphs/NG/a.inputs:in1")
+        .expect("a.inputs:in1");
+    assert!(in1.connections().is_empty());
+    assert!(view.prim("/MaterialX/Shaders/SR_typo").is_none(), "{usda}");
+    assert!(
+        view.prim("/MaterialX/Materials/M/SR_typo").is_none(),
+        "{usda}"
+    );
+    assert!(view.prim("/MaterialX/Materials/M").is_some(), "{usda}");
+    assert!(
+        view.attribute("/MaterialX/Materials/M.outputs:mtlx:surface")
+            .is_none()
+    );
+
+    // In strict mode the dropped connection fails the read.
+    let store = InMemoryStore::default();
+    let error = read_mtlx(
+        xml,
+        LayerId(1),
+        store.tokens(),
+        store.paths(),
+        &MtlxOptions::default().with_strict(true),
+    )
+    .expect_err("strict read");
+    assert_eq!(error.kind, MtlxErrorKind::InvalidConnection);
+}
+
+#[test]
+fn node_graphs_implementing_a_definition_drop_unmatched_nodes() {
+    // OpenUSD `_NodeGraphBuilder::_AddNode` drops a node no definition
+    // matches only while building a graph with a `<nodedef>` interface,
+    // which `_Context::AddNodeGraphWithDef` sets when `NodeGraph::getNodeDef`
+    // finds the definition the graph names; a graph naming none is
+    // translated like any other.
+    let xml = r#"<materialx version="1.39">
+  <nodedef name="ND_glow" node="glow"><output name="out" type="float"/></nodedef>
+  <nodegraph name="NG_glow" nodedef="ND_glow">
+    <unknown_node name="u" type="float"/>
+    <output name="out" type="float" nodename="u"/>
+  </nodegraph>
+  <nodegraph name="NG_dangling" nodedef="ND_missing">
+    <unknown_node name="u" type="float"/>
+    <output name="out" type="float" nodename="u"/>
+  </nodegraph>
+</materialx>"#;
+    let (mut store, result, usda) = translate_and_save(xml, &MtlxOptions::default());
+    store.insert_layer(result.layer);
+    let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
+    let view = stage.view(&store);
+    assert!(
+        view.prim("/MaterialX/NodeGraphs/ND_glow/u").is_none(),
+        "{usda}"
+    );
+    assert!(
+        view.prim("/MaterialX/NodeGraphs/ND_missing/u").is_some(),
+        "{usda}"
+    );
+    assert_eq!(
+        info_id(&store, &view, "/MaterialX/NodeGraphs/ND_missing/u"),
+        None
+    );
+}
+
+#[test]
+fn document_definitions_match_by_type_inputs_and_version() {
+    // `MaterialX`'s `Node::getNodeDef` takes the first document definition
+    // with the node's type and inputs; a definition of another type is no
+    // candidate, even when it is the category's only one.
+    let xml = r#"<materialx version="1.39">
+  <nodedef name="ND_ramp_float" node="ramp"><input name="t" type="float" value="0"/><output name="out" type="float"/></nodedef>
+  <nodedef name="ND_ramp_color3" node="ramp"><input name="t" type="float" value="0"/><output name="out" type="color3"/></nodedef>
+  <nodedef name="ND_ramp_color3_v2" node="ramp" version="2.0"><input name="t" type="float" value="0"/><output name="out" type="color3"/></nodedef>
+  <nodedef name="ND_glow" node="glow"><output name="out" type="float"/></nodedef>
+  <nodedef name="ND_first" node="pulse"><output name="out" type="float"/></nodedef>
+  <nodedef name="ND_default" node="pulse" version="2" isdefaultversion="true"><output name="out" type="float"/></nodedef>
+  <nodegraph name="NG">
+    <ramp name="r_float" type="float"/>
+    <pulse name="p" type="float"/>
+    <ramp name="r_color" type="color3"><input name="t" type="float" value="0.5"/></ramp>
+    <ramp name="r_v2" type="color3" version="2"/>
+    <glow name="g_vector" type="vector3"/>
+    <output name="o" type="float" nodename="r_float"/>
+  </nodegraph>
+</materialx>"#;
+    let (mut store, result, _) = translate_and_save(xml, &MtlxOptions::default());
+    store.insert_layer(result.layer);
+    let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
+    let view = stage.view(&store);
+    let id = |node: &str| info_id(&store, &view, &format!("/MaterialX/NodeGraphs/NG/{node}"));
+    assert_eq!(id("r_float").as_deref(), Some("ND_ramp_float"));
+    assert_eq!(id("r_color").as_deref(), Some("ND_ramp_color3"));
+    assert_eq!(id("r_v2").as_deref(), Some("ND_ramp_color3_v2"));
+    assert_eq!(id("g_vector"), None);
+    // `Node::getNodeDef` takes the first definition without a version
+    // before `_FindMatchingNodeDef` would prefer the explicit default.
+    assert_eq!(id("p").as_deref(), Some("ND_first"));
+    // Four document definitions without a node graph implementation, as
+    // OpenUSD warns, and the unmatched node.
+    assert_eq!(result.diagnostics.len(), 5, "{:?}", result.diagnostics);
+}
+
+/// The composed `info:id` of each node of `/MaterialX/NodeGraphs/NG` that
+/// `xml` translates to.
+fn graph_ids(xml: &str, nodes: &[&str]) -> Vec<Option<String>> {
+    let (mut store, result, _) = translate_and_save(xml, &MtlxOptions::default());
+    store.insert_layer(result.layer);
+    let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
+    let view = stage.view(&store);
+    nodes
+        .iter()
+        .map(|node| info_id(&store, &view, &format!("/MaterialX/NodeGraphs/NG/{node}")))
+        .collect()
+}
+
+#[test]
+fn versions_read_as_sdr_version_parses_them() {
+    // `SdrVersion` reads each component with `std::stoi`: leading white
+    // space is skipped, and a component out of `int` range makes the
+    // version invalid, so the node takes the default version.
+    let xml = r#"<materialx version="1.39">
+  <nodegraph name="NG">
+    <UsdUVTexture name="spaced" type="multioutput" version=" 2.2"/>
+    <UsdUVTexture name="huge" type="multioutput" version="2.4294967298"/>
+    <UsdUVTexture name="three" type="multioutput" version="2.2.0"/>
+  </nodegraph>
+</materialx>"#;
+    assert_eq!(
+        graph_ids(xml, &["spaced", "huge", "three"]),
+        [
+            Some(String::from("ND_UsdUVTexture")),
+            Some(String::from("ND_UsdUVTexture_23")),
+            Some(String::from("ND_UsdUVTexture_23")),
+        ]
+    );
+}
+
+#[test]
+fn connections_reach_only_outputs_the_definition_has() {
+    // OpenUSD's `_ConnectPorts` finds a multi-output node's output by name
+    // and leaves the input unconnected when there is none: version 2.3 of
+    // `UsdUVTexture` has no `rgba`.
+    let xml = r#"<materialx version="1.39">
+  <nodegraph name="NG">
+    <UsdUVTexture name="uv" type="multioutput"/>
+    <multiply name="m" type="color4"><input name="in1" type="color4" nodename="uv" output="rgba"/></multiply>
+    <output name="o" type="color4" nodename="m"/>
+  </nodegraph>
+</materialx>"#;
+    let (_, result, usda) = translate_and_save(xml, &MtlxOptions::default());
+    assert!(!usda.contains("outputs:rgba"), "{usda}");
+    assert!(
+        result
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.element.as_deref() == Some("m.in1")),
+        "{:?}",
+        result.diagnostics
+    );
+    let store = InMemoryStore::default();
+    let error = read_mtlx(
+        xml,
+        LayerId(1),
+        store.tokens(),
+        store.paths(),
+        &MtlxOptions::default().with_strict(true),
+    )
+    .expect_err("strict read");
+    assert_eq!(error.kind, MtlxErrorKind::InvalidConnection);
+}
+
+#[test]
+fn written_nodes_keep_the_overload_they_were_read_as() {
+    // Reading back chooses among a node's overloads of one type by the
+    // inputs it authors, so the writer names the definition with
+    // `nodedef` where several share the node and type.
+    let xml = r#"<materialx version="1.39">
+  <nodegraph name="NG">
+    <mix name="mix_c3" type="color3"><input name="fg" type="color3" value="1,1,1"/><input name="mix" type="color3" value="0.5,0.5,0.5"/></mix>
+    <clamp name="clamp_fa" type="color3"><input name="low" type="float" value="0"/></clamp>
+    <constant name="c" type="float"><input name="value" type="float" value="1"/></constant>
+    <output name="o" type="color3" nodename="mix_c3"/>
+  </nodegraph>
+</materialx>"#;
+    let store = InMemoryStore::default();
+    let result = read_saved(
+        xml,
+        LayerId(1),
+        store.tokens(),
+        store.paths(),
+        &MtlxOptions::default(),
+    )
+    .expect("read mtlx");
+    let written = write_mtlx(&result.layer, store.tokens(), store.paths()).expect("write mtlx");
+    assert!(
+        written.contains(r#"<mix name="mix_c3" type="color3" nodedef="ND_mix_color3_color3">"#),
+        "{written}"
+    );
+    assert!(
+        written.contains(r#"<constant name="c" type="float">"#),
+        "{written}"
+    );
+    assert_eq!(
+        graph_ids(&written, &["mix_c3", "clamp_fa", "c"]),
+        [
+            Some(String::from("ND_mix_color3_color3")),
+            Some(String::from("ND_clamp_color3FA")),
+            Some(String::from("ND_constant_float")),
+        ]
+    );
+}
+
+#[test]
+fn includes_merge_in_order_ahead_of_the_document() {
+    // `MaterialX` imports included documents in order, before the
+    // document's own elements, so the first include's definition is the
+    // first candidate.
+    let mut document = parse_mtlx(
+        r#"<materialx version="1.39" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <xi:include href="first.mtlx" />
+  <xi:include href="second.mtlx" />
+  <xi:include href="missing.mtlx" />
+  <nodedef name="ND_glow_own" node="glow"><output name="out" type="float"/></nodedef>
+  <nodegraph name="NG"><glow name="g" type="float"/><output name="o" type="float" nodename="g"/></nodegraph>
+</materialx>"#,
+    )
+    .expect("parse");
+    resolve_includes_with(&mut document, &MtlxOptions::default(), |href| {
+        Ok(match href {
+            "missing.mtlx" => None,
+            _ => Some(format!(
+                r#"<materialx version="1.39"><nodedef name="ND_glow_{}" node="glow"><output name="out" type="float"/></nodedef></materialx>"#,
+                href.trim_end_matches(".mtlx")
+            )),
+        })
+    })
+    .expect("resolve includes");
+    let names: Vec<&str> = document
+        .node_defs
+        .iter()
+        .map(|def| def.name.as_str())
+        .collect();
+    assert_eq!(names, ["ND_glow_first", "ND_glow_second", "ND_glow_own"]);
+    let merged: Vec<bool> = document
+        .includes
+        .iter()
+        .map(|include| include.merged)
+        .collect();
+    assert_eq!(merged, [true, true, false]);
+}
+
+#[test]
+fn nodes_a_document_may_lack_the_definition_of_are_kept() {
+    // OpenUSD reads included files into the document and upgrades older
+    // documents before matching (`UsdMtlxReadDocument`); a document left
+    // with unmerged includes, or one older than 1.39, may use definitions
+    // this translation cannot see, so it keeps such nodes and their
+    // connections, without an `info:id`.
+    let included = r#"<materialx version="1.39" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <xi:include href="defs.mtlx" />
+  <nodegraph name="NG" nodedef="ND_local">
+    <banded name="b" type="float"/>
+    <output name="out" type="float" nodename="b"/>
+  </nodegraph>
+  <nodedef name="ND_local" node="local"><output name="out" type="float"/></nodedef>
+  <banded_surface name="SR" type="surfaceshader"><input name="scale" type="vector2" value="6,6"/></banded_surface>
+  <surfacematerial name="M" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="SR"/>
+  </surfacematerial>
+</materialx>"#;
+    let (mut store, result, usda) = translate_and_save(included, &MtlxOptions::default());
+    let warned: Vec<_> = result
+        .diagnostics
+        .iter()
+        .filter_map(|diagnostic| diagnostic.element.as_deref())
+        .collect();
+    assert_eq!(warned, ["SR", "b"], "{:?}", result.diagnostics);
+    store.insert_layer(result.layer);
+    let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
+    let view = stage.view(&store);
+    assert!(
+        view.prim("/MaterialX/NodeGraphs/ND_local/b").is_some(),
+        "{usda}"
+    );
+    assert_eq!(info_id(&store, &view, "/MaterialX/Shaders/SR"), None);
+    let terminal = view
+        .attribute("/MaterialX/Materials/M.outputs:mtlx:surface")
+        .expect("material terminal");
+    assert_eq!(terminal.connections().len(), 1, "{usda}");
+
+    // A 1.38 normal map still names `space`, which the 1.39 definitions
+    // dropped; its connection holds.
+    let legacy = r#"<materialx version="1.38">
+  <nodegraph name="NG">
+    <normalmap name="nm" type="vector3"><input name="space" type="string" value="tangent"/><input name="scale" type="float" value="1"/></normalmap>
+    <output name="o" type="vector3" nodename="nm"/>
+  </nodegraph>
+</materialx>"#;
+    let (_, _, usda) = translate_and_save(legacy, &MtlxOptions::default());
+    assert!(
+        usda.contains("float3 outputs:o.connect = </MaterialX/NodeGraphs/NG/nm.outputs:out>"),
+        "{usda}"
+    );
+}
+
+#[cfg(feature = "io")]
+#[test]
+fn mtlx_file_format_keeps_shaders_its_includes_define() {
+    // OpenUSD `testUsdMtlxFileFormat` `LocalCustomNodes.mtlx`: a material's
+    // shader whose `<nodedef>` an included file declares. The format reads
+    // includes as sublayers, so it keeps the shader and its terminal
+    // without knowing the definition.
+    let mut storage = MemoryStorage::new();
+    storage
+        .insert(
+            "defs.mtlx",
+            br#"<materialx version="1.39">
+  <nodedef name="ND_banded_surface" node="banded_surface">
+    <input name="scale" type="vector2" value="8, 8" />
+    <output name="out" type="surfaceshader" />
+  </nodedef>
+  <nodegraph name="NG_banded_surface" nodedef="ND_banded_surface">
+    <UsdPreviewSurface name="surface" type="surfaceshader" />
+    <output name="out" type="surfaceshader" nodename="surface" />
+  </nodegraph>
+</materialx>"#
+                .to_vec(),
+        )
+        .expect("insert");
+    storage
+        .insert(
+            "looks.mtlx",
+            br#"<materialx version="1.39" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <xi:include href="./defs.mtlx" />
+  <banded_surface name="SR" type="surfaceshader"><input name="scale" type="vector2" value="6,6"/></banded_surface>
+  <surfacematerial name="M" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="SR"/>
+  </surfacematerial>
+</materialx>"#
+                .to_vec(),
+        )
+        .expect("insert");
+    let mut open = OpenOptions::default();
+    open.loading.formats = FileFormats::default()
+        .with(Arc::new(MtlxFileFormat::new()))
+        .expect("register mtlx");
+    let doc = StageDocument::open(storage, "looks.mtlx", open).expect("open");
+    assert_document_saves(&doc);
+    let view = doc.view();
+    assert!(view.prim("/MaterialX/Materials/M/SR").is_some());
+    assert!(
+        view.prim("/MaterialX/NodeGraphs/ND_banded_surface")
+            .is_some()
+    );
+    let terminal = view
+        .attribute("/MaterialX/Materials/M.outputs:mtlx:surface")
+        .expect("material terminal");
+    assert_eq!(terminal.connections().len(), 1);
+}

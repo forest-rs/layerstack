@@ -15,6 +15,20 @@ Pure-Rust, `no_std + alloc`, zero-`unsafe` MaterialX (`.mtlx`) reader and
   conventions (`/MaterialX`, `MaterialXConfigAPI`, `Materials`, `NodeGraphs`,
   `Shader` `info:id`, `outputs:mtlx:*`, `colorSpace` metadata, and `fileprefix`
   asset paths).
+- Chooses each shader's `info:id` as OpenUSD's `usdMtlx` does: the
+  document's own `<nodedef>`s first, then the MaterialX 1.39.5 standard
+  library (`layerstack_schemas::materialx::standard_library`), matching the
+  node's category, type, input types and version. A node no definition
+  matches gets no `info:id` and no outputs (a material's shader is not
+  translated) and is reported as a diagnostic. Local custom nodes, defined
+  and implemented by a `<nodegraph>` in the document, name the document as
+  their `info:mtlx:sourceAsset`.
+- Documents are read as written: there is no 1.38 to 1.39 upgrade pass, and
+  `MtlxFileFormat` composes `<xi:include>`d files as sublayers, so a node
+  whose definition only an included file declares matches no definition
+  unless the includes are merged first (`resolve_includes_with`). Such a
+  node, and an unmatched node of a document older than 1.39, is kept
+  without an `info:id`, with an `out` of the node's type, and reported.
 - Extracts explicit external dependencies (`<xi:include>` documents and
   `filename` texture assets) for host packaging, reload, and USDZ workflows.
 - Provides `MtlxFileFormat` (under the default `io` feature) implementing

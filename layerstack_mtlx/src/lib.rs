@@ -21,6 +21,21 @@
 //!   nodes, and arbitrary custom `<nodedef>`s) → `Shader` definitions under
 //!   `/MaterialX/Shaders` internally referenced into each owning `Material`,
 //!   preserving strict `UsdShadeMaterial` encapsulation even for shared shaders.
+//! - Each shader's `info:id` names the `<nodedef>` OpenUSD would choose
+//!   (`_FindMatchingNodeDef` in `reader.cpp`): the document's own
+//!   definitions first, then the `MaterialX` 1.39.5 standard library
+//!   ([`layerstack_schemas::materialx::standard_library`]), matching the
+//!   node's category, type, the type of each input it authors, and version.
+//!   A node no definition matches gets no `info:id` and no outputs, and a
+//!   material's shader none matches is not translated; both are reported in
+//!   [`MtlxReadResult::diagnostics`]. A document with `<xi:include>`s it has
+//!   not merged ([`IncludeDirective::merged`]), as [`MtlxFileFormat`] reads
+//!   them, or older than 1.39 may use definitions it cannot show: its
+//!   unmatched nodes are kept, without an `info:id`, with an `out` of the
+//!   node's type, and reported. Like OpenUSD, a node whose
+//!   definition a `<nodegraph>` of the document implements names the
+//!   document as its `info:mtlx:sourceAsset`
+//!   ([`MtlxDocument::source_uri`]).
 //! - `<nodegraph>` (including functional `<nodegraph nodedef="...">`) →
 //!   `NodeGraph` prims under `/MaterialX/NodeGraphs` with interface inputs,
 //!   internal shader nodes, channel swizzle lowering (`channels="..."` →

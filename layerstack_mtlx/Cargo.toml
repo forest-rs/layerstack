@@ -14,11 +14,15 @@ categories = ["graphics", "encoding", "parser-implementations"]
 [features]
 default = ["io", "std"]
 io = ["dep:layerstack_io"]
-std = ["layerstack/std", "layerstack_io?/std"]
+std = ["layerstack/std", "layerstack_io?/std", "layerstack_schemas/std"]
 
 [dependencies]
 hashbrown = { workspace = true }
 layerstack = { workspace = true }
+# The MaterialX standard library's NodeDef signatures, which a node's
+# definition and `info:id` are matched against as OpenUSD's usdMtlx does
+# (`materialx::standard_library`). `usd-mtlx` brings `usd` and `usd-shade`.
+layerstack_schemas = { default-features = false, features = ["usd-mtlx"], workspace = true }
 # Optional FileFormat integration so StageDocument can load .mtlx layers directly.
 layerstack_io = { optional = true, workspace = true }
 # Pure-Rust, zero-unsafe, no_std + alloc XML parser with zero transitive dependencies.
@@ -26,7 +30,6 @@ roxmltree = { workspace = true }
 
 [dev-dependencies]
 layerstack_io = { features = ["std", "unstable-internals"], workspace = true }
-layerstack_schemas = { default-features = false, features = ["usd-mtlx", "usd-shade"], workspace = true }
 
 [lints]
 workspace = true

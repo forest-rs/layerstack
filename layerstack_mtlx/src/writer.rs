@@ -34,6 +34,7 @@ use alloc::{
 };
 use core::fmt::Write as _;
 use hashbrown::{HashMap, HashSet};
+use layerstack_schemas::materialx::{standard_node_def, standard_node_defs};
 
 use layerstack::{
     FieldValue, Layer, Path, PathId, PathInterner, PrimSpec, PropertyKind, PropertySpec,
@@ -1166,7 +1167,34 @@ struct EmittedAssign {
 /// Parses a USD `Shader` `info:id` (such as `"ND_standard_surface_surfaceshader"`,
 /// `"ND_swizzle_color3_vector3"`, or a custom `"ND_myNode"`) into
 /// `(mtlx_category, optional_mtlx_type, optional_explicit_nodedef)`.
+///
+/// A `MaterialX` standard library definition gives its node and type
+/// ([`standard_node_def`]). The node then names it with `nodedef` unless
+/// it is its node's only definition of that type: reading the node back
+/// chooses among overloads by the inputs and version it authors
+/// (`_FindMatchingNodeDef` in OpenUSD's `pxr/usd/usdMtlx/reader.cpp`),
+/// which need not single out this one.
 fn parse_shader_id(info_id: &str) -> (String, Option<String>, Option<String>) {
+    let parsed = parse_shader_id_spelling(info_id);
+    let Some(def) = standard_node_def(info_id) else {
+        return parsed;
+    };
+    let type_name = def.type_name();
+    let overloads = standard_node_defs(def.node())
+        .filter(|other| other.type_name() == type_name)
+        .count();
+    if overloads == 1 && parsed.0 == def.node() && parsed.1.as_deref() == Some(type_name) {
+        return parsed;
+    }
+    (
+        def.node().to_string(),
+        Some(type_name.to_string()),
+        Some(info_id.to_string()),
+    )
+}
+
+/// [`parse_shader_id`] from the spelling of `info_id` alone.
+fn parse_shader_id_spelling(info_id: &str) -> (String, Option<String>, Option<String>) {
     const TYPE_SUFFIXES: &[&str] = &[
         "displacementshader",
         "surfaceshader",

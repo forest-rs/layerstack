@@ -298,6 +298,9 @@ impl Stage {
         } else {
             ImportPolicy::Strict
         };
+        let formats = layerstack_io::FileFormats::default()
+            .with(Arc::new(layerstack_mtlx::MtlxFileFormat::new()))
+            .expect("mtlx file format registers cleanly");
         let mut document = StageDocument::open(
             storage,
             identifier,
@@ -306,6 +309,7 @@ impl Stage {
                 loading: LoadOptions {
                     import_policy: policy,
                     clock: crate::clock::load_clock(),
+                    formats,
                     ..LoadOptions::default()
                 },
                 store: Some(store),

@@ -50,3 +50,74 @@ fn inherited_binding_points_to_the_relationship_and_terminal_source() {
         "{invalid_out}"
     );
 }
+
+#[test]
+fn mtlx_files_work_with_inspect_and_material_commands() {
+    let dir = std::env::temp_dir().join(format!("layerstack-cli-mtlx-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("paint.mtlx"),
+        r#"<?xml version="1.0"?>
+<materialx version="1.39">
+  <open_pbr_surface name="SR_paint" type="surfaceshader">
+    <input name="base_metalness" type="float" value="0.75" />
+  </open_pbr_surface>
+  <surfacematerial name="M_paint" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="SR_paint" />
+  </surfacematerial>
+</materialx>"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("scene.usda"),
+        r#"#usda 1.0
+def Xform "World" {
+    def Scope "Looks" (
+        prepend references = @./paint.mtlx@
+    ) {}
+    def Cube "Body" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    ) {
+        rel material:binding = </World/Looks/Materials/M_paint>
+    }
+}
+"#,
+    )
+    .unwrap();
+
+    // Direct `.mtlx` inspection.
+    let inspect = Command::new(env!("CARGO_BIN_EXE_layerstack"))
+        .args(["inspect", "--json", "paint.mtlx", "/MaterialX/Materials"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(inspect.status.success(), "{inspect:?}");
+    let inspect_out = String::from_utf8(inspect.stdout).unwrap();
+    assert!(
+        inspect_out.contains("/MaterialX/Materials/M_paint"),
+        "expected Material prim in direct .mtlx inspect:\n{inspect_out}"
+    );
+
+    // Tracing a bound MaterialX shader referenced from `.usda`.
+    let material = Command::new(env!("CARGO_BIN_EXE_layerstack"))
+        .args([
+            "material",
+            "--json",
+            "--context",
+            "mtlx",
+            "scene.usda",
+            "/World/Body",
+        ])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(material.status.success(), "{material:?}");
+    let mat_out = String::from_utf8(material.stdout).unwrap();
+    assert!(
+        mat_out.contains("/World/Looks/Materials/M_paint/SR_paint"),
+        "expected resolved MaterialX surface shader:\n{mat_out}"
+    );
+
+    std::fs::remove_dir_all(dir).unwrap();
+}

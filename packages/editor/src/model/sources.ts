@@ -229,7 +229,7 @@ export function filesSource(label: string, files: ReadonlyMap<string, File>, roo
 }
 
 /** The file extensions of layers a stage can open as its root. */
-export const LAYER_EXTENSIONS = [".usd", ".usda", ".usdc", ".usdz"] as const;
+export const LAYER_EXTENSIONS = [".usd", ".usda", ".usdc", ".usdz", ".mtlx"] as const;
 
 /** What the page's `?scene=` asks for ({@link sceneChoice}). */
 export type SceneChoice =

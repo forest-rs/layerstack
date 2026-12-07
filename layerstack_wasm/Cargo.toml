@@ -20,6 +20,7 @@ default = ["std"]
 std = [
     "layerstack/std",
     "layerstack_io/std",
+    "layerstack_mtlx/std",
     "layerstack_schemas/std",
     "wasm-bindgen/std",
 ]
@@ -35,6 +36,8 @@ standalone = ["dep:dlmalloc"]
 [dependencies]
 layerstack = { workspace = true }
 layerstack_io = { workspace = true }
+# MaterialX (.mtlx) reader registered as a host FileFormat for StageDocument.
+layerstack_mtlx = { features = ["io"], workspace = true }
 # Every OpenUSD schema domain, for fallback values and typed prims.
 layerstack_schemas = { features = ["all"], workspace = true }
 # The JavaScript ABI: the generated glue and `.d.ts` of the exported

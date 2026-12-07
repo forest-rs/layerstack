@@ -1430,3 +1430,34 @@ fn mtlx_file_format_write_round_trips_sublayers_and_materials() {
         "missing M_steel:\n{text}"
     );
 }
+
+/// Translates `xml` and saves the layer as USDA, which refuses any field or
+/// metadata key the layer cannot carry.
+fn translate_and_save(
+    xml: &str,
+    options: &MtlxOptions,
+) -> (InMemoryStore, layerstack_mtlx::MtlxReadResult, String) {
+    let store = InMemoryStore::default();
+    let result =
+        read_mtlx(xml, LayerId(1), store.tokens(), store.paths(), options).expect("read mtlx");
+    let usda = save_usda(&result.layer, store.tokens(), store.paths())
+        .unwrap_or_else(|error| panic!("translated layer must save as usda: {error:?}"));
+    (store, result, usda)
+}
+
+#[test]
+fn input_units_are_not_translated() {
+    // OpenUSD's reader translates no `unit` or `unittype` attribute
+    // (`pxr/usd/usdMtlx/reader.cpp`, `_SetUIAttributes`).
+    let xml = r#"<materialx version="1.39">
+  <nodegraph name="NG">
+    <constant name="c" type="float">
+      <input name="value" type="float" value="2" unit="meter" unittype="distance" />
+    </constant>
+    <output name="out" type="float" nodename="c" />
+  </nodegraph>
+</materialx>"#;
+    let (_, _, usda) = translate_and_save(xml, &MtlxOptions::default());
+    assert!(!usda.contains("unit"), "unit metadata authored:\n{usda}");
+    assert!(usda.contains("float inputs:value = 2"), "{usda}");
+}

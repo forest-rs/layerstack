@@ -117,6 +117,10 @@ pub fn parse_mtlx_with_options(
 /// Resolves `<xi:include href="..." />` directives transitively using a
 /// caller-provided loader callback, merging included elements into `doc`.
 ///
+/// Included elements come first, in include order, then the document's
+/// own, as `MaterialX`'s `documentFromXml` imports them. Each directive
+/// the loader supplies is marked [`IncludeDirective::merged`].
+///
 /// Detects include cycles using the normalized `href` key and enforces
 /// `options.max_include_depth`. Each included document's
 /// [`MtlxDocument::source_uri`] is the `href` of the include in `doc` it
@@ -167,33 +171,42 @@ where
         ));
     }
 
-    let includes = doc.includes.clone();
-    for inc in includes {
-        if active.contains(&inc.href) {
+    let mut children = Vec::new();
+    for index in 0..doc.includes.len() {
+        let href = doc.includes[index].href.clone();
+        if active.contains(&href) {
             return Err(MtlxError::new(
                 MtlxErrorKind::CyclicReference,
-                format!("cyclic `xi:include` involving `{}`", inc.href),
+                format!("cyclic `xi:include` involving `{href}`"),
             )
-            .at_element(&inc.href));
+            .at_element(&href));
         }
-        if loaded.contains(&inc.href) {
+        if loaded.contains(&href) {
+            doc.includes[index].merged = true;
             continue;
         }
-        let Some(xml) = load(&inc.href)? else {
+        let Some(xml) = load(&href)? else {
             continue;
         };
-        active.insert(inc.href.clone());
+        active.insert(href.clone());
         let mut child = parse_mtlx_with_options(&xml, options)?;
         // A nested document takes the source of the top-level include it
         // came through, which `doc` already carries.
         child.source_uri = if depth == 0 {
-            Some(inc.href.clone())
+            Some(href.clone())
         } else {
             doc.source_uri.clone()
         };
         resolve_includes_inner(&mut child, options, depth + 1, active, loaded, load)?;
-        active.remove(&inc.href);
-        loaded.insert(inc.href);
+        active.remove(&href);
+        doc.includes[index].merged = child.includes.iter().all(|include| include.merged);
+        loaded.insert(href);
+        children.push(child);
+    }
+    // `MaterialX` imports the included documents in order, ahead of the
+    // document's own elements (`documentFromXml`): merging the last first
+    // leaves them in that order.
+    for child in children.into_iter().rev() {
         doc.merge_include(child);
     }
     Ok(())
@@ -274,7 +287,10 @@ impl<'a, 'input> XmlParser<'a, 'input> {
                 && (tag.namespace() == Some(XINCLUDE_NS) || tag.namespace().is_none());
             if is_include {
                 let href = self.require_attr(child, "href")?;
-                out.includes.push(IncludeDirective { href });
+                out.includes.push(IncludeDirective {
+                    href,
+                    merged: false,
+                });
                 continue;
             }
 
@@ -331,6 +347,9 @@ impl<'a, 'input> XmlParser<'a, 'input> {
             node_group: attr(node, "nodegroup").map(ToString::to_string),
             inherit: attr(node, "inherit").map(ToString::to_string),
             type_name: attr(node, "type").map(ToString::to_string),
+            version: attr(node, "version").map(ToString::to_string),
+            is_default_version: attr(node, "isdefaultversion") == Some("true"),
+            target: attr(node, "target").map(ToString::to_string),
             doc: attr(node, "doc").map(ToString::to_string),
             inputs,
             outputs,
@@ -397,6 +416,8 @@ impl<'a, 'input> XmlParser<'a, 'input> {
             name,
             type_name: attr(node, "type").map(ToString::to_string),
             node_def: attr(node, "nodedef").map(ToString::to_string),
+            version: attr(node, "version").map(ToString::to_string),
+            target: attr(node, "target").map(ToString::to_string),
             file_prefix: ctx.file_prefix,
             color_space: ctx.color_space,
             doc: attr(node, "doc").map(ToString::to_string),

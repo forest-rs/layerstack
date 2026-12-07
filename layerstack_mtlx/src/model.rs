@@ -95,6 +95,11 @@ impl MtlxDocument {
 pub struct IncludeDirective {
     /// Referenced relative or absolute `.mtlx` path.
     pub href: String,
+    /// Whether [`resolve_includes_with`](crate::resolve_includes_with)
+    /// merged the included document, and every document it includes, into
+    /// this one. Translation keeps a node no known `<nodedef>` matches while
+    /// any include is unmerged, since that include may define it.
+    pub merged: bool,
 }
 
 /// A `<nodedef>` element declaring a `MaterialX` node interface.
@@ -110,6 +115,19 @@ pub struct NodeDef {
     pub inherit: Option<String>,
     /// Legacy shorthand output `type="..."` when no `<output>` child is given.
     pub type_name: Option<String>,
+    /// Optional `version="..."`, compared with a node's own `version` when
+    /// choosing its definition.
+    pub version: Option<String>,
+    /// Whether `isdefaultversion="true"` marks this as its node's default
+    /// version, which a node without a `version` may choose. `MaterialX`'s
+    /// `Node::getNodeDef` takes the first definition without a `version`
+    /// just as readily, so the flag decides only among definitions that
+    /// all have one (`NodeDef::isVersionCompatible`, and OpenUSD's
+    /// `_FindMatchingNodeDef` after it).
+    pub is_default_version: bool,
+    /// Optional `target="..."`: the renderers (comma or space separated) the
+    /// definition is for; `None` for all.
+    pub target: Option<String>,
     /// Optional documentation string (`doc="..."`).
     pub doc: Option<String>,
     /// Declared input ports.
@@ -158,6 +176,10 @@ pub struct ShaderNode {
     pub type_name: Option<String>,
     /// Optional explicit `nodedef` attribute.
     pub node_def: Option<String>,
+    /// Optional `version="..."` of the definition the node asks for.
+    pub version: Option<String>,
+    /// Optional `target="..."` the node's definition must be for.
+    pub target: Option<String>,
     /// Effective `fileprefix` at this node scope.
     pub file_prefix: Option<String>,
     /// Effective `colorspace` at this node scope.

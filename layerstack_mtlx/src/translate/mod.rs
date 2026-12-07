@@ -26,7 +26,7 @@ use crate::{
     ExternalDependencies, MtlxOptions, MtlxReadResult,
     error::{MtlxDiagnostic, MtlxError, MtlxErrorKind},
     model::{MtlxDocument, NodeGraph, PortInput, PortOutput, ShaderNode},
-    nodedef::{NodeDefIndex, ResolvedNodeDef, usd_shader_output_name},
+    nodedef::{Lookup, NodeDefIndex, NodeDefMatch, ResolvedNodeDef, usd_shader_output_name},
     types::{
         MtlxType, apply_file_prefix, parse_mtlx_value, sanitize_usd_identifier,
         sanitize_usd_property_name,
@@ -68,6 +68,7 @@ pub fn translate_document(
         graphless_paths: HashMap::new(),
         graphless_outputs: HashMap::new(),
         material_paths: HashMap::new(),
+        unmatched_shaders: HashSet::new(),
         nodegraphs_scope: None,
         swizzle_counter: 0,
     };
@@ -91,21 +92,68 @@ struct NodeOutputs {
 }
 
 impl NodeOutputs {
-    fn resolve_usd_output(&self, requested: Option<&str>) -> (String, MtlxType) {
-        if let Some(name) = requested {
-            if let Some((_, usd, ty)) = self.ports.iter().find(|(mtlx, _, _)| mtlx == name) {
-                return (usd.clone(), ty.clone());
+    /// The outputs of a node whose definition the document may not hold
+    /// ([`NodeDefIndex::may_lack_definitions`]): an `out` of the node's
+    /// type, which any single-output definition of that type has under
+    /// some name, and none for a `multioutput` or untyped node.
+    fn assumed(node: &ShaderNode) -> Self {
+        let ports = match node.type_name.as_deref() {
+            None | Some("multioutput") => Vec::new(),
+            Some(type_name) => {
+                let ty = MtlxType::parse(type_name);
+                let usd = usd_shader_output_name("out", &ty, true);
+                vec![(String::from("out"), usd, ty)]
             }
-            return (
-                format!("outputs:{}", sanitize_usd_property_name(name)),
-                MtlxType::Float,
-            );
-        }
-        if let Some((_, usd, ty)) = self.ports.first() {
-            return (usd.clone(), ty.clone());
-        }
-        (String::from("outputs:out"), MtlxType::Float)
+        };
+        Self { ports }
     }
+
+    /// The output a connection naming `requested` reaches, as OpenUSD's
+    /// `_ConnectPorts` finds it (`pxr/usd/usdMtlx/reader.cpp`): a sole
+    /// output whatever the name, else the output of that name. `None` when
+    /// there is no such output, including for a node no `<nodedef>`
+    /// matches, which has none (`_NodeGraphBuilder::_AddNode`); OpenUSD
+    /// then leaves the input unconnected.
+    fn resolve_usd_output(&self, requested: Option<&str>) -> Option<(String, MtlxType)> {
+        let found = match (self.ports.as_slice(), requested) {
+            ([port], _) => Some(port),
+            (ports, Some(name)) => ports.iter().find(|(mtlx, _, _)| mtlx == name),
+            (ports, None) => ports.first(),
+        };
+        found.map(|(_, usd, ty)| (usd.clone(), ty.clone()))
+    }
+}
+
+/// The output of `outputs` a connection naming `requested` reaches, or
+/// `fallback` when the target's outputs are unknown; `None` when the target
+/// has none ([`NodeOutputs::resolve_usd_output`]).
+fn connection_output(
+    outputs: Option<&NodeOutputs>,
+    requested: Option<&str>,
+    fallback: impl FnOnce() -> (String, MtlxType),
+) -> Option<(String, MtlxType)> {
+    outputs.map_or_else(
+        || Some(fallback()),
+        |outputs| outputs.resolve_usd_output(requested),
+    )
+}
+
+/// The warning for `node`, which no definition the document holds
+/// matches but one it may lack could
+/// ([`NodeDefIndex::may_lack_definitions`]): it is kept without an
+/// `info:id`.
+fn unknown_definition(node: &ShaderNode, what: &str) -> MtlxDiagnostic {
+    MtlxDiagnostic::warning(
+        Some(node.name.clone()),
+        format!(
+            "no known `<nodedef>` matches {what} `{}` (`<{}>` of type `{}`); an unmerged \
+             `<xi:include>` or the document's older `MaterialX` version may define it, so it \
+             is kept without an `info:id`",
+            node.name,
+            node.category,
+            node.type_name.as_deref().unwrap_or_default()
+        ),
+    )
 }
 
 /// Where a local custom node's definition lives: the `mtlx` source asset
@@ -184,6 +232,8 @@ struct Translator<'a> {
     graphless_paths: HashMap<String, PathId>,
     graphless_outputs: HashMap<String, NodeOutputs>,
     material_paths: HashMap<String, PathId>,
+    /// Material shader nodes no `<nodedef>` matches: translated to nothing.
+    unmatched_shaders: HashSet<String>,
     nodegraphs_scope: Option<PathId>,
     swizzle_counter: usize,
 }
@@ -333,7 +383,7 @@ impl<'a> Translator<'a> {
                 }
                 let node_path = self.intern_child(ng_scope, &node.name);
                 self.graphless_paths.insert(node.name.clone(), node_path);
-                let outputs = self.compute_shader_outputs(node, &graphless_nodes);
+                let outputs = self.compute_shader_outputs(node, Lookup::Graph);
                 self.graphless_outputs.insert(node.name.clone(), outputs);
             }
         }
@@ -360,6 +410,37 @@ impl<'a> Translator<'a> {
             }
         }
 
+        // `_Context::AddShaderNode` creates nothing for a material's shader
+        // no definition matches; `_TranslateShaderNodes` warns. One the
+        // document may lack the definition of is kept without an id.
+        top_shaders.retain(|shader| {
+            if !mat_referenced_shaders.contains(shader.name.as_str())
+                || self
+                    .nodedefs
+                    .resolve(shader, Lookup::MaterialShader)
+                    .is_some()
+            {
+                return true;
+            }
+            if self.nodedefs.may_lack_definitions() {
+                self.diagnostics
+                    .push(unknown_definition(shader, "shader node"));
+                return true;
+            }
+            self.diagnostics.push(MtlxDiagnostic::warning(
+                Some(shader.name.clone()),
+                format!(
+                    "no `<nodedef>` matches shader node `{}` (`<{}>` of type `{}`); \
+                     it is not translated",
+                    shader.name,
+                    shader.category,
+                    shader.type_name.as_deref().unwrap_or_default()
+                ),
+            ));
+            self.unmatched_shaders.insert(shader.name.clone());
+            false
+        });
+
         let shaders_scope = if !top_shaders.is_empty() {
             let scope = self.intern_child(root_path, "Shaders");
             self.define_untyped(scope);
@@ -381,7 +462,12 @@ impl<'a> Translator<'a> {
                 let impl_path = self.intern_child(scope, &shader.name);
                 self.shader_impl_paths
                     .insert(shader.name.clone(), impl_path);
-                let outputs = self.compute_shader_outputs(shader, &top_shaders);
+                let lookup = if mat_referenced_shaders.contains(shader.name.as_str()) {
+                    Lookup::MaterialShader
+                } else {
+                    Lookup::Graph
+                };
+                let outputs = self.compute_shader_outputs(shader, lookup);
                 self.shader_outputs.insert(shader.name.clone(), outputs);
                 shaders_by_name.insert(shader.name.as_str(), shader);
             }
@@ -401,7 +487,6 @@ impl<'a> Translator<'a> {
                 self.nodegraphs_scope,
                 &gl_paths,
                 &gl_outputs,
-                &graphless_nodes,
             )?;
         }
 
@@ -410,14 +495,7 @@ impl<'a> Translator<'a> {
             if mat_referenced_shaders.contains(shader.name.as_str()) {
                 self.emit_shader_prototype(shader, impl_path);
             } else {
-                self.emit_shader_node(
-                    shader,
-                    impl_path,
-                    shaders_scope,
-                    &gl_paths,
-                    &gl_outputs,
-                    &top_shaders,
-                )?;
+                self.emit_shader_node(shader, impl_path, shaders_scope, &gl_paths, &gl_outputs)?;
             }
         }
 
@@ -458,82 +536,36 @@ impl<'a> Translator<'a> {
         NodeOutputs { ports }
     }
 
-    fn compute_shader_outputs(&self, node: &ShaderNode, siblings: &[&ShaderNode]) -> NodeOutputs {
-        let (_, nodedef) = self.nodedefs.resolve_shader_id(node);
-        if !node.outputs.is_empty() {
-            let single = node.outputs.len() == 1;
-            let ports = node
-                .outputs
-                .iter()
-                .map(|o| {
-                    let ty = o
-                        .type_name
-                        .as_deref()
-                        .or_else(|| {
-                            nodedef
-                                .and_then(|d| d.output(&o.name))
-                                .and_then(|d| d.type_name.as_deref())
-                        })
-                        .map_or(MtlxType::Float, MtlxType::parse);
-                    let usd = usd_shader_output_name(&o.name, &ty, single);
-                    (o.name.clone(), usd, ty)
-                })
-                .collect();
-            return NodeOutputs { ports };
-        }
-        if let Some(def) = nodedef
-            && !def.outputs.is_empty()
-        {
-            let single = def.outputs.len() == 1;
-            let ports = def
-                .outputs
-                .iter()
-                .map(|o| {
-                    let ty = o
-                        .type_name
-                        .as_deref()
-                        .map_or(MtlxType::Float, MtlxType::parse);
-                    let usd = usd_shader_output_name(&o.name, &ty, single);
-                    (o.name.clone(), usd, ty)
-                })
-                .collect();
-            return NodeOutputs { ports };
-        }
-
-        if node.type_name.as_deref() == Some("multioutput") {
-            let mut ports: Vec<(String, String, MtlxType)> = Vec::new();
-            for sib in siblings {
-                for input in &sib.inputs {
-                    if input.node_name.as_deref() == Some(node.name.as_str())
-                        && let Some(out_name) = &input.output
-                        && !ports.iter().any(|(n, _, _)| n == out_name)
-                    {
-                        let ty = input
-                            .type_name
-                            .as_deref()
-                            .map_or(MtlxType::Float, MtlxType::parse);
-                        let usd = format!("outputs:{}", sanitize_usd_property_name(out_name));
-                        ports.push((out_name.clone(), usd, ty));
-                    }
-                }
+    /// The outputs of `node`: those of its definition, inherited ones
+    /// included, and none without one (`_NodeGraphBuilder::_AddNode` in
+    /// `pxr/usd/usdMtlx/reader.cpp`).
+    fn compute_shader_outputs(&self, node: &ShaderNode, lookup: Lookup) -> NodeOutputs {
+        let Some(found) = self.nodedefs.resolve(node, lookup) else {
+            if self.nodedefs.may_lack_definitions() {
+                return NodeOutputs::assumed(node);
             }
-            if !ports.is_empty() {
-                return NodeOutputs { ports };
-            }
-        }
-
-        let ty = node
-            .type_name
-            .as_deref()
-            .map_or(MtlxType::Float, MtlxType::parse);
-        let usd = usd_shader_output_name("out", &ty, true);
-        NodeOutputs {
-            ports: vec![(String::from("out"), usd, ty)],
-        }
+            return NodeOutputs { ports: Vec::new() };
+        };
+        let outputs = &found.def.outputs;
+        let single = outputs.len() == 1;
+        let ports = outputs
+            .iter()
+            .map(|o| {
+                let ty = o
+                    .type_name
+                    .as_deref()
+                    .map_or(MtlxType::Float, MtlxType::parse);
+                let usd = usd_shader_output_name(&o.name, &ty, single);
+                (o.name.clone(), usd, ty)
+            })
+            .collect();
+        NodeOutputs { ports }
     }
 
     fn emit_shader_prototype(&mut self, node: &ShaderNode, prim_path: PathId) {
-        let (info_id, _) = self.nodedefs.resolve_shader_id(node);
+        // Only a shader the document may lack the definition of comes here
+        // without one ([`NodeDefIndex::may_lack_definitions`]).
+        let found = self.nodedefs.resolve(node, Lookup::MaterialShader);
         let mut spec = PrimSpec::def().with_type_name(self.tokens.intern("Shader"));
         if let Some(doc) = &node.doc {
             spec.set_field(
@@ -541,11 +573,13 @@ impl<'a> Translator<'a> {
                 Value::String(Arc::from(doc.as_str())),
             );
         }
-        let id_prop =
-            PropertySpec::typed_attribute(PropertyType::parse("token").expect("token type"))
-                .uniform()
-                .with_default(Value::Token(self.tokens.intern(&info_id)));
-        spec.set_property(self.tokens.intern("info:id"), id_prop);
+        if let Some(found) = found {
+            let id_prop =
+                PropertySpec::typed_attribute(PropertyType::parse("token").expect("token type"))
+                    .uniform()
+                    .with_default(Value::Token(self.tokens.intern(found.name)));
+            spec.set_property(self.tokens.intern("info:id"), id_prop);
+        }
 
         if let Some(outputs) = self.shader_outputs.get(&node.name).cloned() {
             for (_, usd_name, mtlx_ty) in &outputs.ports {
@@ -585,7 +619,6 @@ impl<'a> Translator<'a> {
             }
         }
 
-        let node_refs: Vec<&ShaderNode> = ng.nodes.iter().collect();
         let mut internal_paths: HashMap<String, PathId> = HashMap::new();
         let mut internal_outputs: HashMap<String, NodeOutputs> = HashMap::new();
         for node in &ng.nodes {
@@ -600,7 +633,7 @@ impl<'a> Translator<'a> {
                 )
                 .at_element(format!("{}.{}", ng.name, node.name)));
             }
-            let outs = self.compute_shader_outputs(node, &node_refs);
+            let outs = self.compute_shader_outputs(node, Lookup::Graph);
             internal_outputs.insert(node.name.clone(), outs);
         }
 
@@ -630,7 +663,14 @@ impl<'a> Translator<'a> {
         // child nodes can attach under `ng_path`.
         self.layer.define_prim(ng_path, ng_spec, self.paths);
 
-        // Emit internal shader nodes beneath `ng_path`.
+        // Emit internal shader nodes beneath `ng_path`. The graph implements
+        // a `<nodedef>` only when the document declares the one it names
+        // (`NodeGraph::getNodeDef`, as `_Context::AddNodeGraphWithDef` in
+        // `pxr/usd/usdMtlx/reader.cpp` asks it).
+        let implements_node_def = ng
+            .node_def
+            .as_deref()
+            .is_some_and(|name| self.doc.node_defs.iter().any(|def| def.name == name));
         for node in &ng.nodes {
             let node_path = internal_paths[&node.name];
             self.emit_shader_node_with_ifaces(
@@ -640,7 +680,7 @@ impl<'a> Translator<'a> {
                 &iface_types,
                 &internal_paths,
                 &internal_outputs,
-                &node_refs,
+                implements_node_def,
             )?;
         }
 
@@ -725,12 +765,19 @@ impl<'a> Translator<'a> {
             let mut prop =
                 PropertySpec::typed_attribute(PropertyType::parse("token").expect("token type"));
             if let Some(sh_name) = &input.node_name {
+                if self.unmatched_shaders.contains(sh_name) {
+                    // Reported with the shader; OpenUSD authors no terminal.
+                    continue;
+                }
                 if let Some(&shader) = shaders_by_name.get(sh_name.as_str()) {
                     let local_shader_path = self.intern_child(mat_path, &shader.name);
-                    let (usd_out, _) = self.shader_outputs.get(&shader.name).map_or_else(
+                    let Some((usd_out, _)) = connection_output(
+                        self.shader_outputs.get(&shader.name),
+                        input.output.as_deref(),
                         || (String::from("outputs:surface"), MtlxType::SurfaceShader),
-                        |outs| outs.resolve_usd_output(input.output.as_deref()),
-                    );
+                    ) else {
+                        continue;
+                    };
                     let target = TargetPath::Property(PropertyPath::new(
                         local_shader_path,
                         self.tokens.intern(&usd_out),
@@ -751,10 +798,17 @@ impl<'a> Translator<'a> {
                         referenced_nodegraphs.push(ng_name.clone());
                     }
                     let local_ng_path = self.intern_child(mat_path, ng_name);
-                    let (usd_out, _) = self.nodegraph_outputs.get(ng_name).map_or_else(
+                    let Some((usd_out, _)) = connection_output(
+                        self.nodegraph_outputs.get(ng_name),
+                        input.output.as_deref(),
                         || (String::from("outputs:out"), MtlxType::SurfaceShader),
-                        |outs| outs.resolve_usd_output(input.output.as_deref()),
-                    );
+                    ) else {
+                        self.handle_bad_connection(
+                            &format!("{}.{}", mat.name, input.name),
+                            format!("`<nodegraph name=\"{ng_name}\">` has no outputs"),
+                        )?;
+                        continue;
+                    };
                     let target = TargetPath::Property(PropertyPath::new(
                         local_ng_path,
                         self.tokens.intern(&usd_out),
@@ -809,10 +863,11 @@ impl<'a> Translator<'a> {
                 .prepend
                 .push(Reference::new(self.layer_id, impl_path));
 
-            let (info_id, nodedef) = self.nodedefs.resolve_shader_id(shader);
+            let found = self.nodedefs.resolve(shader, Lookup::MaterialShader);
+            let nodedef = found.map(|found| found.def);
             // `_Context::AddShaderNode` authors the source on the material's
             // shader, leaving `info:id` to the referenced prototype.
-            if let Some(source) = self.local_custom_node(shader, &info_id) {
+            if let Some(source) = found.and_then(|found| self.local_custom_node(shader, found)) {
                 self.author_source_asset(&mut sh_spec, &source);
             }
             let mut authored_input_names = HashSet::new();
@@ -948,7 +1003,9 @@ impl<'a> Translator<'a> {
         if let Some(ng_name) = &input.node_graph {
             if self.nodegraph_paths.contains_key(ng_name) {
                 let local_ng = self.intern_child(mat_path, ng_name);
-                let (usd_out, src_ty) = self.nodegraph_outputs.get(ng_name).map_or_else(
+                let Some((usd_out, src_ty)) = connection_output(
+                    self.nodegraph_outputs.get(ng_name),
+                    input.output.as_deref(),
                     || {
                         (
                             format!(
@@ -960,8 +1017,9 @@ impl<'a> Translator<'a> {
                             MtlxType::Float,
                         )
                     },
-                    |outs| outs.resolve_usd_output(input.output.as_deref()),
-                );
+                ) else {
+                    return self.missing_outputs(ctx_label, ng_name, input.output.as_deref());
+                };
                 return Ok(Some((
                     TargetPath::Property(PropertyPath::new(local_ng, self.tokens.intern(&usd_out))),
                     src_ty,
@@ -977,10 +1035,13 @@ impl<'a> Translator<'a> {
                 && let Some(scope) = local_ng_scope
             {
                 let local_node = self.intern_child(scope, target_node);
-                let (usd_out, src_ty) = self.graphless_outputs.get(target_node).map_or_else(
+                let Some((usd_out, src_ty)) = connection_output(
+                    self.graphless_outputs.get(target_node),
+                    input.output.as_deref(),
                     || (String::from("outputs:out"), MtlxType::Float),
-                    |outs| outs.resolve_usd_output(input.output.as_deref()),
-                );
+                ) else {
+                    return self.missing_outputs(ctx_label, target_node, input.output.as_deref());
+                };
                 return Ok(Some((
                     TargetPath::Property(PropertyPath::new(
                         local_node,
@@ -990,10 +1051,13 @@ impl<'a> Translator<'a> {
                 )));
             }
             if let Some(&sh_path) = self.shader_impl_paths.get(target_node) {
-                let (usd_out, src_ty) = self.shader_outputs.get(target_node).map_or_else(
+                let Some((usd_out, src_ty)) = connection_output(
+                    self.shader_outputs.get(target_node),
+                    input.output.as_deref(),
                     || (String::from("outputs:out"), MtlxType::Float),
-                    |outs| outs.resolve_usd_output(input.output.as_deref()),
-                );
+                ) else {
+                    return self.missing_outputs(ctx_label, target_node, input.output.as_deref());
+                };
                 return Ok(Some((
                     TargetPath::Property(PropertyPath::new(sh_path, self.tokens.intern(&usd_out))),
                     src_ty,
@@ -1026,7 +1090,6 @@ impl<'a> Translator<'a> {
         enclosing_container: Option<PathId>,
         sibling_paths: &HashMap<String, PathId>,
         sibling_outputs: &HashMap<String, NodeOutputs>,
-        siblings: &[&ShaderNode],
     ) -> Result<(), MtlxError> {
         let empty = HashMap::new();
         self.emit_shader_node_with_ifaces(
@@ -1036,7 +1099,7 @@ impl<'a> Translator<'a> {
             &empty,
             sibling_paths,
             sibling_outputs,
-            siblings,
+            false,
         )
     }
 
@@ -1048,9 +1111,34 @@ impl<'a> Translator<'a> {
         iface_types: &HashMap<String, MtlxType>,
         sibling_paths: &HashMap<String, PathId>,
         sibling_outputs: &HashMap<String, NodeOutputs>,
-        siblings: &[&ShaderNode],
+        in_functional_graph: bool,
     ) -> Result<(), MtlxError> {
-        let (info_id, nodedef) = self.nodedefs.resolve_shader_id(node);
+        // `_NodeGraphBuilder::_AddNode` (`pxr/usd/usdMtlx/reader.cpp`): a
+        // node no definition matches has no `info:id` and no outputs, and a
+        // node graph implementing a `<nodedef>` drops it altogether.
+        let found = self.nodedefs.resolve(node, Lookup::Graph);
+        if found.is_none() && self.nodedefs.may_lack_definitions() {
+            self.diagnostics.push(unknown_definition(node, "node"));
+        } else if found.is_none() {
+            let outcome = if in_functional_graph {
+                "it is not translated"
+            } else {
+                "it has no `info:id` and no outputs"
+            };
+            self.diagnostics.push(MtlxDiagnostic::warning(
+                Some(node.name.clone()),
+                format!(
+                    "no `<nodedef>` matches node `{}` (`<{}>` of type `{}`); {outcome}",
+                    node.name,
+                    node.category,
+                    node.type_name.as_deref().unwrap_or_default()
+                ),
+            ));
+            if in_functional_graph {
+                return Ok(());
+            }
+        }
+        let nodedef = found.map(|found| found.def);
         let mut spec = PrimSpec::def().with_type_name(self.tokens.intern("Shader"));
         if let Some(doc) = &node.doc {
             spec.set_field(
@@ -1059,14 +1147,15 @@ impl<'a> Translator<'a> {
             );
         }
 
-        let id_prop =
-            PropertySpec::typed_attribute(PropertyType::parse("token").expect("token type"))
-                .uniform()
-                .with_default(Value::Token(self.tokens.intern(&info_id)));
-        spec.set_property(self.tokens.intern("info:id"), id_prop);
-
-        if let Some(source) = self.local_custom_node(node, &info_id) {
-            self.author_source_asset(&mut spec, &source);
+        if let Some(found) = found {
+            let id_prop =
+                PropertySpec::typed_attribute(PropertyType::parse("token").expect("token type"))
+                    .uniform()
+                    .with_default(Value::Token(self.tokens.intern(found.name)));
+            spec.set_property(self.tokens.intern("info:id"), id_prop);
+            if let Some(source) = self.local_custom_node(node, found) {
+                self.author_source_asset(&mut spec, &source);
+            }
         }
 
         let mut authored_input_names = HashSet::new();
@@ -1092,7 +1181,7 @@ impl<'a> Translator<'a> {
             self.wire_default_geomprops(&mut spec, def, &authored_input_names, container);
         }
 
-        let outputs = self.compute_shader_outputs(node, siblings);
+        let outputs = self.compute_shader_outputs(node, Lookup::Graph);
         for (_, usd_name, mtlx_ty) in &outputs.ports {
             let usd_ty = mtlx_ty
                 .usd_property_type()
@@ -1107,14 +1196,22 @@ impl<'a> Translator<'a> {
         Ok(())
     }
 
-    /// The source of `node` when its definition `node_def` is a local
-    /// custom node: a `<nodedef>` of the translated document implemented by
-    /// one of its `<nodegraph>`s.
+    /// The source of `node` when its definition `found` is a local custom
+    /// node: a `<nodedef>` of the translated document implemented by one of
+    /// its `<nodegraph>`s. A standard library definition never is.
     ///
     /// OpenUSD: `_IsLocalCustomNode` in `pxr/usd/usdMtlx/reader.cpp`. A
     /// document definition without a node graph implementation is not
     /// supported there either; it keeps its `info:id` and is reported.
-    fn local_custom_node(&mut self, node: &ShaderNode, node_def: &str) -> Option<LocalCustomNode> {
+    fn local_custom_node(
+        &mut self,
+        node: &ShaderNode,
+        found: NodeDefMatch<'_>,
+    ) -> Option<LocalCustomNode> {
+        if !found.in_document {
+            return None;
+        }
+        let node_def = found.name;
         let doc = self.doc;
         let def = doc.node_defs.iter().find(|def| def.name == node_def)?;
         if !doc
@@ -1457,8 +1554,8 @@ impl<'a> Translator<'a> {
                     )
                     .map(|_| None);
             };
-            let (usd_out, src_ty) = self.nodegraph_outputs.get(ng_name).map_or_else(
-                || {
+            let Some((usd_out, src_ty)) =
+                connection_output(self.nodegraph_outputs.get(ng_name), output, || {
                     (
                         format!(
                             "outputs:{}",
@@ -1466,9 +1563,10 @@ impl<'a> Translator<'a> {
                         ),
                         MtlxType::Float,
                     )
-                },
-                |outs| outs.resolve_usd_output(output),
-            );
+                })
+            else {
+                return self.missing_outputs(ctx_label, ng_name, output);
+            };
             return Ok(Some((
                 TargetPath::Property(PropertyPath::new(ng_path, self.tokens.intern(&usd_out))),
                 src_ty,
@@ -1477,8 +1575,8 @@ impl<'a> Translator<'a> {
 
         if let Some(target_node) = node_name {
             if let Some(&sib_path) = sibling_paths.get(target_node) {
-                let (usd_out, src_ty) = sibling_outputs.get(target_node).map_or_else(
-                    || {
+                let Some((usd_out, src_ty)) =
+                    connection_output(sibling_outputs.get(target_node), output, || {
                         (
                             format!(
                                 "outputs:{}",
@@ -1486,27 +1584,31 @@ impl<'a> Translator<'a> {
                             ),
                             MtlxType::Float,
                         )
-                    },
-                    |outs| outs.resolve_usd_output(output),
-                );
+                    })
+                else {
+                    return self.missing_outputs(ctx_label, target_node, output);
+                };
                 return Ok(Some((
                     TargetPath::Property(PropertyPath::new(sib_path, self.tokens.intern(&usd_out))),
                     src_ty,
                 )));
             }
             if let Some(&gl_path) = self.graphless_paths.get(target_node) {
-                let (usd_out, src_ty) = self.graphless_outputs.get(target_node).map_or_else(
-                    || (String::from("outputs:out"), MtlxType::Float),
-                    |outs| outs.resolve_usd_output(output),
-                );
+                let Some((usd_out, src_ty)) =
+                    connection_output(self.graphless_outputs.get(target_node), output, || {
+                        (String::from("outputs:out"), MtlxType::Float)
+                    })
+                else {
+                    return self.missing_outputs(ctx_label, target_node, output);
+                };
                 return Ok(Some((
                     TargetPath::Property(PropertyPath::new(gl_path, self.tokens.intern(&usd_out))),
                     src_ty,
                 )));
             }
             if let Some(&top_path) = self.shader_impl_paths.get(target_node) {
-                let (usd_out, src_ty) = self.shader_outputs.get(target_node).map_or_else(
-                    || {
+                let Some((usd_out, src_ty)) =
+                    connection_output(self.shader_outputs.get(target_node), output, || {
                         (
                             format!(
                                 "outputs:{}",
@@ -1514,9 +1616,10 @@ impl<'a> Translator<'a> {
                             ),
                             MtlxType::Float,
                         )
-                    },
-                    |outs| outs.resolve_usd_output(output),
-                );
+                    })
+                else {
+                    return self.missing_outputs(ctx_label, target_node, output);
+                };
                 return Ok(Some((
                     TargetPath::Property(PropertyPath::new(top_path, self.tokens.intern(&usd_out))),
                     src_ty,
@@ -1531,6 +1634,23 @@ impl<'a> Translator<'a> {
         }
 
         Ok(None)
+    }
+
+    /// A connection to an output `target` does not have: none of that
+    /// name, or none at all because no `<nodedef>` matches it; OpenUSD
+    /// warns that the output is missing and leaves the input unconnected
+    /// (`_ConnectPorts`).
+    fn missing_outputs(
+        &mut self,
+        ctx_label: &str,
+        target: &str,
+        requested: Option<&str>,
+    ) -> Result<Option<(TargetPath, MtlxType)>, MtlxError> {
+        let message = match requested {
+            Some(name) => format!("`{target}` has no output `{name}`"),
+            None => format!("`{target}` has no outputs: no `<nodedef>` matches it"),
+        };
+        self.handle_bad_connection(ctx_label, message).map(|_| None)
     }
 
     fn handle_bad_connection(

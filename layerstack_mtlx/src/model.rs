@@ -183,9 +183,11 @@ pub struct PortInput {
     pub explicit_color_space: Option<String>,
     /// Effective `fileprefix` for `filename` values.
     pub file_prefix: Option<String>,
-    /// Optional physical unit (`unit="..."`).
+    /// Optional physical unit (`unit="..."`). Parsed for inspection only:
+    /// like OpenUSD's reader, translation authors nothing for it.
     pub unit: Option<String>,
-    /// Optional physical unit type (`unittype="..."`).
+    /// Optional physical unit type (`unittype="..."`). Parsed for inspection
+    /// only, like [`Self::unit`].
     pub unit_type: Option<String>,
     /// Optional default geometric property (`defaultgeomprop="..."`).
     pub default_geom_prop: Option<String>,

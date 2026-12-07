@@ -1227,10 +1227,8 @@ impl<'a> Translator<'a> {
             prop.set_metadata(key, Value::Token(self.tokens.intern(cs)));
         }
 
-        if let Some(unit) = &input.unit {
-            let key = self.tokens.intern("mtlx:unit");
-            prop.set_metadata(key, Value::String(Arc::from(unit.as_str())));
-        }
+        // `unit` and `unittype` have no USD counterpart and stay untranslated,
+        // as in OpenUSD's `_SetUIAttributes` (`pxr/usd/usdMtlx/reader.cpp`).
         if let Some(ui_name) = &input.ui_name {
             let key = self.tokens.intern("displayName");
             prop.set_metadata(key, Value::String(Arc::from(ui_name.as_str())));

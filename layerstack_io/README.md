@@ -59,6 +59,32 @@ fuzzing; they follow no semver promise.
 ## Stage documents
 
 ```rust,no_run
+use layerstack::Time;
+use layerstack_io::StageDocument;
+
+let document = StageDocument::open_file("scene.usda")?;
+let size: Option<f64> = document
+    .view()
+    .attribute("/World/Model.size")
+    .and_then(|a| a.value(Time::Default));
+# Ok::<(), layerstack_io::IoError>(())
+```
+
+For schema fallbacks and typed views, pass a schema registry builder (such as
+`layerstack_schemas::openusd`) so it is wired to the document's own store:
+
+```rust,no_run
+use layerstack_io::StageDocument;
+
+let document = StageDocument::open_file_with_schemas("scene.usda", layerstack_schemas::openusd)?;
+# Ok::<(), layerstack_io::IoError>(())
+```
+
+For custom search paths, transports, session layers or load policies, use
+`StageDocument::open`, `StageDocument::open_with_schemas`, or
+`OpenOptions::with_schemas`:
+
+```rust,no_run
 use layerstack::StageOptions;
 use layerstack_io::{Filesystem, StageDocument};
 
@@ -68,12 +94,10 @@ println!("Loaded {} layers", document.load_report().layers.len());
 # Ok::<(), layerstack_io::IoError>(())
 ```
 
-For schema fallbacks and typed views, open into a store of your own: construct
-`layerstack_schemas::openusd` using that store's tokens, then pass the same
-store (`OpenOptions::store`) and its registry (`StageOptions::schemas`) to
-`StageDocument::open`. Without a store, `open` creates a fresh one, so it
-rejects a registry (`IoErrorKind::ForeignSchemaRegistry`): no registry
-built beforehand belongs to that store's tokens.
+Without a store, `StageDocument::open` creates a fresh one, so it rejects a
+pre-built registry (`IoErrorKind::ForeignSchemaRegistry`): no registry built
+beforehand belongs to that store's tokens. Use `OpenOptions::with_schemas` or
+`StageDocument::open_with_schemas` to avoid mismatched token domains.
 
 The default `std` feature provides `Filesystem`. Use `MemoryStorage` to open
 and save documents from bytes with or without `std`. With default features

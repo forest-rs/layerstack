@@ -770,6 +770,34 @@ pub struct OpenOptions {
     #[doc(alias = "sessionLayer")]
     pub session_layer: Option<String>,
 }
+impl OpenOptions {
+    /// Builds a schema registry against this option set's store (creating one
+    /// if `store` is `None`) and installs it as `self.stage.schemas`.
+    ///
+    /// This avoids the `ForeignSchemaRegistry` mismatch that happens when a
+    /// registry is built against a different [`InMemoryStore`] than the one
+    /// passed to [`StageDocument::open`] or [`StageDocument::create`].
+    ///
+    /// ```
+    /// use layerstack::SchemaRegistryBuilder;
+    /// use layerstack_io::OpenOptions;
+    ///
+    /// let options = OpenOptions::default().with_schemas(|tokens| {
+    ///     SchemaRegistryBuilder::default().build(tokens)
+    /// });
+    /// assert!(options.store.is_some());
+    /// assert!(options.stage.schemas.is_some());
+    /// ```
+    #[must_use]
+    pub fn with_schemas(
+        mut self,
+        build: impl FnOnce(&TokenInterner) -> layerstack::SchemaRegistry,
+    ) -> Self {
+        let store = self.store.get_or_insert_with(InMemoryStore::default);
+        self.stage.schemas = Some(Arc::new(build(store.tokens())));
+        self
+    }
+}
 impl From<StageOptions> for OpenOptions {
     fn from(stage: StageOptions) -> Self {
         Self {
@@ -1465,6 +1493,38 @@ impl<B: Storage> StageDocument<B> {
         document.load_report.merge(requested);
         Ok(document)
     }
+    /// Opens `asset` from `storage`, building a [`layerstack::SchemaRegistry`]
+    /// against the document's own store so callers do not have to construct
+    /// and wire an [`InMemoryStore`] by hand.
+    ///
+    /// Equivalent to calling [`Self::open`] with
+    /// `options.into().with_schemas(build_schemas)`, except it rejects an
+    /// `options` value that already carries `stage.schemas`
+    /// ([`IoErrorKind::Rejected`]) rather than silently replacing it.
+    ///
+    /// Works in `no_std` builds with [`MemoryStorage`] or any custom
+    /// [`Storage`].
+    ///
+    /// # Errors
+    ///
+    /// [`IoErrorKind::Rejected`] if `options` already sets `stage.schemas`;
+    /// otherwise the errors of [`Self::open`].
+    pub fn open_with_schemas(
+        storage: B,
+        asset: &str,
+        build_schemas: impl FnOnce(&TokenInterner) -> layerstack::SchemaRegistry,
+        options: impl Into<OpenOptions>,
+    ) -> Result<Self, IoError> {
+        let options = options.into();
+        if options.stage.schemas.is_some() {
+            return Err(IoError::new(
+                IoErrorKind::Rejected,
+                "open_with_schemas cannot be combined with pre-set stage.schemas",
+            ));
+        }
+        Self::open(storage, asset, options.with_schemas(build_schemas))
+    }
+
     /// Opens the stage whose root layer is `asset`, reading it and the
     /// layers it depends on from `storage`.
     ///

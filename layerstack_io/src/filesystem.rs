@@ -99,6 +99,91 @@ impl Filesystem {
         self
     }
 }
+impl StageDocument<Filesystem> {
+    /// Opens a USD stage file (`.usd`, `.usda`, `.usdc`, or `.usdz`) from the
+    /// filesystem with default [`StageOptions`], anchoring relative
+    /// dependencies to the file's parent directory.
+    ///
+    /// For schema fallbacks and typed views, see
+    /// [`Self::open_file_with_schemas`]. For custom search paths, load rules,
+    /// or session layers, use [`Self::open_file_with`] or construct a
+    /// [`Filesystem`] and call [`Self::open`].
+    ///
+    /// # Errors
+    ///
+    /// [`IoErrorKind::Rejected`] if `path` does not name a file,
+    /// [`IoErrorKind::Unsupported`] if `path` is not valid UTF-8, or the
+    /// errors of [`Filesystem::new`] and [`Self::open`].
+    #[doc(alias = "UsdStage::Open")]
+    pub fn open_file(path: impl AsRef<Path>) -> Result<Self, IoError> {
+        Self::open_file_with(path, StageOptions::default())
+    }
+
+    /// Opens a USD stage file from the filesystem with explicit `options`,
+    /// anchoring relative dependencies to the file's parent directory.
+    ///
+    /// Combine with [`OpenOptions::with_schemas`] to pass both schemas and
+    /// custom stage/load options.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::open_file`].
+    pub fn open_file_with(
+        path: impl AsRef<Path>,
+        options: impl Into<OpenOptions>,
+    ) -> Result<Self, IoError> {
+        let (storage, asset) = filesystem_for_file(path.as_ref())?;
+        Self::open(storage, &asset, options)
+    }
+
+    /// Opens a USD stage file from the filesystem and composes it with the
+    /// schema registry built by `build_schemas` (for example,
+    /// `layerstack_schemas::openusd`).
+    ///
+    /// ```rust,no_run
+    /// use layerstack::{SchemaRegistryBuilder, Time};
+    /// use layerstack_io::StageDocument;
+    ///
+    /// let doc = StageDocument::open_file_with_schemas("scene.usda", |tokens| {
+    ///     SchemaRegistryBuilder::default().build(tokens)
+    /// })?;
+    /// let _value = doc.view().attribute("/World/Model.size").and_then(|a| a.value::<f64>(Time::Default));
+    /// # Ok::<(), layerstack_io::IoError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::open_file`].
+    pub fn open_file_with_schemas(
+        path: impl AsRef<Path>,
+        build_schemas: impl FnOnce(&TokenInterner) -> layerstack::SchemaRegistry,
+    ) -> Result<Self, IoError> {
+        let (storage, asset) = filesystem_for_file(path.as_ref())?;
+        Self::open_with_schemas(storage, &asset, build_schemas, StageOptions::default())
+    }
+}
+
+fn filesystem_for_file(path: &Path) -> Result<(Filesystem, String), IoError> {
+    let file_name = path
+        .file_name()
+        .ok_or_else(|| IoError::new(IoErrorKind::Rejected, "stage file path must name a file"))?;
+    let asset = file_name
+        .to_str()
+        .ok_or_else(|| {
+            IoError::new(
+                IoErrorKind::Unsupported,
+                "USD identifiers require UTF-8 filesystem paths",
+            )
+        })?
+        .to_string();
+    let root = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let storage = Filesystem::new(root, [])?;
+    Ok((storage, asset))
+}
+
 impl Storage for Filesystem {
     fn identify(&self, asset: &str, anchor: Option<&str>) -> Result<String, IoError> {
         if asset.contains("://") || asset.contains('[') {
@@ -950,6 +1035,80 @@ mod tests {
             storage.read(&file_relative).unwrap_err().kind,
             IoErrorKind::NotFound
         );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn open_file_and_open_file_with_schemas_anchor_relative_dependencies() {
+        #[cfg(target_os = "wasi")]
+        let root = std::env::current_dir()
+            .unwrap()
+            .join("layerstack-open-file-wasi");
+        #[cfg(not(target_os = "wasi"))]
+        let root = std::env::temp_dir().join(alloc::format!(
+            "layerstack-open-file-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join("base.usda"),
+            b"#usda 1.0\ndef \"World\" {\n    float size = 4.0\n}\n",
+        )
+        .unwrap();
+        let scene = root.join("scene.usda");
+        fs::write(
+            &scene,
+            b"#usda 1.0\n(subLayers = [@./base.usda@])\nover \"World\" {}\n",
+        )
+        .unwrap();
+
+        let doc = StageDocument::open_file(&scene).unwrap();
+        assert_eq!(
+            doc.view()
+                .attribute("/World.size")
+                .and_then(|a| a.value::<f32>(layerstack::Time::Default)),
+            Some(4.0)
+        );
+
+        let with_schemas = StageDocument::open_file_with_schemas(&scene, |tokens| {
+            let mut builder = layerstack::SchemaRegistryBuilder::default();
+            builder.register(layerstack::SchemaDefinition::typed(tokens.intern("Widget")));
+            builder.build(tokens)
+        })
+        .unwrap();
+        assert!(with_schemas.stage().stage().options().schemas.is_some());
+        assert_eq!(
+            with_schemas
+                .view()
+                .attribute("/World.size")
+                .and_then(|a| a.value::<f32>(layerstack::Time::Default)),
+            Some(4.0)
+        );
+
+        // Reject paths with no file name.
+        assert_eq!(
+            StageDocument::open_file("").unwrap_err().kind,
+            IoErrorKind::Rejected
+        );
+        // Reject conflicting pre-set schemas in open_with_schemas.
+        let mut mem = MemoryStorage::new();
+        mem.insert("scene.usda", b"#usda 1.0\ndef \"A\" {}\n".to_vec())
+            .unwrap();
+        let preset = OpenOptions::default()
+            .with_schemas(|tokens| layerstack::SchemaRegistryBuilder::default().build(tokens));
+        assert_eq!(
+            StageDocument::open_with_schemas(
+                mem,
+                "scene.usda",
+                |tokens| layerstack::SchemaRegistryBuilder::default().build(tokens),
+                preset
+            )
+            .unwrap_err()
+            .kind,
+            IoErrorKind::Rejected
+        );
+
         fs::remove_dir_all(root).unwrap();
     }
 

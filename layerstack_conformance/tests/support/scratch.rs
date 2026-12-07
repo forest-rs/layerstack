@@ -12,6 +12,7 @@
 #![allow(dead_code, reason = "each test uses part of the support module")]
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// `name` under Cargo's integration-test scratch space, spelled so the
 /// running target can reach it. Nothing is created or removed.
@@ -34,10 +35,19 @@ pub(crate) fn scratch_dir(name: &str) -> PathBuf {
     base.join(name)
 }
 
-/// [`scratch_dir`], created empty: whatever an earlier run left there is
-/// removed first.
+/// A unique empty directory under Cargo's integration-test scratch space.
+///
+/// Each call gets its own directory (distinguished by process id on non-WASI
+/// targets and an atomic counter), so tests running in parallel within the
+/// same binary or across test runner processes cannot wipe each other's files.
 pub(crate) fn fresh_scratch_dir(name: &str) -> PathBuf {
-    let dir = scratch_dir(name);
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+    #[cfg(target_os = "wasi")]
+    let unique = format!("{name}-{seq}");
+    #[cfg(not(target_os = "wasi"))]
+    let unique = format!("{name}-{}-{seq}", std::process::id());
+    let dir = scratch_dir(&unique);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir

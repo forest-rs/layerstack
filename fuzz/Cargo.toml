@@ -18,6 +18,7 @@ members = ["."]
 [dependencies]
 layerstack = { features = ["std"], path = "../layerstack" }
 layerstack_io = { features = ["std", "unstable-internals"], path = "../layerstack_io" }
+layerstack_mtlx = { features = ["io", "std"], path = "../layerstack_mtlx" }
 libfuzzer-sys = "0.4.13"
 
 [profile.release]
@@ -61,6 +62,13 @@ bench = false
 [[bin]]
 name = "stage"
 path = "fuzz_targets/stage.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mtlx"
+path = "fuzz_targets/mtlx.rs"
 test = false
 doc = false
 bench = false

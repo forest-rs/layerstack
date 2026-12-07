@@ -229,6 +229,8 @@ pub struct Look {
     pub name: String,
     /// Optional inherited look (`inherit="..."`).
     pub inherit: Option<String>,
+    /// Optional documentation string (`doc="..."`).
+    pub doc: Option<String>,
     /// `<materialassign>` bindings inside this look.
     pub material_assigns: Vec<MaterialAssign>,
 }
@@ -246,6 +248,21 @@ pub struct MaterialAssign {
     pub collection: Option<String>,
     /// Optional `exclusive="true"` flag.
     pub exclusive: bool,
+    /// Optional documentation string (`doc="..."`).
+    pub doc: Option<String>,
+    /// `<variantassign>` selections inside this material assignment.
+    pub variant_assigns: Vec<VariantAssign>,
+}
+
+/// A `<variantassign>` element inside a `<materialassign>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VariantAssign {
+    /// Assignment name.
+    pub name: String,
+    /// Target variant set name (`variantset="..."`).
+    pub variant_set: String,
+    /// Selected variant name (`variant="..."`).
+    pub variant: String,
 }
 
 /// A `<collection>` element grouping geometry path patterns.
@@ -259,6 +276,8 @@ pub struct Collection {
     pub exclude_geom: Option<String>,
     /// Included child collection names (`includecollection="..."`).
     pub include_collection: Option<String>,
+    /// Optional documentation string (`doc="..."`).
+    pub doc: Option<String>,
 }
 
 /// A `<propertyset>` element grouping `<property>` values.

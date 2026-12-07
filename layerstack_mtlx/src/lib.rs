@@ -1,15 +1,17 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Pure-Rust, `no_std + alloc`, zero-`unsafe` `MaterialX` (`.mtlx`) reader and
-//! USD `UsdShade` layer translator for [`layerstack`].
+//! Pure-Rust, `no_std + alloc`, zero-`unsafe` `MaterialX` (`.mtlx`) reader,
+//! writer, and USD `UsdShade` layer translator for [`layerstack`].
 //!
 //! Translates `MaterialX` 1.38/1.39 XML documents directly into
 //! [`layerstack::Layer`]s following OpenUSD 26.11 `usdMtlx`
-//! (`pxr/usd/usdMtlx/reader.cpp`) conventions:
+//! (`pxr/usd/usdMtlx/reader.cpp`) conventions, and serializes USD `UsdShade`
+//! layers back to deterministic `.mtlx` XML via [`write_mtlx`]:
 //!
 //! - Root `/MaterialX` prim containing `Materials`, `Shaders`, `NodeGraphs`,
-//!   and `Looks`.
+//!   `Collections`, and `Looks`, plus `/ModelRoot` (`LookVariant`) when looks
+//!   are authored.
 //! - `<surfacematerial>` / `<volumematerial>` → `Material` prims under
 //!   `/MaterialX/Materials` with `MaterialXConfigAPI`, `config:mtlx:version`,
 //!   promoted interface `inputs:*`, and `outputs:mtlx:surface`,
@@ -19,12 +21,18 @@
 //!   nodes, and arbitrary custom `<nodedef>`s) → `Shader` definitions under
 //!   `/MaterialX/Shaders` internally referenced into each owning `Material`,
 //!   preserving strict `UsdShadeMaterial` encapsulation even for shared shaders.
-//! - `<nodegraph>` → `NodeGraph` prims under `/MaterialX/NodeGraphs` with
-//!   interface inputs, internal shader nodes, and connected outputs, internally
+//! - `<nodegraph>` (including functional `<nodegraph nodedef="...">`) →
+//!   `NodeGraph` prims under `/MaterialX/NodeGraphs` with interface inputs,
+//!   internal shader nodes, channel swizzle lowering (`channels="..."` →
+//!   `ND_extract_*`, `ND_convert_float_*`, `ND_swizzle_*_*`), optional
+//!   `defaultgeomprop` shader synthesis, and connected outputs, internally
 //!   referenced into each material that consumes them.
 //! - Top-level graphless pattern/utility nodes → `Shader` prims inside a
 //!   `NodeGraph` at `/MaterialX/NodeGraphs`, internally referenced by materials
 //!   that connect to them.
+//! - `<collection>`, `<look inherit="...">`, `<materialassign>`, and
+//!   `<variantassign>` → `/MaterialX/Collections` (`CollectionAPI:*`),
+//!   `/MaterialX/Looks` (`MaterialBindingAPI`), and `/ModelRoot` (`LookVariant`).
 //! - Layer color management (`cms` → `colorManagementSystem`, `cmsconfig` →
 //!   `colorConfiguration`, `colorspace` → `customLayerData.colorSpace`),
 //!   per-port `colorSpace` metadata, `renderType` on custom types, and
@@ -33,9 +41,9 @@
 //!   [`ExternalDependencies`].
 //!
 //! With the default `io` feature enabled, [`MtlxFileFormat`] implements
-//! [`layerstack_io::FileFormat`] so `StageDocument` can open `.mtlx` files
-//! directly or compose `.mtlx` layers referenced from `.usda`, `.usdc`, or
-//! `.usdz` stages.
+//! [`layerstack_io::FileFormat`] (both `read` and `write`) so `StageDocument`
+//! can open and export `.mtlx` files directly or compose `.mtlx` layers
+//! referenced from `.usda`, `.usdc`, or `.usdz` stages.
 //!
 //! # Example
 //!
@@ -82,6 +90,7 @@ pub mod model;
 mod nodedef;
 pub mod translate;
 pub mod types;
+pub mod writer;
 pub mod xml;
 
 pub use error::{DiagnosticSeverity, MtlxDiagnostic, MtlxError, MtlxErrorKind};
@@ -89,10 +98,11 @@ pub use error::{DiagnosticSeverity, MtlxDiagnostic, MtlxError, MtlxErrorKind};
 pub use format::MtlxFileFormat;
 pub use model::{
     Collection, IncludeDirective, Look, MaterialAssign, MtlxDocument, MtlxProperty, NodeDef,
-    NodeGraph, PortInput, PortOutput, PropertySet, ShaderNode, Variant, VariantSet,
+    NodeGraph, PortInput, PortOutput, PropertySet, ShaderNode, Variant, VariantAssign, VariantSet,
 };
 pub use translate::translate_document;
 pub use types::{MtlxType, apply_file_prefix, parse_mtlx_value, sanitize_usd_identifier};
+pub use writer::{MtlxWriteOptions, write_mtlx, write_mtlx_with_options};
 pub use xml::{parse_mtlx_with_options, resolve_includes_with};
 
 /// Configuration and explicit resource limits for reading `.mtlx` documents.
@@ -113,6 +123,13 @@ pub struct MtlxOptions {
     /// Whether to emit `<look>` / `<materialassign>` elements under
     /// `/MaterialX/Looks` (default: `true`).
     pub include_looks: bool,
+    /// Whether to synthesize `ND_texcoord_*` / `ND_normal_*` / `ND_position_*`
+    /// / `ND_geompropvalue_*` shaders for unbound `<nodedef>` inputs carrying a
+    /// `defaultgeomprop` attribute (default: `false`).
+    ///
+    /// Reference: OpenUSD 26.11 `pxr/usd/usdMtlx/reader.cpp`
+    /// (`AddDefaultGeompropNodes`).
+    pub bind_default_geomprops: bool,
     /// When `true`, unresolved connections, unknown types, and duplicate
     /// sibling names fail with [`MtlxError`]; when `false` (default), they are
     /// recorded in [`MtlxReadResult::diagnostics`] so partial material
@@ -130,6 +147,7 @@ impl Default for MtlxOptions {
             max_include_depth: 16,
             root_prim_name: String::from("MaterialX"),
             include_looks: true,
+            bind_default_geomprops: false,
             strict: false,
         }
     }
@@ -147,6 +165,14 @@ impl MtlxOptions {
     #[must_use]
     pub fn with_root_prim_name(mut self, name: impl Into<String>) -> Self {
         self.root_prim_name = name.into();
+        self
+    }
+
+    /// Enables or disables `defaultgeomprop` shader synthesis for unbound
+    /// `<nodedef>` inputs (default: `false`).
+    #[must_use]
+    pub const fn with_default_geomprops(mut self, bind: bool) -> Self {
+        self.bind_default_geomprops = bind;
         self
     }
 }

@@ -9,12 +9,12 @@ use std::sync::Arc;
 use layerstack::{InMemoryStore, LayerId, Stage, StageOptions, Time, TokenId, Value};
 use layerstack_io::usda::save::save_usda;
 #[cfg(feature = "io")]
-use layerstack_io::{FileFormats, MemoryStorage, OpenOptions, StageDocument};
+use layerstack_io::{FileFormat, FileFormats, MemoryStorage, OpenOptions, StageDocument};
 #[cfg(feature = "io")]
 use layerstack_mtlx::MtlxFileFormat;
 use layerstack_mtlx::{
     MtlxErrorKind, MtlxOptions, MtlxType, parse_mtlx, parse_mtlx_value, read_mtlx,
-    resolve_includes_with, sanitize_usd_identifier, translate_document,
+    resolve_includes_with, sanitize_usd_identifier, translate_document, write_mtlx,
 };
 
 #[test]
@@ -464,19 +464,42 @@ fn encapsulates_shared_shaders_looks_nodedef_inheritance_custom_types_and_varian
         }
     }
 
-    // Look material assignment emitted with `MaterialBindingAPI` + `material:binding`.
+    // OpenUSD 26.11 `Looks.usda` layout: implicit `geom_1` collection under
+    // `/MaterialX/Collections`, `MaterialBindingAPI` collection binding on
+    // `/MaterialX/Looks/L_hero`, material reference under `/MaterialX/Looks/L_hero/Materials/MA_body`,
+    // and `/ModelRoot` `LookVariant` variant set.
+    let coll_includes = view
+        .relationship("/MaterialX/Collections.collection:geom_1:includes")
+        .expect("implicit geom_1 collection")
+        .targets();
+    assert_eq!(
+        coll_includes[0].display(store.paths(), store.tokens()),
+        "/MaterialX/Collections/World/Body"
+    );
+
     let binding_targets = view
-        .relationship("/MaterialX/Looks/L_hero/MA_body.material:binding")
-        .expect("material:binding rel")
+        .relationship("/MaterialX/Looks/L_hero.material:binding:collection:MA_body")
+        .expect("collection material binding rel")
         .targets();
     assert_eq!(
         binding_targets.len(),
-        1,
-        "expected 1 material binding target"
+        2,
+        "expected [collection, material] targets"
     );
     assert_eq!(
         binding_targets[0].display(store.paths(), store.tokens()),
-        "/MaterialX/Materials/M_one"
+        "/MaterialX/Looks/L_hero.collection:geom_1"
+    );
+    assert_eq!(
+        binding_targets[1].display(store.paths(), store.tokens()),
+        "/MaterialX/Looks/L_hero/Materials/MA_body"
+    );
+
+    let model_root = view.prim("/ModelRoot").expect("/ModelRoot");
+    assert_eq!(
+        model_root.variant_names("LookVariant"),
+        vec!["L_hero"],
+        "expected LookVariant on /ModelRoot"
     );
 
     let root_prim = view.prim("/MaterialX").expect("/MaterialX");
@@ -854,4 +877,556 @@ fn interoperates_with_layerstack_schemas_usd_shade_views_and_mtlx_config() {
     )
     .expect("MaterialXConfigAPI must be applied to Material prim");
     assert_eq!(config.config_mtlx_version().as_deref(), Some("1.39"));
+}
+
+#[test]
+fn lowers_channel_swizzles_on_inputs_and_outputs() {
+    let xml = r#"<?xml version="1.0"?>
+<materialx version="1.39">
+  <nodegraph name="NG_swiz">
+    <image name="tex_rgba" type="color4">
+      <input name="file" type="filename" value="albedo.png" />
+    </image>
+    <constant name="mask_val" type="float">
+      <input name="value" type="float" value="0.5" />
+    </constant>
+    <multiply name="mul_rgb" type="color3">
+      <input name="in1" type="color3" nodename="tex_rgba" channels="bgr" />
+      <input name="in2" type="color3" nodename="mask_val" channels="xxx" />
+    </multiply>
+    <output name="out_alpha" type="float" nodename="tex_rgba" channels="a" />
+    <output name="out_rgb" type="color3" nodename="mul_rgb" />
+  </nodegraph>
+  <standard_surface name="SR_swiz" type="surfaceshader">
+    <input name="base_color" type="color3" nodegraph="NG_swiz" output="out_rgb" />
+    <input name="specular_roughness" type="float" nodegraph="NG_swiz" output="out_alpha" />
+  </standard_surface>
+  <surfacematerial name="M_swiz" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="SR_swiz" />
+  </surfacematerial>
+</materialx>"#;
+
+    let mut store = InMemoryStore::default();
+    let res = read_mtlx(
+        xml,
+        LayerId(1),
+        store.tokens(),
+        store.paths(),
+        &MtlxOptions::default().with_strict(true),
+    )
+    .expect("read swizzle mtlx");
+    store.insert_layer(res.layer);
+
+    let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
+    let view = stage.view(&store);
+
+    // `channels="bgr"` on color4 -> color3 synthesizes `ND_swizzle_color4_color3`.
+    let in1_conns = view
+        .attribute("/MaterialX/NodeGraphs/NG_swiz/mul_rgb.inputs:in1")
+        .expect("mul_rgb.inputs:in1")
+        .connections();
+    let bgr_path = in1_conns[0].display(store.paths(), store.tokens());
+    let bgr_prim = bgr_path.strip_suffix(".outputs:out").expect("swizzle prim");
+    assert_eq!(
+        view.attribute(&format!("{bgr_prim}.info:id"))
+            .and_then(|a| a.value::<TokenId>(Time::Default))
+            .map(|t| store.tokens().resolve(t)),
+        Some("ND_swizzle_color4_color3")
+    );
+    assert_eq!(
+        view.attribute(&format!("{bgr_prim}.inputs:channels"))
+            .and_then(|a| a.value::<String>(Time::Default)),
+        Some(String::from("bgr"))
+    );
+
+    // `channels="xxx"` on float -> color3 synthesizes `ND_convert_float_color3`.
+    let in2_conns = view
+        .attribute("/MaterialX/NodeGraphs/NG_swiz/mul_rgb.inputs:in2")
+        .expect("mul_rgb.inputs:in2")
+        .connections();
+    let xxx_path = in2_conns[0].display(store.paths(), store.tokens());
+    let xxx_prim = xxx_path.strip_suffix(".outputs:out").expect("convert prim");
+    assert_eq!(
+        view.attribute(&format!("{xxx_prim}.info:id"))
+            .and_then(|a| a.value::<TokenId>(Time::Default))
+            .map(|t| store.tokens().resolve(t)),
+        Some("ND_convert_float_color3")
+    );
+
+    // `channels="a"` on color4 -> float output synthesizes `ND_extract_color4` with `index = 3`.
+    let out_alpha_conns = view
+        .attribute("/MaterialX/NodeGraphs/NG_swiz.outputs:out_alpha")
+        .expect("outputs:out_alpha")
+        .connections();
+    let alpha_path = out_alpha_conns[0].display(store.paths(), store.tokens());
+    let alpha_prim = alpha_path
+        .strip_suffix(".outputs:out")
+        .expect("extract prim");
+    assert_eq!(
+        view.attribute(&format!("{alpha_prim}.info:id"))
+            .and_then(|a| a.value::<TokenId>(Time::Default))
+            .map(|t| store.tokens().resolve(t)),
+        Some("ND_extract_color4")
+    );
+    assert_eq!(
+        view.attribute(&format!("{alpha_prim}.inputs:index"))
+            .and_then(|a| a.value::<i32>(Time::Default)),
+        Some(3)
+    );
+}
+
+#[test]
+fn translates_collections_looks_inheritance_variantassign_and_model_root() {
+    let xml = r#"<?xml version="1.0"?>
+<materialx version="1.39">
+  <standard_surface name="SR_base" type="surfaceshader">
+    <input name="base_color" type="color3" value="0.5, 0.5, 0.5" />
+  </standard_surface>
+  <surfacematerial name="M_base" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="SR_base" />
+  </surfacematerial>
+  <surfacematerial name="M_accent" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="SR_base" />
+  </surfacematerial>
+
+  <collection name="C_chassis" includegeom="/World/Chassis, /World/Frame*" excludegeom="/World/Chassis/Bolts" doc="Main body parts" />
+  <collection name="C_all" includecollection="C_chassis" includegeom="/World/Trim" />
+
+  <look name="L_default" doc="Base look">
+    <materialassign name="MA_global" material="M_base" geom="*" />
+    <materialassign name="MA_chassis" material="M_accent" collection="C_chassis">
+      <variantassign name="va1" variantset="finish" variant="matte" />
+    </materialassign>
+  </look>
+  <look name="L_hero" inherit="L_default">
+    <materialassign name="MA_all" material="M_accent" collection="C_all" />
+  </look>
+</materialx>"#;
+
+    let mut store = InMemoryStore::default();
+    let res = read_mtlx(
+        xml,
+        LayerId(1),
+        store.tokens(),
+        store.paths(),
+        &MtlxOptions::default(),
+    )
+    .expect("read looks + collections mtlx");
+
+    // Glob pattern `/World/Frame*` should emit a warning diagnostic and be discarded.
+    assert!(
+        res.diagnostics
+            .iter()
+            .any(|d| d.message.contains("/World/Frame*")),
+        "expected glob discard diagnostic, got {:?}",
+        res.diagnostics
+    );
+
+    store.insert_layer(res.layer);
+    let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
+    let view = stage.view(&store);
+
+    // `/MaterialX/Collections` carries `includes` and `excludes` plus `includecollection`.
+    let chassis_inc = view
+        .relationship("/MaterialX/Collections.collection:C_chassis:includes")
+        .expect("C_chassis includes")
+        .targets();
+    assert_eq!(chassis_inc.len(), 1);
+    assert_eq!(
+        chassis_inc[0].display(store.paths(), store.tokens()),
+        "/MaterialX/Collections/World/Chassis"
+    );
+    let chassis_exc = view
+        .relationship("/MaterialX/Collections.collection:C_chassis:excludes")
+        .expect("C_chassis excludes")
+        .targets();
+    assert_eq!(
+        chassis_exc[0].display(store.paths(), store.tokens()),
+        "/MaterialX/Collections/World/Chassis/Bolts"
+    );
+
+    let all_inc = view
+        .relationship("/MaterialX/Collections.collection:C_all:includes")
+        .expect("C_all includes")
+        .targets();
+    assert_eq!(
+        all_inc[0].display(store.paths(), store.tokens()),
+        "/MaterialX/Collections.collection:C_chassis"
+    );
+    assert_eq!(
+        all_inc[1].display(store.paths(), store.tokens()),
+        "/MaterialX/Collections/World/Trim"
+    );
+
+    // Universal `geom="*"` uses direct `material:binding`; collection assign uses
+    // `material:binding:collection:MA_chassis` and preserves `<variantassign>`.
+    let direct_binding = view
+        .relationship("/MaterialX/Looks/L_default.material:binding")
+        .expect("direct material:binding")
+        .targets();
+    assert_eq!(
+        direct_binding[0].display(store.paths(), store.tokens()),
+        "/MaterialX/Looks/L_default/Materials/MA_global"
+    );
+
+    let assign_mat = view
+        .prim("/MaterialX/Looks/L_default/Materials/MA_chassis")
+        .expect("MA_chassis prim");
+    assert_eq!(
+        assign_mat.variant_selections().get("finish").copied(),
+        Some("matte")
+    );
+
+    // `L_hero` inherits from `L_default` via internal reference and therefore
+    // composes both `MA_all` and inherited `MA_chassis`!
+    assert!(
+        view.relationship("/MaterialX/Looks/L_hero.material:binding:collection:MA_all")
+            .is_some(),
+        "expected MA_all on L_hero"
+    );
+    assert!(
+        view.relationship("/MaterialX/Looks/L_hero.material:binding:collection:MA_chassis")
+            .is_some(),
+        "expected inherited MA_chassis on L_hero"
+    );
+
+    // `/ModelRoot` exposes `LookVariant` with both looks.
+    let model_root = view.prim("/ModelRoot").expect("/ModelRoot");
+    assert_eq!(
+        model_root.variant_names("LookVariant"),
+        vec!["L_default", "L_hero"]
+    );
+
+    // Cyclic `<look inherit>` must be rejected cleanly with `CyclicReference`.
+    let cyclic = r#"<materialx version="1.39">
+        <look name="L_a" inherit="L_b" />
+        <look name="L_b" inherit="L_a" />
+    </materialx>"#;
+    let err = read_mtlx(
+        cyclic,
+        LayerId(2),
+        store.tokens(),
+        store.paths(),
+        &MtlxOptions::default(),
+    )
+    .expect_err("cyclic look inheritance must fail");
+    assert_eq!(err.kind, MtlxErrorKind::CyclicReference);
+}
+
+#[test]
+fn translates_functional_nodegraph_local_custom_nodes() {
+    // Mirrors OpenUSD `LocalCustomNodes.mtlx` -> `baseline/LocalCustomNodes.usda`.
+    let xml = r#"<?xml version="1.0"?>
+<materialx version="1.39">
+  <nodedef name="ND_myColor" node="myColor">
+    <input name="tint" type="color3" value="0.2, 0.5, 0.8" />
+    <input name="gain" type="float" value="2.0" />
+    <output name="out" type="color3" />
+  </nodedef>
+  <nodegraph name="NG_myColor" nodedef="ND_myColor">
+    <multiply name="mul" type="color3">
+      <input name="in1" type="color3" interfacename="tint" />
+      <input name="in2" type="float" interfacename="gain" />
+    </multiply>
+    <output name="out" type="color3" nodename="mul" />
+  </nodegraph>
+</materialx>"#;
+
+    let mut store = InMemoryStore::default();
+    let res = read_mtlx(
+        xml,
+        LayerId(1),
+        store.tokens(),
+        store.paths(),
+        &MtlxOptions::default().with_strict(true),
+    )
+    .expect("read functional nodegraph");
+    store.insert_layer(res.layer);
+
+    let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
+    let view = stage.view(&store);
+
+    // Registered under `/MaterialX/NodeGraphs/ND_myColor` with inputs copied
+    // from `<nodedef name="ND_myColor">`.
+    assert_eq!(
+        view.prim("/MaterialX/NodeGraphs/ND_myColor")
+            .and_then(|p| p.type_name()),
+        Some("NodeGraph")
+    );
+    assert_eq!(
+        view.attribute("/MaterialX/NodeGraphs/ND_myColor.inputs:tint")
+            .and_then(|a| a.value::<[f32; 3]>(Time::Default)),
+        Some([0.2, 0.5, 0.8])
+    );
+    assert_eq!(
+        view.attribute("/MaterialX/NodeGraphs/ND_myColor.inputs:gain")
+            .and_then(|a| a.value::<f32>(Time::Default)),
+        Some(2.0)
+    );
+    let mul_in1 = view
+        .attribute("/MaterialX/NodeGraphs/ND_myColor/mul.inputs:in1")
+        .expect("mul.inputs:in1")
+        .connections();
+    assert_eq!(
+        mul_in1[0].display(store.paths(), store.tokens()),
+        "/MaterialX/NodeGraphs/ND_myColor.inputs:tint"
+    );
+}
+
+#[test]
+fn synthesizes_and_reuses_default_geomprop_shaders() {
+    let xml = r#"<?xml version="1.0"?>
+<materialx version="1.39">
+  <nodedef name="ND_custom_sample" node="custom_sample">
+    <input name="uv" type="vector2" defaultgeomprop="UV0" />
+    <input name="uv2" type="vector2" defaultgeomprop="UV0" />
+    <input name="nrm" type="vector3" defaultgeomprop="Nworld" />
+    <input name="vcol" type="color3" defaultgeomprop="displayColor" />
+    <output name="out" type="color3" />
+  </nodedef>
+  <nodegraph name="NG_gp">
+    <custom_sample name="sample" type="color3" nodedef="ND_custom_sample" />
+    <output name="out" type="color3" nodename="sample" />
+  </nodegraph>
+</materialx>"#;
+
+    // Default (`bind_default_geomprops = false`): no synthesized geomprop nodes.
+    let mut store_off = InMemoryStore::default();
+    let res_off = read_mtlx(
+        xml,
+        LayerId(1),
+        store_off.tokens(),
+        store_off.paths(),
+        &MtlxOptions::default(),
+    )
+    .expect("read without geomprops");
+    store_off.insert_layer(res_off.layer);
+    let stage_off = Stage::compose(&mut store_off, LayerId(1), StageOptions::default());
+    assert!(
+        stage_off
+            .view(&store_off)
+            .prim("/MaterialX/NodeGraphs/NG_gp/geomprop_UV0")
+            .is_none(),
+        "geomprop nodes must not be synthesized when disabled"
+    );
+
+    // Enabled (`bind_default_geomprops = true`): synthesizes & reuses per container.
+    let mut store_on = InMemoryStore::default();
+    let res_on = read_mtlx(
+        xml,
+        LayerId(2),
+        store_on.tokens(),
+        store_on.paths(),
+        &MtlxOptions::default().with_default_geomprops(true),
+    )
+    .expect("read with geomprops");
+    store_on.insert_layer(res_on.layer);
+    let stage_on = Stage::compose(&mut store_on, LayerId(2), StageOptions::default());
+    let view = stage_on.view(&store_on);
+
+    // Both `uv` and `uv2` reuse the single `geomprop_UV0` (`ND_texcoord_vector2`).
+    assert_eq!(
+        view.attribute("/MaterialX/NodeGraphs/NG_gp/geomprop_UV0.info:id")
+            .and_then(|a| a.value::<TokenId>(Time::Default))
+            .map(|t| store_on.tokens().resolve(t)),
+        Some("ND_texcoord_vector2")
+    );
+    assert_eq!(
+        view.attribute("/MaterialX/NodeGraphs/NG_gp/sample.inputs:uv")
+            .expect("uv")
+            .connections()[0]
+            .display(store_on.paths(), store_on.tokens()),
+        "/MaterialX/NodeGraphs/NG_gp/geomprop_UV0.outputs:out"
+    );
+    assert_eq!(
+        view.attribute("/MaterialX/NodeGraphs/NG_gp/sample.inputs:uv2")
+            .expect("uv2")
+            .connections()[0]
+            .display(store_on.paths(), store_on.tokens()),
+        "/MaterialX/NodeGraphs/NG_gp/geomprop_UV0.outputs:out"
+    );
+
+    // `Nworld` -> `ND_normal_vector3` with `space = "world"`.
+    assert_eq!(
+        view.attribute("/MaterialX/NodeGraphs/NG_gp/geomprop_Nworld.info:id")
+            .and_then(|a| a.value::<TokenId>(Time::Default))
+            .map(|t| store_on.tokens().resolve(t)),
+        Some("ND_normal_vector3")
+    );
+    assert_eq!(
+        view.attribute("/MaterialX/NodeGraphs/NG_gp/geomprop_Nworld.inputs:space")
+            .and_then(|a| a.value::<String>(Time::Default)),
+        Some(String::from("world"))
+    );
+
+    // Custom `displayColor` -> `ND_geompropvalue_color3` with `geomprop = "displayColor"`.
+    assert_eq!(
+        view.attribute("/MaterialX/NodeGraphs/NG_gp/geomprop_displayColor.info:id")
+            .and_then(|a| a.value::<TokenId>(Time::Default))
+            .map(|t| store_on.tokens().resolve(t)),
+        Some("ND_geompropvalue_color3")
+    );
+    assert_eq!(
+        view.attribute("/MaterialX/NodeGraphs/NG_gp/geomprop_displayColor.inputs:geomprop")
+            .and_then(|a| a.value::<String>(Time::Default)),
+        Some(String::from("displayColor"))
+    );
+}
+
+#[test]
+fn round_trips_materialx_writer_and_preserves_semantics() {
+    let xml = r#"<?xml version="1.0"?>
+<materialx version="1.39" cms="ocio" cmsconfig="config.ocio" colorspace="lin_rec709">
+  <nodegraph name="NG_paint">
+    <input name="uv_scale" type="vector2" value="4, 4" />
+    <image name="tex_albedo" type="color3">
+      <input name="file" type="filename" value="textures/paint.png" colorspace="srgb_texture" />
+    </image>
+    <multiply name="scaled" type="color3">
+      <input name="in1" type="color3" nodename="tex_albedo" />
+      <input name="in2" type="float" value="0.9" />
+    </multiply>
+    <output name="out_color" type="color3" nodename="scaled" />
+  </nodegraph>
+  <open_pbr_surface name="SR_car" type="surfaceshader" doc="Glossy &amp; metallic &lt;paint&gt;">
+    <input name="base_color" type="color3" nodegraph="NG_paint" output="out_color" />
+    <input name="base_metalness" type="float" value="0.85" />
+    <input name="specular_roughness" type="float" value="0.12" />
+  </open_pbr_surface>
+  <surfacematerial name="M_car" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="SR_car" />
+  </surfacematerial>
+  <collection name="C_panels" includegeom="/World/Door, /World/Hood" excludegeom="/World/Door/Glass" />
+  <look name="L_day">
+    <materialassign name="MA_panels" material="M_car" collection="C_panels">
+      <variantassign name="va1" variantset="trim" variant="sport" />
+    </materialassign>
+  </look>
+  <look name="L_night" inherit="L_day" />
+</materialx>"#;
+
+    // Pass 1: `.mtlx` -> Layer -> `.mtlx`
+    let store1 = InMemoryStore::default();
+    let read1 = read_mtlx(
+        xml,
+        LayerId(1),
+        store1.tokens(),
+        store1.paths(),
+        &MtlxOptions::default().with_strict(true),
+    )
+    .expect("read pass 1");
+
+    let written1 = write_mtlx(&read1.layer, store1.tokens(), store1.paths()).expect("write pass 1");
+    let written1_repeat =
+        write_mtlx(&read1.layer, store1.tokens(), store1.paths()).expect("write deterministic");
+    assert_eq!(written1, written1_repeat, "writer must be deterministic");
+    assert!(
+        written1.contains("doc=\"Glossy &amp; metallic &lt;paint&gt;\""),
+        "expected XML-escaped doc attribute:\n{written1}"
+    );
+
+    // Pass 2: written `.mtlx` -> Layer -> Stage::compose
+    let mut store2 = InMemoryStore::default();
+    let read2 = read_mtlx(
+        &written1,
+        LayerId(2),
+        store2.tokens(),
+        store2.paths(),
+        &MtlxOptions::default().with_strict(true),
+    )
+    .unwrap_or_else(|e| panic!("re-read written mtlx failed ({e}):\n{written1}"));
+
+    // Writing again from the re-read layer must stabilize cleanly.
+    let written2 = write_mtlx(&read2.layer, store2.tokens(), store2.paths()).expect("write pass 2");
+    assert_eq!(
+        written1, written2,
+        "second round-trip write should be idempotent"
+    );
+
+    store2.insert_layer(read2.layer);
+    let stage = Stage::compose(&mut store2, LayerId(2), StageOptions::default());
+    let view = stage.view(&store2);
+
+    assert_eq!(
+        view.attribute("/MaterialX/Materials/M_car.inputs:base_metalness")
+            .and_then(|a| a.value::<f32>(Time::Default)),
+        Some(0.85)
+    );
+    assert_eq!(
+        view.attribute("/MaterialX/Materials/M_car.inputs:specular_roughness")
+            .and_then(|a| a.value::<f32>(Time::Default)),
+        Some(0.12)
+    );
+    let base_conns = view
+        .attribute("/MaterialX/Materials/M_car/SR_car.inputs:base_color")
+        .expect("SR_car.inputs:base_color")
+        .connections();
+    assert_eq!(
+        base_conns[0].display(store2.paths(), store2.tokens()),
+        "/MaterialX/Materials/M_car/NG_paint.outputs:out_color"
+    );
+    assert_eq!(
+        view.prim("/MaterialX/Looks/L_day/Materials/MA_panels")
+            .expect("MA_panels")
+            .variant_selections()
+            .get("trim")
+            .copied(),
+        Some("sport")
+    );
+    assert!(
+        view.relationship("/MaterialX/Looks/L_night.material:binding:collection:MA_panels")
+            .is_some(),
+        "L_night must retain inherited MA_panels binding after round-trip"
+    );
+}
+
+#[cfg(feature = "io")]
+#[test]
+fn mtlx_file_format_write_round_trips_sublayers_and_materials() {
+    let format = MtlxFileFormat::new();
+    let store = InMemoryStore::default();
+    let xml = r#"<?xml version="1.0"?>
+<materialx version="1.39" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <xi:include href="./lib.mtlx" />
+  <standard_surface name="SR_steel" type="surfaceshader">
+    <input name="metalness" type="float" value="1" />
+  </standard_surface>
+  <surfacematerial name="M_steel" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="SR_steel" />
+  </surfacematerial>
+</materialx>"#;
+
+    let mut read = read_mtlx(
+        xml,
+        LayerId(1),
+        store.tokens(),
+        store.paths(),
+        &MtlxOptions::default(),
+    )
+    .expect("read steel mtlx");
+    for href in &read.dependencies.includes {
+        read.layer
+            .sublayers_mut()
+            .push(layerstack::SublayerEntry::unresolved(
+                href.clone(),
+                layerstack::LayerOffset::IDENTITY,
+            ));
+    }
+
+    let bytes = format
+        .write(&read.layer, store.tokens(), store.paths())
+        .expect("FileFormat::write");
+    let text = String::from_utf8(bytes).expect("utf-8 mtlx output");
+    assert!(
+        text.contains("xmlns:xi=\"http://www.w3.org/2001/XInclude\""),
+        "missing XInclude namespace:\n{text}"
+    );
+    assert!(
+        text.contains("<xi:include href=\"./lib.mtlx\" />"),
+        "missing xi:include element:\n{text}"
+    );
+    assert!(
+        text.contains("<surfacematerial name=\"M_steel\""),
+        "missing M_steel:\n{text}"
+    );
 }

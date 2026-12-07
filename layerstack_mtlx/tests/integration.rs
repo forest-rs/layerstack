@@ -6,16 +6,66 @@
 
 use std::sync::Arc;
 
-use layerstack::{InMemoryStore, LayerId, Stage, StageOptions, Time, TokenId, Value};
+use layerstack::{
+    InMemoryStore, LayerId, PathInterner, Stage, StageOptions, Time, TokenId, TokenInterner, Value,
+};
 use layerstack_io::usda::save::save_usda;
 #[cfg(feature = "io")]
 use layerstack_io::{FileFormat, FileFormats, MemoryStorage, OpenOptions, StageDocument};
 #[cfg(feature = "io")]
 use layerstack_mtlx::MtlxFileFormat;
 use layerstack_mtlx::{
-    MtlxErrorKind, MtlxOptions, MtlxType, parse_mtlx, parse_mtlx_value, read_mtlx,
-    resolve_includes_with, sanitize_usd_identifier, translate_document, write_mtlx,
+    MtlxDocument, MtlxError, MtlxErrorKind, MtlxOptions, MtlxReadResult, MtlxType, parse_mtlx,
+    parse_mtlx_value, read_mtlx, resolve_includes_with, sanitize_usd_identifier,
+    translate_document, write_mtlx,
 };
+
+/// [`read_mtlx`], checking that every translated layer saves as USDA: the
+/// writer refuses fields and metadata keys a layer cannot carry, which a
+/// translation must never author.
+fn read_saved(
+    xml: &str,
+    layer: LayerId,
+    tokens: &TokenInterner,
+    paths: &PathInterner,
+    options: &MtlxOptions,
+) -> Result<MtlxReadResult, MtlxError> {
+    let result = read_mtlx(xml, layer, tokens, paths, options)?;
+    assert_saves(&result, tokens, paths);
+    Ok(result)
+}
+
+/// [`translate_document`], checking that the layer saves as USDA
+/// ([`read_saved`]).
+fn translate_saved(
+    document: &MtlxDocument,
+    layer: LayerId,
+    tokens: &TokenInterner,
+    paths: &PathInterner,
+    options: &MtlxOptions,
+) -> Result<MtlxReadResult, MtlxError> {
+    let result = translate_document(document, layer, tokens, paths, options)?;
+    assert_saves(&result, tokens, paths);
+    Ok(result)
+}
+
+fn assert_saves(result: &MtlxReadResult, tokens: &TokenInterner, paths: &PathInterner) {
+    if let Err(error) = save_usda(&result.layer, tokens, paths) {
+        panic!("translated layer must save as usda: {error:?}");
+    }
+}
+
+/// Every layer `doc` opened, `.mtlx` ones through [`MtlxFileFormat`]
+/// included, saves as USDA ([`read_saved`]).
+#[cfg(feature = "io")]
+fn assert_document_saves<S: layerstack_io::Storage>(doc: &StageDocument<S>) {
+    let store = doc.store();
+    for layer in store.layers() {
+        if let Err(error) = save_usda(layer, store.tokens(), store.paths()) {
+            panic!("opened layer must save as usda: {error:?}");
+        }
+    }
+}
 
 #[test]
 fn matches_openusd_usd_preview_surface_gold_layout() {
@@ -36,7 +86,7 @@ fn matches_openusd_usd_preview_surface_gold_layout() {
 </materialx>"#;
 
     let mut store = InMemoryStore::default();
-    let result = read_mtlx(
+    let result = read_saved(
         xml,
         LayerId(1),
         store.tokens(),
@@ -181,7 +231,7 @@ fn matches_openusd_expand_file_prefix_and_nodegraph_encapsulation() {
 </materialx>"#;
 
     let mut store = InMemoryStore::default();
-    let result = read_mtlx(
+    let result = read_saved(
         xml,
         LayerId(1),
         store.tokens(),
@@ -277,7 +327,7 @@ fn matches_openusd_graphless_and_multioutput_nodes() {
 </materialx>"#;
 
     let mut store = InMemoryStore::default();
-    let res = read_mtlx(
+    let res = read_saved(
         graphless_xml,
         LayerId(1),
         store.tokens(),
@@ -341,7 +391,7 @@ fn matches_openusd_graphless_and_multioutput_nodes() {
 </materialx>"#;
 
     let mut store2 = InMemoryStore::default();
-    let res2 = read_mtlx(
+    let res2 = read_saved(
         multi_xml,
         LayerId(2),
         store2.tokens(),
@@ -414,7 +464,7 @@ fn encapsulates_shared_shaders_looks_nodedef_inheritance_custom_types_and_varian
 </materialx>"#;
 
     let mut store = InMemoryStore::default();
-    let result = read_mtlx(
+    let result = read_saved(
         xml,
         LayerId(1),
         store.tokens(),
@@ -514,7 +564,7 @@ fn encapsulates_shared_shaders_looks_nodedef_inheritance_custom_types_and_varian
 fn empty_materialx_document_produces_empty_layer() {
     // Mirrors OpenUSD `test_EmptyMaterialXDocument`.
     let store = InMemoryStore::default();
-    let res = read_mtlx(
+    let res = read_saved(
         r#"<?xml version="1.0"?><materialx version="1.39"></materialx>"#,
         LayerId(1),
         store.tokens(),
@@ -634,7 +684,7 @@ fn resolves_xi_include_and_detects_cycles() {
     .expect("resolve include");
 
     let mut store = InMemoryStore::default();
-    let res = translate_document(&doc, LayerId(1), store.tokens(), store.paths(), &opts)
+    let res = translate_saved(&doc, LayerId(1), store.tokens(), store.paths(), &opts)
         .expect("translate merged doc");
     store.insert_layer(res.layer);
     let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
@@ -714,6 +764,7 @@ def Xform "World" {
 
     let doc =
         StageDocument::open(storage, "scene.usda", open).expect("open scene referencing mtlx");
+    assert_document_saves(&doc);
     let view = doc.view();
 
     assert!(
@@ -785,7 +836,7 @@ fn enforces_security_and_resource_limits() {
         <nodedef name="ND_b" inherit="ND_a" type="float"/>
     </materialx>"#;
     let store = InMemoryStore::default();
-    let err = read_mtlx(
+    let err = read_saved(
         cyclic_nd,
         LayerId(1),
         store.tokens(),
@@ -800,7 +851,7 @@ fn enforces_security_and_resource_limits() {
             <input name="surfaceshader" type="surfaceshader" nodename="DOES_NOT_EXIST" />
         </surfacematerial>
     </materialx>"#;
-    let err = read_mtlx(
+    let err = read_saved(
         dangling,
         LayerId(1),
         store.tokens(),
@@ -810,7 +861,7 @@ fn enforces_security_and_resource_limits() {
     .expect_err("strict mode rejects dangling nodename");
     assert_eq!(err.kind, MtlxErrorKind::InvalidConnection);
 
-    let permissive = read_mtlx(
+    let permissive = read_saved(
         dangling,
         LayerId(1),
         store.tokens(),
@@ -836,7 +887,7 @@ fn interoperates_with_layerstack_schemas_usd_shade_views_and_mtlx_config() {
 
     let mut store = InMemoryStore::default();
     let schemas = Arc::new(layerstack_schemas::openusd(store.tokens()));
-    let read = read_mtlx(
+    let read = read_saved(
         xml,
         LayerId(1),
         store.tokens(),
@@ -907,7 +958,7 @@ fn lowers_channel_swizzles_on_inputs_and_outputs() {
 </materialx>"#;
 
     let mut store = InMemoryStore::default();
-    let res = read_mtlx(
+    let res = read_saved(
         xml,
         LayerId(1),
         store.tokens(),
@@ -1004,7 +1055,7 @@ fn translates_collections_looks_inheritance_variantassign_and_model_root() {
 </materialx>"#;
 
     let mut store = InMemoryStore::default();
-    let res = read_mtlx(
+    let res = read_saved(
         xml,
         LayerId(1),
         store.tokens(),
@@ -1102,7 +1153,7 @@ fn translates_collections_looks_inheritance_variantassign_and_model_root() {
         <look name="L_a" inherit="L_b" />
         <look name="L_b" inherit="L_a" />
     </materialx>"#;
-    let err = read_mtlx(
+    let err = read_saved(
         cyclic,
         LayerId(2),
         store.tokens(),
@@ -1133,7 +1184,7 @@ fn translates_functional_nodegraph_local_custom_nodes() {
 </materialx>"#;
 
     let mut store = InMemoryStore::default();
-    let res = read_mtlx(
+    let res = read_saved(
         xml,
         LayerId(1),
         store.tokens(),
@@ -1192,7 +1243,7 @@ fn synthesizes_and_reuses_default_geomprop_shaders() {
 
     // Default (`bind_default_geomprops = false`): no synthesized geomprop nodes.
     let mut store_off = InMemoryStore::default();
-    let res_off = read_mtlx(
+    let res_off = read_saved(
         xml,
         LayerId(1),
         store_off.tokens(),
@@ -1212,7 +1263,7 @@ fn synthesizes_and_reuses_default_geomprop_shaders() {
 
     // Enabled (`bind_default_geomprops = true`): synthesizes & reuses per container.
     let mut store_on = InMemoryStore::default();
-    let res_on = read_mtlx(
+    let res_on = read_saved(
         xml,
         LayerId(2),
         store_on.tokens(),
@@ -1307,7 +1358,7 @@ fn round_trips_materialx_writer_and_preserves_semantics() {
 
     // Pass 1: `.mtlx` -> Layer -> `.mtlx`
     let store1 = InMemoryStore::default();
-    let read1 = read_mtlx(
+    let read1 = read_saved(
         xml,
         LayerId(1),
         store1.tokens(),
@@ -1327,7 +1378,7 @@ fn round_trips_materialx_writer_and_preserves_semantics() {
 
     // Pass 2: written `.mtlx` -> Layer -> Stage::compose
     let mut store2 = InMemoryStore::default();
-    let read2 = read_mtlx(
+    let read2 = read_saved(
         &written1,
         LayerId(2),
         store2.tokens(),
@@ -1396,7 +1447,7 @@ fn mtlx_file_format_write_round_trips_sublayers_and_materials() {
   </surfacematerial>
 </materialx>"#;
 
-    let mut read = read_mtlx(
+    let mut read = read_saved(
         xml,
         LayerId(1),
         store.tokens(),
@@ -1433,13 +1484,10 @@ fn mtlx_file_format_write_round_trips_sublayers_and_materials() {
 
 /// Translates `xml` and saves the layer as USDA, which refuses any field or
 /// metadata key the layer cannot carry.
-fn translate_and_save(
-    xml: &str,
-    options: &MtlxOptions,
-) -> (InMemoryStore, layerstack_mtlx::MtlxReadResult, String) {
+fn translate_and_save(xml: &str, options: &MtlxOptions) -> (InMemoryStore, MtlxReadResult, String) {
     let store = InMemoryStore::default();
     let result =
-        read_mtlx(xml, LayerId(1), store.tokens(), store.paths(), options).expect("read mtlx");
+        read_saved(xml, LayerId(1), store.tokens(), store.paths(), options).expect("read mtlx");
     let usda = save_usda(&result.layer, store.tokens(), store.paths())
         .unwrap_or_else(|error| panic!("translated layer must save as usda: {error:?}"));
     (store, result, usda)
@@ -1460,4 +1508,187 @@ fn input_units_are_not_translated() {
     let (_, _, usda) = translate_and_save(xml, &MtlxOptions::default());
     assert!(!usda.contains("unit"), "unit metadata authored:\n{usda}");
     assert!(usda.contains("float inputs:value = 2"), "{usda}");
+}
+
+/// A `<nodedef>` implemented by a `<nodegraph>` of the same document, used
+/// inside a node graph and as a material's surface shader.
+const LOCAL_CUSTOM_NODES: &str = r#"<materialx version="1.39">
+  <nodedef name="ND_tint" node="tint">
+    <input name="gain" type="float" value="1" />
+    <output name="out" type="color3" />
+  </nodedef>
+  <nodegraph name="NG_tint" nodedef="ND_tint">
+    <constant name="c" type="color3"><input name="value" type="color3" value="1,0,0" /></constant>
+    <output name="out" type="color3" nodename="c" />
+  </nodegraph>
+  <nodedef name="ND_plain" node="plain">
+    <input name="gain" type="float" value="1" />
+    <output name="out" type="surfaceshader" />
+  </nodedef>
+  <nodegraph name="NG_plain" nodedef="ND_plain">
+    <UsdPreviewSurface name="s" type="surfaceshader" />
+    <output name="out" type="surfaceshader" nodename="s" />
+  </nodegraph>
+  <nodegraph name="wrapper">
+    <tint name="t" type="color3"><input name="gain" type="float" value="2" /></tint>
+    <output name="color" type="color3" nodename="t" />
+  </nodegraph>
+  <plain name="SR_plain" type="surfaceshader"><input name="gain" type="float" value="3" /></plain>
+  <surfacematerial name="M_plain" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="SR_plain" />
+  </surfacematerial>
+</materialx>"#;
+
+#[test]
+fn local_custom_nodes_author_their_source_asset() {
+    // OpenUSD `_IsLocalCustomNode` (`pxr/usd/usdMtlx/reader.cpp`) and
+    // `baseline/LocalCustomNodes.usda`: the node keeps `info:id` and names
+    // the document and `<nodedef>` as its `mtlx` source; the material's
+    // shader carries the source, its prototype the `info:id`.
+    let (_, result, usda) = translate_and_save(LOCAL_CUSTOM_NODES, &MtlxOptions::default());
+    assert!(!usda.contains("mtlx:nodegraph"), "{usda}");
+    let wrapped = r#"def Shader "t"
+            {
+                uniform token info:id = "ND_tint"
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mtlx:sourceAsset = @.@
+                uniform token info:mtlx:sourceAsset:subIdentifier = "ND_tint""#;
+    assert!(usda.contains(wrapped), "{usda}");
+    let material = r#"def Shader "SR_plain" (
+                prepend references = </MaterialX/Shaders/SR_plain>
+            )
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mtlx:sourceAsset = @.@
+                uniform token info:mtlx:sourceAsset:subIdentifier = "ND_plain""#;
+    assert!(usda.contains(material), "{usda}");
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+
+    // A document with a location names it; an included definition names its
+    // own file, anchored to the including document's directory.
+    let store = InMemoryStore::default();
+    let mut document = parse_mtlx(LOCAL_CUSTOM_NODES).expect("parse");
+    document.source_uri = Some(String::from("/library/materials/nodes.mtlx"));
+    document.node_defs[0].source_uri = Some(String::from("./defs/../tint.mtlx"));
+    let result = translate_saved(
+        &document,
+        LayerId(1),
+        store.tokens(),
+        store.paths(),
+        &MtlxOptions::default(),
+    )
+    .expect("translate");
+    let usda = save_usda(&result.layer, store.tokens(), store.paths()).expect("save");
+    assert!(
+        usda.contains("info:mtlx:sourceAsset = @/library/materials/tint.mtlx@"),
+        "{usda}"
+    );
+    assert!(
+        usda.contains("info:mtlx:sourceAsset = @/library/materials/nodes.mtlx@"),
+        "{usda}"
+    );
+}
+
+#[test]
+fn custom_nodes_without_a_nodegraph_keep_their_id_and_are_reported() {
+    let xml = r#"<materialx version="1.39">
+  <nodedef name="ND_bare" node="bare"><output name="out" type="float" /></nodedef>
+  <nodegraph name="NG">
+    <bare name="b" type="float" />
+    <output name="out" type="float" nodename="b" />
+  </nodegraph>
+</materialx>"#;
+    let (_, result, usda) = translate_and_save(xml, &MtlxOptions::default());
+    assert!(
+        usda.contains(r#"uniform token info:id = "ND_bare""#),
+        "{usda}"
+    );
+    assert!(!usda.contains("sourceAsset"), "{usda}");
+    assert_eq!(result.diagnostics.len(), 1, "{:?}", result.diagnostics);
+    assert_eq!(result.diagnostics[0].element.as_deref(), Some("b"));
+}
+
+#[test]
+fn resolved_includes_keep_their_definitions_source() {
+    let mut document = parse_mtlx(
+        r#"<materialx version="1.39" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <xi:include href="lib/tint.mtlx" />
+</materialx>"#,
+    )
+    .expect("parse");
+    resolve_includes_with(&mut document, &MtlxOptions::default(), |_| {
+        Ok(Some(String::from(LOCAL_CUSTOM_NODES)))
+    })
+    .expect("resolve includes");
+    assert!(
+        document
+            .node_defs
+            .iter()
+            .all(|def| def.source_uri.as_deref() == Some("lib/tint.mtlx"))
+    );
+
+    // A nested include's definitions name the top-level include they came
+    // through, as `MaterialX`'s `readFromXmlFile` records them (the first
+    // of `XmlReadOptions::parentXIncludes`).
+    let mut document = parse_mtlx(
+        r#"<materialx version="1.39" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <xi:include href="lib/all.mtlx" />
+</materialx>"#,
+    )
+    .expect("parse");
+    resolve_includes_with(&mut document, &MtlxOptions::default(), |href| {
+        Ok(Some(String::from(match href {
+            "lib/all.mtlx" => {
+                r#"<materialx version="1.39" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <xi:include href="tint.mtlx" />
+</materialx>"#
+            }
+            _ => LOCAL_CUSTOM_NODES,
+        })))
+    })
+    .expect("resolve includes");
+    document.source_uri = Some(String::from("/library/materials/nodes.mtlx"));
+    for def in &document.node_defs {
+        assert_eq!(def.source_uri.as_deref(), Some("lib/all.mtlx"));
+    }
+    let store = InMemoryStore::default();
+    let result = translate_saved(
+        &document,
+        LayerId(1),
+        store.tokens(),
+        store.paths(),
+        &MtlxOptions::default(),
+    )
+    .expect("translate");
+    let usda = save_usda(&result.layer, store.tokens(), store.paths()).expect("save");
+    assert!(
+        usda.contains("info:mtlx:sourceAsset = @/library/materials/lib/all.mtlx@"),
+        "{usda}"
+    );
+}
+
+#[cfg(feature = "io")]
+#[test]
+fn mtlx_file_format_names_the_layer_as_the_custom_node_source() {
+    let mut storage = MemoryStorage::new();
+    storage
+        .insert("looks/custom.mtlx", LOCAL_CUSTOM_NODES.as_bytes().to_vec())
+        .expect("insert");
+    let mut open = OpenOptions::default();
+    open.loading.formats = FileFormats::default()
+        .with(Arc::new(MtlxFileFormat::new()))
+        .expect("register mtlx");
+    let doc = StageDocument::open(storage, "looks/custom.mtlx", open).expect("open");
+    assert_document_saves(&doc);
+    let asset = doc
+        .view()
+        .attribute("/MaterialX/NodeGraphs/wrapper/t.info:mtlx:sourceAsset")
+        .and_then(|attr| {
+            attr.read(Time::Default, |value| match value {
+                Value::Asset(path) => Some(path.clone()),
+                _ => None,
+            })
+        })
+        .map(|read| read.value);
+    assert_eq!(asset.as_deref(), Some("looks/custom.mtlx"));
 }

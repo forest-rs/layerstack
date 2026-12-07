@@ -85,8 +85,7 @@ fn compact_float_arrays_preserve_bits_errors_and_budgets() {
                     for limit in [0, count as u64, 1 + count as u64, 7 + count as u64] {
                         let mut a = DecodeBudget::with_limit(limit);
                         let mut b = DecodeBudget::with_limit(limit);
-                        let ordinary =
-                            decode_value_within(&rep, &data[..end], &sections, &mut a);
+                        let ordinary = decode_value_within(&rep, &data[..end], &sections, &mut a);
                         let compact =
                             decode_field_within(&rep, &data[..end], &sections, &mut b, None);
                         assert_eq!(ordinary.as_ref().err(), compact.as_ref().err());
@@ -123,9 +122,7 @@ fn compact_float_arrays_preserve_bits_errors_and_budgets() {
                             if (mode < 2 || count < 16 || mode == 3) && count != 0 {
                                 assert_eq!(
                                     actual,
-                                    (0..count)
-                                        .map(|i| bits[i % bits.len()])
-                                        .collect::<Vec<_>>()
+                                    (0..count).map(|i| bits[i % bits.len()]).collect::<Vec<_>>()
                                 );
                             }
                         }
@@ -159,9 +156,7 @@ fn compact_integer_arrays_match_public_decode_and_budgets() {
                 } else {
                     let pattern = [0_i64, -1, i64::MIN, i64::MAX, -128, 128];
                     for i in 0..count {
-                        data.extend_from_slice(
-                            &pattern[i % pattern.len()].to_le_bytes()[..width],
-                        );
+                        data.extend_from_slice(&pattern[i % pattern.len()].to_le_bytes()[..width]);
                     }
                 }
                 let mut raw = [0; 8];
@@ -173,15 +168,13 @@ fn compact_integer_arrays_match_public_decode_and_budgets() {
                     for limit in [0, count as u64, 1 + count as u64] {
                         let mut a = DecodeBudget::with_limit(limit);
                         let mut b = DecodeBudget::with_limit(limit);
-                        let ordinary =
-                            decode_value_within(&rep, &data[..end], &sections, &mut a);
+                        let ordinary = decode_value_within(&rep, &data[..end], &sections, &mut a);
                         let compact =
                             decode_field_within(&rep, &data[..end], &sections, &mut b, None);
                         assert_eq!(ordinary.as_ref().err(), compact.as_ref().err());
                         assert_eq!(a.used(), b.used());
                         if let Ok(CrateValue::Array(values)) = ordinary {
-                            let Ok(DecodedField::Value(CrateValue::TypedArray(array))) =
-                                compact
+                            let Ok(DecodedField::Value(CrateValue::TypedArray(array))) = compact
                             else {
                                 panic!("compact integer array");
                             };
@@ -202,14 +195,8 @@ fn compact_integer_arrays_match_public_decode_and_budgets() {
                                 assert_eq!(expected, *compact);
                             }
                             assert!(
-                                decode_field_within(
-                                    &rep,
-                                    &data[..end],
-                                    &sections,
-                                    &mut b,
-                                    None
-                                )
-                                .is_err(),
+                                decode_field_within(&rep, &data[..end], &sections, &mut b, None)
+                                    .is_err(),
                                 "each reference is charged"
                             );
                         }
@@ -290,8 +277,7 @@ fn borrowed_math_arrays_preserve_failures_and_array_edit_dispatch() {
                     let mut a = DecodeBudget::with_limit(limit);
                     let mut b = DecodeBudget::with_limit(limit);
                     let ordinary = decode_value_within(&rep, &data[..end], &sections, &mut a);
-                    let borrowed =
-                        decode_field_within(&rep, &data[..end], &sections, &mut b, None);
+                    let borrowed = decode_field_within(&rep, &data[..end], &sections, &mut b, None);
                     assert_eq!(ordinary.as_ref().err(), borrowed.as_ref().err());
                     assert_eq!(a.used(), b.used());
                     if flags & 0x10 != 0
@@ -1227,8 +1213,7 @@ fn short_compressed_arrays_are_stored_plainly() {
     bytes[0] = 8;
     bytes[6] = ValueType::Double as u8;
     bytes[7] = 0x80 | 0x20;
-    let Ok(CrateValue::Array(values)) =
-        decode_value(&RawValueRep::new(bytes), &data, &sections)
+    let Ok(CrateValue::Array(values)) = decode_value(&RawValueRep::new(bytes), &data, &sections)
     else {
         panic!("expected an array");
     };

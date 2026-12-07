@@ -10,8 +10,9 @@ use layerstack::{
 };
 use layerstack_io::diff::{ComparableLayer, DiffSide};
 use layerstack_io::usda::{save::usdc_document, writer};
-use layerstack_io::{Filesystem, IoErrorKind, OpenOptions, StageDocument};
-use std::{collections::BTreeSet, path::Path};
+use layerstack_io::{FileFormats, Filesystem, IoErrorKind, OpenOptions, StageDocument};
+use layerstack_mtlx::MtlxFileFormat;
+use std::{collections::BTreeSet, path::Path, sync::Arc};
 
 pub(super) type Document = StageDocument<Filesystem>;
 
@@ -31,11 +32,18 @@ pub(super) fn schema_options() -> OpenOptions {
     }
 }
 
+pub(super) fn default_formats() -> FileFormats {
+    FileFormats::default()
+        .with(Arc::new(MtlxFileFormat::new()))
+        .expect("mtlx file format registers cleanly")
+}
+
 pub(super) fn open(root: &str) -> Result<Document, QueryError> {
     open_with(root, OpenOptions::default())
 }
 
-pub(super) fn open_with(root: &str, options: OpenOptions) -> Result<Document, QueryError> {
+pub(super) fn open_with(root: &str, mut options: OpenOptions) -> Result<Document, QueryError> {
+    options.loading.formats = default_formats();
     let fs = Filesystem::new(".", []).map_err(|e| QueryError("open", e.to_string()))?;
     let doc = StageDocument::open(fs, root, options)
         .map_err(|e| QueryError("open", format!("{root}: {e}")))?;

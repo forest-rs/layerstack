@@ -44,6 +44,7 @@ pub(super) fn open(root: &str, options: OpenOptions) -> Result<Document, QueryEr
         OpenOptions {
             loading: LoadOptions {
                 variant_arcs: VariantArcLoading::All,
+                formats: super::stage::default_formats(),
                 ..Default::default()
             },
             ..options

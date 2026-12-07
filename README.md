@@ -26,6 +26,7 @@ divergences and CI differential evidence.
 | [`layerstack`](layerstack/) | USD layer stacks, composed prims, references, payloads, inherits, specializes, variants, relocates, atomic authoring, flattening, value queries, and provenance |
 | [`layerstack_schemas`](layerstack_schemas/) | Generated OpenUSD 26.11 schema definitions and typed views, authoring, transforms, bounds, collections, bindings, shading sources, skinning, physics, and retained queries |
 | [`layerstack_io`](layerstack_io/) | USDA, USDC (0.4–0.16) and USDZ reading and writing; host-owned storage, dependency loading, dynamic file formats, retained stage documents, explicit saves, exports and reload policies |
+| [`layerstack_mtlx`](layerstack_mtlx/) | `no_std + alloc` MaterialX (`.mtlx`) reader, OpenUSD 26.11 `usdMtlx`-aligned `UsdShade` layer translator, external dependency inventory, and `layerstack_io::FileFormat` plugin |
 | [`layerstack_cli`](layerstack_cli/) | Command-line tool (`layerstack`) for authored/composed diffs, property explanations, inspection, dependency inventory, material tracing and stage checks |
 | [`layerstack_mesh_export`](layerstack_mesh_export/) | Meshes, Preview Surface materials, and static point instancers exported to USD and ARKit-compatible USDZ |
 | [`layerstack_wasm`](layerstack_wasm/) | WebAssembly bindings: the native side of the TypeScript package |
@@ -129,14 +130,14 @@ or later:
 
 ```sh
 cargo package -p opinionated -p layerstack -p layerstack_schemas -p layerstack_io \
-  -p layerstack_cli -p layerstack_mesh_export -p layerstack_wasm -p layerstack_schemagen \
-  --locked --all-features
+  -p layerstack_mtlx -p layerstack_cli -p layerstack_mesh_export -p layerstack_wasm \
+  -p layerstack_schemagen --locked --all-features
 python3 .github/check_packages.py "${CARGO_TARGET_DIR:-target}/package"
 ```
 
 A dependency-compatible publication order is `opinionated`, `layerstack`,
-`layerstack_schemas`, `layerstack_io`, `layerstack_mesh_export`, `layerstack_wasm`,
-`layerstack_cli` (which installs the `layerstack` command), then `layerstack_schemagen`. Packaging verifies the local
+`layerstack_schemas`, `layerstack_io`, `layerstack_mtlx`, `layerstack_mesh_export`,
+`layerstack_wasm`, `layerstack_cli` (which installs the `layerstack` command), then `layerstack_schemagen`. Packaging verifies the local
 release set together; registry publication still requires those dependencies
 and appropriate crate ownership. CI runs the same archive verification.
 

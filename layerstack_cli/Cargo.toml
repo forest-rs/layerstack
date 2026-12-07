@@ -13,6 +13,7 @@ categories = ["command-line-utilities", "encoding"]
 [dependencies]
 layerstack = { workspace = true }
 layerstack_io = { features = ["std"], workspace = true }
+layerstack_mtlx = { features = ["io", "std"], workspace = true }
 layerstack_schemas = { features = ["usd-geom", "usd-shade"], workspace = true }
 
 [[bin]]

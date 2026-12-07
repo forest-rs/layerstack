@@ -11,6 +11,15 @@ use alloc::{string::String, vec::Vec};
 /// A parsed `MaterialX` (`.mtlx`) document.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MtlxDocument {
+    /// Where the document was read from, as `MaterialX`'s
+    /// `Element::getSourceUri` records it: the layer identifier for a
+    /// document [`MtlxFileFormat`](crate::MtlxFileFormat) reads, `None` for
+    /// text parsed without one. Set it before [`translate_document`] when the
+    /// document has a location; translation authors it as the source asset
+    /// of local custom nodes ([`NodeDef::source_uri`]).
+    ///
+    /// [`translate_document`]: crate::translate_document
+    pub source_uri: Option<String>,
     /// Declared `version` attribute on `<materialx>` (for example `"1.39"`).
     pub version: Option<String>,
     /// Document-level `colorspace` attribute (for example `"lin_rec709"`).
@@ -49,7 +58,15 @@ impl MtlxDocument {
     /// Included `<nodedef>`, `<nodegraph>`, node, `<look>`, `<collection>`,
     /// `<propertyset>`, and `<variantset>` entries are prepended so that
     /// definitions in the including document take precedence on lookup.
+    /// Included `<nodedef>`s without a [`NodeDef::source_uri`] take the
+    /// included document's [`MtlxDocument::source_uri`], as `MaterialX`'s
+    /// `Document::importLibrary` keeps each element's source.
     pub fn merge_include(&mut self, mut included: Self) {
+        if let Some(uri) = &included.source_uri {
+            for def in &mut included.node_defs {
+                def.source_uri.get_or_insert_with(|| uri.clone());
+            }
+        }
         included.node_defs.append(&mut self.node_defs);
         self.node_defs = included.node_defs;
 
@@ -99,6 +116,11 @@ pub struct NodeDef {
     pub inputs: Vec<PortInput>,
     /// Declared output ports.
     pub outputs: Vec<PortOutput>,
+    /// The document this definition was read from when it differs from the
+    /// one being translated, such as an `<xi:include>`d file
+    /// ([`MtlxDocument::merge_include`]); `None` for a definition of the
+    /// document itself.
+    pub source_uri: Option<String>,
 }
 
 /// A `<nodegraph>` element grouping shader nodes with explicit interface inputs

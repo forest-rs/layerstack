@@ -118,7 +118,12 @@ pub fn parse_mtlx_with_options(
 /// caller-provided loader callback, merging included elements into `doc`.
 ///
 /// Detects include cycles using the normalized `href` key and enforces
-/// `options.max_include_depth`.
+/// `options.max_include_depth`. Each included document's
+/// [`MtlxDocument::source_uri`] is the `href` of the include in `doc` it
+/// came through, as authored, however deeply it is nested: `MaterialX`'s
+/// `readFromXmlFile` records the first of an include's parent `href`s
+/// (`source/MaterialXFormat/XmlIo.cpp`). Its `<nodedef>`s keep it after the
+/// merge ([`MtlxDocument::merge_include`]).
 ///
 /// # Errors
 ///
@@ -179,6 +184,13 @@ where
         };
         active.insert(inc.href.clone());
         let mut child = parse_mtlx_with_options(&xml, options)?;
+        // A nested document takes the source of the top-level include it
+        // came through, which `doc` already carries.
+        child.source_uri = if depth == 0 {
+            Some(inc.href.clone())
+        } else {
+            doc.source_uri.clone()
+        };
         resolve_includes_inner(&mut child, options, depth + 1, active, loaded, load)?;
         active.remove(&inc.href);
         loaded.insert(inc.href);
@@ -322,6 +334,7 @@ impl<'a, 'input> XmlParser<'a, 'input> {
             doc: attr(node, "doc").map(ToString::to_string),
             inputs,
             outputs,
+            source_uri: None,
         })
     }
 

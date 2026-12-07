@@ -108,6 +108,65 @@ impl NodeOutputs {
     }
 }
 
+/// Where a local custom node's definition lives: the `mtlx` source asset
+/// and sub-identifier its shaders author.
+struct LocalCustomNode {
+    /// `info:mtlx:sourceAsset`: the document defining the `<nodedef>`.
+    asset: String,
+    /// `info:mtlx:sourceAsset:subIdentifier`: the `<nodedef>` name.
+    node_def: String,
+}
+
+/// The source asset of a local custom `<nodedef>`, from the translated
+/// document's location `document` and the definition's own `definition`
+/// (an included file), as `_IsLocalCustomNode` in
+/// `pxr/usd/usdMtlx/reader.cpp` computes it.
+///
+/// A definition's own relative location is anchored to the directory of
+/// `document` and normalized (`TfGetPathName`, `TfNormPath`). A
+/// definition of the document itself takes `document` as it is: OpenUSD
+/// reads a file format layer from its resolved, absolute path, and a layer
+/// identifier is that path. Text read without a location has no
+/// `document`; OpenUSD's `ReadFromString` then authors `.`, the
+/// normalization of an empty path, and so does this.
+fn node_def_source_asset(document: Option<&str>, definition: Option<&str>) -> String {
+    let document = document.unwrap_or_default();
+    match definition {
+        Some(own) if !own.starts_with('/') => {
+            let directory = document.rfind('/').map_or("", |end| &document[..=end]);
+            norm_path(&format!("{directory}{own}"))
+        }
+        Some(own) => String::from(own),
+        None if document.is_empty() => String::from("."),
+        None => String::from(document),
+    }
+}
+
+/// `path` with empty and `.` segments dropped and each `..` removing the
+/// segment before it, as `TfNormPath` (`ArchNormPath` in
+/// `pxr/base/arch/fileSystem.cpp`) spells it: no leading `./`, and `.`
+/// for a path that normalizes to nothing.
+fn norm_path(path: &str) -> String {
+    let absolute = path.starts_with('/');
+    let mut segments: Vec<&str> = Vec::new();
+    for segment in path.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." if segments.last().is_some_and(|last| *last != "..") => {
+                segments.pop();
+            }
+            ".." if absolute => {}
+            other => segments.push(other),
+        }
+    }
+    let joined = segments.join("/");
+    match (absolute, joined.is_empty()) {
+        (true, _) => format!("/{joined}"),
+        (false, true) => String::from("."),
+        (false, false) => joined,
+    }
+}
+
 struct Translator<'a> {
     doc: &'a MtlxDocument,
     nodedefs: &'a NodeDefIndex,
@@ -750,7 +809,12 @@ impl<'a> Translator<'a> {
                 .prepend
                 .push(Reference::new(self.layer_id, impl_path));
 
-            let (_, nodedef) = self.nodedefs.resolve_shader_id(shader);
+            let (info_id, nodedef) = self.nodedefs.resolve_shader_id(shader);
+            // `_Context::AddShaderNode` authors the source on the material's
+            // shader, leaving `info:id` to the referenced prototype.
+            if let Some(source) = self.local_custom_node(shader, &info_id) {
+                self.author_source_asset(&mut sh_spec, &source);
+            }
             let mut authored_input_names = HashSet::new();
 
             for input in &shader.inputs {
@@ -1001,19 +1065,8 @@ impl<'a> Translator<'a> {
                 .with_default(Value::Token(self.tokens.intern(&info_id)));
         spec.set_property(self.tokens.intern("info:id"), id_prop);
 
-        // If a local functional `<nodegraph nodedef="...">` implements this
-        // custom node, record `info:implementationSource = "sourceAsset"` /
-        // `mtlx:nodegraph` reference metadata or connect cleanly.
-        if let Some(&ng_path) = self.nodegraph_paths.get(&info_id) {
-            let impl_src =
-                PropertySpec::typed_attribute(PropertyType::parse("token").expect("token type"))
-                    .uniform()
-                    .with_default(Value::Token(self.tokens.intern("id")));
-            spec.set_property(self.tokens.intern("info:implementationSource"), impl_src);
-            spec.set_field(
-                self.tokens.intern("mtlx:nodegraph"),
-                Value::String(Arc::from(self.paths.display(ng_path, self.tokens))),
-            );
+        if let Some(source) = self.local_custom_node(node, &info_id) {
+            self.author_source_asset(&mut spec, &source);
         }
 
         let mut authored_input_names = HashSet::new();
@@ -1052,6 +1105,64 @@ impl<'a> Translator<'a> {
 
         self.layer.define_prim(prim_path, spec, self.paths);
         Ok(())
+    }
+
+    /// The source of `node` when its definition `node_def` is a local
+    /// custom node: a `<nodedef>` of the translated document implemented by
+    /// one of its `<nodegraph>`s.
+    ///
+    /// OpenUSD: `_IsLocalCustomNode` in `pxr/usd/usdMtlx/reader.cpp`. A
+    /// document definition without a node graph implementation is not
+    /// supported there either; it keeps its `info:id` and is reported.
+    fn local_custom_node(&mut self, node: &ShaderNode, node_def: &str) -> Option<LocalCustomNode> {
+        let doc = self.doc;
+        let def = doc.node_defs.iter().find(|def| def.name == node_def)?;
+        if !doc
+            .node_graphs
+            .iter()
+            .any(|graph| graph.node_def.as_deref() == Some(node_def))
+        {
+            self.diagnostics.push(MtlxDiagnostic::warning(
+                Some(node.name.clone()),
+                format!(
+                    "`<nodedef name=\"{node_def}\">` has no `<nodegraph>` implementation; \
+                     local custom nodes without one are not supported"
+                ),
+            ));
+            return None;
+        }
+        Some(LocalCustomNode {
+            asset: node_def_source_asset(doc.source_uri.as_deref(), def.source_uri.as_deref()),
+            node_def: def.name.clone(),
+        })
+    }
+
+    /// Authors `source` as the shader's `mtlx` source asset, as
+    /// `UsdShadeShader::SetSourceAsset` and `SetSourceAssetSubIdentifier`
+    /// do for the `mtlx` source type (`pxr/usd/usdShade/nodeDefAPI.cpp`):
+    /// `info:implementationSource = "sourceAsset"`, `info:mtlx:sourceAsset`
+    /// and `info:mtlx:sourceAsset:subIdentifier`.
+    fn author_source_asset(&self, spec: &mut PrimSpec, source: &LocalCustomNode) {
+        let token = PropertyType::parse("token").expect("token type");
+        let asset = PropertyType::parse("asset").expect("asset type");
+        spec.set_property(
+            self.tokens.intern("info:implementationSource"),
+            PropertySpec::typed_attribute(token.clone())
+                .uniform()
+                .with_default(Value::Token(self.tokens.intern("sourceAsset"))),
+        );
+        spec.set_property(
+            self.tokens.intern("info:mtlx:sourceAsset"),
+            PropertySpec::typed_attribute(asset)
+                .uniform()
+                .with_default(Value::Asset(Arc::from(source.asset.as_str()))),
+        );
+        spec.set_property(
+            self.tokens.intern("info:mtlx:sourceAsset:subIdentifier"),
+            PropertySpec::typed_attribute(token)
+                .uniform()
+                .with_default(Value::Token(self.tokens.intern(&source.node_def))),
+        );
     }
 
     fn wire_default_geomprops(

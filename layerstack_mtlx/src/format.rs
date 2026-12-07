@@ -10,10 +10,12 @@
 
 use alloc::{string::ToString, vec::Vec};
 
-use layerstack::{Layer, LayerOffset, PathInterner, SublayerEntry, TokenInterner};
+use layerstack::{
+    Layer, LayerOffset, PathInterner, SublayerEntry, TokenInterner, asset::FormatArgs,
+};
 use layerstack_io::{FileFormat, FormatSource, IoError, IoErrorKind};
 
-use crate::{MtlxOptions, read_mtlx, write_mtlx};
+use crate::{MtlxOptions, parse_mtlx_with_options, translate_document, write_mtlx};
 
 /// Host-registered [`FileFormat`] that reads `MaterialX` (`.mtlx`) files as
 /// USD `UsdShade` layers.
@@ -22,6 +24,12 @@ use crate::{MtlxOptions, read_mtlx, write_mtlx};
 /// emitted as unresolved sublayers on the resulting [`Layer`], so
 /// [`layerstack_io::StageDocument`] automatically resolves and loads included
 /// `.mtlx` files through the same [`layerstack_io::Storage`].
+///
+/// The document's [`MtlxDocument::source_uri`](crate::MtlxDocument::source_uri)
+/// is the layer's identifier without format arguments, the counterpart of the
+/// resolved path OpenUSD's `UsdMtlxFileFormat::Read` reads the document from
+/// (`pxr/usd/usdMtlx/fileFormat.cpp`); local custom nodes author it as their
+/// source asset.
 #[derive(Clone, Debug, Default)]
 pub struct MtlxFileFormat {
     options: MtlxOptions,
@@ -62,8 +70,11 @@ impl FileFormat for MtlxFileFormat {
         };
         let xml = core::str::from_utf8(bytes)
             .map_err(|err| source.rejected(alloc::format!("invalid UTF-8 in .mtlx file: {err}")))?;
-        let mut result = read_mtlx(
-            xml,
+        let mut document = parse_mtlx_with_options(xml, &self.options)
+            .map_err(|err| source.rejected(err.to_string()))?;
+        document.source_uri = Some(FormatArgs::strip(source.identifier).into());
+        let mut result = translate_document(
+            &document,
             source.layer,
             source.tokens,
             source.paths,

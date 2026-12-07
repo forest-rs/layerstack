@@ -216,6 +216,12 @@ pub fn parse_mtlx(xml: &str) -> Result<MtlxDocument, MtlxError> {
 
 /// Parses a `MaterialX` XML string and translates it into a USD [`Layer`].
 ///
+/// The text has no location, as with OpenUSD's
+/// `UsdMtlxFileFormat::ReadFromString`. To translate a document read from a
+/// file, parse it, set [`MtlxDocument::source_uri`] and call
+/// [`translate_document`]; [`MtlxFileFormat`] does so with the layer's
+/// identifier.
+///
 /// # Errors
 ///
 /// Returns [`MtlxError`] if parsing fails, resource limits are exceeded,

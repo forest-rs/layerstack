@@ -106,30 +106,18 @@ fn assert_layer_stack_matches(loaded: &LoadedStage, pcp_path: &Path) {
 }
 
 fn assert_pcp_composing(loaded: &mut LoadedStage, pcp_path: &Path) {
-    assert_pcp_composing_except(loaded, pcp_path, &[]);
+    assert_pcp_composing_with_options(loaded, pcp_path, StageOptions::default());
 }
 
-/// Checks every prim of `pcp.json` except those in `skipped`, each of which
-/// must be a prim the fixture composes.
-fn assert_pcp_composing_except(loaded: &mut LoadedStage, pcp_path: &Path, skipped: &[&str]) {
+fn assert_pcp_composing_with_options(
+    loaded: &mut LoadedStage,
+    pcp_path: &Path,
+    options: StageOptions,
+) {
     let pcp = load_pcp_json(pcp_path);
-    for prim in skipped {
-        assert!(
-            pcp.composing.contains_key(*prim),
-            "skipped prim {prim} is not in {pcp_path:?}"
-        );
-    }
-
-    let stage = Stage::compose(
-        &mut loaded.store,
-        loaded.root_layer,
-        StageOptions::default(),
-    );
+    let stage = Stage::compose(&mut loaded.store, loaded.root_layer, options);
 
     for (prim_path, expectations) in pcp.composing {
-        if skipped.contains(&prim_path.as_str()) {
-            continue;
-        }
         let prim = layerstack::Path::parse_absolute(&prim_path, loaded.store.tokens())
             .expect("pcp path")
             .clone();
@@ -458,35 +446,7 @@ fn basic_specializes_root_layer_stack_matches() {
     assert_pcp_composing(&mut loaded, &pcp_path);
 }
 
-/// Prims of `BasicPayload_root` that need composition features beyond
-/// payloads and `defaultPrim` targets; `basic_payload_root_layer_stack_matches`
-/// checks them and stays ignored until they compose.
-const BASIC_PAYLOAD_SKIPPED: &[&str] = &[
-    // Subroot arc targets miss the arcs of their ancestors: `ref.usd`
-    // `/RefPrimA` and `/PayloadPrimA` bring `ref2.usd` `/PrimC`, so
-    // `/PrimC/PrimC_Child` belongs to each of these prim stacks.
-    "/PayloadPrimWithSubrootInReference",
-    "/RefPrimWithSubrootInReference",
-    "/PayloadPrimWithSubrootInPayload",
-    "/RefPrimWithSubrootInPayload",
-    // An internal arc authored in `sublayer.usd` targets only that layer,
-    // not the root layer stack it is part of, so `root.usd`'s over of
-    // `/InternalSublayerPayload` is missing (AOUSD Core §10.3.2.1: "the
-    // layer stack containing the reference is assumed").
-    "/PrimInSublayerWithInternalPayload",
-    "/PrimInSublayerWithInternalPayload/InternalSublayerPayload_Child",
-];
-
 #[test]
-fn basic_payload_root_layer_stack_matches_except_known_limits() {
-    let (mut loaded, pcp_path) = load_fixture("BasicPayload_root");
-    assert_layer_stack_matches(&loaded, &pcp_path);
-    assert_pcp_composing_except(&mut loaded, &pcp_path, BASIC_PAYLOAD_SKIPPED);
-}
-
-#[test]
-#[ignore = "subroot arc targets miss their ancestors' arcs, and internal arcs in a sublayer miss \
-            the root layer stack (`BASIC_PAYLOAD_SKIPPED`)"]
 fn basic_payload_root_layer_stack_matches() {
     let (mut loaded, pcp_path) = load_fixture("BasicPayload_root");
     assert_layer_stack_matches(&loaded, &pcp_path);
@@ -564,7 +524,6 @@ fn tricky_specializes_and_inherits_root_layer_stack_matches() {
 }
 
 #[test]
-#[ignore = "the specialized subroot prim misses the reference authored on its ancestor (`Cause::AncestralArcs` in `composition_strict.rs`)"]
 fn variant_specializes_and_reference_root_layer_stack_matches() {
     let (mut loaded, pcp_path) = load_fixture("VariantSpecializesAndReference_root");
     assert_layer_stack_matches(&loaded, &pcp_path);
@@ -572,11 +531,16 @@ fn variant_specializes_and_reference_root_layer_stack_matches() {
 }
 
 #[test]
-#[ignore = "requires fallback variant selection (standin=render not authored, comes from PCP test framework config)"]
 fn case1_root_layer_stack_matches() {
     let (mut loaded, pcp_path) = load_fixture("case1_root");
     assert_layer_stack_matches(&loaded, &pcp_path);
-    assert_pcp_composing(&mut loaded, &pcp_path);
+    let standin = loaded.store.tokens().intern("standin");
+    let render = loaded.store.tokens().intern("render");
+    let options = StageOptions {
+        variant_fallbacks: [(standin, vec![render])].into_iter().collect(),
+        ..StageOptions::default()
+    };
+    assert_pcp_composing_with_options(&mut loaded, &pcp_path, options);
 }
 
 #[test]
@@ -587,7 +551,6 @@ fn tricky_non_local_variant_selection_root_layer_stack_matches() {
 }
 
 #[test]
-#[ignore = "still needs ancestral source-path remap to lift stronger variant selections onto weaker longer source paths"]
 fn tricky_variant_ancestral_selection_root_layer_stack_matches() {
     let (mut loaded, pcp_path) = load_fixture("TrickyVariantAncestralSelection_root");
     assert_layer_stack_matches(&loaded, &pcp_path);
@@ -1127,18 +1090,17 @@ fn crate_fixtures_compose_like_their_usda_copies() {
         names.len()
     );
 
-    let hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
     let mut differences = Vec::new();
-    for name in &names {
-        let from_crate = composes(load_fixture_crate, name);
-        if let Err(message) = from_crate
-            && composes(load_fixture, name).is_ok()
-        {
-            differences.push((name.as_str(), message));
+    crate::support::with_silent_panics(|| {
+        for name in &names {
+            let from_crate = composes(load_fixture_crate, name);
+            if let Err(message) = from_crate
+                && composes(load_fixture, name).is_ok()
+            {
+                differences.push((name.as_str(), message));
+            }
         }
-    }
-    std::panic::set_hook(hook);
+    });
 
     let differing: Vec<&str> = differences.iter().map(|(name, _)| *name).collect();
     assert_eq!(

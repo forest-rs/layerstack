@@ -6,6 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
 keywords = ["composition", "benchmark", "usd"]
 categories = ["development-tools::profiling"]
 publish = false
@@ -16,15 +17,13 @@ workspace = true
 [features]
 simd = ["layerstack_schemas/simd"]
 
-[dependencies]
-layerstack = { workspace = true }
-
 [dev-dependencies]
 criterion = { features = ["html_reports"], version = "0.8.2" }
 fearless_simd = { features = ["std"], workspace = true }
 glam = { default-features = false, features = ["f64", "libm"], version = "0.34.3" }
 # The map type of a variant set's variants, which benches build.
 hashbrown = { workspace = true }
+layerstack = { workspace = true }
 # The generated parts library of `library_membership`.
 layerstack_conformance = { path = "../layerstack_conformance" }
 layerstack_io = { features = ["std", "unstable-internals"], workspace = true }

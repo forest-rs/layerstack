@@ -678,8 +678,6 @@ fn array_edit_needs_crate_0_14() {
 /// Each is asserted by an ignored test below, so they stay visible.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum KnownDifference {
-    /// Interpolating between a sparse and a dense time sample.
-    SparseSampleInterpolation,
     /// A sparse default over a blocked default.
     EditOverBlockedDefault,
 }
@@ -687,9 +685,6 @@ enum KnownDifference {
 fn known_difference(root: &str, mismatch: &Mismatch) -> Option<KnownDifference> {
     let attribute = mismatch.attribute.as_str();
     match (attribute, mismatch.time) {
-        ("/Interp.attr" | "/InterpRoot.attr", Some(time)) if time > 1.0 && time < 3.0 => {
-            Some(KnownDifference::SparseSampleInterpolation)
-        }
         ("/Block.overDefault", None) if root == "array_edits_strong.usdc" => {
             Some(KnownDifference::EditOverBlockedDefault)
         }
@@ -718,7 +713,7 @@ fn array_edit_mismatches(kind: KnownDifference) -> (Vec<Mismatch>, Vec<Mismatch>
 /// default and at every recorded time, apart from the known differences.
 #[test]
 fn array_edits_match_openusd() {
-    let (unexpected, _) = array_edit_mismatches(KnownDifference::SparseSampleInterpolation);
+    let (unexpected, _) = array_edit_mismatches(KnownDifference::EditOverBlockedDefault);
     assert!(
         unexpected.is_empty(),
         "array edits differ from OpenUSD 26.11:\n{unexpected:#?}"
@@ -747,8 +742,15 @@ fn array_edit_default_beside_samples_matches_openusd() {
 
 #[test]
 fn array_edit_sample_interpolation_matches_openusd() {
-    let (_, known) = array_edit_mismatches(KnownDifference::SparseSampleInterpolation);
-    assert!(known.is_empty(), "{known:#?}");
+    let mismatches: Vec<_> = ["array_edits_weak.usdc", "array_edits_strong.usdc"]
+        .into_iter()
+        .flat_map(compare_with_openusd)
+        .filter(|m| {
+            matches!(m.attribute.as_str(), "/Interp.attr" | "/InterpRoot.attr")
+                && m.time.is_some_and(|time| time > 1.0 && time < 3.0)
+        })
+        .collect();
+    assert!(mismatches.is_empty(), "{mismatches:#?}");
 }
 
 #[test]

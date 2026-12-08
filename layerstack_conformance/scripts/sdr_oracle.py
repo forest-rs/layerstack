@@ -18,6 +18,10 @@ A default is written as its type and value. Python reads tokens as
 strings, so a token and a string are both `string`, and token and string
 arrays both `TextArray`. URIs are written as their last path segment.
 
+`builtins`: the nodes a stock install registers from the `usdShaders`
+plugin (`shaderDefs.usda`) and the `usdLux` plugin, in identifier order.
+The deprecated `usdHydra` nodes (`HwUvTexture_1`, …) are left out.
+
 `tests/conformance/sdr.rs` compares everything.
 """
 import argparse
@@ -123,6 +127,18 @@ def node_record(node):
     }
 
 
+def builtins():
+    registry = Sdr.Registry()
+    nodes = []
+    for identifier in sorted(registry.GetShaderNodeIdentifiers(
+            "", Sdr.VersionFilterAllVersions)):
+        for node in registry.GetShaderNodesByIdentifier(identifier):
+            usd_shaders = "/usdShaders/" in node.GetResolvedDefinitionURI()
+            if usd_shaders or node.GetShadingSystem() == "USD":
+                nodes.append(node_record(node))
+    return nodes
+
+
 def shader_defs():
     path = HERE / "shaderDefs.usda"
     stage = Usd.Stage.Open(str(path))
@@ -159,6 +175,7 @@ def main():
     args = parser.parse_args()
     result = {
         "openusd_version": ".".join(map(str, Usd.GetVersion()[1:])),
+        "builtins": builtins(),
         "shader_defs": shader_defs(),
     }
     text = json.dumps(result, indent=1, sort_keys=True) + "\n"

@@ -664,6 +664,7 @@ mod tests {
             files: Vec::new(),
             domains: Vec::new(),
             store: InMemoryStore::default(),
+            definitions: Vec::new(),
             nodes: vec![Node {
                 id: "Text".into(),
                 ports: vec![NodePort {
@@ -686,6 +687,7 @@ mod tests {
                 files: Vec::new(),
                 domains: Vec::new(),
                 store: InMemoryStore::default(),
+                definitions: Vec::new(),
                 nodes: vec![Node {
                     id: "Text".into(),
                     ports: vec![NodePort {

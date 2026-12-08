@@ -121,6 +121,8 @@ pub(crate) struct Property {
 pub(crate) struct Model {
     /// Composed shader-node definitions from the matching wheel.
     pub(crate) nodes: Vec<crate::shader_nodes::Node>,
+    /// The same definitions as OpenUSD's shader-definition parser reads them.
+    pub(crate) definitions: Vec<crate::shader_defs::Definition>,
     /// The usd-core release (`26.11`).
     pub(crate) version: String,
     /// The files read, relative to `site-packages`.
@@ -465,8 +467,10 @@ pub(crate) fn read(pxr: &Path, source: &Path) -> Result<Model, String> {
     }
 
     let nodes = crate::shader_nodes::read(pxr, &mut store, &mut files)?;
+    let definitions = crate::shader_defs::read(pxr)?;
     Ok(Model {
         nodes,
+        definitions,
         version,
         files,
         domains,

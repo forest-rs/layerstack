@@ -36,6 +36,7 @@
 //! held as [`Value::String`](layerstack::Value::String), and
 //! [`ShaderProperty::sdf_default_value`] interns it for authoring.
 
+pub(crate) mod builtin;
 mod metadata;
 mod node;
 mod property;
@@ -43,6 +44,9 @@ mod registry;
 mod usd;
 mod version;
 
+#[cfg(feature = "usd-lux")]
+pub use builtin::usd_lux;
+pub use builtin::usd_shaders;
 pub use metadata::SdrMetadata;
 pub use node::{ImplementationAsset, NodeOrigin, ShaderNode, ShaderNodeHeader, keys as node_keys};
 pub use property::{

@@ -9,34 +9,46 @@ use super::{
 use std::{collections::BTreeSet, ffi::OsString, io::Write};
 
 use layerstack::{
-    AssetResolveError, CompositionError, LayerId, OpinionRole, Path, PathId, PropertyPath,
-    SpecPath, Time,
+    AssetResolveError, CompositionError, LayerId, OpinionRole, Path, PathId, PrimPredicate,
+    PropertyPath, SpecPath, Time,
 };
-use layerstack_io::usdz::ImportDiagnostic;
+use layerstack_io::{ImportPolicy, usdz::ImportDiagnostic, validation::PackageRule};
 use layerstack_schemas::{
     Scene,
+    sdr::ShaderImplementation,
     subset::MeshTopologyError,
     usd_geom::Mesh,
     validation::{
-        BuiltinRule, RuleTimeDomain, ValidationContext, ValidationProblem, ValidationProblemKind,
-        ValidationScope, ValidatorId,
+        BuiltinRule, ExecutionFailure, RuleTimeDomain, ValidationContext,
+        ValidationExecutionFailure, ValidationProblem, ValidationProblemKind, ValidationScope,
+        ValidationSite, ValidatorId, ValidatorTarget,
     },
 };
 
+mod fix;
+mod rules;
+mod shaders;
+
+use rules::{Rule, time_domain};
+
 const HELP: &str = "\
-Usage: layerstack check [--json] [--rule NAME]... [--time N]... STAGE
-       layerstack check [--json] --list-rules
+Usage: layerstack check [--json] [--rule NAME|ID]... [--keyword WORD]... [--time N]... [OPTIONS] STAGE
+       layerstack check [--json] --list-rules [--rule NAME|ID]... [--keyword WORD]...
+       layerstack check [--json] --fix NAME --rule NAME|ID --prim PATH [--in-place] STAGE
 
-Default rules: Assets, CompositionErrors, MeshTopology. Repeat --rule to
-select named rules. --list-rules includes each rule's time coverage.
-Asset discovery visits all variant branches in the layers it can load.
-With no --time, mesh checks use active composition at USD default time.
-Repeat --time to check only the given finite stage time codes, with standard
-USD interpolation. Unavailable clip inputs make the affected mesh and time incomplete.
-Asset contents such as texture pixels are outside the check's scope.
+Default rules: Assets, CompositionErrors, MeshTopology.
+--all                 Run every available validator for the selected scope.
+--rule NAME|ID        Select a validator by its short name or full identifier.
+--keyword WORD        Include every validator with this catalog keyword.
+--list-rules          Show rule metadata and available fixers.
+--prim PATH           Check one composed prim. Add --subtree to include descendants.
+--time N              Check a finite stage time. Repeat for multiple times (default time otherwise).
+--shader-defs FILE    Extend stock shader definitions with a USD or MaterialX definition file.
+--strict              Treat warnings as failures.
+--fix NAME            Preview a fixer for one current finding. --in-place saves to the root layer.
 
-Exit status: 0 no errors (unchecked uses may remain), 1 errors found,
-2 invalid invocation or incomplete check.
+Exit status: 0 no errors (warnings or unchecked uses may remain), 1 errors
+or strict-mode warnings, 2 invalid invocation or incomplete check.
 ";
 
 pub(super) fn run(
@@ -47,8 +59,21 @@ pub(super) fn run(
         args,
         out,
         HELP,
-        &["--time", "--rule"],
-        &["--list-rules"],
+        &[
+            "--time",
+            "--rule",
+            "--keyword",
+            "--prim",
+            "--shader-defs",
+            "--fix",
+        ],
+        &[
+            "--list-rules",
+            "--all",
+            "--subtree",
+            "--strict",
+            "--in-place",
+        ],
         check,
         |out, records, json| {
             query::report(out, records, json)?;
@@ -57,25 +82,9 @@ pub(super) fn run(
     )
 }
 
-const DEFAULT_RULES: &[BuiltinRule] = &[BuiltinRule::CompositionErrors, BuiltinRule::MeshTopology];
-
 fn check(args: Arguments) -> Result<Vec<Record>, QueryError> {
     if args.switch("--list-rules") {
-        if !args.positional.is_empty() || !args.options.is_empty() {
-            return Err(QueryError(
-                "usage",
-                "--list-rules takes no stage or rule options".into(),
-            ));
-        }
-        return Ok(std::iter::once(rule_record("Assets", "structural", true))
-            .chain(ValidationContext::builtins().iter().map(|&rule| {
-                rule_record(
-                    rule.name(),
-                    time_domain(rule),
-                    DEFAULT_RULES.contains(&rule),
-                )
-            }))
-            .collect());
+        return rules::catalog(&args);
     }
     let [root] = args.positional.as_slice() else {
         return Err(QueryError(
@@ -83,7 +92,29 @@ fn check(args: Arguments) -> Result<Vec<Record>, QueryError> {
             "expected STAGE. See 'check --help'".into(),
         ));
     };
-    let (assets, rules) = selected_rules(&args)?;
+    if args.option("--fix")?.is_some() || args.switch("--in-place") {
+        return fix::run(&args, root);
+    }
+    let prim = args.option("--prim")?;
+    if args.switch("--subtree") && prim.is_none() {
+        return Err(QueryError("usage", "--subtree requires --prim PATH".into()));
+    }
+    let selected = rules::select(&args, false)?;
+    let assets = selected.contains(&Rule::Assets);
+    let rules: Vec<_> = selected
+        .iter()
+        .filter_map(|rule| match rule {
+            Rule::Scene(rule) => Some(*rule),
+            _ => None,
+        })
+        .collect();
+    let packages: Vec<PackageRule> = selected
+        .iter()
+        .filter_map(|rule| match rule {
+            Rule::Package(rule) => Some(*rule),
+            _ => None,
+        })
+        .collect();
     if args.options.iter().any(|(flag, _)| flag == "--time")
         && !rules
             .iter()
@@ -96,7 +127,24 @@ fn check(args: Arguments) -> Result<Vec<Record>, QueryError> {
     }
     let times = requested_times(&args)?;
     let mesh = rules.contains(&BuiltinRule::MeshTopology);
-    let options = stage::schema_options();
+    let definitions: Vec<_> = args
+        .options
+        .iter()
+        .filter_map(|(flag, value)| (flag == "--shader-defs").then_some(value.as_str()))
+        .collect();
+    let checks_shaders = rules.contains(&BuiltinRule::ShaderSdrCompliance);
+    if !definitions.is_empty() && !checks_shaders {
+        return Err(QueryError(
+            "usage",
+            "--shader-defs requires ShaderSdrCompliance".into(),
+        ));
+    }
+    let mut options = stage::schema_options();
+    if !packages.is_empty() {
+        // AOUSD Core §16.4. Package validators must see members that strict
+        // USDZ import would otherwise reject (OpenUSD usdUtilsValidators).
+        options.loading.import_policy = ImportPolicy::AllowRecovery;
+    }
     let mut doc = if assets {
         deps::open(root, options)?
     } else {
@@ -108,61 +156,83 @@ fn check(args: Arguments) -> Result<Vec<Record>, QueryError> {
         Vec::new()
     };
 
-    if rules.contains(&BuiltinRule::AllowedTokens) && times != [Time::Default] {
-        stage::load_clip_sources(&mut doc)?;
+    let scope = match prim {
+        None => ValidationScope::Stage,
+        Some(path) => {
+            let prim = doc.view().prim(path).ok_or_else(|| {
+                QueryError(
+                    "missing_prim",
+                    format!("{root}: no composed prim at {path}"),
+                )
+            })?;
+            if args.switch("--subtree") {
+                ValidationScope::Subtree(prim.path())
+            } else {
+                ValidationScope::Prim(prim.path())
+            }
+        }
+    };
+    let mut skip_tokens = false;
+    if rules.contains(&BuiltinRule::AllowedTokens)
+        && times != [Time::Default]
+        && let Err(error) = stage::load_clip_values(&mut doc)
+    {
+        skip_tokens = true;
+        records.push(Record {
+            kind: "validationFailure",
+            fields: vec![
+                ("validator", BuiltinRule::AllowedTokens.identifier().into()),
+                ("status", "failed".into()),
+                ("code", "clipResolution".into()),
+                ("message", error.1),
+            ],
+        });
     }
 
     let (complete, partial) = if mesh {
-        prepare_mesh_times(&mut doc, &times, &mut records)
+        prepare_mesh_times(&mut doc, scope, &times, &mut records)
     } else {
         (Vec::new(), Vec::new())
     };
-    let scene = Scene::new(doc.stage().stage(), doc.store());
-
-    let mut evaluations = if !mesh || complete == times {
-        validate(
-            &doc,
-            &scene,
-            rules.iter().copied(),
-            ValidationScope::Stage,
-            &times,
-            &mut records,
-        )?
-    } else {
-        // Other validators keep their requested time coverage when a clip
-        // prevents an individual mesh evaluation.
-        let mut work = validate(
-            &doc,
-            &scene,
-            rules
-                .iter()
-                .copied()
-                .filter(|rule| *rule != BuiltinRule::MeshTopology),
-            ValidationScope::Stage,
-            &times,
-            &mut records,
-        )?;
+    let split_mesh = mesh && complete != times;
+    let mut context = ValidationContext::new(rules.iter().copied().filter(|rule| {
+        !(split_mesh && *rule == BuiltinRule::MeshTopology
+            || skip_tokens && *rule == BuiltinRule::AllowedTokens)
+    }));
+    if checks_shaders {
+        context = context.with_shader_nodes(shaders::registry(&doc, &definitions)?);
+    }
+    if !packages.is_empty() {
+        for validator in doc.package_checks(&packages).validators() {
+            context
+                .add_validator(validator)
+                .map_err(|e| QueryError("validation", e.to_string()))?;
+        }
+    }
+    let mut work = Work::default();
+    validate(&doc, &context, scope, &times, &mut records, &mut work)?;
+    if split_mesh {
+        let mesh_context = ValidationContext::new([BuiltinRule::MeshTopology]);
         if !complete.is_empty() {
-            work += validate(
+            validate(
                 &doc,
-                &scene,
-                [BuiltinRule::MeshTopology],
-                ValidationScope::Stage,
+                &mesh_context,
+                scope,
                 &complete,
                 &mut records,
+                &mut work,
             )?;
         }
-        work
-    };
-    for (prim, time) in partial {
-        evaluations += validate(
-            &doc,
-            &scene,
-            [BuiltinRule::MeshTopology],
-            ValidationScope::Prim(prim),
-            &[time],
-            &mut records,
-        )?;
+        for (prim, time) in partial {
+            validate(
+                &doc,
+                &mesh_context,
+                ValidationScope::Prim(prim),
+                &[time],
+                &mut records,
+                &mut work,
+            )?;
+        }
     }
 
     records.sort_unstable_by(|a, b| a.kind.cmp(b.kind).then(a.fields.cmp(&b.fields)));
@@ -176,7 +246,7 @@ fn check(args: Arguments) -> Result<Vec<Record>, QueryError> {
         });
     }
     fields.extend([
-        ("meshEvaluations", evaluations.to_string()),
+        ("meshEvaluations", work.mesh.to_string()),
         (
             "errors",
             count(&records, |s| matches!(s, "missing" | "error")).to_string(),
@@ -190,13 +260,37 @@ fn check(args: Arguments) -> Result<Vec<Record>, QueryError> {
     if mesh && complete.len() != times.len() {
         fields.push(("meshFullyEvaluatedTimes", time_list(&complete)));
     }
-    let mut covered = Vec::with_capacity(rules.len() + usize::from(assets));
     if assets {
-        covered.push("Assets");
         fields.push(("assetCoverage", "allAuthoredVariantsInLoadedLayers".into()));
     }
-    covered.extend(rules.iter().map(|rule| rule.name()));
-    fields.push(("rules", covered.join(",")));
+    fields.extend([
+        (
+            "rules",
+            selected
+                .iter()
+                .map(|rule| rule.name())
+                .collect::<Vec<_>>()
+                .join(","),
+        ),
+        ("validatorInvocations", work.invocations.to_string()),
+        ("warnings", count(&records, |s| s == "warning").to_string()),
+        ("info", count(&records, |s| s == "info").to_string()),
+    ]);
+    if args.switch("--strict") {
+        fields.push(("strict", "true".into()));
+    }
+    if let Some(path) = prim {
+        fields.push(("path", path.into()));
+        fields.push((
+            "scope",
+            if args.switch("--subtree") {
+                "subtree"
+            } else {
+                "prim"
+            }
+            .into(),
+        ));
+    }
     if rules
         .iter()
         .any(|rule| rule.time_domain() == RuleTimeDomain::RequestedTimes)
@@ -220,76 +314,98 @@ fn check(args: Arguments) -> Result<Vec<Record>, QueryError> {
     Ok(records)
 }
 
-fn rule_record(name: &str, domain: &str, default: bool) -> Record {
-    Record {
-        kind: "rule",
-        fields: vec![
-            ("name", name.into()),
-            ("timeDomain", domain.into()),
-            ("default", default.to_string()),
-        ],
-    }
-}
-
-fn time_domain(rule: BuiltinRule) -> &'static str {
-    match rule.time_domain() {
-        RuleTimeDomain::Structural => "structural",
-        RuleTimeDomain::RequestedTimes => "requestedTimes",
-        RuleTimeDomain::AllSubsetSamples => "allSubsetSamples",
-        _ => "authoredTimes",
-    }
-}
-
-fn selected_rules(args: &Arguments) -> Result<(bool, Vec<BuiltinRule>), QueryError> {
-    let mut names = args
-        .options
-        .iter()
-        .filter(|(flag, _)| flag == "--rule")
-        .peekable();
-    if names.peek().is_none() {
-        return Ok((true, DEFAULT_RULES.to_vec()));
-    }
-    let mut assets = false;
-    let mut rules = BTreeSet::new();
-    for (_, name) in names {
-        if name == "Assets" {
-            assets = true;
-        } else {
-            let rule = ValidationContext::builtins()
-                .iter()
-                .copied()
-                .find(|rule| rule.name() == name)
-                .ok_or_else(|| {
-                    QueryError("unknown_rule", format!("{name}: see 'check --list-rules'"))
-                })?;
-            rules.insert(rule);
-        }
-    }
-    Ok((assets, rules.into_iter().collect()))
+#[derive(Default)]
+struct Work {
+    mesh: usize,
+    invocations: usize,
 }
 
 fn validate(
     doc: &Document,
-    scene: &Scene<'_>,
-    rules: impl IntoIterator<Item = BuiltinRule>,
+    context: &ValidationContext,
     scope: ValidationScope,
     times: &[Time],
     records: &mut Vec<Record>,
-) -> Result<usize, QueryError> {
-    let mut rules = rules.into_iter().peekable();
-    if rules.peek().is_none() {
-        return Ok(0);
+    work: &mut Work,
+) -> Result<(), QueryError> {
+    if context.validators().next().is_none() {
+        return Ok(());
     }
-    let validation = ValidationContext::new(rules)
-        .validate(scene, scope, times)
-        .map_err(|e| QueryError("validation", e.to_string()))?;
+    let scene = Scene::new(doc.stage().stage(), doc.store());
+    let validation = context
+        .validate_with_resolver(&scene, scope, times, &doc.layer_locations())
+        .map_err(|e| QueryError("validation", e.display(doc.store()).to_string()))?;
+    work.mesh += validation.work.mesh_time_evaluations;
+    work.invocations += validation.work.rule_invocations;
+    for problem in &validation.problems {
+        let Some(mut record) = finding(doc, problem) else {
+            continue;
+        };
+        let fixers = context
+            .fixers(problem)
+            .into_iter()
+            .filter(|fixer| context.can_fix(problem, &fixer.name, &scene))
+            .map(|fixer| fixer.name.to_string())
+            .collect::<Vec<_>>();
+        if !fixers.is_empty() {
+            record.fields.push(("fixers", fixers.join(",")));
+        }
+        if !problem.related.is_empty() {
+            let id = records.len().to_string();
+            record.fields.push(("finding", id.clone()));
+            for (index, site) in problem.related.iter().enumerate() {
+                let mut fields = vec![("finding", id.clone()), ("index", index.to_string())];
+                site_fields(doc, site, &mut fields);
+                records.push(Record {
+                    kind: "relatedSite",
+                    fields,
+                });
+            }
+        }
+        records.push(record);
+    }
     records.extend(
         validation
-            .problems
+            .failures
             .iter()
-            .filter_map(|problem| finding(doc, problem)),
+            .map(|failure| failure_record(doc, failure)),
     );
-    Ok(validation.work.mesh_time_evaluations)
+    Ok(())
+}
+
+fn failure_record(doc: &Document, failure: &ValidationExecutionFailure) -> Record {
+    let (code, message) = match &failure.failure {
+        ExecutionFailure::Validator(error) => (&*error.code, error.message.to_string()),
+        ExecutionFailure::UnknownSchemaType(schema) => {
+            ("UnknownSchemaType", format!("unknown schema type {schema}"))
+        }
+        ExecutionFailure::NonFiniteTime => {
+            ("NonFiniteTime", "the finding time was not finite".into())
+        }
+        _ => ("Failed", "the validator could not complete".into()),
+    };
+    let mut fields = vec![
+        ("validator", failure.rule.identifier().into()),
+        ("status", "failed".into()),
+        ("code", code.into()),
+        ("message", message),
+    ];
+    match failure.target {
+        ValidatorTarget::Prim(prim) => {
+            fields.push((
+                "path",
+                doc.store().paths().display(prim, doc.store().tokens()),
+            ));
+        }
+        ValidatorTarget::Layer(layer) => {
+            add_source(doc, &mut fields, layer, None, ("layer", "spec"));
+        }
+        _ => {}
+    }
+    Record {
+        kind: "validationFailure",
+        fields,
+    }
 }
 
 fn check_assets(root: &str, doc: &Document) -> Result<Vec<Record>, QueryError> {
@@ -397,13 +513,14 @@ fn time_list(times: &[Time]) -> String {
 
 fn prepare_mesh_times(
     doc: &mut Document,
+    scope: ValidationScope,
     times: &[Time],
     records: &mut Vec<Record>,
 ) -> (Vec<Time>, Vec<(PathId, Time)>) {
     if times == [Time::Default] {
         return (times.to_vec(), Vec::new());
     }
-    let meshes = mesh_properties(doc);
+    let meshes = mesh_properties(doc, scope);
     let mut complete = Vec::new();
     let mut partial = Vec::new();
     let mut ready = Vec::new();
@@ -441,24 +558,32 @@ fn prepare_mesh_times(
     (complete, partial)
 }
 
-fn mesh_properties(doc: &Document) -> Vec<(PathId, Vec<PropertyPath>)> {
+fn mesh_properties(doc: &Document, scope: ValidationScope) -> Vec<(PathId, Vec<PropertyPath>)> {
     let store = doc.store();
     let scene = Scene::new(doc.stage().stage(), store);
-    let Some(root) = store.paths().lookup(&Path::root()) else {
-        return Vec::new();
+    let mesh = |prim| {
+        let mesh = Mesh::get(&scene, prim)?;
+        let properties = [COUNTS, INDICES, POINTS]
+            .into_iter()
+            .filter_map(|input| mesh.property_path(input.name))
+            .filter(|&property| doc.view().attribute(property).is_some())
+            .collect();
+        Some((prim, properties))
     };
-    scene
-        .stage()
-        .traverse(root)
-        .filter_map(|prim| {
-            let mesh = Mesh::get(&scene, prim)?;
-            let properties = [COUNTS, INDICES, POINTS]
-                .into_iter()
-                .filter_map(|input| mesh.property_path(input.name))
-                .filter(|&property| doc.view().attribute(property).is_some())
-                .collect();
-            Some((prim, properties))
-        })
+    let root = match scope {
+        ValidationScope::Prim(prim) => return mesh(prim).into_iter().collect(),
+        ValidationScope::Subtree(prim) => Some(prim),
+        _ => store.paths().lookup(&Path::root()),
+    };
+    // Match UsdValidationContext's prim selection, including instance proxies
+    // (AOUSD Core §11.3). Prepare the same properties the mesh rule will read.
+    let predicate = PrimPredicate {
+        traverse_instance_proxies: true,
+        ..PrimPredicate::DEFAULT
+    };
+    root.into_iter()
+        .flat_map(|root| scene.stage().prim_range(root, store, predicate))
+        .filter_map(mesh)
         .collect()
 }
 
@@ -476,11 +601,12 @@ fn status(records: &[Record]) -> u8 {
     {
         2
     } else {
-        u8::from(
-            records
-                .iter()
-                .any(|row| matches!(row.get("status"), Some("error" | "missing"))),
-        )
+        let strict = records.first().and_then(|row| row.get("strict")) == Some("true");
+        u8::from(records.iter().any(|row| match row.get("status") {
+            Some("error" | "missing") => true,
+            Some("warning") => strict,
+            _ => false,
+        }))
     }
 }
 
@@ -598,7 +724,8 @@ fn finding(doc: &Document, problem: &ValidationProblem) -> Option<Record> {
                 fields.push(("rule", rule.name().into()));
                 fields.push(("timeDomain", time_domain(rule).into()));
             }
-            fields.push(("status", "error".into()));
+            fields.push(("status", problem.severity.name().into()));
+            fields.push(("code", problem.code().into()));
             if let Some(time) = problem.time {
                 fields.push(("time", time_label(time)));
             }
@@ -611,11 +738,62 @@ fn finding(doc: &Document, problem: &ValidationProblem) -> Option<Record> {
                     ("layer", "spec"),
                 );
             }
+            if let ValidationProblemKind::UnregisteredShaderSource(request) = &problem.kind {
+                shader_source_fields(request, &mut fields);
+            }
             fields.push(("message", problem.display(store).to_string()));
             "validation"
         }
     };
+    fields.extend([
+        ("validator", problem.rule.identifier().into()),
+        ("identifier", problem.identifier()),
+        ("severity", problem.severity.name().into()),
+    ]);
     Some(Record { kind, fields })
+}
+
+fn site_fields(doc: &Document, site: &ValidationSite, fields: &mut Vec<(&'static str, String)>) {
+    let store = doc.store();
+    if let Some(prim) = site.prim {
+        let path = site.property.map_or_else(
+            || store.paths().display(prim, store.tokens()),
+            |property| PropertyPath::new(prim, property).display(store.paths(), store.tokens()),
+        );
+        fields.push(("path", path));
+    }
+    if let Some(source) = &site.source {
+        add_source(
+            doc,
+            fields,
+            source.layer,
+            source.spec.as_ref(),
+            ("layer", "spec"),
+        );
+    }
+}
+
+fn shader_source_fields(request: &ShaderImplementation, fields: &mut Vec<(&'static str, String)>) {
+    match request {
+        ShaderImplementation::Identifier(id) => fields.push(("shaderId", id.to_string())),
+        ShaderImplementation::SourceAsset(request) => {
+            fields.push(("shadingSystem", request.shading_system.to_string()));
+            fields.push(("asset", request.asset.asset_path.clone()));
+            if let Some(layer) = &request.authoring_layer {
+                fields.push(("sourceLayer", layer.to_string()));
+            }
+            if let Some(identifier) = &request.anchored_identifier {
+                fields.push(("sourceIdentifier", identifier.to_string()));
+            }
+            if let Some(name) = &request.sub_identifier {
+                fields.push(("subIdentifier", name.to_string()));
+            }
+        }
+        ShaderImplementation::SourceCode(request) => {
+            fields.push(("shadingSystem", request.shading_system.to_string()));
+        }
+        _ => {}
+    }
 }
 
 struct Input {

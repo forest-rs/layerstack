@@ -401,3 +401,217 @@ def Scope "World" {
     let not_found = files.expect(&["deps", "--asset", "other.png", "--json", "stage.usda"], 2);
     assert!(not_found.contains(r#""code":"missing_use""#), "{not_found}");
 }
+
+#[test]
+fn check_lists_and_runs_validators_by_keyword_and_scoped_prim() {
+    let files = Fixture::new();
+    files.write(
+        "stage.usda",
+        r#"#usda 1.0
+def Xform "Assembly" {
+    def PhysicsFixedJoint "Loose" {}
+}
+def PhysicsFixedJoint "Other" {}
+"#,
+    );
+    let list = files.expect(
+        &[
+            "check",
+            "--list-rules",
+            "--keyword",
+            "UsdPhysicsJoint",
+            "--json",
+        ],
+        0,
+    );
+    assert!(
+        list.contains("usdPhysicsValidators:PhysicsJointChecker"),
+        "{list}"
+    );
+    assert!(list.contains(r#""domain":"prim""#), "{list}");
+    assert!(!list.contains("MeshTopology"), "{list}");
+
+    let report = files.expect(
+        &[
+            "check",
+            "stage.usda",
+            "--rule",
+            "usdPhysicsValidators:PhysicsJointChecker",
+            "--prim",
+            "/Assembly",
+            "--subtree",
+            "--json",
+        ],
+        1,
+    );
+    assert!(
+        report.contains(r#""code":"JointNoEnabledRigidBody""#),
+        "{report}"
+    );
+    assert!(report.contains(r#""path":"/Assembly/Loose""#), "{report}");
+    assert!(!report.contains("/Other"), "{report}");
+
+    let error = files.expect(
+        &[
+            "check",
+            "stage.usda",
+            "--prim",
+            "/Assembly",
+            "--rule",
+            "DefaultPrim",
+            "--json",
+        ],
+        2,
+    );
+    assert!(error.contains(r#""code":"invalid_scope""#), "{error}");
+}
+
+#[test]
+fn check_preserves_package_warnings_and_strict_status() {
+    let files = Fixture::new();
+    let mut package = write_usdz(&[
+        PackageFile::new("scene.usda", b"#usda 1.0\n"),
+        PackageFile::new("legacy.png", b"uninterpreted data"),
+    ])
+    .unwrap();
+    // Rename the member in both ZIP headers. Equal name lengths preserve
+    // the local-data alignment and the CRC still covers the same bytes.
+    for cursor in 0..=package.len() - b"legacy.png".len() {
+        if &package[cursor..cursor + b"legacy.png".len()] == b"legacy.png" {
+            package[cursor..cursor + b"legacy.pmc".len()].copy_from_slice(b"legacy.pmc");
+        }
+    }
+    fs::write(files.0.join("scene.usdz"), package).unwrap();
+    let args = [
+        "check",
+        "--json",
+        "--rule",
+        "usdUtilsValidators:FileExtensionValidator",
+        "scene.usdz",
+    ];
+    let warning = files.expect(&args, 0);
+    assert!(warning.contains(r#""warnings":"1""#), "{warning}");
+    assert!(warning.contains(r#""severity":"warning""#), "{warning}");
+    assert!(warning.contains(r#""code":"ContainsPmcFile""#), "{warning}");
+    let mut strict = args.to_vec();
+    strict.push("--strict");
+    files.expect(&strict, 1);
+}
+
+#[test]
+fn check_uses_explicit_materialx_shader_definitions_for_source_assets() {
+    let files = Fixture::new();
+    files.write(
+        "stage.usda",
+        r#"#usda 1.0
+def Shader "Studio" {
+    uniform token info:implementationSource = "sourceAsset"
+    uniform asset info:mtlx:sourceAsset = @./studio.mtlx@
+    uniform token info:mtlx:sourceAsset:subIdentifier = "ND_studio_glow"
+    float inputs:gain = 0.5
+}
+"#,
+    );
+    files.write(
+        "studio.mtlx",
+        r#"<materialx version="1.39">
+  <nodedef name="ND_studio_glow" node="studio_glow">
+    <input name="gain" type="float" value="0.5"/>
+    <output name="out" type="color3"/>
+  </nodedef>
+</materialx>"#,
+    );
+    let args = [
+        "check",
+        "stage.usda",
+        "--rule",
+        "ShaderSdrCompliance",
+        "--json",
+    ];
+    let missing = files.expect(&args, 1);
+    assert!(
+        missing.contains(r#""code":"UnregisteredShaderSource""#),
+        "{missing}"
+    );
+    assert!(missing.contains(r#""asset":"./studio.mtlx""#), "{missing}");
+    assert!(
+        missing.contains(r#""subIdentifier":"ND_studio_glow""#),
+        "{missing}"
+    );
+    let mut with_definitions = args.to_vec();
+    with_definitions.extend(["--shader-defs", "studio.mtlx"]);
+    files.expect(&with_definitions, 0);
+}
+
+#[test]
+fn check_previews_and_persists_one_applicable_fixer() {
+    let files = Fixture::new();
+    let source = r#"#usda 1.0
+def Xform "Bound" {
+    rel material:binding = </Mat>
+}
+def Material "Mat" {}
+"#;
+    files.write("stage.usda", source);
+    let validation = [
+        "check",
+        "stage.usda",
+        "--rule",
+        "MaterialBindingApi",
+        "--prim",
+        "/Bound",
+        "--json",
+    ];
+    let finding = files.expect(&validation, 1);
+    assert!(
+        finding.contains(r#""fixers":"ApplyMaterialBindingAPI""#),
+        "{finding}"
+    );
+    let mut repair = validation.to_vec();
+    repair.extend(["--fix", "ApplyMaterialBindingAPI"]);
+    let preview = files.expect(&repair, 0);
+    assert!(preview.contains(r#""status":"preview""#), "{preview}");
+    assert_eq!(
+        fs::read_to_string(files.0.join("stage.usda")).unwrap(),
+        source,
+        "preview left the root untouched"
+    );
+    repair.push("--in-place");
+    let saved = files.expect(&repair, 0);
+    assert!(saved.contains(r#""status":"saved""#), "{saved}");
+    files.expect(&validation, 0);
+    let repeat = files.expect(&repair, 2);
+    assert!(repeat.contains(r#""code":"no_applicable_fix""#), "{repeat}");
+}
+
+#[test]
+fn check_links_diagnostic_sites_without_counting_them_as_findings() {
+    let files = Fixture::new();
+    files.write(
+        "stage.usda",
+        "#usda 1.0\ndef Material \"Mat\" {\n    def Xform \"Invalid\" {}\n}\n",
+    );
+    let report = files.expect(
+        &[
+            "check",
+            "stage.usda",
+            "--rule",
+            "MaterialEncapsulation",
+            "--json",
+        ],
+        1,
+    );
+    assert!(report.contains(r#""errors":"1""#), "{report}");
+    assert!(
+        report.contains(r#""kind":"relatedSite","finding":"0","index":"0","path":"/Mat/Invalid""#),
+        "{report}"
+    );
+    assert!(
+        report.contains(r#""code":"InvalidImageableInMaterial""#),
+        "{report}"
+    );
+    assert!(
+        report.contains(r#""severity":"error","finding":"0""#),
+        "{report}"
+    );
+}

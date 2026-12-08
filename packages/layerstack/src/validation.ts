@@ -61,7 +61,7 @@ export function decodeValidators(rows: unknown): ValidatorInfo[] {
 
 /** A validation report record, its layers looked up with `layer`. */
 export function decodeReport(record: unknown, layer: (id: bigint) => Layer): ValidationReport {
-  const [valid, problems] = record as Row;
+  const [valid, problems, failures] = record as Row;
   const site = (row: unknown): ValidationSite => {
     const [prim, property, id, spec] = row as Row;
     return {
@@ -86,5 +86,10 @@ export function decodeReport(record: unknown, layer: (id: bigint) => Layer): Val
         fixers: fixers as string[],
       }),
     ),
+    failures: (failures as Row[]).map(([validator, code, message]) => ({
+      validator: validator as string,
+      code: code as string,
+      message: message as string,
+    })),
   };
 }

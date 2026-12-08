@@ -73,7 +73,7 @@ describe("validation", () => {
     assert.equal(problem.code, "MissingMaterialBindingAPI");
     assert.deepEqual(problem.fixers, ["ApplyMaterialBindingAPI"]);
     const receipt = stage.apply([fixValidationProblem(problem, "ApplyMaterialBindingAPI")]);
-    assert.deepEqual(stage.validate({ validators: [BINDING] }), { valid: true, problems: [] });
+    assert.deepEqual(stage.validate({ validators: [BINDING] }), { valid: true, problems: [], failures: [] });
     receipt.undo();
     assert.equal(stage.validate({ validators: [BINDING], prim: "/Lamp" }).problems.length, 1);
   });
@@ -99,6 +99,27 @@ def Mesh "M"
         ["/M", 2],
       ],
     );
+  });
+
+  it("waits for the files a package validator needs, then reports the missing ones", () => {
+    using stage = layerstack.open({
+      identifier: "scene.usda",
+      bytes: text.encode(`#usda 1.0\ndef "Root" (\n    references = @part.usda@\n)\n{\n}\n`),
+    });
+    const waiting = stage.validate({ validators: ["MissingReferenceValidator"] });
+    assert.equal(waiting.valid, false);
+    assert.deepEqual(waiting.problems, []);
+    assert.deepEqual(
+      waiting.failures.map((f) => [f.validator, f.code]),
+      [["usdUtilsValidators:MissingReferenceValidator", "DependencyUnavailable"]],
+    );
+    stage.supply("part.usda", null);
+    const report = stage.validate({ validators: ["MissingReferenceValidator"] });
+    assert.deepEqual(report.failures, []);
+    const [problem, ...rest] = report.problems;
+    assert.deepEqual(rest, []);
+    assert.equal(problem?.identifier, "usdUtilsValidators:MissingReferenceValidator.UnresolvableDependency");
+    assert.ok(problem?.message.endsWith("Found unresolvable external dependency 'part.usda'."), problem?.message);
   });
 
   it("names what it cannot run", () => {

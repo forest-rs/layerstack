@@ -47,6 +47,7 @@ describe("loading the module", () => {
     const foreign: NativeModule = {
       Stage: { open: () => assert.fail("never opened") },
       EditBatch: class {} as unknown as NativeModule["EditBatch"],
+      ShaderNodeRegistry: class {} as unknown as NativeModule["ShaderNodeRegistry"],
       nativeVersion: () => ["9.9.9", "other", ABI + 1],
       skinPoints: () => assert.fail("never skinned"),
       skinNormals: () => assert.fail("never skinned"),
@@ -54,7 +55,8 @@ describe("loading the module", () => {
       blackbodyTemperatureRgb: () => assert.fail("never asked"),
       trapCause: () => assert.fail("never trapped"),
       valueTypes: () => assert.fail("never asked"),
-      materialxNodes: () => assert.fail("never asked"),
+      materialxAuthoringSignatures: () => assert.fail("never asked"),
+      materialxDocumentShaderNodes: () => assert.fail("never asked"),
     };
     const error = await failure(() => loadLayerstack(foreign));
     assert.equal(error.code, "module.abi");

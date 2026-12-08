@@ -3,7 +3,7 @@
 
 // Array values: native handles over Wasm memory, and text copies.
 import { LayerstackError } from "./errors.js";
-import type { ArrayData, NumericElements, Scalar } from "./types.js";
+import type { ArrayData, ArrayElements, NumericElements, Scalar } from "./types.js";
 
 /** The native array handle the generated glue exports (`layerstack_wasm::ArrayHandle`). Not for app use. */
 export interface NativeArrayHandle {
@@ -170,22 +170,31 @@ export class ArrayHandle implements ArrayData {
   }
 }
 
-/** A text array (`token[]`, `string[]`, `asset[]`), copied out of the module: the strings are JS-owned. */
+/**
+ * An array copied out of the module, JS-owned: a text array (`token[]`,
+ * `string[]`, `asset[]`) as its strings, or a numeric array whose bytes
+ * were copied (a shader node's default).
+ */
 export class ArrayCopy implements ArrayData {
   readonly type: string;
   readonly scalar: Scalar;
   readonly components: number;
   readonly length: number;
   readonly byteLength: number;
-  readonly #elements: readonly string[];
+  readonly #elements: readonly string[] | NumericElements;
 
-  constructor(type: string, scalar: Scalar, components: number, length: number, elements: string[]) {
+  constructor(type: string, scalar: Scalar, components: number, length: number, elements: string[] | NumericElements) {
     this.type = type;
     this.scalar = scalar;
     this.components = components;
     this.length = length;
-    this.#elements = Object.freeze(elements);
-    this.byteLength = elements.reduce((sum, text) => sum + 2 * text.length, 0);
+    if (Array.isArray(elements)) {
+      this.#elements = Object.freeze(elements);
+      this.byteLength = elements.reduce((sum, text) => sum + 2 * text.length, 0);
+    } else {
+      this.#elements = elements;
+      this.byteLength = elements.byteLength;
+    }
   }
 
   /** Always false: there is nothing native to release. */
@@ -193,17 +202,17 @@ export class ArrayCopy implements ArrayData {
     return false;
   }
 
-  /** The strings themselves, frozen: they are already JS-owned. */
-  view(): readonly string[] {
+  /** The elements themselves: the frozen strings, or the copied scalars, which stay valid. Never write to them. */
+  view(): NumericElements | readonly string[] {
     return this.#elements;
   }
 
-  /** A new array of the strings. */
-  copy(): string[] {
-    return [...this.#elements];
+  /** A new copy of the elements. */
+  copy(): ArrayElements {
+    return Array.isArray(this.#elements) ? [...this.#elements] : this.#elements.slice();
   }
 
-  /** Nothing to release: the strings are JS-owned. */
+  /** Nothing to release: the elements are JS-owned. */
   release(): void {}
 
   /** Nothing to release, for `using`. */

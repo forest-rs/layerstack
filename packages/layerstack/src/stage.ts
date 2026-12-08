@@ -20,6 +20,14 @@ import {
   readPort,
   readPorts,
 } from "./schemas.js";
+import { ShaderNodeRegistry, decodeMaterialXNodes, decodeShaderDefinitions, includeLists } from "./sdr.js";
+import type {
+  MaterialXDocumentNodes,
+  MaterialXReadOptions,
+  NativeShaderNodeRegistry,
+  ShaderDefinitionOptions,
+  ShaderDefinitions,
+} from "./sdr.js";
 import { SkinningQuery } from "./skinning.js";
 import {
   Primvar,
@@ -224,6 +232,8 @@ export interface NativeStage extends Disposable {
   material(path: string): unknown;
   materialTerminal(path: string, terminal: string, contexts: string[]): unknown;
   shader(path: string): unknown;
+  shaderDefinitions(definitionUri: string | undefined, discoveryType: string | undefined, anchor: boolean): unknown;
+  shaderImplementation(path: string, shadingSystem: string): unknown;
   ports(path: string, kind: string): unknown;
   port(path: string): unknown;
   valueSources(path: string): unknown;
@@ -328,6 +338,7 @@ export interface NativeModule {
   };
   /** The batch of edits `Stage.apply` takes. */
   readonly EditBatch: new () => NativeEditBatch;
+  readonly ShaderNodeRegistry: new () => NativeShaderNodeRegistry;
   nativeVersion(): unknown;
   /** The skinning functions over the caller's arrays ({@link Layerstack.skinPoints}). */
   skinPoints(
@@ -364,8 +375,10 @@ export interface NativeModule {
   blackbodyTemperatureRgb(kelvin: number): Float32Array;
   /** The value types an attribute may declare ({@link Layerstack.valueTypes}). */
   valueTypes(): unknown;
-  /** The MaterialX node definitions the module ships ({@link Layerstack.materialxNodes}). */
-  materialxNodes(): unknown;
+  /** The MaterialX authoring signatures ({@link Layerstack.materialxAuthoringSignatures}). */
+  materialxAuthoringSignatures(): unknown;
+  /** A MaterialX document's shader nodes ({@link Layerstack.materialxDocumentShaderNodes}). */
+  materialxDocumentShaderNodes(text: string, uri: string, hrefs: string[], includes: string[], primaryUvName: string | undefined): unknown;
   /**
    * Why the module trapped (`layerstack_wasm::TrapCause`): 1 a panic, 2
    * out of memory, 0 when the module cannot tell (one built with `std`).
@@ -396,7 +409,7 @@ export class Layerstack {
   #views = 0;
   #bytesViewed = 0;
   #valueTypes: readonly ValueTypeInfo[] | undefined = undefined;
-  #materialxNodes: ReadonlyMap<string, MaterialXNode> | undefined = undefined;
+  #materialxAuthoringSignatures: ReadonlyMap<string, MaterialXNode> | undefined = undefined;
 
   /** Wraps an initialized module, refusing one of another ABI (`module.abi`). */
   constructor(module: NativeModule) {
@@ -571,31 +584,38 @@ export class Layerstack {
   }
 
   /**
-   * The MaterialX node definitions the module ships (MaterialX 1.39's
-   * standard library nodes the schemas bind, `STANDARD_NODES` in
-   * `layerstack_schemas::materialx`), by `info:id`. The stage has no shader
-   * registry: a shader's ports are what its prim authors, so a host shows
-   * an input it does not author with the default its definition declares
-   * here. The table is the module's, the same for every stage.
+   * The authoring signatures of the MaterialX node definitions the schemas
+   * bind (MaterialX 1.39's standard library nodes, `STANDARD_NODES` in
+   * `layerstack_schemas::materialx`), by `info:id`: each port's MaterialX
+   * and USD names and types and its declared default as MaterialX spells
+   * it (a literal, a geometric property, or the input an output passes
+   * on), which authoring a shader of one of them needs. A node's full
+   * interface as Sdr describes it (labels, pages, hints, conformed
+   * defaults, every library node) is in a {@link ShaderNodeRegistry}
+   * ({@link ShaderNodeRegistry.registerMaterialXStandardLibrary}). The
+   * table is the module's, the same for every stage.
    *
    * ```ts
-   * const surface = layerstack.materialxNodes().get("ND_open_pbr_surface_surfaceshader");
+   * const surface = layerstack.materialxAuthoringSignatures().get("ND_open_pbr_surface_surfaceshader");
    * surface?.ports.find((port) => port.name === "base_color")?.default;
    * // { kind: "literal", value: "0.8, 0.8, 0.8" }
    * ```
    */
-  materialxNodes(): ReadonlyMap<string, MaterialXNode> {
-    if (this.#materialxNodes === undefined) {
+  materialxAuthoringSignatures(): ReadonlyMap<string, MaterialXNode> {
+    if (this.#materialxAuthoringSignatures === undefined) {
       type DefaultRow = ["literal", string] | ["geomProp", string] | ["input", string, string | null] | null;
       type PortRow = [string, "input" | "output", string, string, string, DefaultRow];
-      const rows = this.call("materialxNodes", () => this.#module.materialxNodes()) as [string, PortRow[]][];
+      const rows = this.call("materialxAuthoringSignatures", () => this.#module.materialxAuthoringSignatures()) as [
+        string,
+        PortRow[],
+      ][];
       const fallback = (row: DefaultRow): MaterialXDefault | null => {
         if (row === null) return null;
         if (row[0] === "literal") return Object.freeze({ kind: "literal", value: row[1] });
         if (row[0] === "geomProp") return Object.freeze({ kind: "geomProp", name: row[1] });
         return Object.freeze({ kind: "input", name: row[1], fallback: row[2] });
       };
-      this.#materialxNodes = new Map(
+      this.#materialxAuthoringSignatures = new Map(
         rows.map(([id, ports]) => [
           id,
           Object.freeze({
@@ -609,7 +629,42 @@ export class Layerstack {
         ]),
       );
     }
-    return this.#materialxNodes;
+    return this.#materialxAuthoringSignatures;
+  }
+
+  /**
+   * A new, empty {@link ShaderNodeRegistry} in this module instance, which
+   * the caller owns and frees. Register OpenUSD's nodes
+   * ({@link ShaderNodeRegistry.registerOpenUsd}), the MaterialX standard
+   * library's, a stage's shader definitions or nodes of your own, then look
+   * nodes up.
+   */
+  createShaderNodeRegistry(): ShaderNodeRegistry {
+    return new ShaderNodeRegistry(this, this.call("createShaderNodeRegistry", () => new this.#module.ShaderNodeRegistry()));
+  }
+
+  /**
+   * The shader nodes of the node definitions the MaterialX document `text`
+   * declares (custom nodes a shader's `info:mtlx:sourceAsset` names), read
+   * from `uri`, which becomes their definition URI and origin
+   * (`layerstack_mtlx::shader_nodes`). Its `<xi:include>`s are merged from
+   * `options.includes`, which the host fetched; one not given, at any
+   * depth, is listed in `unresolvedIncludes` with the document that
+   * includes it, since a definition may inherit ports from it, and
+   * `issues` say what the nodes lack. Register them with
+   * {@link ShaderNodeRegistry.reloadMaterialXDocument}.
+   *
+   * Throws `argument.invalid` for text (or an include) that is not a
+   * MaterialX document, or includes that form a cycle.
+   */
+  materialxDocumentShaderNodes(text: string, uri: string, options: MaterialXReadOptions = {}): MaterialXDocumentNodes {
+    const [hrefs, includes] = includeLists("materialxDocumentShaderNodes", options);
+    return decodeMaterialXNodes(
+      this,
+      this.call("materialxDocumentShaderNodes", () =>
+        this.#module.materialxDocumentShaderNodes(text, uri, hrefs, includes, options.primaryUvName),
+      ),
+    );
   }
 
   /** @internal A new native batch of edits. */
@@ -2371,6 +2426,25 @@ export class Stage implements Disposable {
   shader(path: string): Shader | null {
     const row = this.#call("shader", (native) => native.shader(path)) as Row | null;
     return row === null ? null : new Shader(this, path, row);
+  }
+
+  /**
+   * The shader nodes this stage defines as shader-definition prims (a
+   * `shaderDefs.usda` of custom nodes), as OpenUSD's shader-definition
+   * parser reads them (`parse_shader_definitions`), with what kept any
+   * from parsing. They are named by the root layer's identifier, whose
+   * extension is their context, unless `options` names another file; their
+   * source assets are anchored to the layers that author them unless
+   * `options.anchorAssets` is `false`. Register them with
+   * {@link ShaderNodeRegistry.reloadShaderDefinitions}.
+   */
+  shaderDefinitions(options: ShaderDefinitionOptions = {}): ShaderDefinitions {
+    return decodeShaderDefinitions(
+      this.layerstack,
+      this.#call("shaderDefinitions", (native) =>
+        native.shaderDefinitions(options.definitionUri, options.discoveryType, options.anchorAssets ?? true),
+      ),
+    );
   }
 
   /** The shading input or output at the property path `path` (`/Looks/Stone/Surface.inputs:roughness`), or `null`. */

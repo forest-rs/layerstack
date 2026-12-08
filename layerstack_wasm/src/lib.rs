@@ -101,6 +101,7 @@ mod layer_spec;
 mod receipt;
 mod schema_edit;
 mod schemas;
+mod sdr;
 mod skel;
 mod stage;
 mod storage;
@@ -186,10 +187,12 @@ pub use array::ArrayHandle;
 pub use edit::EditBatch;
 pub use error::Error;
 pub use receipt::EditReceipt;
+pub use sdr::ShaderNodeRegistry;
 pub use skel::{skin_normals, skin_points, skin_transform};
 pub use stage::{BROWSER_LIMITS, SessionLayer, Stage, TypedSchema};
 pub use storage::{HostStorage, Released};
 
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -223,14 +226,36 @@ pub fn value_types() -> JsValue {
     value::value_types().into()
 }
 
-/// The `MaterialX` node definitions the schemas ship, with each port's
-/// type and default: the record `schemas::materialx_nodes` builds. A host
-/// shows an input a shader does not author with the default its node
-/// definition declares.
-#[wasm_bindgen(js_name = materialxNodes)]
+/// The authoring signatures of the `MaterialX` node definitions the
+/// schemas bind, with each port's `MaterialX` and USD names and types and
+/// its declared default: the record `schemas::materialx_nodes` builds. A
+/// host authoring a shader of one of them reads its ports here; a node's
+/// full interface, as Sdr describes it, is in a [`ShaderNodeRegistry`].
+#[wasm_bindgen(js_name = materialxAuthoringSignatures)]
 #[must_use]
-pub fn materialx_nodes() -> JsValue {
+pub fn materialx_authoring_signatures() -> JsValue {
     schemas::materialx_nodes().into()
+}
+
+/// The shader nodes of the `<nodedef>`s a `MaterialX` document declares,
+/// with the included documents the host fetched (the text of the include
+/// `hrefs[i]` is `includes[i]`) merged first, and the primary UV set
+/// `primary_uv_name` (`st` when `None`): the record
+/// `sdr::materialx_document_shader_nodes` builds.
+///
+/// # Errors
+///
+/// `argument.invalid` for text that is not a `MaterialX` document, an
+/// include that is not one, or includes that form a cycle.
+#[wasm_bindgen(js_name = materialxDocumentShaderNodes)]
+pub fn materialx_document_shader_nodes(
+    text: &str,
+    uri: &str,
+    hrefs: Vec<String>,
+    includes: Vec<String>,
+    primary_uv_name: Option<String>,
+) -> Result<JsValue, JsValue> {
+    Ok(sdr::materialx_document_shader_nodes(text, uri, &hrefs, &includes, primary_uv_name)?.into())
 }
 
 /// The linear Rec. 709 color of a blackbody at `kelvin` (clamped to

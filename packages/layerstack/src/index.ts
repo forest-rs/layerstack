@@ -27,9 +27,11 @@
 
 import init, {
   EditBatch as GlueEditBatch,
+  ShaderNodeRegistry as GlueShaderNodeRegistry,
   Stage as GlueStage,
   blackbodyTemperatureRgb,
-  materialxNodes,
+  materialxAuthoringSignatures,
+  materialxDocumentShaderNodes,
   nativeVersion,
   skinNormals,
   skinPoints,
@@ -46,6 +48,35 @@ export { LayerstackError } from "./errors.js";
 export { UndoHistory } from "./history.js";
 export type { HistoryMark, HistoryStep, Recorded, UndoHistoryOptions } from "./history.js";
 export { Material, Shader, ShaderPort } from "./schemas.js";
+export { ShaderNode, ShaderNodeRegistry } from "./sdr.js";
+export type {
+  DuplicateNode,
+  ImplementationAsset,
+  MaterialXDocumentNodes,
+  MaterialXNodeIssue,
+  MaterialXReadOptions,
+  MetadataInput,
+  NativeShaderNodeRegistry,
+  NodeKey,
+  NodeOrigin,
+  RegistryUpdate,
+  ShaderDefinitionIssue,
+  ShaderDefinitionOptions,
+  ShaderDefinitions,
+  ShaderImplementation,
+  ShaderNodeDefinition,
+  ShaderNodeLookup,
+  ShaderProperty,
+  ShaderPropertyDefinition,
+  ShaderPropertyOption,
+  SourceAssetKey,
+  SourceAssetRequest,
+  SourceCodeKey,
+  SourceCodeRequest,
+  SourceKey,
+  UnresolvedInclude,
+  VersionFilter,
+} from "./sdr.js";
 export { Primvar, Xformable } from "./geometry.js";
 export { SkinningQuery } from "./skinning.js";
 export type { ErrorCode, ErrorDetails, HostErrorCode } from "./errors.js";
@@ -119,6 +150,7 @@ async function instantiate(source: URL | string | BufferSource | WebAssembly.Mod
     return new Layerstack({
       Stage: GlueStage,
       EditBatch: GlueEditBatch,
+      ShaderNodeRegistry: GlueShaderNodeRegistry,
       nativeVersion,
       skinPoints,
       skinNormals,
@@ -126,7 +158,8 @@ async function instantiate(source: URL | string | BufferSource | WebAssembly.Mod
       blackbodyTemperatureRgb,
       trapCause,
       valueTypes,
-      materialxNodes,
+      materialxAuthoringSignatures,
+      materialxDocumentShaderNodes,
       memory,
     });
   } catch (error) {

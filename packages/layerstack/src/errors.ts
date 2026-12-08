@@ -16,6 +16,7 @@
  *   less). The instance is dead, as for `module.trapped`; a new instance
  *   starts with its memory empty.
  * - `stage.disposed`: the stage was disposed.
+ * - `registry.disposed`: the shader node registry was freed.
  * - `layer.affinity`: a layer of another stage was passed to this one.
  * - `argument.invalid`: an argument has the wrong type.
  * - `resolve.fetch`: the asset source's `fetch` threw or rejected.
@@ -183,6 +184,10 @@
  * - `camera.invalid`: a camera whose parameters or transform make no
  *   camera (an unknown projection, an aperture or clipping range that
  *   makes no frustum, a singular transform).
+ * - `shader_node.duplicate`: a shader node registry already holds a node
+ *   with the identifier and shading system of the one registered; the
+ *   message names where each comes from
+ *   (`ShaderNodeRegistry.register`; `replace` overrides it).
  *
  * Composition errors are not thrown; {@link Stage.status} lists them as
  * {@link Issue}s with `composition.*` codes
@@ -195,7 +200,9 @@ export type ErrorCode =
   | "module.abi"
   | "module.trapped"
   | "module.out_of_memory"
+  | "shader_node.duplicate"
   | "stage.disposed"
+  | "registry.disposed"
   | "layer.affinity"
   | "argument.invalid"
   | "resolve.fetch"

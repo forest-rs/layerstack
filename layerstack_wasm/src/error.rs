@@ -133,6 +133,10 @@ use crate::wire::Wire;
 /// - `package.failed`: the stage has no root layer to package.
 /// - `receipt.affinity`: a receipt of another stage was passed in.
 /// - `receipt.released`: the receipt was already undone or released.
+/// - `shader_node.duplicate`: a shader node registry already holds a node
+///   with the identifier and shading system of the one registered
+///   (`layerstack_schemas::sdr::DuplicateNode`); the message names where
+///   each comes from.
 ///
 /// Codes are part of the public contract: a released code keeps its
 /// spelling and meaning.

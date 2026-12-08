@@ -41,6 +41,14 @@
 //! A valid generic USDZ archive does not by itself establish compatibility
 //! with Apple's `ARKit`.
 //!
+//! # Checking
+//!
+//! [`inspect_directory`] lists a package's members as OpenUSD's
+//! `SdfZipFile` does, from the local file headers in the order they follow
+//! one another, compressed, encrypted and misaligned ones included, which
+//! a strict read refuses: for a checker to name the member that breaks a
+//! constraint, as OpenUSD's package validators do.
+//!
 //! # Reading
 //!
 //! [`read_usdz`] accepts the complete package bytes, a root [`LayerId`],
@@ -124,6 +132,7 @@ use layerstack::path::PathInterner;
 mod access;
 internal_mod!(crc32);
 pub mod diagnostic;
+pub mod directory;
 pub mod error;
 pub mod localize;
 pub mod range;
@@ -133,6 +142,7 @@ pub mod writer;
 internal_mod!(zip);
 
 pub use diagnostic::{ImportDiagnostic, MemberDiagnostic};
+pub use directory::{DirectoryEntry, inspect_directory};
 pub use error::{PackageLimit, UsdzError};
 pub use writer::{PackageFile, UsdzWriteError, write_usdz};
 

@@ -57,6 +57,7 @@ fn runs_on(scene: &Scene<'_>, prim: PathId, schema_types: &[&str]) -> usize {
 pub(super) fn validate(
     rules: &[BuiltinRule],
     custom: &[custom::RegisteredValidator],
+    inputs: spec::RunInputs<'_>,
     scene: &Scene<'_>,
     scope: ValidationScope,
     times: &[Time],
@@ -134,6 +135,7 @@ pub(super) fn validate(
         let mut findings = Findings {
             rule,
             report: &mut out,
+            inputs,
         };
         match spec.check {
             Check::Stage(check) => {

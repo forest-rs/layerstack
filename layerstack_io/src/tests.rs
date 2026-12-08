@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use super::*;
+use alloc::collections::BTreeMap;
 
 mod authored_sublayers;
 mod deferred_arcs;
@@ -34,7 +35,7 @@ fn io_error_kinds_have_distinct_stable_codes() {
         IoErrorKind::IdentityExhausted,
         IoErrorKind::ForeignSchemaRegistry,
     ];
-    let mut seen = BTreeSet::new();
+    let mut seen = SortedSet::new();
     for kind in kinds {
         let code = kind.code();
         let case = code.strip_prefix("io.").expect("the io family");

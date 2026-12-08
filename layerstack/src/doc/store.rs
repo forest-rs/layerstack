@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use super::*;
+use crate::sorted::SortedSet;
 
 /// The host's explicit knowledge of an asset anchored to a layer.
 ///
@@ -477,7 +478,7 @@ impl InMemoryStore {
     /// ([`crate::LiveStage::forget_released_layers`]), so it hears a later
     /// read of a layer as a new layer.
     pub fn release_layers(&mut self, layers: &[LayerId]) -> Vec<Layer> {
-        let released: alloc::collections::BTreeSet<LayerId> = layers
+        let released: SortedSet<LayerId> = layers
             .iter()
             .copied()
             .filter(|id| self.layers.contains_key(id))

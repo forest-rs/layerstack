@@ -11,6 +11,7 @@
 //! drain time during [`LiveStage::recompose`].
 
 use crate::sort;
+use crate::sorted::SortedSet;
 use alloc::{collections::BTreeSet, sync::Arc, vec::Vec};
 
 #[cfg(test)]
@@ -1179,7 +1180,7 @@ impl LiveStage {
         let pseudo_root = store.paths().intern(crate::Path::root());
         let root_layer = store.layer(self.root);
         let seeds = |path: &PathId| root_layer.is_some_and(|l| l.prims.contains_key(path));
-        let mut seed: BTreeSet<PathId> = BTreeSet::new();
+        let mut seed: HashSet<PathId> = HashSet::new();
         seed.insert(pseudo_root);
         for &path in &affected {
             if seeds(&path) {
@@ -1417,7 +1418,7 @@ impl LiveStage {
     /// it again when composition next asks for it.
     pub fn forget_released_layers(&mut self, layers: &[LayerId]) {
         let clips = self.stage.clip_layers();
-        let released: BTreeSet<LayerId> = layers
+        let released: SortedSet<LayerId> = layers
             .iter()
             .copied()
             .filter(|layer| !self.stage.uses_layer(*layer) && clips.binary_search(layer).is_err())

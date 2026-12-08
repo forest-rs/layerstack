@@ -7,6 +7,7 @@
 //! for arc-related fields (variants/references).
 
 use crate::sort;
+use crate::sorted::SortedSet;
 use alloc::{boxed::Box, string::String, sync::Arc, vec::Vec};
 use core::{
     fmt,
@@ -1446,11 +1447,7 @@ impl Hash for Reference {
 /// Makes the arcs of `op` that name one of `layers` by id, and author an
 /// asset path, resolve through the bindings of `anchor`, the layer
 /// authoring them ([`Reference::deferred`]).
-fn defer_list_arcs(
-    op: &mut SparseListOp<Reference>,
-    anchor: LayerId,
-    layers: &alloc::collections::BTreeSet<LayerId>,
-) {
+fn defer_list_arcs(op: &mut SparseListOp<Reference>, anchor: LayerId, layers: &SortedSet<LayerId>) {
     let Some(op) = op.get_mut() else {
         return;
     };
@@ -1470,11 +1467,7 @@ fn defer_list_arcs(
 
 /// [`defer_list_arcs`] for the arcs of the branches of `sets`, nested sets
 /// included.
-fn defer_variant_arcs(
-    sets: &mut VariantSets,
-    anchor: LayerId,
-    layers: &alloc::collections::BTreeSet<LayerId>,
-) {
+fn defer_variant_arcs(sets: &mut VariantSets, anchor: LayerId, layers: &SortedSet<LayerId>) {
     for (_, set) in sets.iter_mut() {
         for (_, variant) in set.variants.iter_mut() {
             defer_list_arcs(&mut variant.references, anchor, layers);
@@ -2031,7 +2024,7 @@ const NO_TOKENS: &ListOp<TokenId> = &ListOp::new();
 impl PrimSpec {
     /// [`Layer::defer_arcs_to`] for this spec's arcs, those of its variant
     /// branches included, authored in `anchor`.
-    fn defer_arcs_to(&mut self, anchor: LayerId, layers: &alloc::collections::BTreeSet<LayerId>) {
+    fn defer_arcs_to(&mut self, anchor: LayerId, layers: &SortedSet<LayerId>) {
         defer_list_arcs(&mut self.references, anchor, layers);
         defer_list_arcs(&mut self.payloads, anchor, layers);
         if let Some(rare) = self.rare.as_deref_mut() {
@@ -3568,7 +3561,7 @@ impl Layer {
     /// recording no change: they keep their asset paths, and compose the
     /// same while the bindings name the same layers
     /// ([`InMemoryStore::release_layers`]).
-    pub(crate) fn defer_arcs_to(&mut self, layers: &alloc::collections::BTreeSet<LayerId>) {
+    pub(crate) fn defer_arcs_to(&mut self, layers: &SortedSet<LayerId>) {
         let anchor = self.id;
         for sublayer in &mut self.sublayers {
             if sublayer.asset_path.is_some() && layers.contains(&sublayer.layer) {

@@ -33,6 +33,7 @@ use crate::layer_stack::LayerStackIdentifier;
 use crate::prim_index::PrimIndexData;
 use crate::prim_index_graph::{GraphShape, StackOffsets};
 use crate::prim_indexing::layer_stacks::LayerStacks;
+use crate::sorted::SortedSet;
 
 /// The strength an opinion source of a layer that left its stack, or
 /// moved within it, is given until its prim is composed again.
@@ -128,7 +129,7 @@ impl Stage {
         &self,
         store: &mut dyn LayerStore,
         root: LayerStackIdentifier,
-        muted: &alloc::collections::BTreeSet<LayerId>,
+        muted: &SortedSet<LayerId>,
     ) -> Option<Restack> {
         // Composition reads the store with the muted layers hidden.
         let controlled = ControlledStore {
@@ -468,12 +469,12 @@ impl Stage {
             }
             *layers = kept;
         }
-        self.used_layers = sort::collect_set(
-            self.local_layers
-                .iter()
-                .copied()
-                .chain(self.used_layer_counts.keys().copied()),
-        );
+        self.used_layers = self
+            .local_layers
+            .iter()
+            .copied()
+            .chain(self.used_layer_counts.keys().copied())
+            .collect();
         // Instances keep their prototypes: two instances' indexes are
         // renumbered alike exactly when they were alike, and the records
         // shared stay shared.

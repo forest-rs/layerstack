@@ -37,9 +37,9 @@
 //! `variableExpressionParser.cpp` and its evaluation in
 //! `variableExpressionImpl.cpp`), including its error messages.
 
+use crate::sorted::{SortedMap, SortedSet};
 use alloc::{
     boxed::Box,
-    collections::{BTreeMap, BTreeSet},
     format,
     string::{String, ToString},
     vec,
@@ -133,7 +133,7 @@ pub enum VariableValue {
 /// OpenUSD passes a `VtDictionary` to `SdfVariableExpression::Evaluate`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ExpressionVariables {
-    values: BTreeMap<String, VariableValue>,
+    values: SortedMap<String, VariableValue>,
 }
 
 impl ExpressionVariables {
@@ -172,11 +172,24 @@ impl ExpressionVariables {
     ///
     /// OpenUSD: `VtDictionaryOver`.
     pub fn compose_over(&mut self, weaker: &Self) {
-        for (name, value) in &weaker.values {
-            self.values
-                .entry(name.clone())
-                .or_insert_with(|| value.clone());
-        }
+        // Merged in one pass: inserting each name would move the names
+        // after it.
+        let added: Vec<(String, VariableValue)> = weaker
+            .values
+            .iter()
+            .filter(|(name, _)| !self.values.contains_key(*name))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        self.values.extend(added);
+    }
+
+    /// Sets every variable of `variables` with one sort, as inserting each
+    /// in turn would: a name given again takes the last value.
+    pub(crate) fn insert_all(
+        &mut self,
+        variables: impl IntoIterator<Item = (String, VariableValue)>,
+    ) {
+        self.values.extend(variables);
     }
 }
 
@@ -192,7 +205,7 @@ pub struct Evaluation {
     pub errors: Vec<ExpressionError>,
     /// Every variable the evaluation looked up, including those of
     /// variables whose values are expressions and those `defined` tests.
-    pub used_variables: BTreeSet<String>,
+    pub used_variables: SortedSet<String>,
 }
 
 impl Evaluation {
@@ -353,7 +366,7 @@ impl VariableExpression {
         let mut context = Context {
             variables,
             stack: Vec::new(),
-            used: BTreeSet::new(),
+            used: SortedSet::new(),
         };
         let (value, errors) = match root.evaluate(&mut context) {
             Ok(value) => (value, Vec::new()),
@@ -968,7 +981,7 @@ struct Context<'v> {
     variables: &'v ExpressionVariables,
     /// The variables whose expression values are being evaluated.
     stack: Vec<String>,
-    used: BTreeSet<String>,
+    used: SortedSet<String>,
 }
 
 impl Context<'_> {

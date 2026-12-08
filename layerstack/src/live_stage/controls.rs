@@ -903,6 +903,7 @@ fn intersect_mask(
 mod tests {
     use core::sync::atomic::{AtomicUsize, Ordering};
 
+    use crate::sorted::SortedSet;
     use crate::{
         InMemoryStore, Layer, LayerId, LayerStore, LiveStage, PathInterner, PrimSpec, Reference,
         Specifier, StageOptions, TokenInterner, Transaction, edit::EditTarget,
@@ -1105,8 +1106,7 @@ mod tests {
         };
         let mut live = LiveStage::compose(&mut store, stage_root, options);
         live.load(&store, a, crate::LoadPolicy::WithDescendants);
-        let candidates: alloc::collections::BTreeSet<_> =
-            live.load_rule_candidates(&store).into_iter().collect();
+        let candidates: SortedSet<_> = live.load_rule_candidates(&store).into_iter().collect();
         assert_eq!(
             candidates,
             [world, a].into_iter().collect(),
@@ -1116,8 +1116,7 @@ mod tests {
         let mut rules = live.options().load_rules.clone();
         rules.unload(store.paths().resolve(world).clone());
         live.set_load_rules(rules);
-        let candidates: alloc::collections::BTreeSet<_> =
-            live.load_rule_candidates(&store).into_iter().collect();
+        let candidates: SortedSet<_> = live.load_rule_candidates(&store).into_iter().collect();
         assert_eq!(
             candidates,
             [world, a, b].into_iter().collect(),

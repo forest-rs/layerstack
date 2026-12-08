@@ -131,5 +131,52 @@ fn bench_variants(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_variants);
+/// A store where `/P` is authored in `n` sublayers, each adding one
+/// distinct variant to the set `look`.
+fn variant_sites(n: usize) -> (InMemoryStore, Stage) {
+    let mut store = InMemoryStore::default();
+    let set = store.tokens().intern("look");
+    let path = store.path("/P");
+    let mut root = Layer::new(LayerId(1));
+    *root.sublayers_mut() = (2..=n as u64 + 1)
+        .map(|id| layerstack::SublayerEntry::new(LayerId(id)))
+        .collect();
+    root.insert_prim(path, PrimSpec::def());
+    store.insert_layer(root);
+    for i in 0..n {
+        // Later sublayers author names that sort first.
+        let name = store.tokens().intern(alloc::format!("v{:06}", n - i));
+        let mut variants = Variants::new();
+        variants.insert(name, VariantSpec::default());
+        let mut spec = PrimSpec::over();
+        spec.rare_mut()
+            .variant_sets
+            .insert(set, VariantSetSpec { variants });
+        let mut layer = Layer::new(LayerId(i as u64 + 2));
+        layer.insert_prim(path, spec);
+        store.insert_layer(layer);
+    }
+    let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
+    (store, stage)
+}
+
+/// `variant_names` over a prim authored in many sites: the names of every
+/// site are gathered, so the cost should grow with the names, not with
+/// their square.
+fn bench_variant_names(c: &mut Criterion) {
+    let mut group = c.benchmark_group("variant_names_across_sites");
+    for n in [100, 1_000, 4_000] {
+        let (store, stage) = variant_sites(n);
+        let path = store.path("/P");
+        group.bench_function(BenchmarkId::from_parameter(n), |b| {
+            b.iter(|| {
+                let prim = stage.prim(path, &store).expect("composed prim");
+                prim.variant_names("look").len()
+            });
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(benches, bench_variants, bench_variant_names);
 criterion_main!(benches);

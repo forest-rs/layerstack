@@ -46,7 +46,8 @@ use crate::doc::VariantSelections;
 use crate::layer_stack::LayerStackIdentifier;
 use crate::sort;
 
-use alloc::{borrow::Cow, collections::BTreeSet, string::String, vec::Vec};
+use crate::sorted::SortedSet;
+use alloc::{borrow::Cow, string::String, vec::Vec};
 use core::cell::{OnceCell, RefCell};
 
 use hashbrown::{HashMap, HashSet};
@@ -85,13 +86,13 @@ pub(crate) fn layer_expression_variables(
         return variables;
     };
     if let Some(FieldValue::Value(Value::Dictionary(entries))) = layer.metadata(field) {
-        for (name, value) in entries {
+        variables.insert_all(entries.iter().map(|(name, value)| {
             let value = match value {
                 FieldValue::Value(value) => variable_value(value),
                 other => VariableValue::Unsupported(String::from(list_op_type_name(other))),
             };
-            variables.insert(&**name, value);
-        }
+            (String::from(&**name), value)
+        }));
     }
     variables
 }
@@ -257,7 +258,7 @@ impl VariableReads {
         &mut self,
         store: &dyn LayerStore,
         stacks: &[LayerStackIdentifier],
-        used: &BTreeSet<String>,
+        used: &SortedSet<String>,
     ) {
         for name in used {
             for root in stacks.iter().flat_map(|s| s.variable_layers()) {
@@ -514,7 +515,9 @@ pub(crate) fn walk(store: &dyn LayerStore, root: LayerId) -> Walk {
 }
 pub(crate) fn walk_identifier(store: &dyn LayerStore, root: LayerStackIdentifier) -> Walk {
     let mut seen: HashSet<(LayerStackIdentifier, ExpressionVariables)> = HashSet::new();
-    let mut unresolved: BTreeSet<ExpressionAssetPath> = BTreeSet::new();
+    // Gathered in a hash set and sorted once: a stack can author many
+    // expression paths that do not resolve.
+    let mut unresolved: HashSet<ExpressionAssetPath> = HashSet::new();
     let mut stacks = Vec::new();
     let mut queue = alloc::collections::VecDeque::new();
     queue.push_back(alloc::vec![root]);
@@ -588,7 +591,11 @@ pub(crate) fn walk_identifier(store: &dyn LayerStore, root: LayerStackIdentifier
     }
     Walk {
         stacks,
-        unresolved: unresolved.into_iter().collect(),
+        unresolved: {
+            let mut unresolved: Vec<_> = unresolved.into_iter().collect();
+            sort::sort(&mut unresolved);
+            unresolved
+        },
     }
 }
 

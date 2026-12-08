@@ -25,19 +25,16 @@
 
 use crate::asset::{AssetResolveError, UdimTile};
 use crate::sort;
+use crate::sorted::{SortedMap, SortedSet};
 use crate::spec_path::VariantSelectionSite;
 use crate::{
     ArrayEdit, ArrayEditOp, ArrayEditOperand, FieldEntry, FieldValue, Layer, LayerId, LayerStore,
     ListOp, PathId, PathInterner, PrimSpec, PropertyEntry, Reference, SpecPath, TokenId,
     TokenInterner, Value, VariantSets,
 };
-use alloc::{
-    collections::{BTreeMap, BTreeSet},
-    string::String,
-    sync::Arc,
-    vec::Vec,
-};
+use alloc::{string::String, sync::Arc, vec::Vec};
 use core::fmt;
+use hashbrown::HashSet;
 
 /// The authored role of an external identifier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -212,7 +209,7 @@ impl DependencyReport {
                 DependencyTarget::Asset(a) => Some(a.clone()),
                 _ => None,
             })
-            .collect::<BTreeSet<_>>()
+            .collect::<SortedSet<_>>()
             .into_iter()
             .collect()
     }
@@ -275,7 +272,7 @@ pub fn collect_dependencies(
             pending.insert(at, id);
         }
     };
-    let mut visited = BTreeSet::new();
+    let mut visited = HashSet::new();
     while let Some(id) = pending.pop() {
         if !visited.insert(id) {
             continue;
@@ -343,7 +340,7 @@ pub fn rewrite_layer_assets<E>(
     tokens: &TokenInterner,
     mut rewrite: impl FnMut(&AssetDependency) -> Result<Arc<str>, E>,
 ) -> Result<Layer, E> {
-    let mut replacements = BTreeMap::new();
+    let mut replacements = SortedMap::new();
     for dependency in extract_layer_dependencies(layer, paths, tokens) {
         replacements.insert(dependency.clone(), rewrite(&dependency)?);
     }
@@ -633,7 +630,7 @@ fn values(
         _ => {}
     }
 }
-type Replacements = BTreeMap<AssetDependency, Arc<str>>;
+type Replacements = SortedMap<AssetDependency, Arc<str>>;
 fn rewrite_value(
     value: &mut Value,
     layer: LayerId,

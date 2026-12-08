@@ -64,6 +64,7 @@ pub use flatten::{
 };
 
 use crate::sort;
+use crate::sorted::SortedSet;
 use alloc::{
     sync::{Arc, Weak},
     vec::Vec,
@@ -445,7 +446,7 @@ pub struct StageOptions {
     /// cannot be muted and a root entry here is ignored. Hosts resolve external
     /// identifiers to stable `LayerId`s before changing these controls.
     /// Empty by default.
-    pub muted_layers: alloc::collections::BTreeSet<LayerId>,
+    pub muted_layers: SortedSet<LayerId>,
     /// Whether resolution APIs return provenance; `false` by default.
     pub with_provenance: bool,
     /// Whether to record dependency edges during composition; `false` by
@@ -592,6 +593,8 @@ pub struct Stage {
     store_identity: Option<crate::StoreIdentity>,
     loadable: HashSet<PathId>,
     local_layers: Vec<LayerId>,
+    /// A B-tree: partial recomposition adds and removes layers one at a
+    /// time.
     used_layers: alloc::collections::BTreeSet<LayerId>,
     used_layer_sites: HashMap<PathId, HashSet<LayerId>>,
     used_layer_counts: HashMap<LayerId, usize>,
@@ -905,7 +908,7 @@ impl Stage {
         store: &mut dyn LayerStore,
         root: LayerId,
         options: StageOptions,
-        paths: alloc::collections::BTreeSet<PathId>,
+        paths: HashSet<PathId>,
         boundaries: &Boundaries,
         child_index: &crate::prim_indexing::ChildIndex,
     ) -> Self {
@@ -1505,14 +1508,13 @@ impl Stage {
 
     /// The layers the dynamic payloads of the composed prims target,
     /// which the store binds by identifiers no authored arc spells.
-    pub(crate) fn dynamic_layers(&self) -> alloc::collections::BTreeSet<LayerId> {
-        sort::collect_set(
-            self.prims
-                .physical
-                .values()
-                .filter_map(|index| index.dynamic.as_deref())
-                .flat_map(|dynamic| dynamic.targets.iter().copied()),
-        )
+    pub(crate) fn dynamic_layers(&self) -> SortedSet<LayerId> {
+        self.prims
+            .physical
+            .values()
+            .filter_map(|index| index.dynamic.as_deref())
+            .flat_map(|dynamic| dynamic.targets.iter().copied())
+            .collect()
     }
 
     /// The selected clip source and its mapped bracketing samples.
@@ -4142,7 +4144,8 @@ impl Stage {
             return Vec::new();
         };
         let tokens = store.tokens();
-        let mut names = alloc::collections::BTreeSet::new();
+        // Gathered from every site, then sorted once.
+        let mut names = Vec::new();
         for source in &index.sources {
             let Some((sets, _)) = store
                 .layer(source.key.layer)
@@ -4161,7 +4164,9 @@ impl Stage {
                 names.extend(set_spec.variants.keys().map(|&name| tokens.resolve(name)));
             }
         }
-        names.into_iter().collect()
+        sort::sort(&mut names);
+        names.dedup();
+        names
     }
 
     /// Returns `true` if the stage contains a prim at `path`.

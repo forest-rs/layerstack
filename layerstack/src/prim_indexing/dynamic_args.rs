@@ -22,7 +22,8 @@
 //! AOUSD Core §10.4 (strength ordering).
 
 use crate::entries;
-use alloc::{collections::BTreeSet, vec::Vec};
+use crate::sorted::SortedSet;
+use alloc::vec::Vec;
 
 use crate::{
     doc::{FieldValue, LayerId, LayerStore, Value},
@@ -70,7 +71,7 @@ impl Walk<'_> {
         property: Option<&str>,
         field: &str,
         strongest_only: bool,
-        sites: &mut BTreeSet<(LayerId, PathId)>,
+        sites: &mut SortedSet<(LayerId, PathId)>,
         found: &mut dyn FnMut(Value),
     ) {
         let tokens = self.store.tokens();
@@ -102,7 +103,7 @@ struct State<'w, 'a> {
     walk: &'w Walk<'a>,
     key: Key,
     strongest_only: bool,
-    sites: &'w mut BTreeSet<(LayerId, PathId)>,
+    sites: &'w mut SortedSet<(LayerId, PathId)>,
     found: &'w mut dyn FnMut(Value),
     /// The frame to cross once the walk reaches its graph's root.
     /// OpenUSD: the `PcpPrimIndex_StackFrameIterator`.

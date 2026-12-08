@@ -20,9 +20,9 @@ use layerstack::{
 #[derive(Debug, Default)]
 struct Host {
     supplied: BTreeMap<String, Vec<u8>>,
-    absent: BTreeSet<String>,
+    absent: SortedSet<String>,
     /// Sources whose read fails ([`IoErrorKind::Storage`]).
-    broken: BTreeSet<String>,
+    broken: SortedSet<String>,
     reads: Reads,
 }
 

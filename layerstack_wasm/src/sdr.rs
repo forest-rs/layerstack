@@ -46,7 +46,7 @@ use layerstack_schemas::{
         ShaderImplementation, ShaderNode, ShaderNodeHeader, ShaderNodeLookup,
         ShaderNodeRegistry as Registry, ShaderProperty, ShaderPropertyDef, ShaderPropertyType,
         SourceAssetRequest, SourceKey, Version, VersionFilter, parse_shader_definition_for,
-        parse_shader_definitions, usd_lux, usd_shaders,
+        parse_shader_definitions, shader_source_requests, usd_lux, usd_shaders,
     },
     usd_shade::Shader,
 };
@@ -585,6 +585,16 @@ fn source_record(key: &SourceKey) -> Wire {
 
 /// The record of a source-asset request, laid out as [`source_record`]
 /// lays out a key.
+/// The record of a source-asset or source-code `implementation`
+/// ([`request_record`], [`source_record`]); `null` for an identifier.
+pub(crate) fn implementation_record(implementation: &ShaderImplementation) -> Wire {
+    match implementation {
+        ShaderImplementation::SourceAsset(request) => request_record(request),
+        ShaderImplementation::SourceCode(request) => source_record(&request.key()),
+        _ => Wire::Null,
+    }
+}
+
 fn request_record(request: &SourceAssetRequest) -> Wire {
     asset_record(
         Some(&request.asset.asset_path),
@@ -884,6 +894,35 @@ impl Stage {
         })
     }
 
+    /// `[[shader, sourceType, request], …]`: every source the stage's
+    /// shaders name ([`shader_source_requests`]), each request a
+    /// source-asset ([`request_record`]) or source-code
+    /// ([`source_record`]) record, its asset anchored as
+    /// [`Self::implementation`] anchors it: the key a host registers the
+    /// node it parses under, and that a validation run looks up.
+    pub(crate) fn shader_source_requests(&self) -> Wire {
+        let scene = self.scene();
+        let locations = self.document().layer_locations();
+        let store = self.document().store();
+        Wire::List(
+            shader_source_requests(&scene)
+                .into_iter()
+                .filter_map(|request| {
+                    let record = match request.implementation.anchored_by(&locations) {
+                        ShaderImplementation::SourceAsset(asset) => request_record(&asset),
+                        ShaderImplementation::SourceCode(code) => source_record(&code.key()),
+                        _ => return None,
+                    };
+                    Some(Wire::List(vec![
+                        path_text(store, request.shader),
+                        Wire::text(&*request.source_type),
+                        record,
+                    ]))
+                })
+                .collect(),
+        )
+    }
+
     /// What `shader` names for `shading_system`
     /// (`Shader::implementation`), a source asset anchored to the layer
     /// that authors it as the stage's document locates the layer, which
@@ -924,7 +963,10 @@ impl Stage {
 #[wasm_bindgen]
 #[derive(Debug, Default)]
 pub struct ShaderNodeRegistry {
-    registry: Registry,
+    /// Shared with a validation run while it reads the nodes
+    /// ([`Self::shared`]); edits copy it only if a run still holds it,
+    /// which none does once its call returns.
+    registry: Arc<Registry>,
     /// The interner the records' token defaults are written with.
     tokens: TokenInterner,
 }
@@ -934,6 +976,12 @@ impl ShaderNodeRegistry {
     #[must_use]
     pub fn registry(&self) -> &Registry {
         &self.registry
+    }
+
+    /// The registry, shared with a validation run
+    /// (`ValidationContext::with_shader_nodes`), not copied.
+    pub(crate) fn shared(&self) -> Arc<Registry> {
+        Arc::clone(&self.registry)
     }
 
     fn record(&self, node: Option<&Arc<ShaderNode>>) -> Result<Wire, Error> {
@@ -962,7 +1010,7 @@ impl ShaderNodeRegistry {
                 "the nodes have no provider to reload: name the document they come from",
             ));
         }
-        Ok(self.registry.reload(provider, nodes))
+        Ok(Arc::make_mut(&mut self.registry).reload(provider, nodes))
     }
 
     /// The record [`Self::define`] returns.
@@ -978,14 +1026,16 @@ impl ShaderNodeRegistry {
         let wire = match operation {
             "register" => {
                 let node = input.shader_node(batch, tokens)?;
-                self.registry.register(node).map_err(|duplicate| {
-                    Error::new("shader_node.duplicate", duplicate.to_string())
-                })?;
+                Arc::make_mut(&mut self.registry)
+                    .register(node)
+                    .map_err(|duplicate| {
+                        Error::new("shader_node.duplicate", duplicate.to_string())
+                    })?;
                 Wire::Null
             }
             "replace" => {
                 let node = input.shader_node(batch, tokens)?;
-                let replaced = self.registry.replace(node);
+                let replaced = Arc::make_mut(&mut self.registry).replace(node);
                 self.record(replaced.as_ref())?
             }
             "registerAll" | "reload" => {
@@ -995,7 +1045,7 @@ impl ShaderNodeRegistry {
                     .collect::<Result<Vec<_>, _>>()?;
                 let update = match provider {
                     Some(provider) => self.reload_provider(&provider, nodes)?,
-                    None => self.registry.register_all(nodes),
+                    None => Arc::make_mut(&mut self.registry).register_all(nodes),
                 };
                 update_record(&update, &self.tokens)?
             }
@@ -1003,7 +1053,7 @@ impl ShaderNodeRegistry {
                 let key = input.source_key();
                 let node = input.shader_node(batch, tokens)?;
                 // The displaced node keeps its key, as `nodeBySource` gives it.
-                match self.registry.register_source(key.clone(), node) {
+                match Arc::make_mut(&mut self.registry).register_source(key.clone(), node) {
                     Some(replaced) => node_record(&replaced, Some(&key), tokens)?,
                     None => Wire::Null,
                 }
@@ -1025,7 +1075,7 @@ impl ShaderNodeRegistry {
             Some(node) => {
                 let node = Arc::new(node);
                 let record = node_record(&node, Some(&key), &self.tokens)?;
-                self.registry.register_source(key, node);
+                Arc::make_mut(&mut self.registry).register_source(key, node);
                 record
             }
             None => Wire::Null,
@@ -1063,7 +1113,7 @@ impl ShaderNodeRegistry {
         // The nodes `Registry::openusd` holds, registered here.
         let mut nodes = usd_shaders();
         nodes.extend(usd_lux());
-        let update = self.registry.register_all(nodes);
+        let update = Arc::make_mut(&mut self.registry).register_all(nodes);
         self.update(&update)
     }
 
@@ -1089,7 +1139,7 @@ impl ShaderNodeRegistry {
             &table,
             &materialx_options(primary_uv_name),
         );
-        let update = self.registry.register_all(nodes);
+        let update = Arc::make_mut(&mut self.registry).register_all(nodes);
         self.update(&update)
     }
 
@@ -1256,9 +1306,9 @@ impl ShaderNodeRegistry {
         override_only: bool,
     ) -> Result<JsValue, JsValue> {
         let removed = if override_only {
-            self.registry.remove_override(identifier, shading_system)
+            Arc::make_mut(&mut self.registry).remove_override(identifier, shading_system)
         } else {
-            self.registry.remove(identifier, shading_system)
+            Arc::make_mut(&mut self.registry).remove(identifier, shading_system)
         };
         Ok(self.record(removed.as_ref())?.into())
     }
@@ -1280,7 +1330,7 @@ impl ShaderNodeRegistry {
         let key = input.source_key();
         input.finish()?;
         let record = if remove {
-            let removed = self.registry.remove_source(&key);
+            let removed = Arc::make_mut(&mut self.registry).remove_source(&key);
             removed
                 .map(|node| node_record(&node, Some(&key), &self.tokens))
                 .transpose()?
@@ -1531,12 +1581,12 @@ mod tests {
     #[test]
     fn materialx_nodes_read_the_attribute_table_they_are_given() {
         let mut registry = ShaderNodeRegistry::new();
-        let update = registry
-            .registry
-            .register_all(layerstack_mtlx::standard_shader_nodes_with(
+        let update = alloc::sync::Arc::make_mut(&mut registry.registry).register_all(
+            layerstack_mtlx::standard_shader_nodes_with(
                 &layerstack_schemas::materialx::MaterialXAttributes::parse(ATTRIBUTES).unwrap(),
                 &super::materialx_options(None),
-            ));
+            ),
+        );
         assert!(update.conflicts.is_empty());
         let disney = registry
             .registry

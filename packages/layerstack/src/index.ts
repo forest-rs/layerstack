@@ -70,6 +70,7 @@ export type {
   ShaderProperty,
   ShaderPropertyDefinition,
   ShaderPropertyOption,
+  ShaderSourceRequest,
   SourceAssetKey,
   SourceAssetRequest,
   SourceCodeKey,

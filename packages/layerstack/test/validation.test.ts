@@ -142,4 +142,64 @@ def Mesh "M"
       (error: unknown) => error instanceof LayerstackError && error.code === "validation.no_problem",
     );
   });
+  it("checks shaders against the caller's shader nodes, once their sources are registered", () => {
+    const shaders = `#usda 1.0
+def Shader "Preview" {
+    uniform token info:id = "UsdPreviewSurface"
+    float3 inputs:diffuseColor = (1, 1, 1)
+}
+def Shader "Ramp" {
+    uniform token info:implementationSource = "sourceAsset"
+    uniform asset info:glslfx:sourceAsset = @./defs.usda@
+    uniform token info:glslfx:sourceAsset:subIdentifier = "Ramp"
+    float inputs:steps = 2
+}
+`;
+    const definitions = `#usda 1.0
+def Shader "Ramp" {
+    uniform token info:implementationSource = "sourceAsset"
+    uniform asset info:glslfx:sourceAsset = @./ramp.glslfx@
+    int inputs:steps = 4
+}
+`;
+    const SDR = "usdShadeValidators:ShaderSdrCompliance";
+    using stage = layerstack.open({ identifier: "/looks/shaders.usda", bytes: text.encode(shaders) });
+    const issues = (report: ReturnType<typeof stage.validate>) =>
+      report.problems.map((p) => [p.code, p.site.prim, p.site.property]);
+
+    // Without a registry, a stock OpenUSD install's nodes: the identifier is
+    // checked, the source cannot be, and the problem names it.
+    const stock = stage.validate({ validators: [SDR] });
+    assert.deepEqual(issues(stock), [
+      ["MismatchedPropertyType", "/Preview", "/Preview.inputs:diffuseColor"],
+      ["UnregisteredShaderSource", "/Ramp", "/Ramp.info:glslfx:sourceAsset"],
+    ]);
+    assert.equal(stock.problems[0]?.shaderSource, null);
+    const named = stock.problems[1]?.shaderSource;
+    assert.equal(named?.kind === "sourceAsset" && named.anchoredIdentifier, "/looks/defs.usda");
+
+    // The host lists every source, parses each and registers its node.
+    using registry = layerstack.createShaderNodeRegistry();
+    registry.registerOpenUsd();
+    const requests = stage.shaderSourceRequests();
+    assert.deepEqual(
+      requests.map((r) => [r.shader, r.sourceType, r.request.kind === "sourceAsset" && r.request.anchoredIdentifier]),
+      [["/Ramp", "glslfx", "/looks/defs.usda"]],
+    );
+    const [ramp] = requests;
+    if (ramp?.request.kind !== "sourceAsset") assert.fail();
+    using assetStage = layerstack.open({ identifier: ramp.request.anchoredIdentifier!, bytes: text.encode(definitions) });
+    assert.equal(registry.registerShaderDefinitionFor(ramp.request, assetStage).node?.identifier, "Ramp");
+    assert.deepEqual(issues(stage.validate({ validators: [SDR], shaderNodes: registry })), [
+      ["MismatchedPropertyType", "/Preview", "/Preview.inputs:diffuseColor"],
+      ["MismatchedPropertyType", "/Ramp", "/Ramp.inputs:steps"],
+    ]);
+    // The run reads the registry where it lives: a source removed from it
+    // is unregistered for the next run.
+    assert.equal(registry.removeSource(ramp.request)?.identifier, "Ramp");
+    assert.deepEqual(issues(stage.validate({ validators: [SDR], shaderNodes: registry })), [
+      ["MismatchedPropertyType", "/Preview", "/Preview.inputs:diffuseColor"],
+      ["UnregisteredShaderSource", "/Ramp", "/Ramp.info:glslfx:sourceAsset"],
+    ]);
+  });
 });

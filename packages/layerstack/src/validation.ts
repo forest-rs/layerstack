@@ -3,6 +3,7 @@
 
 // Decoders of the native module's validation records, and the edit that
 // applies a fixer to a problem.
+import { decodeSource } from "./sdr.js";
 import type { Layer } from "./stage.js";
 import type {
   FixValidationProblemEdit,
@@ -74,7 +75,7 @@ export function decodeReport(record: unknown, layer: (id: bigint) => Layer): Val
   return {
     valid: valid as boolean,
     problems: (problems as Row[]).map(
-      ([validator, code, identifier, severity, at, related, time, message, fixers]) => ({
+      ([validator, code, identifier, severity, at, related, time, message, fixers, shaderSource]) => ({
         validator: validator as string,
         code: code as string,
         identifier: identifier as string,
@@ -84,6 +85,7 @@ export function decodeReport(record: unknown, layer: (id: bigint) => Layer): Val
         time: time as number | null,
         message: message as string,
         fixers: fixers as string[],
+        shaderSource: shaderSource === null ? null : decodeSource(shaderSource as Row),
       }),
     ),
     failures: (failures as Row[]).map(([validator, code, message]) => ({

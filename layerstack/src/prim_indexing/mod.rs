@@ -1273,9 +1273,9 @@ impl Walk<'_, '_, '_> {
         let mut shareable: HashMap<PathId, bool> = HashMap::new();
         let mut spent = Vec::new();
         for (instance, representative, graph) in &mut self.instances.deferred {
-            let can_share = *shareable
-                .entry(*representative)
-                .or_insert_with(|| prototype_is_shareable(self.ctx, self.out, *representative));
+            let can_share = *shareable.entry(*representative).or_insert_with(|| {
+                prototype_is_shareable(self.ctx, self.out, self.checks, *representative)
+            });
             // The index of an instance that copies its representative's
             // descendants is not read again: it is freed on a spare thread
             // while the copies are made.
@@ -1308,9 +1308,9 @@ impl Walk<'_, '_, '_> {
             if self.budget.is_spent() {
                 break;
             }
-            let can_share = *shareable
-                .entry(representative)
-                .or_insert_with(|| prototype_is_shareable(self.ctx, self.out, representative));
+            let can_share = *shareable.entry(representative).or_insert_with(|| {
+                prototype_is_shareable(self.ctx, self.out, self.checks, representative)
+            });
             let source = can_share
                 .then(|| {
                     let others = apart.get(&representative).into_iter().flatten();
@@ -1347,7 +1347,9 @@ impl Walk<'_, '_, '_> {
                         .filter(|child| self.scope.includes(paths, *child))
                         .collect();
                     self.walk(roots, graph.as_ref());
-                    if can_share && prototype_is_shareable(self.ctx, self.out, instance) {
+                    if can_share
+                        && prototype_is_shareable(self.ctx, self.out, self.checks, instance)
+                    {
                         apart.entry(representative).or_default().push(instance);
                     }
                 }
@@ -1390,8 +1392,16 @@ fn site_moves(
 /// Whether the descendants of the instance `representative` compose the
 /// same records wherever the instance is, once the paths they name beneath
 /// it are re-rooted: no value clip in their opinions (clips resolve per
-/// prim path), and no error or asset request reported for them.
-fn prototype_is_shareable(ctx: &Ctx<'_>, out: &Composition, representative: PathId) -> bool {
+/// prim path), and no error or asset request reported for them. The
+/// errors include the target path errors `checks` holds until the walk
+/// ends: a copy would carry none, and its relationships would read as
+/// though their targets met no error.
+fn prototype_is_shareable(
+    ctx: &Ctx<'_>,
+    out: &Composition,
+    checks: &crate::composition_checks::Findings,
+    representative: PathId,
+) -> bool {
     let clips = ctx.store.tokens().lookup("clips");
     let clip_sets = ctx.store.tokens().lookup("clipSets");
     if let Some(children) = out.children.get(&representative)
@@ -1422,6 +1432,7 @@ fn prototype_is_shareable(ctx: &Ctx<'_>, out: &Composition, representative: Path
     let beneath = |path: PathId| path != representative && root.is_prefix_of(paths.resolve(path));
     !out.errors
         .iter()
+        .chain(checks.errors())
         .any(|error| error.prim().is_some_and(beneath))
         && !out
             .asset_requests

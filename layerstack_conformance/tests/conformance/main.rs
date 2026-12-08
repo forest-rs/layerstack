@@ -80,6 +80,7 @@ mod extents_hint;
 mod fallback_prim_types;
 mod flatten;
 mod flatten_anchoring;
+mod forwarded_targets;
 mod frustum;
 mod fuzz_regressions;
 mod generated_assets;

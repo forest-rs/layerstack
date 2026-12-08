@@ -1403,15 +1403,29 @@ impl<'a> Attribute<'a> {
     }
 }
 impl Relationship<'_> {
-    /// Ordered composed targets without forwarding.
+    /// Ordered composed targets without forwarding: the paths composition
+    /// kept, whatever target path errors it met dropping others. This is
+    /// the list `UsdRelationship::GetTargets` fills, which it fills even
+    /// when it returns `false`; [`Self::resolve_targets`] also tells
+    /// whether the targets are authored and which errors were met. A
+    /// relationship a schema defines whose strongest spec is an attribute
+    /// has no targets, as in OpenUSD.
     #[doc(alias = "UsdRelationship::GetTargets")]
     #[doc(alias = "GetTargets")]
     pub fn targets(self) -> Vec<TargetPath> {
         self.property
             .stage
-            .resolve_target_list_path(self.property.path)
-            .map(|r| r.value)
-            .unwrap_or_default()
+            .relationship_target_list(self.property.path)
+    }
+    /// The targets without forwarding, with whether they are authored and
+    /// the target path errors composition met; [`RelationshipTargets::is_ok`]
+    /// is the `bool` `UsdRelationship::GetTargets` returns.
+    ///
+    /// Spec: AOUSD Core §10.3.2, §12.4.
+    #[doc(alias = "UsdRelationship::GetTargets")]
+    #[doc(alias = "GetTargets")]
+    pub fn resolve_targets(self) -> RelationshipTargets {
+        self.property.stage.relationship_targets(self.property.path)
     }
     /// Why the targets are what they are: each opinion's paths, and those
     /// composition dropped, with why (see [`TargetsExplanation`]).
@@ -1420,12 +1434,33 @@ impl Relationship<'_> {
             .stage
             .explain_targets(self.property.path, self.property.store)
     }
-    /// Ordered terminal targets after recursively forwarding relationships.
-    /// A cycle contributes no terminal target along its cyclic edge;
-    /// missing prim and attribute targets stay terminal, as in OpenUSD.
+    /// Ordered terminal targets after recursively forwarding relationships,
+    /// whatever target path errors were met on the way: the list
+    /// `UsdRelationship::GetForwardedTargets` fills, which it fills even
+    /// when it returns `false`. A cycle contributes no terminal target
+    /// along its cyclic edge; missing prim and attribute targets stay
+    /// terminal, as in OpenUSD. [`Self::resolve_forwarded_targets`] also
+    /// tells whether they are authored and which errors were met.
     #[doc(alias = "UsdRelationship::GetForwardedTargets")]
     #[doc(alias = "GetForwardedTargets")]
     pub fn forwarded_targets(self) -> Vec<TargetPath> {
+        self.property
+            .stage
+            .forwarded_relationship_target_list(self.property.path)
+    }
+    /// The forwarded targets with whether they are authored and the target
+    /// path errors met in every relationship forwarded through;
+    /// [`RelationshipTargets::is_ok`] is the `bool`
+    /// `UsdRelationship::GetForwardedTargets` returns. Schemas that check
+    /// that result (coordinate-system, skeleton and level-of-detail
+    /// bindings, volume fields, string primvars read from targets) read no
+    /// binding from a relationship whose read is not ok.
+    ///
+    /// Spec: AOUSD Core §10.3.2, §12.4. OpenUSD: `_GetForwardedTargetsImpl`
+    /// in `pxr/usd/usd/relationship.cpp`.
+    #[doc(alias = "UsdRelationship::GetForwardedTargets")]
+    #[doc(alias = "GetForwardedTargets")]
+    pub fn resolve_forwarded_targets(self) -> RelationshipTargets {
         self.property
             .stage
             .forwarded_relationship_targets(self.property.path)

@@ -74,7 +74,7 @@ impl LiveStage {
                     }
                     let resolved_targets = match declaration.kind {
                         PropertyKind::Relationship => {
-                            self.stage.forwarded_relationship_targets(property)
+                            self.stage.forwarded_relationship_target_list(property)
                         }
                         PropertyKind::Attribute => self
                             .stage

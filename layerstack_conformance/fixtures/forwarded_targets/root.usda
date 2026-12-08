@@ -1,0 +1,126 @@
+#usda 1.0
+(
+    subLayers = [@./weak.usda@]
+    relocates = {
+        </Reloc/Inside>: </Reloc/Moved>
+    }
+)
+
+def Xform "Use" (
+    references = @./asset.usda@</Source>
+)
+{
+}
+
+def Xform "Pay" (
+    payload = @./asset.usda@</Source>
+)
+{
+}
+
+def Xform "Explicit" (
+    references = @./asset.usda@</Source>
+)
+{
+    rel hop = [</Explicit/Inside>]
+}
+
+def Xform "Prepend" (
+    references = @./asset.usda@</Source>
+)
+{
+    prepend rel hop = </Prepend>
+}
+
+def Xform "Deleted" (
+    references = @./asset.usda@</Source>
+)
+{
+    delete rel hop = </Outside>
+}
+
+def Xform "Reloc" (
+    references = @./asset.usda@</Source>
+)
+{
+}
+
+def Xform "Clash" (
+    references = @./asset.usda@</Source>
+)
+{
+    rel attr = </Clash>
+}
+
+def "Root"
+{
+    rel mixed = </Root>
+    prepend rel mixedPrepend = </Root>
+    rel toPre = </Reloc/Inside>
+    rel intoUse = </Use.hop>
+    rel intoUseClean = </Use.clean>
+    rel intoInst = </Inst/Child.bad>
+    rel intoInstGood = </Inst/Child.good>
+    rel cycleOrder = [</Root.cycleBack>, </Root>]
+    rel cycleBack = [</Root.cycleOrder>, </Use>]
+}
+
+def "Inst" (
+    instanceable = true
+    references = @./leaf.usda@</Leaf>
+)
+{
+}
+
+def "Inst2" (
+    instanceable = true
+    references = @./leaf.usda@</Leaf>
+)
+{
+}
+
+def "NotInst" (
+    references = @./leaf.usda@</Leaf>
+)
+{
+}
+
+class "_C"
+{
+    rel t = [</I1>, </_C/K>]
+
+    def "K"
+    {
+    }
+}
+
+def "I1" (
+    inherits = </_C>
+)
+{
+}
+
+def "I2" (
+    inherits = </_C>
+)
+{
+}
+
+def "Twice" (
+    references = [@./explicit.usda@</Src>, @./base.usda@</Src>]
+)
+{
+}
+
+def "Conn" (
+    references = @./asset.usda@</Source>
+)
+{
+    prepend rel conn = </Conn>
+}
+
+def PointInstancer "Bogus"
+{
+    int prototypes.connect = </Bogus.foo>
+    int foo = 1
+}

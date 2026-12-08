@@ -1,0 +1,17 @@
+#usda 1.0
+
+# Instances that can share their prototype: no relocates in this stack.
+
+def "S1" (
+    instanceable = true
+    references = @./leaf.usda@</Leaf>
+)
+{
+}
+
+def "S2" (
+    instanceable = true
+    references = @./leaf.usda@</Leaf>
+)
+{
+}

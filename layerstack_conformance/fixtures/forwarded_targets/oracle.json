@@ -1,0 +1,527 @@
+{
+  "attribute_defined": {
+    "exists": true,
+    "raised": true,
+    "targets": []
+  },
+  "openusd_version": "26.11",
+  "relationships": {
+    "/Clash.attr": {
+      "forwarded": [
+        "/Clash"
+      ],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 1,
+      "targets": [
+        "/Clash"
+      ],
+      "targets_ok": false
+    },
+    "/Conn.conn": {
+      "forwarded": [
+        "/Conn"
+      ],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 1,
+      "targets": [
+        "/Conn"
+      ],
+      "targets_ok": false
+    },
+    "/Deleted.hop": {
+      "forwarded": [
+        "/Deleted/Inside"
+      ],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 1,
+      "targets": [
+        "/Deleted/Inside"
+      ],
+      "targets_ok": false
+    },
+    "/Explicit.hop": {
+      "forwarded": [
+        "/Explicit/Inside"
+      ],
+      "forwarded_errors": 0,
+      "forwarded_ok": true,
+      "target_errors": 0,
+      "targets": [
+        "/Explicit/Inside"
+      ],
+      "targets_ok": true
+    },
+    "/I1.t": {
+      "forwarded": [
+        "/I1/K"
+      ],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 1,
+      "targets": [
+        "/I1/K"
+      ],
+      "targets_ok": false
+    },
+    "/I2.t": {
+      "forwarded": [
+        "/I1",
+        "/I2/K"
+      ],
+      "forwarded_errors": 0,
+      "forwarded_ok": true,
+      "target_errors": 0,
+      "targets": [
+        "/I1",
+        "/I2/K"
+      ],
+      "targets_ok": true
+    },
+    "/Inst/Child.bad": {
+      "forwarded": [
+        "/Inst/Child"
+      ],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 1,
+      "targets": [
+        "/Inst/Child"
+      ],
+      "targets_ok": false
+    },
+    "/Inst/Child.good": {
+      "forwarded": [
+        "/Inst/Child"
+      ],
+      "forwarded_errors": 0,
+      "forwarded_ok": true,
+      "target_errors": 0,
+      "targets": [
+        "/Inst/Child"
+      ],
+      "targets_ok": true
+    },
+    "/Inst2/Child.bad": {
+      "forwarded": [
+        "/Inst2/Child"
+      ],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 1,
+      "targets": [
+        "/Inst2/Child"
+      ],
+      "targets_ok": false
+    },
+    "/NotInst/Child.bad": {
+      "forwarded": [
+        "/NotInst/Child"
+      ],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 1,
+      "targets": [
+        "/NotInst/Child"
+      ],
+      "targets_ok": false
+    },
+    "/Pay.hop": {
+      "forwarded": [
+        "/Pay/Inside"
+      ],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 1,
+      "targets": [
+        "/Pay/Inside"
+      ],
+      "targets_ok": false
+    },
+    "/Prepend.hop": {
+      "forwarded": [
+        "/Prepend",
+        "/Prepend/Inside"
+      ],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 1,
+      "targets": [
+        "/Prepend",
+        "/Prepend/Inside"
+      ],
+      "targets_ok": false
+    },
+    "/Reloc.clean": {
+      "forwarded": [
+        "/Reloc/Moved"
+      ],
+      "forwarded_errors": 0,
+      "forwarded_ok": true,
+      "target_errors": 0,
+      "targets": [
+        "/Reloc/Moved"
+      ],
+      "targets_ok": true
+    },
+    "/Reloc.hop": {
+      "forwarded": [
+        "/Reloc/Moved"
+      ],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 1,
+      "targets": [
+        "/Reloc/Moved"
+      ],
+      "targets_ok": false
+    },
+    "/Root.cycleOrder": {
+      "forwarded": [
+        "/Root",
+        "/Use"
+      ],
+      "forwarded_errors": 0,
+      "forwarded_ok": true,
+      "target_errors": 0,
+      "targets": [
+        "/Root.cycleBack",
+        "/Root"
+      ],
+      "targets_ok": true
+    },
+    "/Root.intoInst": {
+      "forwarded": [
+        "/Inst/Child"
+      ],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 0,
+      "targets": [
+        "/Inst/Child.bad"
+      ],
+      "targets_ok": true
+    },
+    "/Root.intoInstGood": {
+      "forwarded": [
+        "/Inst/Child"
+      ],
+      "forwarded_errors": 0,
+      "forwarded_ok": true,
+      "target_errors": 0,
+      "targets": [
+        "/Inst/Child.good"
+      ],
+      "targets_ok": true
+    },
+    "/Root.intoUse": {
+      "forwarded": [
+        "/Use/Inside"
+      ],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 0,
+      "targets": [
+        "/Use.hop"
+      ],
+      "targets_ok": true
+    },
+    "/Root.intoUseClean": {
+      "forwarded": [
+        "/Use/Inside"
+      ],
+      "forwarded_errors": 0,
+      "forwarded_ok": true,
+      "target_errors": 0,
+      "targets": [
+        "/Use.clean"
+      ],
+      "targets_ok": true
+    },
+    "/Root.mixed": {
+      "forwarded": [
+        "/Root"
+      ],
+      "forwarded_errors": 0,
+      "forwarded_ok": true,
+      "target_errors": 0,
+      "targets": [
+        "/Root"
+      ],
+      "targets_ok": true
+    },
+    "/Root.mixedPrepend": {
+      "forwarded": [
+        "/Root"
+      ],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 1,
+      "targets": [
+        "/Root"
+      ],
+      "targets_ok": false
+    },
+    "/Root.toPre": {
+      "forwarded": [
+        "/Reloc/Inside"
+      ],
+      "forwarded_errors": 0,
+      "forwarded_ok": true,
+      "target_errors": 0,
+      "targets": [
+        "/Reloc/Inside"
+      ],
+      "targets_ok": true
+    },
+    "/Twice.r": {
+      "forwarded": [
+        "/Twice/K"
+      ],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 1,
+      "targets": [
+        "/Twice/K"
+      ],
+      "targets_ok": false
+    },
+    "/Use.allOut": {
+      "forwarded": [],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 1,
+      "targets": [],
+      "targets_ok": false
+    },
+    "/Use.clean": {
+      "forwarded": [
+        "/Use/Inside"
+      ],
+      "forwarded_errors": 0,
+      "forwarded_ok": true,
+      "target_errors": 0,
+      "targets": [
+        "/Use/Inside"
+      ],
+      "targets_ok": true
+    },
+    "/Use.cycleA": {
+      "forwarded": [],
+      "forwarded_errors": 0,
+      "forwarded_ok": false,
+      "target_errors": 0,
+      "targets": [
+        "/Use.cycleB"
+      ],
+      "targets_ok": true
+    },
+    "/Use.delOut": {
+      "forwarded": [],
+      "forwarded_errors": 0,
+      "forwarded_ok": true,
+      "target_errors": 0,
+      "targets": [],
+      "targets_ok": true
+    },
+    "/Use.empty": {
+      "forwarded": [],
+      "forwarded_errors": 0,
+      "forwarded_ok": true,
+      "target_errors": 0,
+      "targets": [],
+      "targets_ok": true
+    },
+    "/Use.fwdHop": {
+      "forwarded": [
+        "/Use/Inside"
+      ],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 0,
+      "targets": [
+        "/Use.hop"
+      ],
+      "targets_ok": true
+    },
+    "/Use.fwdOut": {
+      "forwarded": [
+        "/Use/Inside"
+      ],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 1,
+      "targets": [
+        "/Use.clean"
+      ],
+      "targets_ok": false
+    },
+    "/Use.hop": {
+      "forwarded": [
+        "/Use/Inside"
+      ],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 1,
+      "targets": [
+        "/Use/Inside"
+      ],
+      "targets_ok": false
+    },
+    "/Use.inherited": {
+      "forwarded": [
+        "/Use/Kid"
+      ],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 1,
+      "targets": [
+        "/Use/Kid"
+      ],
+      "targets_ok": false
+    },
+    "/Use.missingPrim": {
+      "forwarded": [
+        "/Use/Nope"
+      ],
+      "forwarded_errors": 0,
+      "forwarded_ok": true,
+      "target_errors": 0,
+      "targets": [
+        "/Use/Nope"
+      ],
+      "targets_ok": true
+    },
+    "/Use.none": {
+      "forwarded": [],
+      "forwarded_errors": 0,
+      "forwarded_ok": false,
+      "target_errors": 0,
+      "targets": [],
+      "targets_ok": false
+    },
+    "/Use.toAttr": {
+      "forwarded": [
+        "/Use.attr"
+      ],
+      "forwarded_errors": 0,
+      "forwarded_ok": true,
+      "target_errors": 0,
+      "targets": [
+        "/Use.attr"
+      ],
+      "targets_ok": true
+    },
+    "/Use.toEmpty": {
+      "forwarded": [],
+      "forwarded_errors": 0,
+      "forwarded_ok": true,
+      "target_errors": 0,
+      "targets": [
+        "/Use.empty"
+      ],
+      "targets_ok": true
+    },
+    "/Use.toNone": {
+      "forwarded": [],
+      "forwarded_errors": 0,
+      "forwarded_ok": false,
+      "target_errors": 0,
+      "targets": [
+        "/Use.none"
+      ],
+      "targets_ok": true
+    },
+    "/Use.toNoneAndPrim": {
+      "forwarded": [
+        "/Use/Inside"
+      ],
+      "forwarded_errors": 0,
+      "forwarded_ok": true,
+      "target_errors": 0,
+      "targets": [
+        "/Use.none",
+        "/Use/Inside"
+      ],
+      "targets_ok": true
+    },
+    "/Use.vr": {
+      "forwarded": [
+        "/Use/Inside"
+      ],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 1,
+      "targets": [
+        "/Use/Inside"
+      ],
+      "targets_ok": false
+    },
+    "/_C.t": {
+      "forwarded": [
+        "/I1",
+        "/_C/K"
+      ],
+      "forwarded_errors": 0,
+      "forwarded_ok": true,
+      "target_errors": 0,
+      "targets": [
+        "/I1",
+        "/_C/K"
+      ],
+      "targets_ok": true
+    }
+  },
+  "shared_relationships": {
+    "/S1/Child.bad": {
+      "forwarded": [
+        "/S1/Child"
+      ],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 1,
+      "targets": [
+        "/S1/Child"
+      ],
+      "targets_ok": false
+    },
+    "/S1/Child.good": {
+      "forwarded": [
+        "/S1/Child"
+      ],
+      "forwarded_errors": 0,
+      "forwarded_ok": true,
+      "target_errors": 0,
+      "targets": [
+        "/S1/Child"
+      ],
+      "targets_ok": true
+    },
+    "/S2/Child.bad": {
+      "forwarded": [
+        "/S2/Child"
+      ],
+      "forwarded_errors": 1,
+      "forwarded_ok": false,
+      "target_errors": 1,
+      "targets": [
+        "/S2/Child"
+      ],
+      "targets_ok": false
+    },
+    "/S2/Child.good": {
+      "forwarded": [
+        "/S2/Child"
+      ],
+      "forwarded_errors": 0,
+      "forwarded_ok": true,
+      "target_errors": 0,
+      "targets": [
+        "/S2/Child"
+      ],
+      "targets_ok": true
+    }
+  }
+}

@@ -489,6 +489,8 @@ pub use metadata::{PrimMetadata, PropertyMetadata, StageMetadata};
 #[cfg(feature = "usd-media")]
 pub mod asset_previews;
 pub mod assets;
+#[cfg(feature = "usd-media")]
+mod authorship;
 #[cfg(feature = "usd-geom")]
 pub mod extent;
 mod generated;

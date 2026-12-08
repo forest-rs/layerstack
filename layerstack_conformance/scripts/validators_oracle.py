@@ -656,13 +656,143 @@ def Xform "Body" (
 ]
 
 
+AUTHORSHIP_SHADOWING = "usdMediaValidators:ShadowedOrDuplicateAuthorship"
+AUTHORSHIP_INPUTS = "usdMediaValidators:AuthorshipInputsPaired"
+
+MEDIA_CASES = [
+    (
+        "authorship records shadowed or duplicated",
+        [AUTHORSHIP_SHADOWING],
+        """#usda 1.0
+def "Source" (
+    prepend apiSchemas = ["AuthorshipAPI:scan"]
+)
+{
+}
+def "Referencing" (
+    prepend apiSchemas = ["AuthorshipAPI:scan", "AuthorshipAPI:edit"]
+    references = </Source>
+)
+{
+}
+def "Shadowed" (
+    prepend apiSchemas = ["AuthorshipAPI:first", "AuthorshipAPI:second"]
+)
+{
+}
+def "Varied" (
+    prepend apiSchemas = ["AuthorshipAPI:render"]
+    variants = {
+        string look = "plain"
+    }
+    prepend variantSets = "look"
+)
+{
+    variantSet "look" = {
+        "plain" (
+            append apiSchemas = ["AuthorshipAPI:render"]
+        ) {
+        }
+    }
+}
+def "Deleted" (
+    delete apiSchemas = ["AuthorshipAPI:gone"]
+)
+{
+}
+def "Unnamed" (
+    prepend apiSchemas = ["AuthorshipAPI"]
+)
+{
+}
+""",
+        """#usda 1.0
+over "Shadowed" (
+    apiSchemas = ["AuthorshipAPI:second"]
+)
+{
+}
+over "Deleted" (
+    prepend apiSchemas = ["AuthorshipAPI:gone"]
+)
+{
+}
+""",
+        False,
+    ),
+    (
+        "authorship inputs in pairs",
+        [AUTHORSHIP_INPUTS],
+        """#usda 1.0
+def "Asset" (
+    prepend apiSchemas = ["AuthorshipAPI:odd", "AuthorshipAPI:even", "AuthorshipAPI:triples", "AuthorshipAPI:unconstrained", "AuthorshipAPI:empty", "AuthorshipAPI:blocked"]
+)
+{
+    uniform string[] authorship:odd:inputs = ["prompt", "a hill", "seed"]
+    uniform string[] authorship:even:inputs = ["prompt", "a hill", "seed", "7"]
+    uniform string[] authorship:triples:inputs = ["a", "b", "c"] (
+        arraySizeConstraint = -3
+    )
+    uniform string[] authorship:unconstrained:inputs = ["a"] (
+        arraySizeConstraint = 0
+    )
+    uniform string[] authorship:empty:inputs = []
+    uniform string[] authorship:blocked:inputs = None
+    uniform string[] authorship:unapplied:inputs = ["a"]
+}
+""",
+        """#usda 1.0
+over "Asset"
+{
+    uniform string[] authorship:blocked:inputs = ["a"]
+}
+""",
+        False,
+    ),
+    (
+        "authorship records through a reference diamond",
+        [AUTHORSHIP_SHADOWING],
+        """#usda 1.0
+def "Base" (
+    prepend apiSchemas = ["AuthorshipAPI:scan"]
+)
+{
+}
+def "Left" (
+    references = </Base>
+)
+{
+}
+def "Right" (
+    references = </Base>
+)
+{
+}
+def "Joined" (
+    references = [</Left>, </Right>]
+)
+{
+}
+def "Withdrawn" (
+    delete apiSchemas = ["AuthorshipAPI:scan"]
+    references = </Base>
+)
+{
+}
+""",
+        None,
+        False,
+    ),
+]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     result = {
         "openusd_version": ".".join(map(str, Usd.GetVersion()[1:])),
-        "cases": [run(*case) for case in CASES + PHYSICS_CASES],
+        "cases": [run(*case) for case in CASES + PHYSICS_CASES + MEDIA_CASES],
     }
     text = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if args.check:

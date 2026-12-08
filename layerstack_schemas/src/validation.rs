@@ -100,6 +100,8 @@ pub use custom::{
     ValidatorTarget,
 };
 mod fix;
+#[cfg(feature = "usd-media")]
+mod media;
 #[cfg(feature = "usd-physics")]
 mod physics;
 pub use fix::{FixError, FixerMetadata};
@@ -182,6 +184,14 @@ pub enum BuiltinRule {
     /// them must be, or lie beneath, an enabled rigid body.
     #[cfg(feature = "usd-physics")]
     PhysicsJoint,
+    /// Warns of authorship records a stronger explicit `apiSchemas` list
+    /// drops, or that more than one prim spec applies.
+    #[cfg(feature = "usd-media")]
+    AuthorshipShadowing,
+    /// An authorship record's `inputs` must hold whole `(name, value)`
+    /// tuples.
+    #[cfg(feature = "usd-media")]
+    AuthorshipInputs,
     /// Material-binding relationships require `MaterialBindingAPI`.
     #[cfg(feature = "usd-shade")]
     MaterialBindingApi,
@@ -308,6 +318,10 @@ impl BuiltinRule {
             Self::PhysicsArticulation => &physics::ARTICULATION,
             #[cfg(feature = "usd-physics")]
             Self::PhysicsJoint => &physics::JOINT,
+            #[cfg(feature = "usd-media")]
+            Self::AuthorshipShadowing => &media::AUTHORSHIP_SHADOWING,
+            #[cfg(feature = "usd-media")]
+            Self::AuthorshipInputs => &media::AUTHORSHIP_INPUTS,
             #[cfg(feature = "usd-shade")]
             Self::MaterialBindingApi => &rules::MATERIAL_BINDING_API,
             #[cfg(feature = "usd-shade")]
@@ -944,6 +958,10 @@ impl ValidationContext {
             BuiltinRule::PhysicsArticulation,
             #[cfg(feature = "usd-physics")]
             BuiltinRule::PhysicsJoint,
+            #[cfg(feature = "usd-media")]
+            BuiltinRule::AuthorshipShadowing,
+            #[cfg(feature = "usd-media")]
+            BuiltinRule::AuthorshipInputs,
             #[cfg(feature = "usd-shade")]
             BuiltinRule::MaterialBindingApi,
             #[cfg(feature = "usd-shade")]

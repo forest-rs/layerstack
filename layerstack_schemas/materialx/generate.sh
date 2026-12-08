@@ -20,6 +20,9 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
 definitions=layerstack_schemas/materialx/standard.mtlx
+# The node graphs that implement those NodeDefs, reduced to the nodes
+# usdMtlx reads for a node's primvars.
+graphs=layerstack_schemas/materialx/graphs.mtlx
 # The NodeDefs with typed bindings; every NodeDef in the file has a
 # signature in the library table.
 names=(
@@ -45,6 +48,7 @@ cargo run --locked -p layerstack_schemagen -- \
     --out "$tmp/bindings.rs"
 cargo run --locked -p layerstack_schemagen -- \
     --materialx-library "$definitions" \
+    --materialx-graphs "$graphs" \
     --out "$tmp/library.rs" \
     --attributes-out "$tmp/attributes.txt"
 

@@ -32,7 +32,7 @@ pub(super) static PORT_TYPES: &[&str] = &[
 /// The hash an attribute table made with this library names in its
 /// header: FNV-1a (64-bit) of `STANDARD_LIBRARY`, then of the table
 /// past its header line.
-pub(super) const LIBRARY_HASH: u64 = 0x560a_16e8_1e3c_b046;
+pub(super) const LIBRARY_HASH: u64 = 0x730a_f942_c92c_bbbc;
 
 /// Every `<nodedef>` of the bundled `MaterialX` libraries, by node,
 /// in the packed form `super::standard_library` reads.

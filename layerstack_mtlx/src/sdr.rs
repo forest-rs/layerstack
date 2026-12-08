@@ -58,6 +58,10 @@
 //! ([`DocumentShaderNodes::unresolved_includes`]), since a definition may
 //! inherit ports from them.
 //!
+//! The bundled library's node-graph implementations are not bundled; its
+//! attribute table records the nodes of each that the parser reads
+//! ([`MaterialXNodeDefAttributes::graph_nodes`]).
+//!
 //! A document's first `<nodedef>` of a name is kept, its includes' before
 //! its own, as `MaterialX` reads it; an included one is named by the
 //! include anchored to the document ([`create_identifier`]), as `usdMtlx`
@@ -66,10 +70,8 @@
 //! What this does not reproduce: definition URIs name the document
 //! ([`MtlxDocument::source_uri`]; empty for the bundled library, where
 //! OpenUSD names the library file in its install), or the include
-//! anchored, where OpenUSD names the resolved file; and the standard
-//! library's primvars from its node-graph implementations, which are not
-//! bundled. A document older than 1.39 is read as written, without
-//! `MaterialX`'s upgrade, and reported
+//! anchored, where OpenUSD names the resolved file. A document older than
+//! 1.39 is read as written, without `MaterialX`'s upgrade, and reported
 //! ([`DocumentNodeIssue::OlderVersion`]). An included document's
 //! `namespace` does not qualify its names. Values are read as
 //! [`parse_mtlx_value`] reads them for translation, which wants commas
@@ -83,7 +85,8 @@ use alloc::{format, string::String, sync::Arc, vec::Vec};
 use hashbrown::{HashMap, HashSet};
 use layerstack::{TokenInterner, Value, asset::create_identifier};
 use layerstack_schemas::materialx::{
-    MaterialXAttributes, MaterialXNodeDef, MaterialXPortSignature, standard_library,
+    MaterialXAttributes, MaterialXNodeDef, MaterialXNodeDefAttributes, MaterialXPortSignature,
+    standard_library,
 };
 #[cfg(doc)]
 use layerstack_schemas::sdr::ShaderNodeRegistry;
@@ -288,21 +291,43 @@ impl<'a> GraphReads<'a> {
     fn of(graph: &'a NodeGraph) -> Self {
         let mut reads = Self::default();
         for node in &graph.nodes {
-            match node.category.as_str() {
-                "geompropvalue" => {
-                    if let Some(input) = node.inputs.iter().find(|input| input.name == "geomprop") {
-                        reads.geomprops.push((
-                            input.value.as_deref().unwrap_or_default(),
-                            node.type_name.as_deref() == Some("vector2"),
-                        ));
-                    }
-                }
-                "texcoord" => reads.texcoord = true,
-                "image" | "tiledimage" => reads.image = true,
-                _ => {}
-            }
+            let geomprop = node
+                .inputs
+                .iter()
+                .find(|input| input.name == "geomprop")
+                .map(|input| input.value.as_deref().unwrap_or_default());
+            reads.read(
+                &node.category,
+                node.type_name.as_deref().unwrap_or_default(),
+                geomprop,
+            );
         }
         reads
+    }
+
+    /// What the bundled library's table records of a standard
+    /// definition's graph ([`MaterialXNodeDefAttributes::graph_nodes`]).
+    fn of_standard(attributes: &MaterialXNodeDefAttributes<'a>) -> Self {
+        let mut reads = Self::default();
+        for node in attributes.graph_nodes() {
+            reads.read(node.category, node.type_name, node.geomprop);
+        }
+        reads
+    }
+
+    /// Reads a node of the graph: its category, its type and, for a
+    /// `geompropvalue`, its `geomprop` input's value when it has the input.
+    fn read(&mut self, category: &str, type_name: &str, geomprop: Option<&'a str>) {
+        match category {
+            "geompropvalue" => {
+                if let Some(geomprop) = geomprop {
+                    self.geomprops.push((geomprop, type_name == "vector2"));
+                }
+            }
+            "texcoord" => self.texcoord = true,
+            "image" | "tiledimage" => self.image = true,
+            _ => {}
+        }
     }
 
     /// The primvars `ParseElement` reads from the graph, and whether one of
@@ -796,7 +821,7 @@ fn standard_definition<'a>(
         inputs: ports(&mut def.inputs()),
         outputs: ports(&mut def.outputs()),
         context: standard_context(def.type_name()),
-        graph: GraphReads::default(),
+        graph: GraphReads::of_standard(&attributes),
         definition_uri: Arc::from(""),
         origin: NodeOrigin::Bundled {
             library: Arc::from("MaterialX"),
@@ -1647,6 +1672,27 @@ mod tests {
             ["uv0", "uv0"]
         );
         assert_eq!(texts(find(&read.nodes, "ND_coded").primvars()), ["uv0"]);
+    }
+
+    #[cfg(feature = "materialx-attributes")]
+    /// The library's node-graph implementations give primvars as a
+    /// document's do: `NG_latlongimage` and the triplanar projections'
+    /// graphs read an image with no texture coordinate, so the primary UV
+    /// set comes before `internalgeomprops`; `IMP_UsdPrimvarReader_float`'s
+    /// `geompropvalue` reads its interface, so it gives no name.
+    #[test]
+    fn standard_nodes_read_their_node_graphs() {
+        let nodes = standard_shader_nodes(&ShaderNodeOptions::default());
+        assert_eq!(texts(find(&nodes, "ND_latlongimage").primvars()), ["st"]);
+        assert_eq!(
+            texts(find(&nodes, "ND_triplanarprojection_color3").primvars()),
+            ["st", "Pobject", "Nobject"]
+        );
+        let reader = find(&nodes, "ND_UsdPrimvarReader_float");
+        assert_eq!(reader.metadata().get(node_keys::PRIMVARS), None);
+        let uv = ShaderNodeOptions::default().with_primary_uv_name("uv0");
+        let nodes = standard_shader_nodes(&uv);
+        assert_eq!(texts(find(&nodes, "ND_latlongimage").primvars()), ["uv0"]);
     }
 
     #[cfg(feature = "materialx-attributes")]

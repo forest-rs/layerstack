@@ -22,9 +22,10 @@ This product includes software developed at:
 
 Pixar (http://www.pixar.com/).
 
-The NodeDefs in `materialx/standard.mtlx`, their generated bindings in
-`src/materialx/standard.rs` and their signature table in
-`src/materialx/library.rs` derive from the Academy Software Foundation's
+The NodeDefs in `materialx/standard.mtlx`, the reduced node graphs in
+`materialx/graphs.mtlx`, their generated bindings in
+`src/materialx/standard.rs` and their signature and attribute tables in
+`src/materialx/library.rs` and `src/materialx/attributes.txt` derive from the Academy Software Foundation's
 MaterialX v1.39.5 (7b64921ef1d42f2d57871e9d2c43dc11f041f26b), under
 Apache-2.0. See `LICENSE-APACHE`.
 Copyright Contributors to the MaterialX Project
@@ -58,6 +59,11 @@ https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d5787
 https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/pbrlib/pbrlib_defs.mtlx
 https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/stdlib/genosl/stdlib_genosl_impl.mtlx
 https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/stdlib/stdlib_defs.mtlx
+
+Upstream node graph sources
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/gltf_pbr.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/bxdf/usd_preview_surface.mtlx
+https://github.com/AcademySoftwareFoundation/MaterialX/blob/7b64921ef1d42f2d57871e9d2c43dc11f041f26b/libraries/stdlib/stdlib_ng.mtlx
 
 The rest of this crate is copyright the LayerStack Authors and licensed
 under Apache-2.0 OR MIT; see `LICENSE-APACHE` and `LICENSE-MIT`.

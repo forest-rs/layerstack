@@ -106,8 +106,8 @@ Usage:
   layerstack_schemagen compile <schema.usda> [options]
   layerstack_schemagen --shader-defs <shaderDefs.usda> --out <file.rs> [--check]
   layerstack_schemagen --materialx <file.mtlx> --node <NodeDef>... --out <file.rs> [--check]
-  layerstack_schemagen --materialx-library <file.mtlx> --out <file.rs> --attributes-out <file>
-      [--check]
+  layerstack_schemagen --materialx-library <file.mtlx> [--materialx-graphs <graphs.mtlx>]
+      --out <file.rs> --attributes-out <file> [--check]
   layerstack_schemagen --kind-plugin <plugInfo.json>... --out <file.rs> [--check]
   layerstack_schemagen --help
 
@@ -123,7 +123,8 @@ Generators:
   --materialx-library
                  The signature of every MaterialX NodeDef, packed for materialx::standard_library
                  (--out), and the attributes usdMtlx reads, as a MaterialXAttributes table
-                 (--attributes-out).
+                 (--attributes-out), with the nodes of each definition's node graph
+                 that usdMtlx reads for primvars (--materialx-graphs).
   --kind-plugin  Kind registrations from plugInfo.json files (repeatable).
 
 Options:
@@ -223,6 +224,7 @@ fn generate(args: impl Iterator<Item = String>) -> Result<String, String> {
     let mut output = None;
     let mut materialx = None;
     let mut materialx_library = None;
+    let mut materialx_graphs = None;
     let mut attributes_output = None;
     let mut kind_plugins = Vec::new();
     let mut selected = Vec::new();
@@ -237,6 +239,7 @@ fn generate(args: impl Iterator<Item = String>) -> Result<String, String> {
             "--out" => output = args.next().map(PathBuf::from),
             "--materialx" => materialx = args.next().map(PathBuf::from),
             "--materialx-library" => materialx_library = args.next().map(PathBuf::from),
+            "--materialx-graphs" => materialx_graphs = args.next().map(PathBuf::from),
             "--attributes-out" => attributes_output = args.next().map(PathBuf::from),
             "--kind-plugin" => kind_plugins.push(PathBuf::from(
                 args.next()
@@ -283,7 +286,7 @@ fn generate(args: impl Iterator<Item = String>) -> Result<String, String> {
         let output = output.ok_or("--out <Rust file> is required for a MaterialX library")?;
         let attributes_output = attributes_output
             .ok_or("--attributes-out <file> is required for a MaterialX library")?;
-        let library = generate_materialx_signatures(&path)?;
+        let library = generate_materialx_signatures(&path, materialx_graphs.as_deref())?;
         let files = [
             (&output, rustfmt(&library.signatures)?),
             (&attributes_output, library.attributes),
@@ -339,6 +342,9 @@ fn generate(args: impl Iterator<Item = String>) -> Result<String, String> {
     }
     if attributes_output.is_some() {
         return Err("--attributes-out requires --materialx-library".into());
+    }
+    if materialx_graphs.is_some() {
+        return Err("--materialx-graphs requires --materialx-library".into());
     }
     if output.is_some() {
         return Err("--out requires --shader-defs or --materialx".into());
@@ -603,13 +609,20 @@ pub fn generate_materialx_library(
 /// name, node, version and ports, which is what OpenUSD's `usdMtlx` matches
 /// a node against, as unformatted Rust; and the attributes its parser reads,
 /// as the `materialx::MaterialXAttributes` table that pairs with them.
+/// `graphs`, a file of the library's node graphs (`materialx/graphs.mtlx`),
+/// adds the nodes of each definition's graph that the parser reads for its
+/// primvars.
 ///
 /// # Errors
 ///
-/// Reports unreadable or malformed XML, cyclic inheritance and port names or
-/// types the packed table cannot spell.
-pub fn generate_materialx_signatures(path: impl AsRef<Path>) -> Result<MaterialXLibrary, String> {
-    materialx::render_signatures(path.as_ref())
+/// Reports unreadable or malformed XML, cyclic inheritance, port names or
+/// types the packed table cannot spell, and a graph that implements no
+/// definition of `path`.
+pub fn generate_materialx_signatures(
+    path: impl AsRef<Path>,
+    graphs: Option<&Path>,
+) -> Result<MaterialXLibrary, String> {
+    materialx::render_signatures(path.as_ref(), graphs)
 }
 
 #[cfg(test)]

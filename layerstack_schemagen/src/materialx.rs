@@ -308,10 +308,17 @@ pub(crate) fn render_definition(out: &mut String, node: &Node, schema_crate: &st
 /// documents its form), which only a shader node description reads: the
 /// WebAssembly package ships it beside its module rather than in it. The
 /// table names a hash of both, so a table pairs only with the signatures
-/// it was made with.
-pub(crate) fn render_signatures(path: &Path) -> Result<MaterialXLibrary, String> {
+/// it was made with. With `graphs`, a file of the library's node graphs,
+/// each definition one implements also records the graph's nodes the
+/// parser reads for its primvars (`#graph`).
+pub(crate) fn render_signatures(
+    path: &Path,
+    graphs: Option<&Path>,
+) -> Result<MaterialXLibrary, String> {
     const LETTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    let json = extract(&[std::ffi::OsStr::new("--signatures"), path.as_os_str()])?;
+    let mut args = vec![std::ffi::OsStr::new("--signatures"), path.as_os_str()];
+    args.extend(graphs.map(Path::as_os_str));
+    let json = extract(&args)?;
     let mut signatures: Vec<XmlSignature> = serde_json::from_slice(&json)
         .map_err(|error| format!("invalid extracted MaterialX signatures: {error}"))?;
     // A stable sort keeps each node's declaration order.
@@ -676,7 +683,7 @@ mod tests {
                 <nodedef name="ND_legacy" node="a" type="vector2"/>
             </materialx>"#,
         );
-        let library = generate_materialx_signatures(source.0.join("nodes.mtlx")).unwrap();
+        let library = generate_materialx_signatures(source.0.join("nodes.mtlx"), None).unwrap();
         let text = &library.signatures;
         assert!(text.contains(
             "pub(super) static PORT_TYPES: &[&str] = &[\n    \"BSDF\",\n    \"color3\",\n    \"float\",\n    \"vector2\",\n];"
@@ -723,7 +730,47 @@ mod tests {
             )
         );
         let unnamed = Source::new(r#"<materialx><nodedef name="ND_x"/></materialx>"#);
-        assert!(generate_materialx_signatures(unnamed.0.join("nodes.mtlx")).is_err());
+        assert!(generate_materialx_signatures(unnamed.0.join("nodes.mtlx"), None).is_err());
+    }
+
+    #[test]
+    fn signatures_keep_the_nodes_of_each_definitions_graph() {
+        let source = Source::new(
+            r#"<materialx>
+                <nodedef name="ND_a" node="a"><output name="out" type="color3"/></nodedef>
+                <nodedef name="ND_b" node="b"><output name="out" type="float"/></nodedef>
+            </materialx>"#,
+        );
+        let graphs = source.0.join("graphs.mtlx");
+        fs::write(
+            &graphs,
+            r#"<materialx>
+                <nodegraph name="NG_a" nodedef="ND_a">
+                    <geompropvalue name="g" type="vector2"><input name="geomprop" type="string" interfacename="name"/></geompropvalue>
+                    <geompropvalue name="skipped" type="float"/>
+                    <constant name="c" type="float"/>
+                    <image name="i" type="color3"/>
+                </nodegraph>
+            </materialx>"#,
+        )
+        .unwrap();
+        let library =
+            generate_materialx_signatures(source.0.join("nodes.mtlx"), Some(&graphs)).unwrap();
+        let (_, body) = library.attributes.split_once('\n').unwrap();
+        let mut lines = body.lines();
+        assert_eq!(lines.next(), Some("#graph"));
+        // `ND_a`'s group names its graph's nodes; `ND_b` has none.
+        assert_eq!(lines.nth(2), Some("a00"));
+        assert_eq!(lines.next(), Some("geompropvalue vector2 |image color3"));
+
+        fs::write(
+            &graphs,
+            r#"<materialx><nodegraph name="NG" nodedef="ND_missing"><image name="i" type="float"/></nodegraph></materialx>"#,
+        )
+        .unwrap();
+        let error =
+            generate_materialx_signatures(source.0.join("nodes.mtlx"), Some(&graphs)).unwrap_err();
+        assert!(error.contains("implements no known NodeDef"), "{error}");
     }
 
     #[test]

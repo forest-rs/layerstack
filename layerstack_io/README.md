@@ -279,6 +279,10 @@ and inactive list items in an isolated store. Resident layers include their unsa
 edits. The candidate rewrites copied layers and shares opaque resource bytes;
 preparation and export preserve live source bindings and dirty generations.
 Inspect `report()` for exact unresolved authoring uses and `plan()` for destinations.
+For tools that need the exact path edits, call `prepare_package_with_rewrites`
+with the same inputs and a `PackageRewrite` callback. Each event identifies
+the authored use and the spelling that will appear in the package. The
+candidate's plan determines whether the reported edits can be published.
 Missing resources, unsupported resource types and unexpanded patterns prevent a
 plan. A UDIM texture expands to every existing tile, each set discovered once
 (`udim_work()` reports the storage work): the copied value keeps `<UDIM>` and its

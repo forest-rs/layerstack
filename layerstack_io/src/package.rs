@@ -122,6 +122,35 @@ impl PreparedPackage {
             .map_err(localization_error)
     }
 }
+/// An authored asset use whose spelling changes during USDZ localization.
+#[derive(Clone, Copy, Debug)]
+pub struct PackageRewrite<'a> {
+    /// The original use, with IDs belonging to the prepared store.
+    pub source: &'a AssetDependency,
+    /// The exact asset spelling written into the output layer.
+    pub spelling: &'a str,
+    store: &'a InMemoryStore,
+}
+
+impl PackageRewrite<'_> {
+    /// The authored spec path, including variant selections, when there is one.
+    #[must_use]
+    pub fn spec_path(&self) -> Option<String> {
+        self.source
+            .spec
+            .as_ref()
+            .map(|spec| spec.display(self.store.paths(), self.store.tokens()))
+    }
+
+    /// The field on the source spec or layer, when the dependency names one.
+    #[must_use]
+    pub fn field(&self) -> Option<&str> {
+        self.source
+            .field
+            .map(|token| self.store.tokens().resolve(token))
+    }
+}
+
 #[derive(Clone)]
 enum Resource {
     Layer(LayerId),
@@ -247,7 +276,26 @@ impl<B: Storage> StageDocument<B> {
         root: LayerId,
         root_member: &str,
         limits: PackagePreparationLimits,
+        include: impl FnMut(&AssetDependency) -> PackageInclusion,
+    ) -> Result<PreparedPackage, IoError> {
+        self.prepare_package_with_rewrites(root, root_member, limits, include, |_| {})
+    }
+
+    /// Prepares a package and reports each changed authored asset spelling.
+    ///
+    /// The callback receives a [`PackageRewrite`] for each changed use. It
+    /// runs only after discovery has found
+    /// every required dependency, when the plan's layer and member names are
+    /// known. Treat the notifications as provisional until the returned
+    /// candidate has a plan. Use [`Self::prepare_package`] when this evidence
+    /// is not needed. AOUSD Core §9.7 and §16.4.
+    pub fn prepare_package_with_rewrites(
+        &mut self,
+        root: LayerId,
+        root_member: &str,
+        limits: PackagePreparationLimits,
         mut include: impl FnMut(&AssetDependency) -> PackageInclusion,
+        mut rewritten: impl FnMut(PackageRewrite<'_>),
     ) -> Result<PreparedPackage, IoError> {
         usdz::write_usdz(&[usdz::PackageFile::new(root_member, b"#usda 1.0")])
             .map_err(|e| localization_error(usdz::localize::LocalizationError::Package(e)))?;
@@ -525,14 +573,25 @@ impl<B: Storage> StageDocument<B> {
                     store.paths(),
                     store.tokens(),
                     |dependency| -> Result<Arc<str>, IoError> {
-                        let destination = match &resources[dependency] {
-                            Resource::Layer(id) => &names[id],
-                            Resource::Asset(bytes) => &asset_names[&bytes.identifier],
-                            Resource::Tiles(key) => &set_names[key],
-                            Resource::External(identifier) => return Ok(identifier.clone()),
+                        let spelling = match &resources[dependency] {
+                            Resource::Layer(id) => relative_member(&member, &names[id]).into(),
+                            Resource::Asset(bytes) => {
+                                relative_member(&member, &asset_names[&bytes.identifier]).into()
+                            }
+                            Resource::Tiles(key) => {
+                                relative_member(&member, &set_names[key]).into()
+                            }
+                            Resource::External(identifier) => identifier.clone(),
                             Resource::Failed(_) => unreachable!("complete inventory"),
                         };
-                        Ok(Arc::from(relative_member(&member, destination)))
+                        if spelling != dependency.identifier {
+                            rewritten(PackageRewrite {
+                                source: dependency,
+                                spelling: &spelling,
+                                store: &store,
+                            });
+                        }
+                        Ok(spelling)
                     },
                 )?;
                 localized.push(LocalizedLayer {

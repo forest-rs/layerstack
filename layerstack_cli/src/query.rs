@@ -12,6 +12,25 @@ use std::{
 pub(super) struct Arguments {
     pub positional: Vec<String>,
     pub options: Vec<(String, String)>,
+    pub switches: Vec<String>,
+}
+
+impl Arguments {
+    pub(super) fn option(&self, flag: &str) -> Result<Option<&str>, QueryError> {
+        let mut values = self.options.iter().filter(|(name, _)| name == flag);
+        let value = values.next().map(|(_, value)| value.as_str());
+        if values.next().is_some() {
+            return Err(QueryError(
+                "usage",
+                format!("{flag} may only be given once"),
+            ));
+        }
+        Ok(value)
+    }
+
+    pub(super) fn switch(&self, flag: &str) -> bool {
+        self.switches.iter().any(|name| name == flag)
+    }
 }
 
 pub(super) struct Record {
@@ -35,16 +54,29 @@ pub(super) fn run(
     value_flags: &[&str],
     query: impl FnOnce(Arguments) -> Result<Vec<Record>, QueryError>,
 ) -> Result<(), String> {
-    run_with_status(args, out, help, value_flags, query, |_| 0).map(|_| ())
+    run_report(
+        args,
+        out,
+        help,
+        value_flags,
+        &[],
+        query,
+        |out, records, json| {
+            report(out, records, json)?;
+            Ok(0)
+        },
+    )
+    .map(|_| ())
 }
 
-pub(super) fn run_with_status(
+pub(super) fn run_report<T, W: Write>(
     args: impl Iterator<Item = OsString>,
-    out: &mut impl Write,
+    out: &mut W,
     help: &str,
     value_flags: &[&str],
-    query: impl FnOnce(Arguments) -> Result<Vec<Record>, QueryError>,
-    status: impl FnOnce(&[Record]) -> u8,
+    switches: &[&str],
+    query: impl FnOnce(Arguments) -> Result<T, QueryError>,
+    render: impl FnOnce(&mut W, &T, bool) -> io::Result<u8>,
 ) -> Result<u8, String> {
     let args: Vec<_> = args.collect();
     if scan_help(&args, value_flags) {
@@ -55,22 +87,30 @@ pub(super) fn run_with_status(
             .map_err(|e| e.to_string());
     }
     let json = scan_flag(&args, value_flags, "--json");
-    let result = parse(args, value_flags).and_then(query);
-    let write = match &result {
-        Ok(records) => report(out, records, json),
-        Err(QueryError(code, message)) if json => (|| {
-            out.write_all(b"{\"error\":{\"code\":")?;
-            json_string(out, Some(code))?;
-            out.write_all(b",\"message\":")?;
-            json_string(out, Some(message))?;
-            writeln!(out, "}}}}")
-        })(),
-        Err(_) => Ok(()),
-    };
-    write
-        .and_then(|()| out.flush())
-        .map_err(|e| e.to_string())?;
-    result.map(|records| status(&records)).map_err(|e| e.1)
+    let result = parse(args, value_flags, switches).and_then(query);
+    match result {
+        Ok(report) => {
+            let status = render(out, &report, json).map_err(|e| e.to_string())?;
+            out.flush().map_err(|e| e.to_string())?;
+            Ok(status)
+        }
+        Err(QueryError(code, message)) => {
+            if json {
+                write_error(out, code, &message)
+                    .and_then(|()| out.flush())
+                    .map_err(|e| e.to_string())?;
+            }
+            Err(message)
+        }
+    }
+}
+
+fn write_error(out: &mut impl Write, code: &str, message: &str) -> io::Result<()> {
+    out.write_all(b"{\"error\":{\"code\":")?;
+    json_string(out, Some(code))?;
+    out.write_all(b",\"message\":")?;
+    json_string(out, Some(message))?;
+    writeln!(out, "}}}}")
 }
 
 fn scan_help(args: &[OsString], value_flags: &[&str]) -> bool {
@@ -104,10 +144,15 @@ fn scan_flag_with(
     false
 }
 
-fn parse(args: Vec<OsString>, value_flags: &[&str]) -> Result<Arguments, QueryError> {
+fn parse(
+    args: Vec<OsString>,
+    value_flags: &[&str],
+    switches: &[&str],
+) -> Result<Arguments, QueryError> {
     let mut parsed = Arguments {
         positional: vec![],
         options: vec![],
+        switches: vec![],
     };
     let mut args = args.into_iter();
     let mut options = true;
@@ -125,6 +170,8 @@ fn parse(args: Vec<OsString>, value_flags: &[&str]) -> Result<Arguments, QueryEr
                 .and_then(|v| v.into_string().ok())
                 .ok_or_else(|| QueryError("usage", format!("{arg} expects a value")))?;
             parsed.options.push((arg, value));
+        } else if options && switches.contains(&arg.as_str()) {
+            parsed.switches.push(arg);
         } else if options && arg.starts_with('-') {
             return Err(QueryError("usage", format!("unknown option {arg}")));
         } else {
@@ -134,7 +181,7 @@ fn parse(args: Vec<OsString>, value_flags: &[&str]) -> Result<Arguments, QueryEr
     Ok(parsed)
 }
 
-fn report(out: &mut impl Write, records: &[Record], json: bool) -> io::Result<()> {
+pub(super) fn report(out: &mut impl Write, records: &[Record], json: bool) -> io::Result<()> {
     if json {
         out.write_all(b"{\"records\":[")?;
     }

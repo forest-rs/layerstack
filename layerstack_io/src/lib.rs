@@ -176,7 +176,7 @@ mod udim;
 pub mod validation;
 pub use asset_bytes::{AssetByteSource, AssetBytes, AssetReadLimits};
 pub use clips::{ClipLoadFailure, ClipQueryPreparation, UnavailableClipAsset};
-pub use package::{PackageInclusion, PackagePreparationLimits, PreparedPackage};
+pub use package::{PackageInclusion, PackagePreparationLimits, PackageRewrite, PreparedPackage};
 pub use timing::{Clock, Composition, LayerRead, LoadClock, ReadTime, TimeSpan};
 pub use udim::{UdimDiscovery, UdimDiscoveryWork, UdimTileAsset, UdimTiles};
 

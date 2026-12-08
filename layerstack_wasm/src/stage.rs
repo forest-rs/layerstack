@@ -1848,6 +1848,54 @@ impl Stage {
         ]))
     }
 
+    /// The targets of the relationship at the property path `path`, read
+    /// directly or, with `forwarded`, forwarded through the relationships
+    /// they name: `[targets, authored, errors]`, or `null` when the prim
+    /// has no such relationship. `targets` are the paths composition kept,
+    /// as text; `authored` whether they are authored
+    /// ([`layerstack::RelationshipTargets::authored`]); each error is
+    /// `[relationship, code, message]`: the relationship that met it (the
+    /// one read or one forwarded through), and the composition error's
+    /// code and words ([`layerstack::TargetError`]). The read succeeds as
+    /// OpenUSD counts it when it is authored and met no error.
+    ///
+    /// Spec: AOUSD Core §10.3.2 (an arc maps its target's namespace),
+    /// §12.4 (relationship targets). OpenUSD: `UsdRelationship::GetTargets`,
+    /// `GetForwardedTargets`.
+    ///
+    /// # Errors
+    ///
+    /// `path.invalid` when `path` is not a property path.
+    pub(crate) fn relationship_targets(&self, path: &str, forwarded: bool) -> Result<Wire, Error> {
+        check_property_path(path)?;
+        let store = self.document.store();
+        let Some(relationship) = self.document.view().relationship(path) else {
+            return Ok(Wire::Null);
+        };
+        let read = if forwarded {
+            relationship.resolve_forwarded_targets()
+        } else {
+            relationship.resolve_targets()
+        };
+        let text = |target: TargetPath| Wire::Text(target.display(store.paths(), store.tokens()));
+        let errors = read
+            .errors
+            .iter()
+            .map(|error| {
+                Wire::List(vec![
+                    text(TargetPath::Property(error.relationship)),
+                    Wire::text(error.error.code()),
+                    Wire::Text(error.error.display(store).to_string()),
+                ])
+            })
+            .collect();
+        Ok(Wire::List(vec![
+            Wire::List(read.targets.into_iter().map(text).collect()),
+            Wire::Bool(read.authored),
+            Wire::List(errors),
+        ]))
+    }
+
     /// Applies the edits of `batch` to the layer `target` as one
     /// transaction ([`StageDocument::apply`]), which loads the assets the
     /// edits ask for that the host has supplied; those it has not stay
@@ -3029,6 +3077,13 @@ impl Stage {
     #[wasm_bindgen(js_name = relationship)]
     pub fn js_relationship(&self, path: &str) -> Result<JsValue, JsValue> {
         Ok(self.relationship(path)?.into())
+    }
+
+    /// The record `relationship_targets` builds, as documented in
+    /// `stage.rs`.
+    #[wasm_bindgen(js_name = relationshipTargets)]
+    pub fn js_relationship_targets(&self, path: &str, forwarded: bool) -> Result<JsValue, JsValue> {
+        Ok(self.relationship_targets(path, forwarded)?.into())
     }
 
     /// The record `unavailable` builds, as documented in `stage.rs`.
@@ -4819,6 +4874,62 @@ def "Ball" {
     }
 
     #[test]
+    fn relationship_reads_report_target_path_errors() {
+        let root = r#"#usda 1.0
+def "World" (
+    references = @./kit.usda@</Kit>
+) {
+    rel hop = </World.out>
+}
+"#;
+        let kit = r#"#usda 1.0
+def "Kit" {
+    rel out = [</Kit/Part>, </Away>]
+    def "Part" {
+    }
+}
+"#;
+        let mut stage = Stage::open(
+            "scene.usda",
+            root.as_bytes().to_vec(),
+            false,
+            false,
+            BROWSER_LIMITS,
+        )
+        .unwrap();
+        stage
+            .document_mut()
+            .storage_mut()
+            .supply("kit.usda", kit.as_bytes().to_vec());
+        stage.load_supplied().unwrap();
+        // Read directly, `hop` meets nothing; forwarded through `out`, it
+        // meets the path the reference cannot map.
+        assert_eq!(
+            stage.relationship_targets("/World.hop", false).unwrap(),
+            Wire::List(vec![
+                Wire::List(vec![Wire::text("/World.out")]),
+                Wire::Bool(true),
+                Wire::List(vec![]),
+            ])
+        );
+        let forwarded = stage.relationship_targets("/World.hop", true).unwrap();
+        let forwarded = forwarded.as_list().unwrap();
+        assert_eq!(forwarded[0], Wire::List(vec![Wire::text("/World/Part")]));
+        assert_eq!(forwarded[1], Wire::Bool(true));
+        let errors = forwarded[2].as_list().unwrap();
+        let [error] = errors else {
+            panic!("{errors:?}");
+        };
+        let error = error.as_list().unwrap();
+        assert_eq!(error[0], Wire::text("/World.out"));
+        assert_eq!(
+            error[1],
+            Wire::text("composition.invalid_external_target_path")
+        );
+        assert!(matches!(&error[2], Wire::Text(message) if message.contains("/Away")));
+    }
+
+    #[test]
     fn metadata_relationships_and_variant_names_read() {
         let root = r#"#usda 1.0
 def "World" (
@@ -4876,6 +4987,18 @@ def "World" (
             ])
         );
         assert_eq!(stage.relationship("/World.missing").unwrap(), Wire::Null);
+        assert_eq!(
+            stage.relationship_targets("/World.lookAt", true).unwrap(),
+            Wire::List(vec![
+                Wire::List(vec![Wire::text("/World/Rock"), Wire::text("/World.size")]),
+                Wire::Bool(true),
+                Wire::List(vec![]),
+            ])
+        );
+        assert_eq!(
+            stage.relationship_targets("/World.missing", false).unwrap(),
+            Wire::Null
+        );
         assert_eq!(
             stage.variant_sets("/World").unwrap(),
             Wire::List(vec![Wire::List(vec![

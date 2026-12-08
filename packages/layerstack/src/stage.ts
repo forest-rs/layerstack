@@ -45,6 +45,9 @@ import type {
   PointInstances,
   Prototype,
   PurposeInfo,
+  RelationshipTargets,
+  TargetError,
+  TargetErrorCode,
   TransformCacheStats,
   Visibility,
   EditTargetKind,
@@ -197,6 +200,7 @@ export interface NativeStage extends Disposable {
   schemas(): unknown;
   commonTransform(path: string, time: number | null): unknown;
   relationship(path: string): unknown;
+  relationshipTargets(path: string, forwarded: boolean): unknown;
   apply(target: bigint, batch: NativeEditBatch): NativeReceipt;
   applyTarget(...args: [...NativeTarget, batch: NativeEditBatch]): NativeReceipt;
   undo(receipt: NativeReceipt): NativeReceipt;
@@ -3568,10 +3572,54 @@ export class Relationship {
     Object.freeze(this);
   }
 
-  /** Its composed targets, in order: prim and property paths. */
+  /**
+   * Its composed targets, in order: prim and property paths, whatever
+   * target path errors composition met dropping others
+   * (`UsdRelationship::GetTargets`'s list; {@link Relationship.resolveTargets}
+   * tells which errors).
+   */
   targets(): string[] {
     const row = this.stage.native("relationship", (native) => native.relationship(this.path)) as Row | null;
     return row === null ? [] : [...(row[1] as string[])];
+  }
+
+  /**
+   * Its terminal targets, each relationship it targets replaced by that
+   * relationship's own, depth first (`UsdRelationship::GetForwardedTargets`'s
+   * list), whatever errors were met.
+   */
+  forwardedTargets(): string[] {
+    return [...this.resolveForwardedTargets().targets];
+  }
+
+  /** Its targets with whether they are authored and the errors met (`UsdRelationship::GetTargets`). */
+  resolveTargets(): RelationshipTargets {
+    return this.#resolve(false);
+  }
+
+  /**
+   * Its forwarded targets with whether they are authored and the errors
+   * met in every relationship forwarded through
+   * (`UsdRelationship::GetForwardedTargets`).
+   */
+  resolveForwardedTargets(): RelationshipTargets {
+    return this.#resolve(true);
+  }
+
+  #resolve(forwarded: boolean): RelationshipTargets {
+    const row = this.stage.native("relationshipTargets", (native) =>
+      native.relationshipTargets(this.path, forwarded),
+    ) as Row | null;
+    if (row === null) return { targets: [], authored: false, ok: false, errors: [] };
+    const [targets, authored, rows] = row as [string[], boolean, Row[]];
+    const errors = rows.map(
+      ([relationship, code, message]): TargetError => ({
+        relationship: relationship as string,
+        code: code as TargetErrorCode,
+        message: message as string,
+      }),
+    );
+    return { targets: [...targets], authored, ok: authored && errors.length === 0, errors };
   }
 
   /** Its composed metadata field `key`, or `null`. */

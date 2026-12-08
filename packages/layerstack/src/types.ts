@@ -357,6 +357,55 @@ export interface Issue {
   readonly prim: string | null;
 }
 
+/**
+ * The code of a target path error: a path an arc cannot map
+ * (`composition.invalid_external_target_path`, such as one outside a
+ * reference), a class's path to an instance of itself
+ * (`composition.invalid_instance_target_path`), or a weaker spec of the
+ * relationship that is an attribute (`composition.inconsistent_property_type`).
+ */
+export type TargetErrorCode =
+  | "composition.invalid_external_target_path"
+  | "composition.invalid_instance_target_path"
+  | "composition.inconsistent_property_type";
+
+/** A target path error a relationship read met ({@link RelationshipTargets.errors}). */
+export interface TargetError {
+  /** The relationship whose targets met it: the one read, or one it forwards through. */
+  readonly relationship: string;
+  /** The stable code. */
+  readonly code: TargetErrorCode;
+  /** The error in words, with its paths. */
+  readonly message: string;
+}
+
+/**
+ * A relationship's targets as one read found them, with whether they are
+ * authored and the target path errors composition met: what OpenUSD's
+ * `UsdRelationship::GetTargets` and `GetForwardedTargets` compute, their
+ * `bool` included ({@link RelationshipTargets.ok}). Some schemas bind
+ * nothing from a read that is not `ok` (coordinate systems, skeletons,
+ * volume fields); others use the `targets` that survive (materials, render
+ * settings, light lists).
+ */
+export interface RelationshipTargets {
+  /**
+   * The paths composition kept, in order, each once: forwarded, the
+   * terminal targets, each relationship target replaced by its own.
+   */
+  readonly targets: readonly string[];
+  /**
+   * Whether the targets are authored: some opinion edits the list (an
+   * explicit empty one included), or, forwarded, the read reaches a
+   * target or such a relationship.
+   */
+  readonly authored: boolean;
+  /** Whether the read succeeds as OpenUSD counts it: `authored`, and no error met. */
+  readonly ok: boolean;
+  /** The target path errors met, in the order the read reached their relationships. */
+  readonly errors: readonly TargetError[];
+}
+
 /** The stage's state now. */
 export interface StageStatus {
   /** The prims the default traversal visits (active, loaded, defined, non-abstract). */

@@ -441,6 +441,46 @@ def "World" (
     stage.apply([{ type: "definePrim", path: "/World/Rock/Cam", typeName: "Camera" }], stage.root);
     assert.ok(stage.prim("/World/Rock/Cam")?.relationshipNames().includes("proxyPrim"));
   });
+
+  it("reads a relationship's targets with the errors composition met", async () => {
+    const text = new TextEncoder();
+    using stage = layerstack.open({
+      identifier: "scene.usda",
+      bytes: text.encode(`#usda 1.0
+def "World" (
+    references = @./kit.usda@</Kit>
+) {
+    rel hop = </World.out>
+}
+`),
+    });
+    await stage.resolve(
+      mockSource({
+        "kit.usda": `#usda 1.0
+def "Kit" {
+    rel out = [</Kit/Part>, </Away>]
+    rel clean = </Kit/Part>
+    def "Part" {
+    }
+}
+`,
+      }),
+    );
+    const hop = stage.relationship("/World.hop");
+    assert.deepEqual(hop?.targets(), ["/World.out"]);
+    assert.deepEqual(hop?.resolveTargets(), { targets: ["/World.out"], authored: true, ok: true, errors: [] });
+    // Forwarded through `out`, the read meets the path the reference cannot map.
+    assert.deepEqual(hop?.forwardedTargets(), ["/World/Part"]);
+    const forwarded = hop?.resolveForwardedTargets();
+    assert.deepEqual(forwarded?.targets, ["/World/Part"]);
+    assert.equal(forwarded?.authored, true);
+    assert.equal(forwarded?.ok, false);
+    assert.equal(forwarded?.errors.length, 1);
+    assert.equal(forwarded?.errors[0]?.relationship, "/World.out");
+    assert.equal(forwarded?.errors[0]?.code, "composition.invalid_external_target_path");
+    assert.match(forwarded?.errors[0]?.message ?? "", /\/Away/);
+    assert.equal(stage.relationship("/World.clean")?.resolveForwardedTargets().ok, true);
+  });
 });
 
 describe("errors", () => {

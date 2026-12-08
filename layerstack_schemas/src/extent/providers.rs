@@ -175,27 +175,31 @@ impl ExtentProviders {
         self.providers.contains_key(&schema)
     }
 
+    /// The provider for the prim's schema type or the first of its
+    /// ancestor schemas, in OpenUSD's order, additional bases included,
+    /// that has one, stopping at a built-in one. The walk starts from the
+    /// concrete schema the prim is typed by, its `fallbackPrimTypes`
+    /// substitute included, as OpenUSD looks extent functions up by
+    /// `UsdPrimTypeInfo::GetSchemaType` and its `GetAllAncestorTypes`
+    /// (`pxr/usd/usdGeom/boundableComputeExtent.cpp`).
+    ///
+    /// Spec: AOUSD Core §13.2.1.1 (`fallbackPrimTypes`), §13.3.1.
     pub(crate) fn select(
         &self,
         scene: &Scene<'_>,
         path: PathId,
     ) -> Option<(TokenId, Arc<dyn ExtentProvider>)> {
         let schemas = scene.stage().schemas()?;
-        let mut schema = scene.prim(path)?.type_name_token()?;
-        let mut visited = Vec::new();
-        loop {
-            if visited.contains(&schema) {
+        let schema = scene.prim(path)?.schema_type_name_token()?;
+        for &ancestor in schemas.ancestors(schema) {
+            if let Some(provider) = self.providers.get(&ancestor) {
+                return Some((ancestor, provider.clone()));
+            }
+            if super::has_builtin(scene.store().tokens().resolve(ancestor)) {
                 return None;
             }
-            visited.push(schema);
-            if let Some(provider) = self.providers.get(&schema) {
-                return Some((schema, provider.clone()));
-            }
-            if super::has_builtin(scene.store().tokens().resolve(schema)) {
-                return None;
-            }
-            schema = schemas.schema(schema)?.parent?;
         }
+        None
     }
 }
 
@@ -379,6 +383,13 @@ mod tests {
             let boundable = store.tokens().lookup("Boundable").unwrap();
             builder.register(SchemaDefinition::typed(base).with_parent(boundable));
             builder.register(SchemaDefinition::typed(derived).with_parent(base));
+            let primary = store.tokens().intern("PrimaryBoundable");
+            builder.register(SchemaDefinition::typed(primary).with_parent(boundable));
+            builder.register(
+                SchemaDefinition::typed(store.tokens().intern("HybridBoundable"))
+                    .with_parent(primary)
+                    .with_additional_base(base),
+            );
             let schemas = Arc::new(builder.build(store.tokens()));
             let mut layer = Layer::new(LayerId(1));
             layer.insert_prim(root, PrimSpec::def());
@@ -480,6 +491,52 @@ mod tests {
         cache.clear();
         f.query(&mut cache, root).unwrap();
         assert_eq!(f.calls.load(Ordering::Relaxed), 5);
+    }
+
+    /// A prim whose type is unknown but mapped by `fallbackPrimTypes`
+    /// computes its extent with the provider of the type it is mapped to,
+    /// as OpenUSD looks the function up by the prim's schema type.
+    #[test]
+    fn fallback_typed_prims_use_the_mapped_schema_provider() {
+        let mut f = Fixture::new(true);
+        let root = f.store.path("/Root");
+        let future = f.store.tokens().intern("FutureHostBoundable");
+        let derived = f.store.tokens().lookup("DerivedHostBoundable").unwrap();
+        let key = f.store.tokens().intern("fallbackPrimTypes");
+        let mut cache = f.cache(false);
+        let mut retype = Transaction::new();
+        retype.set_type_name(EditTarget::for_layer(LayerId(1)).prim(f.shape), future);
+        f.edit(&mut cache, &retype);
+        assert!(f.query(&mut cache, root).unwrap().is_empty());
+        let mut map = Transaction::new();
+        map.set_layer_metadata(
+            LayerId(1),
+            key,
+            layerstack::FieldValue::Value(Value::Dictionary(vec![(
+                "FutureHostBoundable".into(),
+                Value::Array(vec![Value::Token(derived)]).into(),
+            )])),
+        );
+        f.edit(&mut cache, &map);
+        assert_eq!(f.query(&mut cache, root).unwrap().max, [2.; 3]);
+        assert_eq!(cache.extent_dependencies(f.shape).unwrap().schema, f.base);
+    }
+
+    /// A schema with an additional base takes the provider of the first
+    /// of its ancestors, in OpenUSD's order, that has one, as
+    /// `UsdGeomBoundable` walks `TfType::GetAllAncestorTypes`: here the
+    /// additional base's, as its first base has none.
+    #[test]
+    fn additional_bases_supply_providers() {
+        let mut f = Fixture::new(true);
+        let root = f.store.path("/Root");
+        let hybrid = f.store.tokens().lookup("HybridBoundable").unwrap();
+        let mut cache = f.cache(false);
+        let mut retype = Transaction::new();
+        retype.set_type_name(EditTarget::for_layer(LayerId(1)).prim(f.shape), hybrid);
+        f.edit(&mut cache, &retype);
+        assert_eq!(f.query(&mut cache, root).unwrap().max, [2.; 3]);
+        assert_eq!(cache.extent_dependencies(f.shape).unwrap().schema, f.base);
     }
 
     #[test]

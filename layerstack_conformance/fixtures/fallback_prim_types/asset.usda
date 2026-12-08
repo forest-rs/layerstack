@@ -1,0 +1,10 @@
+#usda 1.0
+(
+    fallbackPrimTypes = {
+        token[] AssetOnly = ["Mesh"]
+    }
+)
+
+def AssetOnly "Asset"
+{
+}

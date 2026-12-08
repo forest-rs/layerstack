@@ -423,7 +423,9 @@ pub struct LightInputs {
     pub light: PathId,
     /// Requested sample time and interpolation.
     pub time: Time,
-    /// Concrete schema spelling, even for Custom emitters.
+    /// Concrete schema spelling, even for Custom emitters: the schema the
+    /// light is typed by, a `fallbackPrimTypes` substitute included
+    /// ([`layerstack::Prim::schema_type_name`]), else its type name.
     pub type_name: String,
     /// Whether the composed schema identity includes `ShapingAPI`.
     pub has_shaping_api: bool,
@@ -610,7 +612,7 @@ impl LightInputs {
         dependencies.dedup();
         let type_name = scene
             .prim(light)
-            .and_then(layerstack::Prim::type_name)
+            .and_then(|prim| prim.schema_type_name().or(prim.type_name()))
             .map_or(String::new(), String::from);
         Ok(Self {
             light,

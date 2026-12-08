@@ -334,11 +334,57 @@ impl<'a> Prim<'a> {
     pub fn type_name_token(self) -> Option<TokenId> {
         self.index.type_info.as_ref()?.identity.type_name
     }
-    /// Effective schema type, including `fallbackPrimTypes` mapping.
+    /// The concrete typed schema the prim's [definition](Self::definition)
+    /// is built from (`Mesh`): its [type name](Self::type_name) when that
+    /// names a concrete schema, else the type the stage's
+    /// `fallbackPrimTypes` puts in its place ([`Self::fallback_type_name`]).
+    /// `None` for a typeless prim, which includes a prim whose type names
+    /// an unknown or abstract schema that no fallback maps, and for every
+    /// prim of a stage without schemas. An untyped prim is typed by the
+    /// dictionary's entry `""` when it has one, as OpenUSD looks up its
+    /// empty type name; the pseudo-root never is.
+    /// [`PrimDefinition::is_a`] answers for this type.
+    ///
+    /// A file written against a newer schema version can name a type this
+    /// registry does not know (`FutureMesh`) and list, in its root or
+    /// session layer, the types to read it as instead
+    /// (`fallbackPrimTypes = {token[] FutureMesh = ["Mesh"]}`); the prim
+    /// then has `Mesh`'s properties and fallbacks, and is a `Mesh`, while
+    /// its type name stays `FutureMesh`, which saving and flattening keep.
+    ///
+    /// OpenUSD: `UsdPrimTypeInfo::GetSchemaTypeName`.
+    ///
+    /// Spec: AOUSD Core §13.2.1.1 (`fallbackPrimTypes`), §13.3.1 (typed
+    /// schemas).
+    #[doc(alias = "UsdPrimTypeInfo::GetSchemaTypeName")]
+    #[doc(alias = "GetSchemaTypeName")]
     pub fn schema_type_name(self) -> Option<&'a str> {
-        let identity = &self.index.type_info.as_ref()?.identity;
-        let name = identity.mapped_type_name.or(identity.type_name)?;
+        let name = self.schema_type_name_token()?;
         Some(self.store.tokens().resolve(name))
+    }
+    /// The token of [`Self::schema_type_name`].
+    #[inline]
+    pub fn schema_type_name_token(self) -> Option<TokenId> {
+        self.definition()?.type_name()
+    }
+    /// The concrete typed schema the stage's `fallbackPrimTypes` gives the
+    /// prim in place of its type name, which names no concrete schema:
+    /// [`Self::schema_type_name`] when it differs from
+    /// [`Self::type_name`], `None` otherwise. Each composition reads the
+    /// dictionary anew, so an edit of it, or of the prim's type, retypes
+    /// the prim as a fresh composition would
+    /// ([`Stage::fallback_prim_type`] has the rules).
+    ///
+    /// OpenUSD: the mapped type name of `UsdPrimTypeInfo`'s type id, set
+    /// by `UsdStage::_ComposePrimTypeInfoImpl` (`pxr/usd/usd/stage.cpp`).
+    ///
+    /// Spec: AOUSD Core §13.2.1.1 (`fallbackPrimTypes`).
+    pub fn fallback_type_name(self) -> Option<&'a str> {
+        let info = self.index.type_info.as_ref()?;
+        let mapped = info.identity.mapped_type_name?;
+        // The definition is typed by the mapped schema unless the stage
+        // has none.
+        (info.definition.type_name() == Some(mapped)).then(|| self.store.tokens().resolve(mapped))
     }
     /// The prim definition: the prim's typed schema (or none: it is
     /// typeless), its applied schemas in strength order, and the

@@ -34,7 +34,7 @@ use crate::{
     listop::{ListOp, resolve_list_chain},
     path::{PathId, PathInterner, TargetPath},
     property::{PropertyEntry, PropertyKind, PropertySpec, PropertyType},
-    schema::{PropertyDefinition, SchemaKind},
+    schema::PropertyDefinition,
     spec_path::{SpecPath, VariantSelectionSite},
     stage::Stage,
 };
@@ -1340,6 +1340,10 @@ pub(super) struct Journal<'a> {
     /// `apiSchemas` among them: a later edit plans against the prim
     /// definition those fields now give ([`planned_definition`]).
     prim_fields: hashbrown::HashSet<(LayerId, PathId)>,
+    /// Whether a step has written a layer's `fallbackPrimTypes`, which
+    /// may type every prim anew: a later edit then plans against the
+    /// definition the layers now give any prim ([`planned_definition`]).
+    fallback_types: bool,
     /// [`Outcome::reloaded`].
     reloaded: Vec<LayerId>,
 }
@@ -1397,6 +1401,11 @@ impl Journal<'_> {
         };
         if let Some(site) = prim_fields {
             self.prim_fields.insert(site);
+        }
+        if let Raw::LayerMetadata { key, .. } = &step
+            && store.tokens().resolve(*key) == "fallbackPrimTypes"
+        {
+            self.fallback_types = true;
         }
         let layer = step.layer();
         if !self.layers.contains(&layer) {
@@ -1570,6 +1579,7 @@ pub(crate) fn apply(
         touched_set: _,
         children: _,
         prim_fields: _,
+        fallback_types: _,
         reloaded,
     } = journal;
     let mut reordered = Vec::new();
@@ -2597,14 +2607,17 @@ fn check_type(
 ///
 /// While no step has written the fields of a spec at one of the prim's
 /// sites ([`Stage::spec_sites`]), that is the definition the stage
-/// composed. Otherwise the prim's type name and applied schemas are read
-/// again from those sites as the steps left them: the strongest type name
-/// (an empty one and `__AnyType__` are no opinion), mapped through the
-/// layer's `fallbackPrimTypes` when it names no concrete schema, and the
-/// `apiSchemas` list ops composed. So a prim a transaction defines or
-/// retypes, or applies a schema to, has that schema's properties to plan
-/// its later edits against, and an opinion weaker than another site's
-/// stays masked, as OpenUSD's recomposition after each call gives them.
+/// composed, unless a step has written a layer's `fallbackPrimTypes`.
+/// Otherwise the prim's type name and applied schemas are read again from
+/// those sites as the steps left them: the strongest type name (an empty
+/// one and `__AnyType__` are no opinion), mapped through the stage's
+/// `fallbackPrimTypes` as the layers now hold it when it names no
+/// concrete schema ([`Stage::fallback_prim_type`]), and the `apiSchemas`
+/// list ops composed. So a prim a transaction defines or retypes, or
+/// applies a schema to, or whose type it maps, has that schema's
+/// properties to plan its later edits against, and an opinion weaker than
+/// another site's stays masked, as OpenUSD's recomposition after each
+/// call gives them.
 ///
 /// OpenUSD: `UsdStage::_CreateAttributeSpecForEditing` and
 /// `UsdRelationship::_CreateSpec` read `UsdPrim::GetPrimDefinition`,
@@ -2620,14 +2633,15 @@ fn planned_definition(
     journal: &Journal<'_>,
 ) -> Option<PropertyDefinition> {
     let (stage, (prim, _)) = stage.zip(at.stage_path())?;
-    if journal.prim_fields.is_empty() {
+    if journal.prim_fields.is_empty() && !journal.fallback_types {
         return stage.property_definition(prim, name);
     }
     let target = at.resolve(store.paths())?.prim_spec();
     let sites = stage.spec_sites(prim, at.layer(), &target);
-    if !sites
-        .iter()
-        .any(|(layer, site)| journal.prim_fields.contains(&(*layer, site.prim_path())))
+    if !journal.fallback_types
+        && !sites
+            .iter()
+            .any(|(layer, site)| journal.prim_fields.contains(&(*layer, site.prim_path())))
     {
         return stage.property_definition(prim, name);
     }
@@ -2645,19 +2659,9 @@ fn planned_definition(
             .filter(|&ty| ty != TokenId::EMPTY && Some(ty) != any_type),
         SpecRef::Variant(_) => None,
     });
-    let concrete = |ty| {
-        schemas
-            .schema(ty)
-            .is_some_and(|schema| schema.kind == SchemaKind::ConcreteTyped)
-    };
-    let type_name = match type_name {
-        Some(ty) if !concrete(ty) => stage
-            .fallback_type_map(store)
-            .get(&ty)
-            .copied()
-            .or(Some(ty)),
-        other => other,
-    };
+    let type_name = stage
+        .fallback_prim_type(type_name.unwrap_or(TokenId::EMPTY), store)
+        .or(type_name);
     let lists = specs.iter().filter_map(|spec| {
         let field = entries::field(spec.fields(), api_schemas?);
         match field {

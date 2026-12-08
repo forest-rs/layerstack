@@ -33,7 +33,7 @@ use alloc::{format, string::String, sync::Arc, vec::Vec};
 use layerstack::path_expression::{
     ArgValue, MatchResult, PredicateBindError, PredicateCall, Predicates,
 };
-use layerstack::{PathId, SchemaKind, Specifier, TargetPath};
+use layerstack::{PathId, Specifier, TargetPath};
 
 use crate::regex::SelectionGlob;
 use crate::view::Scene;
@@ -322,16 +322,15 @@ impl Predicates for CollectionPredicates<'_> {
     }
 }
 
-/// The prim's type, when it names a concrete typed schema (a prim of an
-/// abstract or unknown type has none, as `UsdPrimTypeInfo::GetSchemaType`
-/// has none).
+/// The concrete typed schema the prim is typed by, its type or the
+/// stage's `fallbackPrimTypes` substitute for it (a prim of an abstract or
+/// unknown type that no fallback maps has none), as OpenUSD's `isa`
+/// predicate reads `UsdPrimTypeInfo::GetSchemaType`
+/// (`pxr/usd/usd/collectionPredicateLibrary.cpp`).
+///
+/// Spec: AOUSD Core §13.2.1.1 (`fallbackPrimTypes`), §13.3.1.
 fn concrete_type(scene: &Scene<'_>, prim: PathId) -> Option<layerstack::TokenId> {
-    let type_name = scene.prim(prim)?.type_name_token()?;
-    let registry = scene.stage().schemas()?;
-    registry
-        .schema(type_name)
-        .is_some_and(|schema| schema.kind == SchemaKind::ConcreteTyped)
-        .then_some(type_name)
+    scene.prim(prim)?.schema_type_name_token()
 }
 
 /// The prim and its ancestors, nearest first, up to the root prim.

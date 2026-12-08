@@ -1,0 +1,41 @@
+#usda 1.0
+(
+    fallbackPrimTypes = {
+        token[] "" = ["Sphere"]
+        token[] FutureMesh = ["Mesh"]
+    }
+)
+
+def "Defined"
+{
+}
+
+over "Over"
+{
+}
+
+class "Class"
+{
+}
+
+def FutureMesh "Mapped"
+{
+}
+
+def Mesh "Mesh"
+{
+}
+
+def Mesh "Prototype"
+{
+    def "Part"
+    {
+    }
+}
+
+def "Instance" (
+    instanceable = true
+    prepend references = </Prototype>
+)
+{
+}

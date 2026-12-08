@@ -920,6 +920,53 @@ def Xform "Asset" (variants = { string shape = "mesh" }; prepend variantSets = "
     ));
 }
 
+/// A prim whose type the stage's `fallbackPrimTypes` maps to `Mesh` is a
+/// `Mesh` to publish to, through an untyped target over it and through a
+/// target spelling its type, as it is to `IsA`; an unmapped one is not.
+#[test]
+fn publication_reads_a_fallback_typed_prim_as_its_mesh() {
+    let mut store = InMemoryStore::default();
+    support::import(
+        &mut store,
+        r#"#usda 1.0
+(
+    fallbackPrimTypes = {
+        token[] FutureMesh = ["Mesh"]
+    }
+)
+def FutureMesh "Mapped" {}
+def FutureCube "Unmapped" {}
+"#,
+        support::ROOT,
+    );
+    let session = layerstack::LayerId(77);
+    let mut overlay = layerstack::Layer::new(session);
+    for name in ["/Mapped", "/Unmapped"] {
+        overlay.insert_prim(store.path(name), layerstack::PrimSpec::over());
+    }
+    store.insert_layer(overlay);
+    let options = StageOptions {
+        schemas: Some(Arc::new(layerstack_schemas::openusd(store.tokens()))),
+        session_layer: Some(session),
+        ..Default::default()
+    };
+    let live = layerstack::LiveStage::compose(&mut store, support::ROOT, options);
+    let data = support::mesh();
+    let (mapped, unmapped) = (store.path("/Mapped"), store.path("/Unmapped"));
+    for target in [
+        EditTarget::for_layer(session),
+        EditTarget::for_layer(support::ROOT),
+    ] {
+        assert!(
+            data.prepare(live.stage(), &mut store, &target, mapped, &[])
+                .is_ok()
+        );
+        assert!(
+            matches!(data.prepare(live.stage(), &mut store, &target, unmapped, &[]), Err(MeshPublicationError::NotMesh(p)) if p == unmapped)
+        );
+    }
+}
+
 #[test]
 fn authored_layers_round_trip_in_both_formats_and_match_openusd() {
     let mut generated = support::GeneratedScene::new(4);

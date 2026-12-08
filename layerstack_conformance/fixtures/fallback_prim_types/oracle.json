@@ -1,0 +1,1744 @@
+{
+  "authoring": {
+    "calls": [
+      [
+        "IsA /New Mesh",
+        true
+      ],
+      [
+        "Set /New.subdivisionScheme",
+        true
+      ],
+      [
+        "ApplyAPI /Field",
+        true
+      ],
+      [
+        "CanApplyAPI /Field",
+        true
+      ],
+      [
+        "CanApplyAPI /Unmapped",
+        false
+      ],
+      [
+        "IsA /Abstract Imageable",
+        false
+      ],
+      [
+        "Set /Later.subdivisionScheme mapped",
+        true
+      ],
+      [
+        "Set /Later.orientation unmapped",
+        false
+      ]
+    ],
+    "layer": "#usda 1.0\n(\n    fallbackPrimTypes = {\n        token[] FutureField = [\"ParticleField\"]\n        token[] FutureLater = []\n        token[] FutureMesh = [\"Mesh\"]\n    }\n)\n\ndef FutureMesh \"New\"\n{\n    uniform token subdivisionScheme = \"loop\"\n}\n\ndef FutureField \"Field\" (\n    prepend apiSchemas = [\"ParticleFieldKernelConstantSurfletAPI\"]\n)\n{\n}\n\ndef Unknown \"Unmapped\"\n{\n}\n\ndef Gprim \"Abstract\"\n{\n}\n\ndef FutureLater \"Later\"\n{\n    uniform token subdivisionScheme = \"bilinear\"\n}\n\n"
+  },
+  "ball_extent": [
+    [
+      -2.0,
+      -2.0,
+      -2.0
+    ],
+    [
+      2.0,
+      2.0,
+      2.0
+    ]
+  ],
+  "collections": {
+    "exact": [
+      "/ChainB",
+      "/Future",
+      "/FutureApplied",
+      "/Gprim",
+      "/Mesh",
+      "/Prototype/Part",
+      "/WeakTyped"
+    ],
+    "meshes": [
+      "/ChainB",
+      "/Future",
+      "/FutureApplied",
+      "/Gprim",
+      "/Mesh",
+      "/Prototype/Part",
+      "/WeakTyped"
+    ],
+    "spheres": [
+      "/ApiFirst",
+      "/Ball",
+      "/Overridden"
+    ]
+  },
+  "edits": [
+    {
+      "edit": "root_add_key",
+      "types": {
+        "/AbstractFirst": [
+          "AbstractFirst",
+          "Cube"
+        ],
+        "/ApiFirst": [
+          "ApiFirst",
+          "Sphere"
+        ],
+        "/Ball": [
+          "FutureSphere",
+          "Sphere"
+        ],
+        "/ChainA": [
+          "ChainA",
+          ""
+        ],
+        "/ChainB": [
+          "ChainB",
+          "Mesh"
+        ],
+        "/Empty": [
+          "Empty",
+          ""
+        ],
+        "/Field": [
+          "FutureField",
+          "ParticleField"
+        ],
+        "/First": [
+          "",
+          ""
+        ],
+        "/Future": [
+          "FutureMesh",
+          "Mesh"
+        ],
+        "/FutureApplied": [
+          "FutureMesh",
+          "Mesh"
+        ],
+        "/Gprim": [
+          "Gprim",
+          "Mesh"
+        ],
+        "/Imageable": [
+          "Imageable",
+          ""
+        ],
+        "/Mesh": [
+          "Mesh",
+          "Mesh"
+        ],
+        "/Nothing": [
+          "Nothing",
+          ""
+        ],
+        "/Overridden": [
+          "Overridden",
+          "Sphere"
+        ],
+        "/Prototype": [
+          "",
+          ""
+        ],
+        "/Prototype/Part": [
+          "FutureMesh",
+          "Mesh"
+        ],
+        "/Referenced": [
+          "AssetOnly",
+          ""
+        ],
+        "/Second": [
+          "",
+          ""
+        ],
+        "/SessionOnly": [
+          "SessionOnly",
+          "Cube"
+        ],
+        "/Sets": [
+          "",
+          ""
+        ],
+        "/Single": [
+          "Single",
+          ""
+        ],
+        "/Strings": [
+          "Strings",
+          ""
+        ],
+        "/SubOnly": [
+          "SubOnly",
+          ""
+        ],
+        "/Typeless": [
+          "",
+          ""
+        ],
+        "/Unmapped": [
+          "Unmapped",
+          "Cube"
+        ],
+        "/WeakTyped": [
+          "FutureMesh",
+          "Mesh"
+        ]
+      }
+    },
+    {
+      "edit": "session_clear",
+      "types": {
+        "/AbstractFirst": [
+          "AbstractFirst",
+          "Cube"
+        ],
+        "/ApiFirst": [
+          "ApiFirst",
+          "Sphere"
+        ],
+        "/Ball": [
+          "FutureSphere",
+          "Sphere"
+        ],
+        "/ChainA": [
+          "ChainA",
+          ""
+        ],
+        "/ChainB": [
+          "ChainB",
+          "Mesh"
+        ],
+        "/Empty": [
+          "Empty",
+          ""
+        ],
+        "/Field": [
+          "FutureField",
+          "ParticleField"
+        ],
+        "/First": [
+          "",
+          ""
+        ],
+        "/Future": [
+          "FutureMesh",
+          "Mesh"
+        ],
+        "/FutureApplied": [
+          "FutureMesh",
+          "Mesh"
+        ],
+        "/Gprim": [
+          "Gprim",
+          "Mesh"
+        ],
+        "/Imageable": [
+          "Imageable",
+          ""
+        ],
+        "/Mesh": [
+          "Mesh",
+          "Mesh"
+        ],
+        "/Nothing": [
+          "Nothing",
+          ""
+        ],
+        "/Overridden": [
+          "Overridden",
+          "Cube"
+        ],
+        "/Prototype": [
+          "",
+          ""
+        ],
+        "/Prototype/Part": [
+          "FutureMesh",
+          "Mesh"
+        ],
+        "/Referenced": [
+          "AssetOnly",
+          ""
+        ],
+        "/Second": [
+          "",
+          ""
+        ],
+        "/SessionOnly": [
+          "SessionOnly",
+          ""
+        ],
+        "/Sets": [
+          "",
+          ""
+        ],
+        "/Single": [
+          "Single",
+          ""
+        ],
+        "/Strings": [
+          "Strings",
+          ""
+        ],
+        "/SubOnly": [
+          "SubOnly",
+          ""
+        ],
+        "/Typeless": [
+          "",
+          ""
+        ],
+        "/Unmapped": [
+          "Unmapped",
+          "Cube"
+        ],
+        "/WeakTyped": [
+          "FutureMesh",
+          "Mesh"
+        ]
+      }
+    },
+    {
+      "edit": "retype_typeless",
+      "types": {
+        "/AbstractFirst": [
+          "AbstractFirst",
+          "Cube"
+        ],
+        "/ApiFirst": [
+          "ApiFirst",
+          "Sphere"
+        ],
+        "/Ball": [
+          "FutureSphere",
+          "Sphere"
+        ],
+        "/ChainA": [
+          "ChainA",
+          ""
+        ],
+        "/ChainB": [
+          "ChainB",
+          "Mesh"
+        ],
+        "/Empty": [
+          "Empty",
+          ""
+        ],
+        "/Field": [
+          "FutureField",
+          "ParticleField"
+        ],
+        "/First": [
+          "",
+          ""
+        ],
+        "/Future": [
+          "FutureMesh",
+          "Mesh"
+        ],
+        "/FutureApplied": [
+          "FutureMesh",
+          "Mesh"
+        ],
+        "/Gprim": [
+          "Gprim",
+          "Mesh"
+        ],
+        "/Imageable": [
+          "Imageable",
+          ""
+        ],
+        "/Mesh": [
+          "Mesh",
+          "Mesh"
+        ],
+        "/Nothing": [
+          "Nothing",
+          ""
+        ],
+        "/Overridden": [
+          "Overridden",
+          "Cube"
+        ],
+        "/Prototype": [
+          "",
+          ""
+        ],
+        "/Prototype/Part": [
+          "FutureMesh",
+          "Mesh"
+        ],
+        "/Referenced": [
+          "AssetOnly",
+          ""
+        ],
+        "/Second": [
+          "",
+          ""
+        ],
+        "/SessionOnly": [
+          "SessionOnly",
+          ""
+        ],
+        "/Sets": [
+          "",
+          ""
+        ],
+        "/Single": [
+          "Single",
+          ""
+        ],
+        "/Strings": [
+          "Strings",
+          ""
+        ],
+        "/SubOnly": [
+          "SubOnly",
+          ""
+        ],
+        "/Typeless": [
+          "FutureSphere",
+          "Sphere"
+        ],
+        "/Unmapped": [
+          "Unmapped",
+          "Cube"
+        ],
+        "/WeakTyped": [
+          "FutureMesh",
+          "Mesh"
+        ]
+      }
+    },
+    {
+      "edit": "sublayer_set",
+      "types": {
+        "/AbstractFirst": [
+          "AbstractFirst",
+          "Cube"
+        ],
+        "/ApiFirst": [
+          "ApiFirst",
+          "Sphere"
+        ],
+        "/Ball": [
+          "FutureSphere",
+          "Sphere"
+        ],
+        "/ChainA": [
+          "ChainA",
+          ""
+        ],
+        "/ChainB": [
+          "ChainB",
+          "Mesh"
+        ],
+        "/Empty": [
+          "Empty",
+          ""
+        ],
+        "/Field": [
+          "FutureField",
+          "ParticleField"
+        ],
+        "/First": [
+          "",
+          ""
+        ],
+        "/Future": [
+          "FutureMesh",
+          "Mesh"
+        ],
+        "/FutureApplied": [
+          "FutureMesh",
+          "Mesh"
+        ],
+        "/Gprim": [
+          "Gprim",
+          "Mesh"
+        ],
+        "/Imageable": [
+          "Imageable",
+          ""
+        ],
+        "/Mesh": [
+          "Mesh",
+          "Mesh"
+        ],
+        "/Nothing": [
+          "Nothing",
+          ""
+        ],
+        "/Overridden": [
+          "Overridden",
+          "Cube"
+        ],
+        "/Prototype": [
+          "",
+          ""
+        ],
+        "/Prototype/Part": [
+          "FutureMesh",
+          "Mesh"
+        ],
+        "/Referenced": [
+          "AssetOnly",
+          ""
+        ],
+        "/Second": [
+          "",
+          ""
+        ],
+        "/SessionOnly": [
+          "SessionOnly",
+          ""
+        ],
+        "/Sets": [
+          "",
+          ""
+        ],
+        "/Single": [
+          "Single",
+          ""
+        ],
+        "/Strings": [
+          "Strings",
+          ""
+        ],
+        "/SubOnly": [
+          "SubOnly",
+          ""
+        ],
+        "/Typeless": [
+          "FutureSphere",
+          "Sphere"
+        ],
+        "/Unmapped": [
+          "Unmapped",
+          "Cube"
+        ],
+        "/WeakTyped": [
+          "FutureMesh",
+          "Mesh"
+        ]
+      }
+    },
+    {
+      "edit": "root_clear",
+      "types": {
+        "/AbstractFirst": [
+          "AbstractFirst",
+          ""
+        ],
+        "/ApiFirst": [
+          "ApiFirst",
+          ""
+        ],
+        "/Ball": [
+          "FutureSphere",
+          ""
+        ],
+        "/ChainA": [
+          "ChainA",
+          ""
+        ],
+        "/ChainB": [
+          "ChainB",
+          ""
+        ],
+        "/Empty": [
+          "Empty",
+          ""
+        ],
+        "/Field": [
+          "FutureField",
+          ""
+        ],
+        "/First": [
+          "",
+          ""
+        ],
+        "/Future": [
+          "FutureMesh",
+          ""
+        ],
+        "/FutureApplied": [
+          "FutureMesh",
+          ""
+        ],
+        "/Gprim": [
+          "Gprim",
+          ""
+        ],
+        "/Imageable": [
+          "Imageable",
+          ""
+        ],
+        "/Mesh": [
+          "Mesh",
+          "Mesh"
+        ],
+        "/Nothing": [
+          "Nothing",
+          ""
+        ],
+        "/Overridden": [
+          "Overridden",
+          ""
+        ],
+        "/Prototype": [
+          "",
+          ""
+        ],
+        "/Prototype/Part": [
+          "FutureMesh",
+          ""
+        ],
+        "/Referenced": [
+          "AssetOnly",
+          ""
+        ],
+        "/Second": [
+          "",
+          ""
+        ],
+        "/SessionOnly": [
+          "SessionOnly",
+          ""
+        ],
+        "/Sets": [
+          "",
+          ""
+        ],
+        "/Single": [
+          "Single",
+          ""
+        ],
+        "/Strings": [
+          "Strings",
+          ""
+        ],
+        "/SubOnly": [
+          "SubOnly",
+          ""
+        ],
+        "/Typeless": [
+          "FutureSphere",
+          ""
+        ],
+        "/Unmapped": [
+          "Unmapped",
+          ""
+        ],
+        "/WeakTyped": [
+          "FutureMesh",
+          ""
+        ]
+      }
+    }
+  ],
+  "flatten": {
+    "metadata": {
+      "AbstractFirst": {
+        "type": "token[]",
+        "value": [
+          "Gprim",
+          "Cube"
+        ]
+      },
+      "ApiFirst": {
+        "type": "token[]",
+        "value": [
+          "MaterialBindingAPI",
+          "Sphere"
+        ]
+      },
+      "ChainA": {
+        "type": "token[]",
+        "value": [
+          "ChainB"
+        ]
+      },
+      "ChainB": {
+        "type": "token[]",
+        "value": [
+          "Mesh"
+        ]
+      },
+      "Empty": {
+        "type": "token[]",
+        "value": []
+      },
+      "FutureField": {
+        "type": "token[]",
+        "value": [
+          "ParticleField"
+        ]
+      },
+      "FutureMesh": {
+        "type": "token[]",
+        "value": [
+          "NotAType",
+          "Mesh"
+        ]
+      },
+      "FutureSphere": {
+        "type": "token[]",
+        "value": [
+          "Sphere"
+        ]
+      },
+      "Gprim": {
+        "type": "token[]",
+        "value": [
+          "Mesh"
+        ]
+      },
+      "Mesh": {
+        "type": "token[]",
+        "value": [
+          "Sphere"
+        ]
+      },
+      "Nothing": {
+        "type": "token[]",
+        "value": [
+          "NotAType"
+        ]
+      },
+      "Overridden": {
+        "type": "token[]",
+        "value": [
+          "Sphere"
+        ]
+      },
+      "SessionOnly": {
+        "type": "token[]",
+        "value": [
+          "Cube"
+        ]
+      },
+      "Single": {
+        "type": "token",
+        "value": [
+          "Mesh"
+        ]
+      },
+      "Strings": {
+        "type": "string[]",
+        "value": [
+          "Mesh"
+        ]
+      }
+    },
+    "types": {
+      "/AbstractFirst": "AbstractFirst",
+      "/ApiFirst": "ApiFirst",
+      "/Ball": "FutureSphere",
+      "/ChainA": "ChainA",
+      "/ChainB": "ChainB",
+      "/Empty": "Empty",
+      "/Field": "FutureField",
+      "/First": "",
+      "/Flattened_Prototype_1": "",
+      "/Future": "FutureMesh",
+      "/FutureApplied": "FutureMesh",
+      "/Gprim": "Gprim",
+      "/Imageable": "Imageable",
+      "/Mesh": "Mesh",
+      "/Nothing": "Nothing",
+      "/Overridden": "Overridden",
+      "/Prototype": "",
+      "/Referenced": "AssetOnly",
+      "/Second": "",
+      "/SessionOnly": "SessionOnly",
+      "/Sets": "",
+      "/Single": "Single",
+      "/Strings": "Strings",
+      "/SubOnly": "SubOnly",
+      "/Typeless": "",
+      "/Unmapped": "Unmapped",
+      "/WeakTyped": "FutureMesh"
+    }
+  },
+  "metadata": {
+    "AbstractFirst": {
+      "type": "token[]",
+      "value": [
+        "Gprim",
+        "Cube"
+      ]
+    },
+    "ApiFirst": {
+      "type": "token[]",
+      "value": [
+        "MaterialBindingAPI",
+        "Sphere"
+      ]
+    },
+    "ChainA": {
+      "type": "token[]",
+      "value": [
+        "ChainB"
+      ]
+    },
+    "ChainB": {
+      "type": "token[]",
+      "value": [
+        "Mesh"
+      ]
+    },
+    "Empty": {
+      "type": "token[]",
+      "value": []
+    },
+    "FutureField": {
+      "type": "token[]",
+      "value": [
+        "ParticleField"
+      ]
+    },
+    "FutureMesh": {
+      "type": "token[]",
+      "value": [
+        "NotAType",
+        "Mesh"
+      ]
+    },
+    "FutureSphere": {
+      "type": "token[]",
+      "value": [
+        "Sphere"
+      ]
+    },
+    "Gprim": {
+      "type": "token[]",
+      "value": [
+        "Mesh"
+      ]
+    },
+    "Mesh": {
+      "type": "token[]",
+      "value": [
+        "Sphere"
+      ]
+    },
+    "Nothing": {
+      "type": "token[]",
+      "value": [
+        "NotAType"
+      ]
+    },
+    "Overridden": {
+      "type": "token[]",
+      "value": [
+        "Sphere"
+      ]
+    },
+    "SessionOnly": {
+      "type": "token[]",
+      "value": [
+        "Cube"
+      ]
+    },
+    "Single": {
+      "type": "token",
+      "value": [
+        "Mesh"
+      ]
+    },
+    "Strings": {
+      "type": "string[]",
+      "value": [
+        "Mesh"
+      ]
+    }
+  },
+  "openusd_version": "26.11",
+  "prims": {
+    "/AbstractFirst": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": true,
+        "Cube": true,
+        "Gprim": true,
+        "Imageable": true,
+        "Mesh": false,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": true
+      },
+      "properties": [
+        "doubleSided",
+        "extent",
+        "orientation",
+        "primvars:displayColor",
+        "primvars:displayOpacity",
+        "proxyPrim",
+        "purpose",
+        "size",
+        "visibility",
+        "xformOpOrder"
+      ],
+      "schema_type_name": "Cube",
+      "subdivision_scheme": null,
+      "type_name": "AbstractFirst"
+    },
+    "/ApiFirst": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": true,
+        "Cube": false,
+        "Gprim": true,
+        "Imageable": true,
+        "Mesh": false,
+        "ParticleField": false,
+        "Sphere": true,
+        "Typed": true
+      },
+      "properties": [
+        "doubleSided",
+        "extent",
+        "orientation",
+        "primvars:displayColor",
+        "primvars:displayOpacity",
+        "proxyPrim",
+        "purpose",
+        "radius",
+        "visibility",
+        "xformOpOrder"
+      ],
+      "schema_type_name": "Sphere",
+      "subdivision_scheme": null,
+      "type_name": "ApiFirst"
+    },
+    "/Ball": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": true,
+        "Cube": false,
+        "Gprim": true,
+        "Imageable": true,
+        "Mesh": false,
+        "ParticleField": false,
+        "Sphere": true,
+        "Typed": true
+      },
+      "properties": [
+        "doubleSided",
+        "extent",
+        "orientation",
+        "primvars:displayColor",
+        "primvars:displayOpacity",
+        "proxyPrim",
+        "purpose",
+        "radius",
+        "visibility",
+        "xformOpOrder"
+      ],
+      "schema_type_name": "Sphere",
+      "subdivision_scheme": null,
+      "type_name": "FutureSphere"
+    },
+    "/ChainA": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": false,
+        "Cube": false,
+        "Gprim": false,
+        "Imageable": false,
+        "Mesh": false,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": false
+      },
+      "properties": [],
+      "schema_type_name": "",
+      "subdivision_scheme": null,
+      "type_name": "ChainA"
+    },
+    "/ChainB": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": true,
+        "Cube": false,
+        "Gprim": true,
+        "Imageable": true,
+        "Mesh": true,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": true
+      },
+      "properties": [
+        "accelerations",
+        "cornerIndices",
+        "cornerSharpnesses",
+        "creaseIndices",
+        "creaseLengths",
+        "creaseSharpnesses",
+        "doubleSided",
+        "extent",
+        "faceVaryingLinearInterpolation",
+        "faceVertexCounts",
+        "faceVertexIndices",
+        "holeIndices",
+        "interpolateBoundary",
+        "normals",
+        "orientation",
+        "points",
+        "primvars:displayColor",
+        "primvars:displayOpacity",
+        "proxyPrim",
+        "purpose",
+        "subdivisionScheme",
+        "triangleSubdivisionRule",
+        "velocities",
+        "visibility",
+        "xformOpOrder"
+      ],
+      "schema_type_name": "Mesh",
+      "subdivision_scheme": "catmullClark",
+      "type_name": "ChainB"
+    },
+    "/Empty": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": false,
+        "Cube": false,
+        "Gprim": false,
+        "Imageable": false,
+        "Mesh": false,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": false
+      },
+      "properties": [],
+      "schema_type_name": "",
+      "subdivision_scheme": null,
+      "type_name": "Empty"
+    },
+    "/Field": {
+      "applied": [],
+      "can_apply_restricted": true,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": true,
+        "Cube": false,
+        "Gprim": true,
+        "Imageable": true,
+        "Mesh": false,
+        "ParticleField": true,
+        "Sphere": false,
+        "Typed": true
+      },
+      "properties": [
+        "doubleSided",
+        "extent",
+        "orientation",
+        "primvars:displayColor",
+        "primvars:displayOpacity",
+        "proxyPrim",
+        "purpose",
+        "visibility",
+        "xformOpOrder"
+      ],
+      "schema_type_name": "ParticleField",
+      "subdivision_scheme": null,
+      "type_name": "FutureField"
+    },
+    "/First": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": false,
+        "Cube": false,
+        "Gprim": false,
+        "Imageable": false,
+        "Mesh": false,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": false
+      },
+      "properties": [],
+      "schema_type_name": "",
+      "subdivision_scheme": null,
+      "type_name": ""
+    },
+    "/First/Part": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": true,
+      "is_a": {
+        "Boundable": false,
+        "Cube": false,
+        "Gprim": false,
+        "Imageable": false,
+        "Mesh": false,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": false
+      },
+      "properties": [],
+      "schema_type_name": "",
+      "subdivision_scheme": null,
+      "type_name": "FutureMesh"
+    },
+    "/Future": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": true,
+        "Cube": false,
+        "Gprim": true,
+        "Imageable": true,
+        "Mesh": true,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": true
+      },
+      "properties": [
+        "accelerations",
+        "cornerIndices",
+        "cornerSharpnesses",
+        "creaseIndices",
+        "creaseLengths",
+        "creaseSharpnesses",
+        "doubleSided",
+        "extent",
+        "faceVaryingLinearInterpolation",
+        "faceVertexCounts",
+        "faceVertexIndices",
+        "holeIndices",
+        "interpolateBoundary",
+        "normals",
+        "orientation",
+        "points",
+        "primvars:displayColor",
+        "primvars:displayOpacity",
+        "proxyPrim",
+        "purpose",
+        "subdivisionScheme",
+        "triangleSubdivisionRule",
+        "velocities",
+        "visibility",
+        "xformOpOrder"
+      ],
+      "schema_type_name": "Mesh",
+      "subdivision_scheme": "catmullClark",
+      "type_name": "FutureMesh"
+    },
+    "/FutureApplied": {
+      "applied": [
+        "MaterialBindingAPI",
+        "CollectionAPI:parts"
+      ],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": true,
+        "Cube": false,
+        "Gprim": true,
+        "Imageable": true,
+        "Mesh": true,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": true
+      },
+      "properties": [
+        "accelerations",
+        "collection:parts",
+        "collection:parts:excludes",
+        "collection:parts:expansionRule",
+        "collection:parts:includeRoot",
+        "collection:parts:includes",
+        "collection:parts:membershipExpression",
+        "collection:parts:mode",
+        "cornerIndices",
+        "cornerSharpnesses",
+        "creaseIndices",
+        "creaseLengths",
+        "creaseSharpnesses",
+        "doubleSided",
+        "extent",
+        "faceVaryingLinearInterpolation",
+        "faceVertexCounts",
+        "faceVertexIndices",
+        "holeIndices",
+        "interpolateBoundary",
+        "normals",
+        "orientation",
+        "points",
+        "primvars:displayColor",
+        "primvars:displayOpacity",
+        "proxyPrim",
+        "purpose",
+        "subdivisionScheme",
+        "triangleSubdivisionRule",
+        "velocities",
+        "visibility",
+        "xformOpOrder"
+      ],
+      "schema_type_name": "Mesh",
+      "subdivision_scheme": "catmullClark",
+      "type_name": "FutureMesh"
+    },
+    "/Gprim": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": true,
+        "Cube": false,
+        "Gprim": true,
+        "Imageable": true,
+        "Mesh": true,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": true
+      },
+      "properties": [
+        "accelerations",
+        "cornerIndices",
+        "cornerSharpnesses",
+        "creaseIndices",
+        "creaseLengths",
+        "creaseSharpnesses",
+        "doubleSided",
+        "extent",
+        "faceVaryingLinearInterpolation",
+        "faceVertexCounts",
+        "faceVertexIndices",
+        "holeIndices",
+        "interpolateBoundary",
+        "normals",
+        "orientation",
+        "points",
+        "primvars:displayColor",
+        "primvars:displayOpacity",
+        "proxyPrim",
+        "purpose",
+        "subdivisionScheme",
+        "triangleSubdivisionRule",
+        "velocities",
+        "visibility",
+        "xformOpOrder"
+      ],
+      "schema_type_name": "Mesh",
+      "subdivision_scheme": "catmullClark",
+      "type_name": "Gprim"
+    },
+    "/Imageable": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": false,
+        "Cube": false,
+        "Gprim": false,
+        "Imageable": false,
+        "Mesh": false,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": false
+      },
+      "properties": [],
+      "schema_type_name": "",
+      "subdivision_scheme": null,
+      "type_name": "Imageable"
+    },
+    "/Mesh": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": true,
+        "Cube": false,
+        "Gprim": true,
+        "Imageable": true,
+        "Mesh": true,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": true
+      },
+      "properties": [
+        "accelerations",
+        "cornerIndices",
+        "cornerSharpnesses",
+        "creaseIndices",
+        "creaseLengths",
+        "creaseSharpnesses",
+        "doubleSided",
+        "extent",
+        "faceVaryingLinearInterpolation",
+        "faceVertexCounts",
+        "faceVertexIndices",
+        "holeIndices",
+        "interpolateBoundary",
+        "normals",
+        "orientation",
+        "points",
+        "primvars:displayColor",
+        "primvars:displayOpacity",
+        "proxyPrim",
+        "purpose",
+        "subdivisionScheme",
+        "triangleSubdivisionRule",
+        "velocities",
+        "visibility",
+        "xformOpOrder"
+      ],
+      "schema_type_name": "Mesh",
+      "subdivision_scheme": "catmullClark",
+      "type_name": "Mesh"
+    },
+    "/Nothing": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": false,
+        "Cube": false,
+        "Gprim": false,
+        "Imageable": false,
+        "Mesh": false,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": false
+      },
+      "properties": [],
+      "schema_type_name": "",
+      "subdivision_scheme": null,
+      "type_name": "Nothing"
+    },
+    "/Overridden": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": true,
+        "Cube": false,
+        "Gprim": true,
+        "Imageable": true,
+        "Mesh": false,
+        "ParticleField": false,
+        "Sphere": true,
+        "Typed": true
+      },
+      "properties": [
+        "doubleSided",
+        "extent",
+        "orientation",
+        "primvars:displayColor",
+        "primvars:displayOpacity",
+        "proxyPrim",
+        "purpose",
+        "radius",
+        "visibility",
+        "xformOpOrder"
+      ],
+      "schema_type_name": "Sphere",
+      "subdivision_scheme": null,
+      "type_name": "Overridden"
+    },
+    "/Prototype": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": false,
+        "Cube": false,
+        "Gprim": false,
+        "Imageable": false,
+        "Mesh": false,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": false
+      },
+      "properties": [],
+      "schema_type_name": "",
+      "subdivision_scheme": null,
+      "type_name": ""
+    },
+    "/Prototype/Part": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": true,
+        "Cube": false,
+        "Gprim": true,
+        "Imageable": true,
+        "Mesh": true,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": true
+      },
+      "properties": [
+        "accelerations",
+        "cornerIndices",
+        "cornerSharpnesses",
+        "creaseIndices",
+        "creaseLengths",
+        "creaseSharpnesses",
+        "doubleSided",
+        "extent",
+        "faceVaryingLinearInterpolation",
+        "faceVertexCounts",
+        "faceVertexIndices",
+        "holeIndices",
+        "interpolateBoundary",
+        "normals",
+        "orientation",
+        "points",
+        "primvars:displayColor",
+        "primvars:displayOpacity",
+        "proxyPrim",
+        "purpose",
+        "subdivisionScheme",
+        "triangleSubdivisionRule",
+        "velocities",
+        "visibility",
+        "xformOpOrder"
+      ],
+      "schema_type_name": "Mesh",
+      "subdivision_scheme": "catmullClark",
+      "type_name": "FutureMesh"
+    },
+    "/Referenced": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": false,
+        "Cube": false,
+        "Gprim": false,
+        "Imageable": false,
+        "Mesh": false,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": false
+      },
+      "properties": [],
+      "schema_type_name": "",
+      "subdivision_scheme": null,
+      "type_name": "AssetOnly"
+    },
+    "/Second": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": false,
+        "Cube": false,
+        "Gprim": false,
+        "Imageable": false,
+        "Mesh": false,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": false
+      },
+      "properties": [],
+      "schema_type_name": "",
+      "subdivision_scheme": null,
+      "type_name": ""
+    },
+    "/Second/Part": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": true,
+      "is_a": {
+        "Boundable": false,
+        "Cube": false,
+        "Gprim": false,
+        "Imageable": false,
+        "Mesh": false,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": false
+      },
+      "properties": [],
+      "schema_type_name": "",
+      "subdivision_scheme": null,
+      "type_name": "FutureMesh"
+    },
+    "/SessionOnly": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": true,
+        "Cube": true,
+        "Gprim": true,
+        "Imageable": true,
+        "Mesh": false,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": true
+      },
+      "properties": [
+        "doubleSided",
+        "extent",
+        "orientation",
+        "primvars:displayColor",
+        "primvars:displayOpacity",
+        "proxyPrim",
+        "purpose",
+        "size",
+        "visibility",
+        "xformOpOrder"
+      ],
+      "schema_type_name": "Cube",
+      "subdivision_scheme": null,
+      "type_name": "SessionOnly"
+    },
+    "/Sets": {
+      "applied": [
+        "CollectionAPI:meshes",
+        "CollectionAPI:exact",
+        "CollectionAPI:spheres"
+      ],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": false,
+        "Cube": false,
+        "Gprim": false,
+        "Imageable": false,
+        "Mesh": false,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": false
+      },
+      "properties": [
+        "collection:exact",
+        "collection:exact:excludes",
+        "collection:exact:expansionRule",
+        "collection:exact:includeRoot",
+        "collection:exact:includes",
+        "collection:exact:membershipExpression",
+        "collection:exact:mode",
+        "collection:meshes",
+        "collection:meshes:excludes",
+        "collection:meshes:expansionRule",
+        "collection:meshes:includeRoot",
+        "collection:meshes:includes",
+        "collection:meshes:membershipExpression",
+        "collection:meshes:mode",
+        "collection:spheres",
+        "collection:spheres:excludes",
+        "collection:spheres:expansionRule",
+        "collection:spheres:includeRoot",
+        "collection:spheres:includes",
+        "collection:spheres:membershipExpression",
+        "collection:spheres:mode"
+      ],
+      "schema_type_name": "",
+      "subdivision_scheme": null,
+      "type_name": ""
+    },
+    "/Single": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": false,
+        "Cube": false,
+        "Gprim": false,
+        "Imageable": false,
+        "Mesh": false,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": false
+      },
+      "properties": [],
+      "schema_type_name": "",
+      "subdivision_scheme": null,
+      "type_name": "Single"
+    },
+    "/Strings": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": false,
+        "Cube": false,
+        "Gprim": false,
+        "Imageable": false,
+        "Mesh": false,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": false
+      },
+      "properties": [],
+      "schema_type_name": "",
+      "subdivision_scheme": null,
+      "type_name": "Strings"
+    },
+    "/SubOnly": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": false,
+        "Cube": false,
+        "Gprim": false,
+        "Imageable": false,
+        "Mesh": false,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": false
+      },
+      "properties": [],
+      "schema_type_name": "",
+      "subdivision_scheme": null,
+      "type_name": "SubOnly"
+    },
+    "/Typeless": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": false,
+        "Cube": false,
+        "Gprim": false,
+        "Imageable": false,
+        "Mesh": false,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": false
+      },
+      "properties": [],
+      "schema_type_name": "",
+      "subdivision_scheme": null,
+      "type_name": ""
+    },
+    "/Unmapped": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": false,
+        "Cube": false,
+        "Gprim": false,
+        "Imageable": false,
+        "Mesh": false,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": false
+      },
+      "properties": [],
+      "schema_type_name": "",
+      "subdivision_scheme": null,
+      "type_name": "Unmapped"
+    },
+    "/WeakTyped": {
+      "applied": [],
+      "can_apply_restricted": false,
+      "instance_proxy": false,
+      "is_a": {
+        "Boundable": true,
+        "Cube": false,
+        "Gprim": true,
+        "Imageable": true,
+        "Mesh": true,
+        "ParticleField": false,
+        "Sphere": false,
+        "Typed": true
+      },
+      "properties": [
+        "accelerations",
+        "cornerIndices",
+        "cornerSharpnesses",
+        "creaseIndices",
+        "creaseLengths",
+        "creaseSharpnesses",
+        "doubleSided",
+        "extent",
+        "faceVaryingLinearInterpolation",
+        "faceVertexCounts",
+        "faceVertexIndices",
+        "holeIndices",
+        "interpolateBoundary",
+        "normals",
+        "orientation",
+        "points",
+        "primvars:displayColor",
+        "primvars:displayOpacity",
+        "proxyPrim",
+        "purpose",
+        "subdivisionScheme",
+        "triangleSubdivisionRule",
+        "velocities",
+        "visibility",
+        "xformOpOrder"
+      ],
+      "schema_type_name": "Mesh",
+      "subdivision_scheme": "catmullClark",
+      "type_name": "FutureMesh"
+    }
+  },
+  "untyped": {
+    "/Class": [
+      "",
+      "Sphere",
+      "1.0"
+    ],
+    "/Defined": [
+      "",
+      "Sphere",
+      "1.0"
+    ],
+    "/Instance": [
+      "Mesh",
+      "Mesh",
+      null
+    ],
+    "/Instance/Part": [
+      "",
+      "",
+      null
+    ],
+    "/Mapped": [
+      "FutureMesh",
+      "Mesh",
+      null
+    ],
+    "/Mesh": [
+      "Mesh",
+      "Mesh",
+      null
+    ],
+    "/Over": [
+      "",
+      "Sphere",
+      "1.0"
+    ],
+    "/Prototype": [
+      "Mesh",
+      "Mesh",
+      null
+    ],
+    "/Prototype/Part": [
+      "",
+      "Sphere",
+      "1.0"
+    ]
+  }
+}

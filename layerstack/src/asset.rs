@@ -571,6 +571,22 @@ pub trait AssetResolver {
         false
     }
 
+    /// Whether the asset `asset_path`, authored in the layer `anchor`, is
+    /// there to find: `Some(true)` when the resolver finds it,
+    /// `Some(false)` when it can tell that nothing is there, and `None`
+    /// when it cannot tell without loading it or cannot look (a host that
+    /// supplies assets later), as the default answers. For assets that are
+    /// not layers, such as a texture's image, whose bytes a validator
+    /// never reads; it reads none.
+    ///
+    /// OpenUSD: `ArResolver::Resolve` returning an empty path for an
+    /// asset it cannot find.
+    ///
+    /// Spec: AOUSD Core §9.4 (relative asset paths), §9.5 (search paths).
+    fn asset_exists(&self, _asset_path: &str, _anchor: LayerId) -> Option<bool> {
+        None
+    }
+
     /// Returns `asset_path`, authored in the layer `anchor`, anchored to that
     /// layer: an identifier that names the same asset from any layer.
     /// `None` when it cannot be anchored, because the layer's location is

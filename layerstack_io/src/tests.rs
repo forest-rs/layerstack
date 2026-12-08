@@ -3537,3 +3537,55 @@ fn package_member_names_past_the_zip_name_field_are_unsupported() {
         ))
     ));
 }
+
+/// The document's resolver tells whether an asset that is not a layer is
+/// there, without reading it: loose beside its layer, inside a package
+/// the document holds, and not when storage cannot say.
+#[test]
+fn layer_locations_tell_whether_an_asset_is_there() {
+    use layerstack::AssetResolver;
+    let package = usdz::write_usdz(&[
+        usdz::PackageFile::new("scene.usda", b"#usda 1.0\ndef \"A\" {}\n"),
+        usdz::PackageFile::new("tex/n.png", b"png"),
+    ])
+    .unwrap();
+    let mut storage = MemoryStorage::new();
+    let root_text = "#usda 1.0\ndef \"Pkg\" (prepend references = @pkg.usdz@</A>) {}\n";
+    storage
+        .insert("looks/root.usda", root_text.as_bytes())
+        .unwrap();
+    storage.insert("looks/there.png", &b""[..]).unwrap();
+    storage.insert("looks/pkg.usdz", package).unwrap();
+    let doc = StageDocument::open(storage, "looks/root.usda", StageOptions::default()).unwrap();
+    let locations = doc.layer_locations();
+    let root = doc.stage().stage().root_layer().unwrap();
+    assert_eq!(locations.asset_exists("./there.png", root), Some(true));
+    assert_eq!(locations.asset_exists("there.png", root), Some(true));
+    assert_eq!(locations.asset_exists("./missing.png", root), Some(false));
+    assert_eq!(locations.asset_exists("", root), Some(false));
+    let packaged = doc
+        .stage()
+        .stage()
+        .used_layers(false)
+        .into_iter()
+        .find(|&layer| layer != root)
+        .expect("the package's layer");
+    assert_eq!(locations.asset_exists("./tex/n.png", packaged), Some(true));
+    assert_eq!(locations.asset_exists("tex/n.png", packaged), Some(true));
+    assert_eq!(
+        locations.asset_exists("./tex/gone.png", packaged),
+        Some(false)
+    );
+    // A search path not in the package is looked for beside it.
+    assert_eq!(locations.asset_exists("there.png", packaged), Some(true));
+
+    // Storage that cannot tell answers nothing.
+    let doc = StageDocument::open(
+        Memory::with(&[("root.usda", "#usda 1.0\n")]),
+        "root.usda",
+        StageOptions::default(),
+    )
+    .unwrap();
+    let root = doc.stage().stage().root_layer().unwrap();
+    assert_eq!(doc.layer_locations().asset_exists("./a.png", root), None);
+}

@@ -87,6 +87,10 @@ impl<B: Storage> AssetResolver for LayerLocations<'_, B> {
             .map(|source| FormatArgs::strip(&source.identifier))
     }
 
+    fn asset_exists(&self, asset_path: &str, anchor: LayerId) -> Option<bool> {
+        self.find_asset(asset_path, anchor)
+    }
+
     fn anchor_asset_path(&self, asset_path: &str, anchor: LayerId) -> Option<String> {
         // Format arguments are split off, the path anchored (a search path
         // looked up without them) and the arguments appended as authored,
@@ -145,6 +149,53 @@ impl<B: Storage> AssetResolver for LayerLocations<'_, B> {
 }
 
 impl<B: Storage> LayerLocations<'_, B> {
+    /// [`AssetResolver::asset_exists`]: a path inside a package the
+    /// document holds is looked up among its members as layer reads
+    /// select one (a search path not found there is looked for outside, as
+    /// any other); anything else is identified as storage identifies a
+    /// layer it reads, against the authoring layer (or the package file),
+    /// and storage says whether it exists. `None` for an anchor of no
+    /// known location, an expression, a package the document does not
+    /// hold, and storage that cannot tell
+    /// ([`IoErrorKind::Unsupported`], [`IoErrorKind::Unavailable`]).
+    ///
+    /// [`IoErrorKind::Unsupported`]: crate::IoErrorKind::Unsupported
+    /// [`IoErrorKind::Unavailable`]: crate::IoErrorKind::Unavailable
+    fn find_asset(&self, asset_path: &str, anchor: LayerId) -> Option<bool> {
+        if asset_path.is_empty() {
+            return Some(false);
+        }
+        if asset_path.starts_with('`') {
+            return None;
+        }
+        let package = self
+            .catalog
+            .source(anchor)
+            .and_then(|source| source.package);
+        let mut location = self.resolved_path(anchor)?;
+        if let Some(package) = package {
+            location = self.catalog.package_identifier(package);
+            let inside = !asset_path.starts_with('/') && !asset_path.contains(':');
+            if let Some(archive) = self.catalog.package_bytes(package)
+                && inside
+            {
+                match self
+                    .catalog
+                    .package_member(archive, asset_path, anchor, package)
+                {
+                    Ok(Some(_)) => return Some(true),
+                    // A path relative to its layer stays in the package.
+                    Ok(None) if asset_path.starts_with('.') => return Some(false),
+                    Ok(None) => {}
+                    // It climbs out of the package: nothing names it.
+                    Err(_) => return Some(false),
+                }
+            }
+        }
+        let identifier = self.storage.identify(asset_path, Some(location)).ok()?;
+        self.storage.exists(&identifier).ok()
+    }
+
     /// Whether storage reports the asset `identifier` names; a path
     /// relative to the host's root (`./set/bark.png`, as an identifier
     /// with no directory anchors it) is identified first, as the root is.

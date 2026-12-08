@@ -32,11 +32,42 @@
 //! ([`ShaderNodeRegistry::reload`]); an override sits above the registered
 //! node until removed ([`ShaderNodeRegistry::replace`]).
 //!
+//! # Sources
+//!
+//! - [`parse_shader_definitions`]: a scene's shader-definition prims, as
+//!   `UsdShadeShaderDefParserPlugin` reads them (a custom schema's
+//!   `shaderDefs.usda`).
+//! - [`usd_shaders`] and [`usd_lux`]: the nodes OpenUSD's `usdShaders` and
+//!   `usdLux` plugins register, gathered in
+//!   [`ShaderNodeRegistry::openusd`].
+//! - [`ShaderNode::new`]: any other node a caller describes.
+//!
+//! # From a `Shader` prim to its node
+//!
+//! [`Shader::implementation`](crate::usd_shade::Shader::implementation)
+//! says what a shader names for a shading system: an identifier, or a
+//! source asset or source code ([`ShaderImplementation`]).
+//! [`ShaderNodeRegistry::node_for_shader`] looks it up; a host with a
+//! resolver anchors a source asset first
+//! ([`ShaderImplementation::anchored_by`],
+//! [`ShaderNodeRegistry::node_for_implementation`]), which keys it as
+//! OpenUSD's resolved path does. A source is never
+//! parsed here: the lookup returns the request, the host parses it (a USD
+//! asset with [`parse_shader_definition_for`]) and registers the node
+//! under the request's key ([`ShaderNodeRegistry::register_source`]), and
+//! the next lookup finds it.
+//!
+//! Not here yet: nodes for the `MaterialX` standard library and documents
+//! (`usdMtlx`'s parser, whose signatures alone are in
+//! [`crate::materialx`]); the OSL, Args and glslfx parsers; the
+//! deprecated `usdHydra` nodes; and `SdrShaderNodeQuery`.
+//!
 //! A definition is independent of any store: a default that is a token is
 //! held as [`Value::String`](layerstack::Value::String), and
 //! [`ShaderProperty::sdf_default_value`] interns it for authoring.
 
 pub(crate) mod builtin;
+mod lookup;
 mod metadata;
 mod node;
 mod property;
@@ -47,6 +78,7 @@ mod version;
 #[cfg(feature = "usd-lux")]
 pub use builtin::usd_lux;
 pub use builtin::usd_shaders;
+pub use lookup::{ShaderImplementation, ShaderNodeLookup, SourceAssetRequest, SourceCodeRequest};
 pub use metadata::SdrMetadata;
 pub use node::{ImplementationAsset, NodeOrigin, ShaderNode, ShaderNodeHeader, keys as node_keys};
 pub use property::{
@@ -57,6 +89,7 @@ pub use registry::{
     AssetIdentity, DuplicateNode, NodeKey, RegistryUpdate, ShaderNodeRegistry, SourceKey,
 };
 pub use usd::{
-    ShaderDefinitionIssue, ShaderDefinitionOptions, ShaderDefinitions, parse_shader_definitions,
+    ShaderDefinitionIssue, ShaderDefinitionOptions, ShaderDefinitions, parse_shader_definition_for,
+    parse_shader_definitions,
 };
 pub use version::{IdentifierParts, Version, VersionFilter};

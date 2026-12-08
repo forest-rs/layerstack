@@ -7,6 +7,7 @@
 //! OpenUSD: `UsdShadeShaderDefParserPlugin` (`usdShade/shaderDefParser.cpp`)
 //! and `UsdShadeShaderDefUtils` (`usdShade/shaderDefUtils.cpp`).
 
+use super::lookup::SourceAssetRequest;
 use super::metadata::SdrMetadata;
 use super::node::{
     ImplementationAsset, NodeOrigin, ShaderNode, ShaderNodeHeader, keys as node_keys,
@@ -376,6 +377,14 @@ pub enum ShaderDefinitionIssue {
         /// The input.
         attribute: PropertyPath,
     },
+    /// The definition a request names
+    /// ([`SourceAssetRequest::sub_identifier`](super::SourceAssetRequest::sub_identifier))
+    /// is not a root prim of the scene, or the request names none (no or
+    /// an empty sub-identifier).
+    MissingDefinition {
+        /// The definition named.
+        name: Option<Arc<str>>,
+    },
 }
 
 impl ShaderDefinitionIssue {
@@ -424,6 +433,12 @@ impl Describe for ShaderDefinitionIssue {
                 "{} is tagged `primvarProperty` but is not string-valued",
                 names.property(*attribute)
             ),
+            Self::MissingDefinition { name: Some(name) } => {
+                write!(f, "no root prim is the shader definition `{name}`")
+            }
+            Self::MissingDefinition { name: None } => {
+                f.write_str("the request names no shader definition: it has no sub-identifier")
+            }
         }
     }
 }
@@ -756,6 +771,116 @@ fn definition_node(
             });
         },
     )
+}
+
+/// The node the shader definitions of `scene`, the USD asset a `Shader`
+/// names, define for `request`, as OpenUSD parses a source asset on a
+/// lookup (`SdrRegistry::GetShaderNodeFromAsset`,
+/// `UsdShadeShaderDefParserPlugin::ParseShaderNode`): register it under
+/// the request's key ([`SourceAssetRequest::key`],
+/// [`ShaderNodeRegistry::register_source`]) for the next lookup to find.
+///
+/// The definition is the root prim the request's sub-identifier names. It
+/// defines a node as [`parse_shader_definitions`] has it define one, from
+/// its source asset for the request's shading system (or the universal
+/// one), with these differences:
+///
+/// - the node's metadata is the request's `sdrMetadata`, then the
+///   definition's for keys the request does not have: OpenUSD gives the
+///   request's precedence;
+/// - its name is the last segment of the definition URI (`shaderDefs.usda`),
+///   its function empty and its version invalid, as OpenUSD's discovery
+///   result for an asset has them;
+/// - its identifier is the definition's name: OpenUSD's is a hash of the
+///   request, which here is its [`SourceKey`](super::SourceKey).
+///
+/// `options` names and anchors as for [`parse_shader_definitions`]. The
+/// result has at most one node; without one, an issue says why
+/// ([`ShaderDefinitionIssue::MissingDefinition`],
+/// [`ShaderDefinitionIssue::NoNodes`],
+/// [`ShaderDefinitionIssue::UnresolvedSourceAsset`]).
+///
+/// [`SourceAssetRequest::key`]: super::SourceAssetRequest::key
+/// [`ShaderNodeRegistry::register_source`]: super::ShaderNodeRegistry::register_source
+#[must_use]
+pub fn parse_shader_definition_for(
+    scene: &Scene<'_>,
+    request: &SourceAssetRequest,
+    options: &ShaderDefinitionOptions<'_>,
+) -> ShaderDefinitions {
+    let source = DefinitionSource::new(scene, options);
+    let mut definitions = ShaderDefinitions {
+        origin: source.origin.clone(),
+        ..ShaderDefinitions::default()
+    };
+    let name = request
+        .sub_identifier
+        .as_deref()
+        .filter(|name| !name.is_empty());
+    let prim = name.and_then(|name| {
+        scene
+            .view()
+            .pseudo_root()?
+            .filtered_children(PrimPredicate::ALL)
+            .find(|prim| prim.name() == name)
+    });
+    let Some(prim) = prim else {
+        definitions
+            .issues
+            .push(ShaderDefinitionIssue::MissingDefinition {
+                name: name.map(Arc::from),
+            });
+        return definitions;
+    };
+    let shader = Shader::get(scene, prim.path());
+    let system = &*request.shading_system;
+    let asset = shader.as_ref().and_then(|shader| {
+        shader
+            .node_def_api()
+            .source_asset(system)
+            .filter(|asset| !asset.asset_path.is_empty())
+    });
+    let (Some(shader), Some(asset)) = (shader, asset) else {
+        definitions
+            .issues
+            .push(ShaderDefinitionIssue::NoNodes { prim: prim.path() });
+        return definitions;
+    };
+    let mut header = match source.header(scene, prim.name(), system, &asset) {
+        Ok(header) => header,
+        Err(error) => {
+            let tokens = scene.store().tokens();
+            let specific = shader.node_def_api().source_types().contains(&system);
+            let attribute = if specific {
+                format!("info:{system}:sourceAsset")
+            } else {
+                String::from("info:sourceAsset")
+            };
+            definitions
+                .issues
+                .push(ShaderDefinitionIssue::UnresolvedSourceAsset {
+                    attribute: PropertyPath::new(prim.path(), tokens.intern(attribute)),
+                    asset_path: asset.asset_path,
+                    error,
+                });
+            return definitions;
+        }
+    };
+    header.name = Arc::from(last_segment(source.definition_uri));
+    let mut metadata = request.sdr_metadata.clone();
+    for (key, value) in shader.sdr_metadata_strings() {
+        if !metadata.contains(&key) {
+            metadata.insert(key, value.as_str());
+        }
+    }
+    let node = definition_node(&shader, header, metadata, source.context, &mut definitions);
+    definitions.nodes.push(node);
+    definitions
+}
+
+/// The last segment of `uri`, as `TfGetBaseName` gives it.
+fn last_segment(uri: &str) -> &str {
+    uri.rsplit(['/', '\\']).next().unwrap_or(uri)
 }
 
 /// The definition's inputs then outputs, as `GetInputs(false)` and

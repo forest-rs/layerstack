@@ -208,6 +208,18 @@
 //! assert_eq!(PreviewSurface::roughness_default(), 0.5);
 //! ```
 //!
+//! # Shader node definitions
+//!
+//! With `usd-shade`, [`sdr`] models shader node definitions as OpenUSD's
+//! Sdr does: a [`sdr::ShaderNode`] for each shader a `Shader` prim can name,
+//! with each input's Sdr and USD types, default, label, page, widget and
+//! options. [`sdr::ShaderNodeRegistry::openusd`] holds the nodes a stock
+//! OpenUSD install registers (the preview surface family and, with
+//! `usd-lux`, the light types). [`sdr::parse_shader_definitions`] reads a
+//! scene's own shader-definition prims. The registry is the caller's, and
+//! [`sdr::ShaderNodeRegistry::node_for_shader`] finds the node a `Shader`
+//! prim names.
+//!
 //! # Plugin metadata
 //!
 //! The registry also retains each enabled plugin's `SdfMetadata` declarations:

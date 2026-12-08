@@ -1,0 +1,8 @@
+#usda 1.0
+(
+    doc = "Two sublayers in one directory naming one source asset."
+    subLayers = [
+        @a.usda@,
+        @b.usda@
+    ]
+)

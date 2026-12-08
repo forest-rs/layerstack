@@ -788,6 +788,55 @@ fn package_preparation_includes_unsaved_layers_and_reports_missing_resources_wit
     assert!(external.plan().unwrap().assets.is_empty());
 }
 
+/// A package that breaks USDZ constraints opens with recovery as OpenUSD
+/// opens it, each violation a diagnostic, and is refused strictly (AOUSD
+/// Core §16.4.1).
+#[test]
+fn recovery_opens_a_package_that_breaks_constraints() {
+    let package = usdz::snapshot::tests::local_headers(&[
+        ("root.usda", 0, b"#usda 1.0\ndef \"Root\" {}\n"),
+        ("texture.png", 8, b"deflated"),
+    ]);
+    let mut memory = Memory::default();
+    memory.files.insert("pack.usdz".into(), package);
+    let strict = StageDocument::open(memory.clone(), "pack.usdz", StageOptions::default());
+    assert!(strict.is_err());
+    let options = OpenOptions {
+        loading: LoadOptions {
+            import_policy: ImportPolicy::AllowRecovery,
+            ..LoadOptions::default()
+        },
+        ..OpenOptions::default()
+    };
+    let mut document = StageDocument::open(memory, "pack.usdz", options).unwrap();
+    assert!(document.view().prim(document.store.path("/Root")).is_some());
+    let violations: Vec<(&str, String)> = document
+        .load_report
+        .diagnostics
+        .iter()
+        .map(|d| (&*d.member, d.diagnostic.to_string()))
+        .collect();
+    assert_eq!(
+        violations,
+        [
+            (
+                "root.usda",
+                "USDZ constraint violated: entry data must be 64-byte aligned".into()
+            ),
+            (
+                "texture.png",
+                "USDZ constraint violated: compression method must be 0 (Stored)".into()
+            ),
+        ]
+    );
+    let root = document.root_layer();
+    assert!(
+        document
+            .read_asset_bytes("texture.png", Some(root))
+            .is_err()
+    );
+}
+
 #[test]
 fn nested_packages_resolve_defaults_explicit_layers_relative_dependencies_and_resources() {
     let inner = usdz::write_usdz(&[

@@ -4,6 +4,7 @@
 //! Validated immutable package directories and shared encoded member views.
 use crate::usdz::{
     PackageLimit, UsdzError,
+    directory::inspect_directory,
     zip::{ZipArchive, ZipEntry},
 };
 use alloc::{
@@ -56,6 +57,18 @@ pub struct PackageStats {
     /// Unique encoded backing allocation bytes retained by this tree.
     pub backing_bytes: usize,
 }
+/// A USDZ constraint (AOUSD Core §16.4.1) a member of a package breaks,
+/// which [`PackageSnapshot::recover`] reads past.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PackageViolation {
+    /// The member, as a package-relative path from the outer archive:
+    /// `texture.png`, or `inner.usdz[texture.png]` inside a nested package.
+    pub member: Arc<str>,
+    /// The constraint it breaks.
+    pub reason: &'static str,
+}
+
 /// One immutable archive tree. Each directory is parsed and verified once.
 /// Members retain checked ranges into one encoded owner, including nested
 /// archives. Clones share indexes; a replacement snapshot cannot alter old views.
@@ -64,18 +77,22 @@ pub struct PackageStats {
 pub struct PackageSnapshot {
     bytes: EncodedBytes,
     entries: HashMap<Arc<str>, ZipEntry>,
+    /// Members [`PackageSnapshot::recover`] lists but cannot read, with
+    /// why: compressed or encrypted ones. Empty for a strict snapshot.
+    refused: HashMap<Arc<str>, &'static str>,
     root: Option<Arc<str>>,
     nested: HashMap<Arc<str>, Arc<Self>>,
     stats: PackageStats,
 }
 
 impl fmt::Debug for PackageSnapshot {
-    /// Lists the members and nested packages by path, so equal snapshots
-    /// print alike.
+    /// Lists the members, refused members and nested packages by path, so
+    /// equal snapshots print alike.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PackageSnapshot")
             .field("bytes", &self.bytes)
             .field("entries", &ByPath(&self.entries))
+            .field("refused", &ByPath(&self.refused))
             .field("root", &self.root)
             .field("nested", &ByPath(&self.nested))
             .field("stats", &self.stats)
@@ -93,6 +110,15 @@ impl<V: fmt::Debug> fmt::Debug for ByPath<'_, V> {
         f.debug_map().entries(entries).finish()
     }
 }
+/// The members of one archive, as [`PackageSnapshot::build`] lists them.
+struct Listing {
+    /// The readable members.
+    entries: Vec<ZipEntry>,
+    /// The members listed but refused, with why.
+    refused: HashMap<Arc<str>, &'static str>,
+    /// The root layer: the first member, when it is a layer.
+    root: Option<Arc<str>>,
+}
 /// A selected member and its normalized physical path within the outer archive.
 #[derive(Clone, Debug)]
 pub struct PackageMember {
@@ -105,6 +131,30 @@ impl PackageSnapshot {
     /// Parses all directories, checks constraints and verifies every CRC under
     /// explicit cumulative limits. AOUSD Core §9.7, §16.4; USDZ “USD Constraints”.
     pub fn new(bytes: EncodedBytes, limits: PackageLimits) -> Result<Self, UsdzError> {
+        Self::construct(bytes, limits, None)
+    }
+    /// Lists a package as OpenUSD's `SdfZipFile` does, for a read with
+    /// recovery ([`ImportPolicy::AllowRecovery`](crate::ImportPolicy)):
+    /// members in the order their local headers follow one another, the
+    /// first the root, with what USDZ constraints (AOUSD Core §16.4.1) they
+    /// break kept as [`PackageViolation`]s instead of refusing the package.
+    /// A misaligned member is read as it is; a compressed or encrypted one
+    /// is listed but cannot be selected, as OpenUSD's package resolver
+    /// refuses to open it. Checksums, names and limits are verified as by
+    /// [`Self::new`], nested packages included.
+    pub fn recover(
+        bytes: EncodedBytes,
+        limits: PackageLimits,
+    ) -> Result<(Self, Vec<PackageViolation>), UsdzError> {
+        let mut violations = Vec::new();
+        let snapshot = Self::construct(bytes, limits, Some(&mut violations))?;
+        Ok((snapshot, violations))
+    }
+    fn construct(
+        bytes: EncodedBytes,
+        limits: PackageLimits,
+        violations: Option<&mut Vec<PackageViolation>>,
+    ) -> Result<Self, UsdzError> {
         if limits.depth > 31 {
             return Err(UsdzError::InvalidLimit {
                 limit: PackageLimit::Depth,
@@ -114,50 +164,114 @@ impl PackageSnapshot {
             backing_bytes: bytes.backing_bytes(),
             ..PackageStats::default()
         };
-        let mut snapshot = Self::build(bytes, limits, 0, &mut stats)?;
+        let mut snapshot = Self::build(bytes, limits, 0, &mut stats, violations, &[])?;
         snapshot.stats = stats;
         Ok(snapshot)
+    }
+    /// The members of `bytes` a recovering read lists (OpenUSD's local
+    /// header walk), the readable ones as entries, the others refused,
+    /// with the root first, recording each constraint broken.
+    fn recovered_entries(
+        bytes: &[u8],
+        violations: &mut Vec<PackageViolation>,
+        containers: &[String],
+    ) -> Result<Listing, UsdzError> {
+        let mut readable = Vec::new();
+        let mut refused = HashMap::new();
+        let mut first = None;
+        for entry in inspect_directory(bytes) {
+            first.get_or_insert_with(|| entry.name.clone());
+            let mut violated = |reason: &'static str| {
+                let mut names = containers.to_vec();
+                names.push(String::from(&*entry.name));
+                violations.push(PackageViolation {
+                    member: Arc::from(PackagePath::join(&names[0], &names[1..])),
+                    reason,
+                });
+            };
+            if entry.encrypted || entry.is_compressed() {
+                let reason = if entry.encrypted {
+                    "encryption is not allowed"
+                } else {
+                    "compression method must be 0 (Stored)"
+                };
+                violated(reason);
+                refused.insert(entry.name, reason);
+                continue;
+            }
+            if !entry.is_aligned() {
+                violated("entry data must be 64-byte aligned");
+            }
+            readable.push(ZipEntry {
+                name: entry.name,
+                data_offset: usize::try_from(entry.data_offset)
+                    .map_err(|_| UsdzError::UnexpectedEof)?,
+                size: usize::try_from(entry.size).map_err(|_| UsdzError::UnexpectedEof)?,
+                crc32: entry.crc32,
+            });
+        }
+        let root = first.filter(|name| crate::usdz::is_root_member(name));
+        Ok(Listing {
+            entries: readable,
+            refused,
+            root,
+        })
     }
     fn build(
         bytes: EncodedBytes,
         limits: PackageLimits,
         depth: usize,
         stats: &mut PackageStats,
+        mut violations: Option<&mut Vec<PackageViolation>>,
+        containers: &[String],
     ) -> Result<Self, UsdzError> {
         if depth > limits.depth {
             return Err(UsdzError::LimitExceeded {
                 limit: PackageLimit::Depth,
             });
         }
-        let archive = ZipArchive::parse_with_entry_limit(
-            &bytes,
-            limits.entries.saturating_sub(stats.entries),
-        )?;
+        let Listing {
+            entries: listed,
+            refused,
+            root,
+        } = match violations.as_deref_mut() {
+            Some(violations) => Self::recovered_entries(&bytes, violations, containers)?,
+            None => {
+                let archive = ZipArchive::parse_with_entry_limit(
+                    &bytes,
+                    limits.entries.saturating_sub(stats.entries),
+                )?;
+                let root = archive
+                    .entries()
+                    .iter()
+                    // OpenUSD SdfUsdzFileFormat selects SdfZipFile::begin(), which
+                    // walks physical local headers. Central-directory ordering is
+                    // independent. AOUSD Core §16.4: first file is the root layer.
+                    .min_by_key(|entry| entry.data_offset)
+                    .filter(|e| crate::usdz::is_root_member(&e.name))
+                    .map(|e| e.name.clone());
+                Listing {
+                    entries: archive.entries().to_vec(),
+                    refused: HashMap::new(),
+                    root,
+                }
+            }
+        };
         stats.index_parses += 1;
-        stats.entries =
-            stats
-                .entries
-                .checked_add(archive.entries().len())
-                .ok_or(UsdzError::LimitExceeded {
-                    limit: PackageLimit::Entries,
-                })?;
+        stats.entries = stats
+            .entries
+            .checked_add(listed.len() + refused.len())
+            .ok_or(UsdzError::LimitExceeded {
+                limit: PackageLimit::Entries,
+            })?;
         if stats.entries > limits.entries {
             return Err(UsdzError::LimitExceeded {
                 limit: PackageLimit::Entries,
             });
         }
-        let root = archive
-            .entries()
-            .iter()
-            // OpenUSD SdfUsdzFileFormat selects SdfZipFile::begin(), which walks
-            // physical local headers. Central-directory ordering is independent.
-            // AOUSD Core §16.4: first file is the root layer.
-            .min_by_key(|entry| entry.data_offset)
-            .filter(|e| crate::usdz::is_root_member(&e.name))
-            .map(|e| e.name.clone());
         let mut entries = HashMap::new();
         let mut nested = HashMap::new();
-        for entry in archive.entries() {
+        for entry in &listed {
             let validated = PackagePath::parse(&alloc::format!("package[{}]", entry.name), 1)
                 .map_err(|reason| UsdzError::ConstraintViolation { reason })?;
             if validated.members()[0] != *entry.name {
@@ -188,9 +302,18 @@ impl PackageSnapshot {
                 });
             }
             if entry.name.ends_with(".usdz") {
+                let mut inner = containers.to_vec();
+                inner.push(String::from(&*entry.name));
                 nested.insert(
                     entry.name.clone(),
-                    Arc::new(Self::build(data, limits, depth + 1, stats)?),
+                    Arc::new(Self::build(
+                        data,
+                        limits,
+                        depth + 1,
+                        stats,
+                        violations.as_deref_mut(),
+                        &inner,
+                    )?),
                 );
             }
             if entries.insert(entry.name.clone(), entry.clone()).is_some() {
@@ -202,6 +325,7 @@ impl PackageSnapshot {
         Ok(Self {
             bytes,
             entries,
+            refused,
             root,
             nested,
             stats: PackageStats::default(),
@@ -233,6 +357,9 @@ impl PackageSnapshot {
         names.extend_from_slice(parsed.members());
         let mut archive = self;
         for name in &names[..names.len() - 1] {
+            if let Some(&reason) = archive.refused.get(name.as_str()) {
+                return Err(UsdzError::ConstraintViolation { reason });
+            }
             // An entry that is there but is not a package is a selection
             // that cannot be made, as the range reader reports it; one that
             // is not there is missing.
@@ -259,6 +386,9 @@ impl PackageSnapshot {
                 .to_string();
             names.push(name.clone());
             archive = inner;
+        }
+        if let Some(&reason) = archive.refused.get(name.as_str()) {
+            return Err(UsdzError::ConstraintViolation { reason });
         }
         let entry = archive
             .entries
@@ -293,7 +423,7 @@ impl PackageSnapshot {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::usdz::{PackageFile, write_usdz};
     #[test]
@@ -367,5 +497,56 @@ mod tests {
                 .is_err()
         );
         assert!(snapshot.member("middle.usdz[data.png[x]]").is_err());
+    }
+
+    /// Local headers alone, as a recovering read lists them: `(name,
+    /// method, data)`, each right after the last, so unaligned.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "the hand-written archives are a few dozen bytes"
+    )]
+    pub(crate) fn local_headers(members: &[(&str, u16, &[u8])]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for &(name, method, data) in members {
+            bytes.extend_from_slice(&0x0403_4b50_u32.to_le_bytes());
+            bytes.extend_from_slice(&[20, 0, 0, 0]);
+            bytes.extend_from_slice(&method.to_le_bytes());
+            bytes.extend_from_slice(&[0, 0, 0, 0]);
+            bytes.extend_from_slice(&crate::usdz::crc32::crc32(data).to_le_bytes());
+            bytes.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            bytes.extend_from_slice(&[0, 0]);
+            bytes.extend_from_slice(name.as_bytes());
+            bytes.extend_from_slice(data);
+        }
+        bytes
+    }
+
+    #[test]
+    fn recovery_reads_misaligned_members_and_refuses_compressed_ones() {
+        let bytes = EncodedBytes::from(local_headers(&[
+            ("root.usda", 0, b"#usda 1.0\n"),
+            ("texture.png", 8, b"deflated"),
+        ]));
+        assert!(PackageSnapshot::new(bytes.clone(), PackageLimits::default()).is_err());
+        let (snapshot, violations) =
+            PackageSnapshot::recover(bytes, PackageLimits::default()).unwrap();
+        assert_eq!(snapshot.root_member(), Some("root.usda"));
+        assert_eq!(&*snapshot.layer("root.usda").unwrap().bytes, b"#usda 1.0\n");
+        assert_eq!(
+            snapshot.member("texture.png").unwrap_err(),
+            UsdzError::ConstraintViolation {
+                reason: "compression method must be 0 (Stored)"
+            }
+        );
+        let found: Vec<(&str, &str)> = violations.iter().map(|v| (&*v.member, v.reason)).collect();
+        assert_eq!(
+            found,
+            [
+                ("root.usda", "entry data must be 64-byte aligned"),
+                ("texture.png", "compression method must be 0 (Stored)"),
+            ]
+        );
     }
 }

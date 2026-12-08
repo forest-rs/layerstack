@@ -2924,9 +2924,26 @@ impl<B: Storage> Reader<'_, B> {
                     .collect();
                 let selected: Vec<&str> = members.iter().map(String::as_str).collect();
                 let usdc_options = self.usdc_options;
-                let archive = Arc::new(
-                    PackageSnapshot::new(data, self.package_limits).map_err(package_error)?,
-                );
+                // Strict import refuses a package that breaks a USDZ
+                // constraint (AOUSD Core §16.4.1); recovery reads what
+                // OpenUSD reads of it and keeps each violation.
+                let archive = Arc::new(if self.policy == ImportPolicy::AllowRecovery {
+                    let (archive, violations) = PackageSnapshot::recover(data, self.package_limits)
+                        .map_err(package_error)?;
+                    self.diagnostics
+                        .extend(violations.into_iter().map(|violation| {
+                            MemberDiagnostic::new(
+                                violation.member,
+                                id,
+                                ImportDiagnostic::PackageConstraint {
+                                    reason: violation.reason,
+                                },
+                            )
+                        }));
+                    archive
+                } else {
+                    PackageSnapshot::new(data, self.package_limits).map_err(package_error)?
+                });
                 let selection = package_member_path(identifier);
                 self.catalog.cache_work.opens += 1;
                 self.catalog.cache_work.index_parses += archive.stats().index_parses;

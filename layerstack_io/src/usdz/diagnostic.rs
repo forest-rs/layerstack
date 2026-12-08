@@ -69,6 +69,14 @@ pub enum ImportDiagnostic {
     UsdaEmit(Diagnostic),
     /// USDC content not represented in the layer, with spec and field context.
     UsdcAssemble(AssembleDiagnostic),
+    /// A USDZ constraint the member breaks (AOUSD Core §16.4.1), which a
+    /// read with recovery reads past as OpenUSD does
+    /// ([`PackageSnapshot::recover`](crate::usdz::snapshot::PackageSnapshot::recover)):
+    /// a misaligned member is read, a compressed or encrypted one is not.
+    PackageConstraint {
+        /// The constraint broken.
+        reason: &'static str,
+    },
 }
 
 impl ImportDiagnostic {
@@ -83,7 +91,9 @@ impl ImportDiagnostic {
             Self::UsdaParse(d) | Self::UsdaLower(d) | Self::UsdaEmit(d) => {
                 matches!(d.severity, Severity::Error)
             }
-            Self::UsdcAssemble(_) | Self::AssetResolve { .. } => true,
+            Self::UsdcAssemble(_) | Self::AssetResolve { .. } | Self::PackageConstraint { .. } => {
+                true
+            }
         }
     }
 }
@@ -98,6 +108,7 @@ impl fmt::Display for ImportDiagnostic {
             Self::UsdaLower(d) => write!(f, "USDA lowering {d}"),
             Self::UsdaEmit(d) => write!(f, "USDA emission {d}"),
             Self::UsdcAssemble(d) => write!(f, "USDC assembly {d}"),
+            Self::PackageConstraint { reason } => write!(f, "USDZ constraint violated: {reason}"),
         }
     }
 }

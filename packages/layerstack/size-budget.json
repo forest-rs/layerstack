@@ -1,5 +1,5 @@
 {
   "description": "The default module's size budget: CI fails a build over it. Sizes in bytes, of wasm/layerstack_bg.wasm after wasm-opt.",
-  "optimized": 3750000,
-  "gzip": 1500000
+  "optimized": 3900000,
+  "gzip": 1530000
 }

@@ -303,7 +303,10 @@ fn volume(
     let Some(token) = scene.store().tokens().lookup("boundingVolume") else {
         return Ok(None);
     };
-    let targets = crate::view::forwarded_targets(scene, PropertyPath::new(path, token));
+    // OpenUSD reads the bounding volume only when `GetForwardedTargets`
+    // returns `true` (`UsdLodDistanceHeuristic`, `UsdLodScreenSizeHeuristic`).
+    let targets = crate::view::checked_forwarded_targets(scene, PropertyPath::new(path, token))
+        .unwrap_or_default();
     #[cfg(not(feature = "usd-geom"))]
     {
         let _ = time;

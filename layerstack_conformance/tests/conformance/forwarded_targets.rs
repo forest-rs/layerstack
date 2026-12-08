@@ -15,16 +15,40 @@
 //! instance proxies, shared (`shared.usda`) or not. [`Relationship::resolve_targets`] and
 //! [`Relationship::resolve_forwarded_targets`] must agree on all of it, and
 //! [`RelationshipQuery::resolve`] with the latter.
+//!
+//! The oracle also records what OpenUSD's schema reads make of
+//! `fixtures/forwarded_targets/callers.usda`, whose `/World/Use` references
+//! a prim of `kit.usda` where every relationship also targets a path
+//! outside the reference. Reads that check the `bool` bind nothing from such
+//! a relationship (coordinate-system and skeleton bindings, which then
+//! inherit from `/World`, volume fields, string primvars, point instancer
+//! prototypes, level-of-detail bounding volumes); reads that ignore it use
+//! the targets that survive (material bindings, light lists, render
+//! settings).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use layerstack::{
-    ArcKind, CompositionError, InMemoryStore, RelationshipQuery, RelationshipTargets, Stage,
-    StageOptions, TargetPath,
+    ArcKind, CompositionError, InMemoryStore, PathId, RelationshipQuery, RelationshipTargets,
+    Stage, StageOptions, TargetPath, Time, Value,
 };
 use layerstack_conformance::usda_real::load_entry_usda;
 use layerstack_conformance::workspace_root;
+use layerstack_schemas::bounds::BoundsError;
+use layerstack_schemas::light::LightListMode;
+use layerstack_schemas::lod::LodExtent;
+use layerstack_schemas::point_instancer::{InstanceTransformOptions, PointInstancerError};
+use layerstack_schemas::primvar::Primvar;
+use layerstack_schemas::usd_geom::PointInstancer;
+use layerstack_schemas::usd_lod::LODDistanceHeuristic;
+use layerstack_schemas::usd_render::RenderSettings;
+use layerstack_schemas::usd_skel::SkelBindingApi;
+use layerstack_schemas::usd_vol::Volume;
+use layerstack_schemas::{
+    BindingOptions, CoordSysBinding, CoordSysCache, CoordSysMode, MaterialPurpose, PrimView, Scene,
+    local_coord_sys_bindings,
+};
 use serde::Deserialize;
 
 const ORACLE: &str = include_str!("../../fixtures/forwarded_targets/oracle.json");
@@ -38,6 +62,48 @@ struct Reads {
     forwarded: Vec<String>,
     forwarded_errors: usize,
     forwarded_ok: bool,
+}
+
+#[derive(Debug, Deserialize, PartialEq)]
+struct Binding {
+    name: String,
+    relationship: String,
+    target: String,
+}
+
+/// `/World/Use`'s coordinate-system reads under one setting.
+#[derive(Debug, Deserialize)]
+struct CoordSys {
+    local: Vec<Binding>,
+    inherited: Vec<Binding>,
+    find_a: Option<Binding>,
+    deprecated_local: Vec<Binding>,
+    deprecated_inherited: Vec<Binding>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Instancer {
+    transforms: Vec<[[f64; 4]; 4]>,
+    extent: Option<[[f64; 3]; 2]>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Render {
+    camera: Vec<String>,
+    products: Vec<String>,
+    ordered_vars: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Callers {
+    material: Option<String>,
+    skeleton: Option<String>,
+    fields: BTreeMap<String, String>,
+    primvars: BTreeMap<String, Option<String>>,
+    instancers: BTreeMap<String, Instancer>,
+    lods: BTreeMap<String, Option<LodExtent>>,
+    lights: Vec<String>,
+    render: Render,
 }
 
 /// `GetTargets` of a relationship a schema defines and a layer authors as
@@ -55,6 +121,8 @@ struct Oracle {
     relationships: BTreeMap<String, Reads>,
     shared_relationships: BTreeMap<String, Reads>,
     attribute_defined: AttributeDefined,
+    coord_sys: BTreeMap<String, CoordSys>,
+    callers: Callers,
 }
 
 fn oracle() -> Oracle {
@@ -252,4 +320,179 @@ fn errors_name_where_forwarding_met_them() {
         .unwrap()
         .resolve_forwarded_targets();
     assert!(read.targets.is_empty() && !read.authored && read.errors.is_empty());
+}
+
+fn record(store: &InMemoryStore, binding: &CoordSysBinding) -> Binding {
+    Binding {
+        name: binding.base_name(),
+        relationship: binding
+            .relationship
+            .display(store.paths(), store.tokens())
+            .to_string(),
+        target: binding
+            .target
+            .display(store.paths(), store.tokens())
+            .to_string(),
+    }
+}
+
+/// A binding relationship whose forwarding meets an error binds nothing:
+/// `/World/Use` inherits `/World`'s binding instead, and under the
+/// non-applied modes keeps only its error-free `coordSys:legacy`.
+#[test]
+fn coord_sys_bindings_skip_relationships_with_errors() {
+    let oracle = oracle();
+    let (store, stage) = compose("callers.usda");
+    let scene = Scene::new(&stage, &store);
+    let prim = store.path("/World/Use");
+    let records = |bindings: &[CoordSysBinding]| {
+        bindings
+            .iter()
+            .map(|b| record(&store, b))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(oracle.coord_sys.len(), 3);
+    for (value, expected) in &oracle.coord_sys {
+        let mode = match value.as_str() {
+            "True" => CoordSysMode::MultiApply,
+            "Warn" => CoordSysMode::Fallback,
+            _ => CoordSysMode::NonApplied,
+        };
+        let multi = CoordSysMode::MultiApply;
+        assert_eq!(
+            records(&local_coord_sys_bindings(&scene, prim, multi)),
+            expected.local,
+            "{value} local"
+        );
+        let mut cache = CoordSysCache::with_mode(multi);
+        assert_eq!(
+            records(&cache.bindings(&scene, prim)),
+            expected.inherited,
+            "{value} inherited"
+        );
+        assert_eq!(
+            cache.binding(&scene, prim, "a").map(|b| record(&store, &b)),
+            expected.find_a,
+            "{value} find a"
+        );
+        assert_eq!(
+            records(&local_coord_sys_bindings(&scene, prim, mode)),
+            expected.deprecated_local,
+            "{value} deprecated local"
+        );
+        assert_eq!(
+            records(&CoordSysCache::with_mode(mode).bindings(&scene, prim)),
+            expected.deprecated_inherited,
+            "{value} deprecated inherited"
+        );
+    }
+}
+
+/// Every other schema read of `/World/Use`, against OpenUSD.
+#[test]
+fn schema_reads_honour_target_errors_as_openusd_does() {
+    let expected = oracle().callers;
+    let (store, stage) = compose("callers.usda");
+    let scene = Scene::new(&stage, &store);
+    let path = |p: &str| store.path(&format!("/World/Use{p}"));
+    let text = |p: PathId| store.paths().display(p, store.tokens()).to_string();
+
+    // Material bindings read the targets that survive.
+    let bound = PrimView::new(scene, path(""))
+        .compute_bound_material(&MaterialPurpose::All, BindingOptions::default());
+    assert_eq!(bound.material.map(text), expected.material);
+
+    // A skeleton binding that meets an error is looked for further up.
+    let skeleton = SkelBindingApi::get(&scene, path(""))
+        .unwrap()
+        .inherited_skeleton()
+        .unwrap()
+        .map(|s| text(s.path()));
+    assert_eq!(skeleton, expected.skeleton);
+
+    let fields: BTreeMap<String, String> = Volume::get(&scene, path("/Vol"))
+        .unwrap()
+        .field_paths()
+        .into_iter()
+        .map(|(name, p)| (name.to_owned(), text(p)))
+        .collect();
+    assert_eq!(fields, expected.fields);
+
+    for (name, want) in &expected.primvars {
+        let value = Primvar::new(&scene, path("/Mesh"), name)
+            .unwrap()
+            .value(Time::Default)
+            .unwrap();
+        let want = want.as_deref().map(Value::string);
+        assert_eq!(value, want, "primvar {name}");
+    }
+
+    for (name, want) in &expected.instancers {
+        let instancer = PointInstancer::get(&scene, path(&format!("/{name}"))).unwrap();
+        let transforms = instancer.compute_instance_transforms(
+            Time::Default,
+            Time::Default,
+            InstanceTransformOptions::default(),
+        );
+        // OpenUSD fails the read of `Instancer`'s prototypes, which the
+        // Python bindings show as no transform: the instance is valid
+        // otherwise, so the failure must be the prototypes'.
+        if want.transforms.is_empty() {
+            assert!(
+                matches!(transforms, Err(PointInstancerError::InvalidPrototypes)),
+                "{name}: {transforms:?}"
+            );
+        } else {
+            let matrices: Vec<_> = transforms.expect(name).iter().map(|t| t.matrix).collect();
+            assert_eq!(matrices, want.transforms, "{name}");
+        }
+        let extent = instancer.compute_extent(Time::Default, Time::Default, None);
+        if want.extent.is_none() {
+            assert!(
+                matches!(
+                    extent,
+                    Err(BoundsError::InvalidPointInstancer {
+                        source: PointInstancerError::InvalidPrototypes,
+                        ..
+                    })
+                ),
+                "{name} extent: {extent:?}"
+            );
+        } else {
+            assert_eq!(
+                extent.ok().map(|e| e.map(|corner| corner.map(f64::from))),
+                want.extent,
+                "{name} extent"
+            );
+        }
+    }
+
+    for (name, want) in &expected.lods {
+        let query = LODDistanceHeuristic::get(&scene, path(&format!("/{name}")))
+            .unwrap()
+            .capture_query(Time::Default)
+            .unwrap();
+        assert_eq!(&query.extent, want, "{name}");
+    }
+
+    let lights = scene
+        .compute_light_list(path("/Lights"), LightListMode::ConsultModelHierarchyCache)
+        .unwrap();
+    assert_eq!(texts(&store, &lights), expected.lights);
+
+    // Render settings read the targets that survive.
+    let spec = RenderSettings::get(&scene, path("/Settings"))
+        .unwrap()
+        .compute_spec(&[]);
+    let [product] = &spec.products[..] else {
+        panic!("{:?}", spec.products);
+    };
+    assert_eq!(vec![text(product.path)], expected.render.products);
+    assert_eq!(vec![text(product.camera)], expected.render.camera);
+    let vars: Vec<_> = product
+        .render_var_indices
+        .iter()
+        .map(|&i| text(spec.render_vars[i].path))
+        .collect();
+    assert_eq!(vars, expected.render.ordered_vars);
 }

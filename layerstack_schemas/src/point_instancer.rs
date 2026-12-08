@@ -670,8 +670,9 @@ pub enum PointInstancerError {
     },
     /// An authored array length differs from the instance count.
     LengthMismatch(&'static str),
-    /// A prototype relationship is empty, or (for bounds and extents) targets
-    /// a property.
+    /// A prototype relationship is empty, met a target path error or has no
+    /// authored targets (OpenUSD: `GetTargets` returns `false`), or (for
+    /// bounds and extents) targets a property.
     InvalidPrototypes,
     /// A prototype index is negative or outside the relationship.
     InvalidPrototypeIndex {
@@ -718,9 +719,10 @@ impl PointInstancerError {
             Self::LengthMismatch(name) => {
                 write!(f, "the length of `{name}` differs from the instance count")
             }
-            Self::InvalidPrototypes => {
-                f.write_str("`prototypes` is empty, or targets a property where a prim is needed")
-            }
+            Self::InvalidPrototypes => f.write_str(
+                "`prototypes` is empty or met a target path error, or targets a property \
+                     where a prim is needed",
+            ),
             Self::InvalidPrototypeIndex { instance, index } => write!(
                 f,
                 "instance {instance} has the prototype index {index}, which is negative or past \
@@ -757,6 +759,18 @@ impl core::error::Error for PointInstancerError {
             Self::Decode { error, .. } => Some(error),
             _ => None,
         }
+    }
+}
+
+impl PointInstancer<'_> {
+    /// The prototypes, or `None` when reading them meets a target path
+    /// error or finds no authored targets: OpenUSD's instance transforms
+    /// and extents fail when `GetPrototypesRel().GetTargets` returns
+    /// `false`, whatever targets survive (`UsdGeomPointInstancer`'s
+    /// `_GetPrototypePathsForInstanceTransforms` and
+    /// `_ComputeExtentAtTimePreamble`).
+    fn checked_prototypes(&self) -> Option<Vec<TargetPath>> {
+        crate::view::checked_targets(&self.scene(), self.property_path(Self::PROTOTYPES)?)
     }
 }
 
@@ -1068,7 +1082,9 @@ impl PointInstancer<'_> {
         }
         let mut prototypes = Vec::new();
         if options.include_prototype_transform {
-            let targets = self.prototypes();
+            let targets = self
+                .checked_prototypes()
+                .ok_or(PointInstancerError::InvalidPrototypes)?;
             if targets.is_empty() {
                 return Err(PointInstancerError::InvalidPrototypes);
             }
@@ -1253,7 +1269,8 @@ impl PointInstancer<'_> {
             return Err(invalid(PointInstancerError::LengthMismatch("mask")));
         }
         let prototypes = self
-            .prototypes()
+            .checked_prototypes()
+            .ok_or(invalid(PointInstancerError::InvalidPrototypes))?
             .into_iter()
             .map(|target| match target {
                 TargetPath::Prim(path) => Ok(path),

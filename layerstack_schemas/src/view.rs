@@ -1195,8 +1195,13 @@ pub(crate) fn is_relationship(scene: &Scene<'_>, path: PropertyPath) -> bool {
     scene.relationship(path).is_some()
 }
 
-/// Ordered relationship targets after recursively forwarding relationship paths.
-/// OpenUSD: `UsdRelationship::GetForwardedTargets`.
+/// The forwarded targets of `root`, whatever target path errors were met:
+/// the list `UsdRelationship::GetForwardedTargets` fills, for the schemas
+/// whose OpenUSD reads ignore its `bool` result (material and collection
+/// bindings, render settings, products and vars, light lists and light
+/// relationships). Empty when `root` is not a relationship.
+///
+/// OpenUSD: `UsdRelationship::GetForwardedTargets`; AOUSD Core §12.4.
 #[cfg(any(
     feature = "usd-shade",
     feature = "usd-render",
@@ -1205,30 +1210,47 @@ pub(crate) fn is_relationship(scene: &Scene<'_>, path: PropertyPath) -> bool {
     feature = "usd-lod"
 ))]
 pub(crate) fn forwarded_targets(scene: &Scene<'_>, root: PropertyPath) -> Vec<TargetPath> {
-    if !is_relationship(scene, root) {
-        return Vec::new();
-    }
-    // OpenUSD: UsdRelationship::GetForwardedTargets. Stack traversal avoids
-    // recursion on adversarial relationship chains; visited edges stop cycles.
-    let mut stack = alloc::vec![TargetPath::Property(root)];
-    let mut seen = hashbrown::HashSet::new();
-    let mut out = Vec::new();
-    let mut unique = hashbrown::HashSet::new();
-    while let Some(target) = stack.pop() {
-        if let TargetPath::Property(path) = target
-            && is_relationship(scene, path)
-        {
-            if !seen.insert(path) {
-                continue;
-            }
-            if let Some(relationship) = scene.relationship(path) {
-                stack.extend(relationship.targets().into_iter().rev());
-            }
-        } else if unique.insert(target) {
-            out.push(target);
-        }
-    }
-    out
+    scene
+        .relationship(root)
+        .map(layerstack::Relationship::forwarded_targets)
+        .unwrap_or_default()
+}
+
+/// The targets of `relationship`, read without forwarding, for the schemas
+/// whose OpenUSD reads check `UsdRelationship::GetTargets`'s `bool` result:
+/// `None` when that result is `false` (see
+/// [`layerstack::RelationshipTargets::is_ok`]): a target path error, or no
+/// authored targets. `None` too when `relationship` is not a relationship.
+/// Point instancers read their prototypes so.
+///
+/// OpenUSD: `UsdRelationship::GetTargets`; AOUSD Core §12.4.
+#[cfg(feature = "usd-geom")]
+pub(crate) fn checked_targets(
+    scene: &Scene<'_>,
+    relationship: PropertyPath,
+) -> Option<Vec<TargetPath>> {
+    let read = scene.relationship(relationship)?.resolve_targets();
+    read.is_ok().then_some(read.targets)
+}
+
+/// The forwarded targets of `root` for the schemas whose OpenUSD reads
+/// check `UsdRelationship::GetForwardedTargets`'s `bool` result: `None`
+/// when that result is `false` (see
+/// [`layerstack::RelationshipTargets::is_ok`]): a target path error met in
+/// any relationship forwarded through, or no authored targets. Those reads
+/// then bind nothing from `root` (coordinate-system, skeleton and
+/// animation bindings, level-of-detail bounding volumes, volume fields,
+/// string primvars read from targets). `None` too when `root` is not a
+/// relationship.
+///
+/// OpenUSD: `UsdRelationship::GetForwardedTargets`; AOUSD Core §12.4.
+#[cfg(any(feature = "usd-geom", feature = "usd-shade", feature = "usd-lod"))]
+pub(crate) fn checked_forwarded_targets(
+    scene: &Scene<'_>,
+    root: PropertyPath,
+) -> Option<Vec<TargetPath>> {
+    let read = scene.relationship(root)?.resolve_forwarded_targets();
+    read.is_ok().then_some(read.targets)
 }
 
 #[cfg(all(test, feature = "usd-geom"))]

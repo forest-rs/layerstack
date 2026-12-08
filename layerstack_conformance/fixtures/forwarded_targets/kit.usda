@@ -1,0 +1,119 @@
+#usda 1.0
+
+# Every relationship here also targets `/Outside`, which the reference
+# from `callers.usda` cannot map: reading it meets a target path error.
+
+def Xform "Kit" (
+    prepend apiSchemas = ["CoordSysAPI:a", "MaterialBindingAPI", "SkelBindingAPI"]
+)
+{
+    rel hop = [</Kit/Space>, </Outside>]
+    rel coordSys:a:binding = </Kit.hop>
+    rel coordSys:legacy = </Kit/Space>
+    rel coordSys:direct = [</Kit/Space>, </Outside>]
+    rel matHop = [</Kit/Mat>, </Outside>]
+    rel material:binding = </Kit.matHop>
+    rel skel:skeleton = [</Kit/Skel>, </Outside>]
+
+    def Xform "Space"
+    {
+    }
+
+    def Material "Mat"
+    {
+    }
+
+    def Skeleton "Skel"
+    {
+    }
+
+    def Volume "Vol"
+    {
+        rel field:density = [</Kit/Vol/Density>, </Outside>]
+        rel field:clean = </Kit/Vol/Density>
+
+        def OpenVDBAsset "Density"
+        {
+        }
+    }
+
+    def Mesh "Mesh"
+    {
+        string primvars:bad
+        rel primvars:bad:idFrom = [</Kit/Mesh>, </Outside>]
+        string primvars:good
+        rel primvars:good:idFrom = </Kit/Mesh>
+    }
+
+    def PointInstancer "Instancer"
+    {
+        rel prototypes = [</Kit/Instancer/Proto>, </Outside>]
+        int[] protoIndices = [0]
+        point3f[] positions = [(1, 2, 3)]
+
+        def Cube "Proto"
+        {
+        }
+    }
+
+    def PointInstancer "CleanInstancer"
+    {
+        rel prototypes = </Kit/Instancer/Proto>
+        int[] protoIndices = [0]
+        point3f[] positions = [(1, 2, 3)]
+    }
+
+    def LODDistanceHeuristic "Lod"
+    {
+        rel boundingVolume = [</Kit/Box>, </Outside>]
+        uniform token lod:domain = "geometry"
+        float[] thresholds = [10]
+    }
+
+    def LODDistanceHeuristic "CleanLod"
+    {
+        rel boundingVolume = </Kit/Box>
+        uniform token lod:domain = "geometry"
+        float[] thresholds = [10]
+    }
+
+    def Cube "Box"
+    {
+        double size = 4
+    }
+
+    def Xform "Lights" (
+        prepend apiSchemas = ["LightListAPI"]
+    )
+    {
+        token lightList:cacheBehavior = "consumeAndHalt"
+        rel lightList = [</Kit/Lights/Lamp>, </Outside>]
+
+        def SphereLight "Lamp"
+        {
+        }
+    }
+
+    def RenderSettings "Settings"
+    {
+        rel camera = [</Kit/Camera>, </Outside>]
+        rel products = [</Kit/Product>, </Outside>]
+    }
+
+    def RenderProduct "Product"
+    {
+        rel orderedVars = [</Kit/Var>, </Outside>]
+    }
+
+    def RenderVar "Var"
+    {
+    }
+
+    def Camera "Camera"
+    {
+    }
+}
+
+def Xform "Outside"
+{
+}

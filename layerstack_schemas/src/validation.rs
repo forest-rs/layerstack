@@ -110,6 +110,8 @@ mod lux;
 mod rules;
 #[cfg(feature = "usd-shade")]
 mod shade;
+#[cfg(feature = "usd-skel")]
+mod skel;
 mod spec;
 use spec::{Check, Findings, FixerSpec, RuleSpec};
 #[cfg(test)]
@@ -223,6 +225,12 @@ pub enum BuiltinRule {
     /// filter in no material, and both only in connectable containers.
     #[cfg(feature = "usd-lux")]
     LightEncapsulation,
+    /// A prim with a property `SkelBindingAPI` defines has the API applied.
+    #[cfg(feature = "usd-skel")]
+    SkelBindingApiApplied,
+    /// A prim with `SkelBindingAPI` is a `SkelRoot` or beneath one.
+    #[cfg(feature = "usd-skel")]
+    SkelBindingApi,
 }
 /// How a rule uses time. This is inspectable before a run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -354,6 +362,10 @@ impl BuiltinRule {
             Self::MaterialEncapsulation => &shade::MATERIAL_ENCAPSULATION,
             #[cfg(feature = "usd-lux")]
             Self::LightEncapsulation => &lux::ENCAPSULATION,
+            #[cfg(feature = "usd-skel")]
+            Self::SkelBindingApiApplied => &skel::BINDING_API_APPLIED,
+            #[cfg(feature = "usd-skel")]
+            Self::SkelBindingApi => &skel::BINDING_API,
         }
     }
 }
@@ -1035,6 +1047,10 @@ impl ValidationContext {
             BuiltinRule::MaterialEncapsulation,
             #[cfg(feature = "usd-lux")]
             BuiltinRule::LightEncapsulation,
+            #[cfg(feature = "usd-skel")]
+            BuiltinRule::SkelBindingApiApplied,
+            #[cfg(feature = "usd-skel")]
+            BuiltinRule::SkelBindingApi,
         ]
     }
     /// The built-in rule whose [`BuiltinRule::identifier`] or

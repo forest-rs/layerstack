@@ -43,6 +43,8 @@ DEFAULT_PRIM = "usdValidation:StageMetadataChecker"
 ENCAPSULATION = "usdGeomValidators:EncapsulationChecker"
 BINDING_API = "usdShadeValidators:MaterialBindingApiAppliedValidator"
 LIGHT_ENCAPSULATION = "usdLuxValidators:EncapsulationRulesValidator"
+SKEL_BINDING_APPLIED = "usdSkelValidators:SkelBindingApiAppliedValidator"
+SKEL_BINDING = "usdSkelValidators:SkelBindingApiValidator"
 MATERIAL_ENCAPSULATION = "usdShadeValidators:EncapsulationMaterialValidator"
 SHADE_ENCAPSULATION = "usdShadeValidators:EncapsulationRulesValidator"
 ATTRIBUTE_TYPES = "usdValidation:AttributeTypeMismatch"
@@ -371,6 +373,63 @@ def NodeGraph "Graph"
     def SphereLight "InGraph"
     {
     }
+}
+""",
+        None,
+        False,
+    ),
+    (
+        "skeleton bindings",
+        [SKEL_BINDING_APPLIED, SKEL_BINDING],
+        """#usda 1.0
+def SkelRoot "Character"
+{
+    def Mesh "Bound" (
+        prepend apiSchemas = ["SkelBindingAPI"]
+    )
+    {
+        rel skel:skeleton = </Character/Skeleton>
+    }
+    def Xform "Group"
+    {
+        def Mesh "Deeper" (
+            prepend apiSchemas = ["SkelBindingAPI"]
+        )
+        {
+        }
+        def Mesh "Unapplied"
+        {
+            int[] primvars:skel:jointIndices = [0]
+            rel skel:skeleton = </Character/Skeleton>
+        }
+    }
+    def Skeleton "Skeleton"
+    {
+    }
+}
+def SkelRoot "Root" (
+    prepend apiSchemas = ["SkelBindingAPI"]
+)
+{
+}
+def Xform "Loose" (
+    prepend apiSchemas = ["SkelBindingAPI"]
+)
+{
+    def Mesh "Inside" (
+        prepend apiSchemas = ["SkelBindingAPI"]
+    )
+    {
+    }
+}
+def Mesh "Custom"
+{
+    custom token skel:skinningMethod = "classicLinear"
+    float skel:other = 1
+}
+def Mesh "Unrelated"
+{
+    float skel:other = 1
 }
 """,
         None,

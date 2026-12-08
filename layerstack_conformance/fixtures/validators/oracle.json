@@ -455,6 +455,41 @@
       ]
     },
     {
+      "case": "skeleton bindings",
+      "errors": [
+        {
+          "fixers": [],
+          "identifier": "usdSkelValidators:SkelBindingApiAppliedValidator.MissingSkelBindingAPI",
+          "sites": [
+            "/Character/Group/Unapplied"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdSkelValidators:SkelBindingApiValidator.InvalidSkelBindingAPIApply",
+          "sites": [
+            "/Loose"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdSkelValidators:SkelBindingApiValidator.InvalidSkelBindingAPIApply",
+          "sites": [
+            "/Loose/Inside"
+          ],
+          "type": "Error"
+        }
+      ],
+      "root": "#usda 1.0\ndef SkelRoot \"Character\"\n{\n    def Mesh \"Bound\" (\n        prepend apiSchemas = [\"SkelBindingAPI\"]\n    )\n    {\n        rel skel:skeleton = </Character/Skeleton>\n    }\n    def Xform \"Group\"\n    {\n        def Mesh \"Deeper\" (\n            prepend apiSchemas = [\"SkelBindingAPI\"]\n        )\n        {\n        }\n        def Mesh \"Unapplied\"\n        {\n            int[] primvars:skel:jointIndices = [0]\n            rel skel:skeleton = </Character/Skeleton>\n        }\n    }\n    def Skeleton \"Skeleton\"\n    {\n    }\n}\ndef SkelRoot \"Root\" (\n    prepend apiSchemas = [\"SkelBindingAPI\"]\n)\n{\n}\ndef Xform \"Loose\" (\n    prepend apiSchemas = [\"SkelBindingAPI\"]\n)\n{\n    def Mesh \"Inside\" (\n        prepend apiSchemas = [\"SkelBindingAPI\"]\n    )\n    {\n    }\n}\ndef Mesh \"Custom\"\n{\n    custom token skel:skinningMethod = \"classicLinear\"\n    float skel:other = 1\n}\ndef Mesh \"Unrelated\"\n{\n    float skel:other = 1\n}\n",
+      "session": null,
+      "validators": [
+        "usdSkelValidators:SkelBindingApiAppliedValidator",
+        "usdSkelValidators:SkelBindingApiValidator"
+      ]
+    },
+    {
       "case": "rigid bodies",
       "errors": [
         {

@@ -40,15 +40,19 @@ mod metadata;
 mod node;
 mod property;
 mod registry;
+mod usd;
 mod version;
 
 pub use metadata::SdrMetadata;
 pub use node::{ImplementationAsset, NodeOrigin, ShaderNode, ShaderNodeHeader, keys as node_keys};
 pub use property::{
-    SdfTypeIndicator, SdrOption, ShaderProperty, ShaderPropertyDef, ShaderPropertyType,
-    keys as property_keys,
+    DefaultValue, SdfTypeIndicator, SdrOption, ShaderProperty, ShaderPropertyDef,
+    ShaderPropertyType, keys as property_keys,
 };
 pub use registry::{
     AssetIdentity, DuplicateNode, NodeKey, RegistryUpdate, ShaderNodeRegistry, SourceKey,
+};
+pub use usd::{
+    ShaderDefinitionIssue, ShaderDefinitionOptions, ShaderDefinitions, parse_shader_definitions,
 };
 pub use version::{IdentifierParts, Version, VersionFilter};

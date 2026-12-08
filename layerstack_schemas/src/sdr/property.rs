@@ -280,6 +280,35 @@ pub struct ShaderPropertyDef {
     metadata: SdrMetadata,
     hints: SdrMetadata,
     options: Vec<SdrOption>,
+    /// Whether a text default stands for tokens: given as
+    /// [`DefaultValue::Token`] or [`DefaultValue::Tokens`].
+    token_default: bool,
+}
+
+/// A property's default as a parser hands it over ([`ShaderPropertyDef::with_default`]):
+/// a value, or text that stands for tokens.
+///
+/// OpenUSD's default is a `VtValue`, which tells a `TfToken` (or a
+/// `VtTokenArray`) from a `std::string`: `_ConformSdfTypeDefaultValue`
+/// keeps a token default for a `token` USD type as it is, and casts a
+/// string one. A definition here is independent of any token interner, so
+/// it holds a token as its text, and the variant says it is one.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DefaultValue {
+    /// A value; text is a string (`std::string`). A [`Value::Token`] is
+    /// not resolved without its interner: give its text as
+    /// [`Self::Token`].
+    Value(Value),
+    /// A token (`TfToken`), as its text.
+    Token(Arc<str>),
+    /// A token array (`VtTokenArray`), as its texts.
+    Tokens(Vec<Arc<str>>),
+}
+
+impl From<Value> for DefaultValue {
+    fn from(value: Value) -> Self {
+        Self::Value(value)
+    }
 }
 
 impl ShaderPropertyDef {
@@ -306,15 +335,29 @@ impl ShaderPropertyDef {
             metadata: SdrMetadata::new(),
             hints: SdrMetadata::new(),
             options: Vec::new(),
+            token_default: false,
         }
     }
 
-    /// With the default value `value`, in the property's Sdr type: a token
-    /// is held as [`Value::String`], since a definition is independent of
-    /// any token interner.
+    /// With the default value `value`, in the property's Sdr type: a
+    /// [`Value`], or tokens ([`DefaultValue`]), which the property holds
+    /// as [`Value::String`] text.
     #[must_use]
-    pub fn with_default(mut self, value: Value) -> Self {
+    pub fn with_default(mut self, value: impl Into<DefaultValue>) -> Self {
+        let text = |text: Arc<str>| Value::String(text);
+        let (value, tokens) = match value.into() {
+            DefaultValue::Value(value) => (value, false),
+            DefaultValue::Token(token) => (text(token), true),
+            DefaultValue::Tokens(tokens) => (
+                Value::array_with_element(
+                    tokens.into_iter().map(text).collect(),
+                    Some(&text(Arc::from(""))),
+                ),
+                true,
+            ),
+        };
         self.default = Some(value);
+        self.token_default = tokens;
         self
     }
 
@@ -407,6 +450,7 @@ pub struct ShaderProperty {
     hints: SdrMetadata,
     options: Vec<SdrOption>,
     usd_encoding_version: i32,
+    token_default: bool,
 }
 
 impl PartialEq for ShaderProperty {
@@ -429,6 +473,7 @@ impl PartialEq for ShaderProperty {
             hints,
             options,
             usd_encoding_version,
+            token_default,
         } = self;
         *name == other.name
             && *ty == other.ty
@@ -443,6 +488,7 @@ impl PartialEq for ShaderProperty {
             && *hints == other.hints
             && *options == other.options
             && *usd_encoding_version == other.usd_encoding_version
+            && *token_default == other.token_default
     }
 }
 
@@ -459,6 +505,7 @@ impl ShaderProperty {
             mut metadata,
             hints,
             options,
+            token_default,
         } = def;
         normalize(&mut metadata, |key| match key {
             keys::IS_DYNAMIC_ARRAY
@@ -491,6 +538,7 @@ impl ShaderProperty {
             hints,
             options,
             usd_encoding_version: CURRENT_ENCODING,
+            token_default,
         }
     }
 
@@ -891,7 +939,7 @@ impl ShaderProperty {
     fn conform_sdf_default(&self, value: &Value) -> Value {
         let indicator = self.sdf_type();
         let sdf_type = indicator.sdf_type();
-        if holds(value, sdf_type) {
+        if holds(value, sdf_type) || (self.token_default && holds_tokens(value, sdf_type)) {
             return value.clone();
         }
         if self.metadata.contains(keys::SDR_USD_DEFINITION_TYPE)
@@ -1133,6 +1181,17 @@ fn holds(value: &Value, ty: &PropertyType) -> bool {
                 }
         }
         None => !ty.is_array() && same(value),
+    }
+}
+
+/// Whether `value`, text standing for tokens, holds `ty`: `token` or
+/// `token[]`.
+fn holds_tokens(value: &Value, ty: &PropertyType) -> bool {
+    let text = |item: &Value| matches!(item, Value::String(_));
+    match (ty.type_name(), value.array_ref()) {
+        ("token", None) => text(value),
+        ("token[]", Some(array)) => array.iter().all(|item| text(&item)),
+        _ => false,
     }
 }
 

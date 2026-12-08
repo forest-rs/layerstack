@@ -35,3 +35,24 @@ def PluginLight "Light"
 {
     uniform token info:id = "CustomLight"
 }
+
+def Shader "Related"
+{
+    uniform token info:implementationSource = "sourceCode"
+    rel info:osl:sourceCode
+}
+
+def Shader "Suffixed"
+{
+    uniform token info:implementationSource = "sourceCode"
+    custom string info:osl:altsourceCode = "shader x() {}"
+    custom asset info:glslfx:mysourceAsset = @x.glslfx@
+}
+
+def Shader "Ordered"
+{
+    reorder properties = ["info:osl:sourceCode", "info:glslfx:sourceCode"]
+    uniform token info:implementationSource = "sourceCode"
+    uniform string info:glslfx:sourceCode = "a"
+    uniform string info:osl:sourceCode = "b"
+}

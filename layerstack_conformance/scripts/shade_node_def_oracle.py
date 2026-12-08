@@ -46,7 +46,8 @@ def reads(stage, paths):
 
 
 scene = Usd.Stage.Open(str(here / "scene.usda"))
-scene_reads = reads(scene, ["/Asset", "/Code", "/Unknown", "/Plain", "/Light"])
+scene_reads = reads(scene, ["/Asset", "/Code", "/Unknown", "/Plain", "/Light", "/Related", "/Suffixed",
+                           "/Ordered"])
 
 stage = Usd.Stage.CreateInMemory()
 layer = stage.GetRootLayer()

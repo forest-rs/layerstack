@@ -110,6 +110,76 @@
       "source_asset:ri": null,
       "subidentifier:ri": null,
       "source_code:ri": null
+    },
+    {
+      "path": "/Related",
+      "effective": "sourceCode",
+      "shader_id": null,
+      "source_types": [
+        "osl"
+      ],
+      "source_asset:": null,
+      "subidentifier:": null,
+      "source_code:": null,
+      "source_asset:osl": null,
+      "subidentifier:osl": null,
+      "source_code:osl": null,
+      "source_asset:mdl": null,
+      "subidentifier:mdl": null,
+      "source_code:mdl": null,
+      "source_asset:glslfx": null,
+      "subidentifier:glslfx": null,
+      "source_code:glslfx": null,
+      "source_asset:ri": null,
+      "subidentifier:ri": null,
+      "source_code:ri": null
+    },
+    {
+      "path": "/Suffixed",
+      "effective": "sourceCode",
+      "shader_id": null,
+      "source_types": [
+        "osl"
+      ],
+      "source_asset:": null,
+      "subidentifier:": null,
+      "source_code:": null,
+      "source_asset:osl": null,
+      "subidentifier:osl": null,
+      "source_code:osl": null,
+      "source_asset:mdl": null,
+      "subidentifier:mdl": null,
+      "source_code:mdl": null,
+      "source_asset:glslfx": null,
+      "subidentifier:glslfx": null,
+      "source_code:glslfx": null,
+      "source_asset:ri": null,
+      "subidentifier:ri": null,
+      "source_code:ri": null
+    },
+    {
+      "path": "/Ordered",
+      "effective": "sourceCode",
+      "shader_id": null,
+      "source_types": [
+        "osl",
+        "glslfx"
+      ],
+      "source_asset:": null,
+      "subidentifier:": null,
+      "source_code:": null,
+      "source_asset:osl": null,
+      "subidentifier:osl": null,
+      "source_code:osl": "b",
+      "source_asset:mdl": null,
+      "subidentifier:mdl": null,
+      "source_code:mdl": null,
+      "source_asset:glslfx": null,
+      "subidentifier:glslfx": null,
+      "source_code:glslfx": "a",
+      "source_asset:ri": null,
+      "subidentifier:ri": null,
+      "source_code:ri": null
     }
   ],
   "calls": [

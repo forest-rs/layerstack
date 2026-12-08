@@ -84,6 +84,14 @@
 //! allocation size. Small views retain the outer allocation until dropped
 //! or explicitly detached.
 //!
+//! [`snapshot::PackageSnapshot::recover`] reads a package that breaks a
+//! USDZ constraint (AOUSD Core §16.4.1) as OpenUSD does, for a read with
+//! [`ImportPolicy::AllowRecovery`](crate::ImportPolicy): listed from its
+//! local headers, a misaligned member read where it is and a compressed or
+//! encrypted one refused when selected, each violation reported as a
+//! [`snapshot::PackageViolation`]. A document opened with recovery reports
+//! them as [`ImportDiagnostic::PackageConstraint`].
+//!
 //! # Selected members through ranges
 //!
 //! [`range::RangePackage::open`] reads the outer central directory and end

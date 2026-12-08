@@ -193,11 +193,19 @@ impl<'a> NodeDefApi<'a> {
         self.read_value(&name, crate::value::read_string)
     }
 
-    /// The source types the node names a source for, in property-name
-    /// order: `<type>` of each `info:<type>:sourceAsset` attribute when the
-    /// node is implemented by `sourceAsset`, of each `info:<type>:sourceCode`
-    /// when by `sourceCode`, and none when by identifier. The universal
-    /// attributes name no type.
+    /// The source types the node names a source for, in property order
+    /// ([`Prim::property_names`](layerstack::Prim::property_names), so
+    /// `reorder properties` counts): `<type>` of each three-part
+    /// `info:<type>:<name>` property, attribute or relationship, whose
+    /// name ends in `sourceAsset` when the node is implemented by
+    /// `sourceAsset` (`info:glslfx:sourceAsset`, and also
+    /// `info:glslfx:mysourceAsset`), in `sourceCode` when by `sourceCode`,
+    /// and none when by identifier. The universal attributes name no type.
+    /// A type is listed once per such property.
+    ///
+    /// OpenUSD: `UsdShadeNodeDefAPI::GetSourceTypes` tests the whole
+    /// property name with `TfStringEndsWith` and splits it on `:`
+    /// (`TfStringTokenize`, which drops empty parts).
     #[doc(alias = "UsdShadeNodeDefAPI::GetSourceTypes")]
     #[doc(alias = "GetSourceTypes")]
     #[must_use]
@@ -207,20 +215,20 @@ impl<'a> NodeDefApi<'a> {
             NodeDefApiImplementationSource::SourceCode => "sourceCode",
             _ => return Vec::new(),
         };
-        let tokens = self.scene().store().tokens();
-        self.attributes_in_namespace("info")
+        let Some(prim) = self.prim() else {
+            return Vec::new();
+        };
+        prim.property_names()
             .into_iter()
-            .filter_map(|property| {
-                let name = tokens.resolve(property.property());
-                // C++ tokenizes on `:`, dropping empty parts, and keeps a
-                // three-part name ending in the kind.
+            .filter(|name| name.starts_with("info:") && name.ends_with(kind))
+            .filter_map(|name| {
                 let mut parts = name.split(':').filter(|part| !part.is_empty());
-                let (Some("info"), Some(source_type), Some(last), None) =
+                let (Some("info"), Some(source_type), Some(_), None) =
                     (parts.next(), parts.next(), parts.next(), parts.next())
                 else {
                     return None;
                 };
-                (last == kind).then_some(source_type)
+                Some(source_type)
             })
             .collect()
     }

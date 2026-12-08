@@ -133,7 +133,8 @@ pub enum BuiltinRule {
     /// that reads `allowedTokens`, and `UsdAttribute::Get` returns any
     /// authored token, so this rule is layerstack's own.
     AllowedTokens,
-    /// Root-layer metersPerUnit and upAxis must be authored (fallbacks do not count).
+    /// The session or root layer must author `metersPerUnit` and `upAxis`
+    /// (fallbacks do not count), as `UsdStage::HasAuthoredMetadata` finds them.
     #[cfg(feature = "usd-geom")]
     GeometryStageMetadata,
     /// Mesh point/count/index consistency at the requested times:
@@ -476,7 +477,8 @@ pub enum ValidationProblemKind {
         /// The attribute's composed `allowedTokens`, in their order.
         allowed: Vec<Arc<str>>,
     },
-    /// Missing root-layer metadata; schema fallbacks do not satisfy authoring.
+    /// Stage metadata neither the session nor the root layer authors;
+    /// schema fallbacks do not satisfy authoring.
     #[cfg(feature = "usd-geom")]
     MissingGeometryMetadata(&'static str),
     /// A mesh topology failure at the diagnostic's time.
@@ -693,7 +695,7 @@ impl ValidationProblem {
                 }
                 #[cfg(feature = "usd-geom")]
                 ValidationProblemKind::MissingGeometryMetadata(key) => {
-                    write!(f, "the root layer authors no `{key}`")
+                    write!(f, "neither the session nor the root layer authors `{key}`")
                 }
                 #[cfg(feature = "usd-geom")]
                 ValidationProblemKind::MeshTopology(error) => write!(f, "{}", error.display(store)),

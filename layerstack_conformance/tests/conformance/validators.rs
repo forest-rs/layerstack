@@ -22,9 +22,9 @@ use crate::support::schema_scene as support;
 use layerstack::{EditTarget, FieldValue, LayerId, StageOptions, Time};
 use layerstack_io::{MemoryStorage, StageDocument};
 use layerstack_schemas::validation::{
-    CustomValidationProblem, Severity, ValidationContext, ValidationProblem, ValidationScope,
-    ValidationSite, Validator, ValidatorDomain, ValidatorFailure, ValidatorMetadata,
-    ValidatorTarget,
+    CustomValidationProblem, Severity, ValidationContext, ValidationProblem, ValidationProblemKind,
+    ValidationScope, ValidationSite, Validator, ValidatorDomain, ValidatorFailure,
+    ValidatorMetadata, ValidatorTarget,
 };
 use layerstack_schemas::{Scene, SchemaEdit};
 use serde::Deserialize;
@@ -46,6 +46,9 @@ struct Case {
     root: String,
     session: Option<String>,
     errors: Vec<Error>,
+    /// OpenUSD's messages, sorted, for the cases that pin them.
+    #[serde(default)]
+    messages: Option<Vec<String>>,
     #[serde(default)]
     fixed: Option<BTreeMap<String, Fixed>>,
     #[serde(default)]
@@ -123,6 +126,14 @@ fn errors(context: &ValidationContext, scene: &Scene<'_>) -> (Vec<Error>, Vec<Va
     (errors, report.problems)
 }
 
+/// A problem's message, as OpenUSD's `UsdValidationError::GetMessage`.
+fn message(problem: &ValidationProblem) -> String {
+    match &problem.kind {
+        ValidationProblemKind::Finding { message, .. } => message.to_string(),
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
 fn validators_report_what_openusd_reports() {
     let oracle: Oracle = serde_json::from_str(ORACLE).unwrap();
@@ -135,6 +146,11 @@ fn validators_report_what_openusd_reports() {
         let scene = Scene::new(live.stage(), &store);
         let (found, problems) = errors(&context, &scene);
         assert_eq!(found, case.errors, "{}", case.case);
+        if let Some(messages) = &case.messages {
+            let mut found: Vec<String> = problems.iter().map(message).collect();
+            found.sort();
+            assert_eq!(&found, messages, "{}", case.case);
+        }
         let Some(fixed) = &case.fixed else {
             continue;
         };

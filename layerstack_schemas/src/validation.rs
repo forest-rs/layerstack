@@ -100,6 +100,8 @@ pub use custom::{
     ValidatorTarget,
 };
 mod fix;
+#[cfg(feature = "usd-physics")]
+mod physics;
 pub use fix::{FixError, FixerMetadata};
 mod rules;
 mod spec;
@@ -162,6 +164,24 @@ pub enum BuiltinRule {
     /// Boundable prims must not have a Gprim ancestor.
     #[cfg(feature = "usd-geom")]
     GeometryEncapsulation,
+    /// A rigid body must be xformable, not an instance proxy unless
+    /// kinematic or disabled, have no scale orientation under a non-uniform
+    /// scale, and usable `MassAPI` values.
+    #[cfg(feature = "usd-physics")]
+    PhysicsRigidBody,
+    /// A Gprim collider: a plane may not move with a simulated body,
+    /// implicit shapes and points need a uniform scale, points one width
+    /// per point, and `MassAPI` values must be usable.
+    #[cfg(feature = "usd-physics")]
+    PhysicsCollider,
+    /// An articulation root may not be nested or on a disabled rigid body.
+    #[cfg(feature = "usd-physics")]
+    PhysicsArticulation,
+    /// A joint's `physics:body0` and `physics:body1` each target at most
+    /// one prim, which must exist and be xformable, and at least one of
+    /// them must be, or lie beneath, an enabled rigid body.
+    #[cfg(feature = "usd-physics")]
+    PhysicsJoint,
     /// Material-binding relationships require `MaterialBindingAPI`.
     #[cfg(feature = "usd-shade")]
     MaterialBindingApi,
@@ -280,6 +300,14 @@ impl BuiltinRule {
             Self::SubsetParent => &rules::SUBSET_PARENT,
             #[cfg(feature = "usd-geom")]
             Self::GeometryEncapsulation => &rules::GEOMETRY_ENCAPSULATION,
+            #[cfg(feature = "usd-physics")]
+            Self::PhysicsRigidBody => &physics::RIGID_BODY,
+            #[cfg(feature = "usd-physics")]
+            Self::PhysicsCollider => &physics::COLLIDER,
+            #[cfg(feature = "usd-physics")]
+            Self::PhysicsArticulation => &physics::ARTICULATION,
+            #[cfg(feature = "usd-physics")]
+            Self::PhysicsJoint => &physics::JOINT,
             #[cfg(feature = "usd-shade")]
             Self::MaterialBindingApi => &rules::MATERIAL_BINDING_API,
             #[cfg(feature = "usd-shade")]
@@ -908,6 +936,14 @@ impl ValidationContext {
             BuiltinRule::SubsetParent,
             #[cfg(feature = "usd-geom")]
             BuiltinRule::GeometryEncapsulation,
+            #[cfg(feature = "usd-physics")]
+            BuiltinRule::PhysicsRigidBody,
+            #[cfg(feature = "usd-physics")]
+            BuiltinRule::PhysicsCollider,
+            #[cfg(feature = "usd-physics")]
+            BuiltinRule::PhysicsArticulation,
+            #[cfg(feature = "usd-physics")]
+            BuiltinRule::PhysicsJoint,
             #[cfg(feature = "usd-shade")]
             BuiltinRule::MaterialBindingApi,
             #[cfg(feature = "usd-shade")]

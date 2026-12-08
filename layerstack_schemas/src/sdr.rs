@@ -1,0 +1,43 @@
+// Copyright 2026 the LayerStack Authors
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+
+//! Shader node definitions: what a shader node's interface is.
+//!
+//! A [`ShaderNode`] describes one shader a scene's `Shader` prims can name
+//! (by `info:id` or an implementation asset): its inputs and outputs
+//! ([`ShaderProperty`]), each with an Sdr type and the USD value type it
+//! maps to, a default, connectability and UI metadata (label, help, page,
+//! widget, hints, options), and the node's own metadata (function,
+//! context, role, label, help, primvars).
+//!
+//! Editors read it to show inputs a shader does not author; validators to
+//! check authored shaders against their definitions; custom schemas define
+//! their own nodes with it.
+//!
+//! This is OpenUSD's Sdr (`pxr/usd/sdr`) without its plugin discovery:
+//! nodes come from explicit sources, and the caller owns what it builds.
+//! The derived values (types as USD types, conformed defaults, pages,
+//! primvars) follow `SdrShaderNode` and `SdrShaderProperty` as OpenUSD
+//! 26.11 computes them, so a node built from the same parse reads the
+//! same. Metadata is held in its legacy text form (`SdrTokenMap`), which
+//! is what every OpenUSD parser produces; the typed accessors read it as
+//! the named metadata classes do. The two named items text cannot hold,
+//! `collections` and `pagesShownIf`, are given typed
+//! ([`ShaderNode::with_collections`], [`ShaderNode::with_pages_shown_if`]).
+//!
+//! A definition is independent of any store: a default that is a token is
+//! held as [`Value::String`](layerstack::Value::String), and
+//! [`ShaderProperty::sdf_default_value`] interns it for authoring.
+
+mod metadata;
+mod node;
+mod property;
+mod version;
+
+pub use metadata::SdrMetadata;
+pub use node::{ImplementationAsset, NodeOrigin, ShaderNode, ShaderNodeHeader, keys as node_keys};
+pub use property::{
+    SdfTypeIndicator, SdrOption, ShaderProperty, ShaderPropertyDef, ShaderPropertyType,
+    keys as property_keys,
+};
+pub use version::{IdentifierParts, Version, VersionFilter};

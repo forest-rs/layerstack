@@ -526,6 +526,8 @@ pub mod retained;
 #[cfg(feature = "usd-ri")]
 pub mod ri_spline;
 #[cfg(feature = "usd-shade")]
+pub mod sdr;
+#[cfg(feature = "usd-shade")]
 pub mod shading;
 
 /// Retained renderer-neutral geometry, occurrence and material records.

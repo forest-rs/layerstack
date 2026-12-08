@@ -596,6 +596,119 @@
       ]
     },
     {
+      "case": "normal map textures",
+      "errors": [
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:NormalMapTextureValidator.InvalidFile",
+          "sites": [
+            "/Looks/EmptyFile/Surface",
+            "/Looks/EmptyFile/Texture"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:NormalMapTextureValidator.InvalidFile",
+          "sites": [
+            "/Looks/NoFile/Surface",
+            "/Looks/NoFile/Texture"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:NormalMapTextureValidator.InvalidFile",
+          "sites": [
+            "/Looks/Unresolved/Surface",
+            "/Looks/Unresolved/Texture"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:NormalMapTextureValidator.InvalidSourceColorSpace",
+          "sites": [
+            "/Looks/Interface/Surface",
+            "/Looks/Interface/Texture"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:NormalMapTextureValidator.InvalidSourceColorSpace",
+          "sites": [
+            "/Looks/Srgb/Surface",
+            "/Looks/Srgb/Texture"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:NormalMapTextureValidator.InvalidSourceColorSpace",
+          "sites": [
+            "/Looks/Upper/Surface",
+            "/Looks/Upper/Texture"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:NormalMapTextureValidator.NonCompliantBiasAndScale",
+          "sites": [
+            "/Looks/DoubleScale/Surface",
+            "/Looks/DoubleScale/Texture"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:NormalMapTextureValidator.NonCompliantBiasAndScale",
+          "sites": [
+            "/Looks/NoScale/Surface",
+            "/Looks/NoScale/Texture"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:NormalMapTextureValidator.NonCompliantBiasValues",
+          "sites": [
+            "/Looks/Unbiased/Surface",
+            "/Looks/Unbiased/Texture"
+          ],
+          "type": "Warn"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:NormalMapTextureValidator.NonCompliantScaleValues",
+          "sites": [
+            "/Looks/HalfScale/Surface",
+            "/Looks/HalfScale/Texture"
+          ],
+          "type": "Warn"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:NormalMapTextureValidator.NonShaderConnection",
+          "sites": [
+            "/Looks/NotShader/Surface"
+          ],
+          "type": "Error"
+        }
+      ],
+      "files": {
+        "UPPER.JPG": "",
+        "normal.exr": "",
+        "normal.png": ""
+      },
+      "root": "#usda 1.0\ndef Scope \"Looks\"\n{\n    def Material \"Good\"\n    {\n        def Shader \"Surface\"\n        {\n            uniform token info:id = \"UsdPreviewSurface\"\n            normal3f inputs:normal.connect = </Looks/Good/Texture.outputs:rgb>\n        }\n        def Shader \"Texture\"\n        {\n            uniform token info:id = \"UsdUVTexture\"\n            asset inputs:file = @normal.png@\n            token inputs:sourceColorSpace = \"raw\"\n            float4 inputs:scale = (2, 2, 2, 1)\n            float4 inputs:bias = (-1, -1, -1, 0)\n            float3 outputs:rgb\n        }\n    }\n    def Material \"Srgb\"\n    {\n        def Shader \"Surface\"\n        {\n            uniform token info:id = \"UsdPreviewSurface\"\n            normal3f inputs:normal.connect = </Looks/Srgb/Texture.outputs:rgb>\n        }\n        def Shader \"Texture\"\n        {\n            uniform token info:id = \"UsdUVTexture\"\n            asset inputs:file = @normal.png@\n            token inputs:sourceColorSpace = \"sRGB\"\n            float4 inputs:scale = (2, 2, 2, 1)\n            float4 inputs:bias = (-1, -1, -1, 0)\n            float3 outputs:rgb\n        }\n    }\n    def Material \"NoScale\"\n    {\n        def Shader \"Surface\"\n        {\n            uniform token info:id = \"UsdPreviewSurface\"\n            normal3f inputs:normal.connect = </Looks/NoScale/Texture.outputs:rgb>\n        }\n        def Shader \"Texture\"\n        {\n            uniform token info:id = \"UsdUVTexture\"\n            asset inputs:file = @normal.png@\n            token inputs:sourceColorSpace = \"raw\"\n            float4 inputs:bias = (-1, -1, -1, 0)\n            float3 outputs:rgb\n        }\n    }\n    def Material \"DoubleScale\"\n    {\n        def Shader \"Surface\"\n        {\n            uniform token info:id = \"UsdPreviewSurface\"\n            normal3f inputs:normal.connect = </Looks/DoubleScale/Texture.outputs:rgb>\n        }\n        def Shader \"Texture\"\n        {\n            uniform token info:id = \"UsdUVTexture\"\n            asset inputs:file = @normal.png@\n            token inputs:sourceColorSpace = \"raw\"\n            double4 inputs:scale = (2, 2, 2, 1)\n            float4 inputs:bias = (-1, -1, -1, 0)\n            float3 outputs:rgb\n        }\n    }\n    def Material \"HalfScale\"\n    {\n        def Shader \"Surface\"\n        {\n            uniform token info:id = \"UsdPreviewSurface\"\n            normal3f inputs:normal.connect = </Looks/HalfScale/Texture.outputs:rgb>\n        }\n        def Shader \"Texture\"\n        {\n            uniform token info:id = \"UsdUVTexture\"\n            asset inputs:file = @normal.png@\n            token inputs:sourceColorSpace = \"raw\"\n            float4 inputs:scale = (1, 1, 1, 1)\n            float4 inputs:bias = (0, 0, 0, 0)\n            float3 outputs:rgb\n        }\n    }\n    def Material \"Unbiased\"\n    {\n        def Shader \"Surface\"\n        {\n            uniform token info:id = \"UsdPreviewSurface\"\n            normal3f inputs:normal.connect = </Looks/Unbiased/Texture.outputs:rgb>\n        }\n        def Shader \"Texture\"\n        {\n            uniform token info:id = \"UsdUVTexture\"\n            asset inputs:file = @normal.png@\n            token inputs:sourceColorSpace = \"raw\"\n            float4 inputs:scale = (2, 2, 2, 1)\n            float4 inputs:bias = (0, 0, 0, 0)\n            float3 outputs:rgb\n        }\n    }\n    def Material \"Float\"\n    {\n        def Shader \"Surface\"\n        {\n            uniform token info:id = \"UsdPreviewSurface\"\n            normal3f inputs:normal.connect = </Looks/Float/Texture.outputs:rgb>\n        }\n        def Shader \"Texture\"\n        {\n            uniform token info:id = \"UsdUVTexture\"\n            asset inputs:file = @normal.exr@\n            float3 outputs:rgb\n        }\n    }\n    def Material \"Upper\"\n    {\n        def Shader \"Surface\"\n        {\n            uniform token info:id = \"UsdPreviewSurface\"\n            normal3f inputs:normal.connect = </Looks/Upper/Texture.outputs:rgb>\n        }\n        def Shader \"Texture\"\n        {\n            uniform token info:id = \"UsdUVTexture\"\n            asset inputs:file = @UPPER.JPG@\n            token inputs:sourceColorSpace = \"auto\"\n            float4 inputs:scale = (2, 2, 2, 1)\n            float4 inputs:bias = (-1, -1, -1, 0)\n            float3 outputs:rgb\n        }\n    }\n    def Material \"NoFile\"\n    {\n        def Shader \"Surface\"\n        {\n            uniform token info:id = \"UsdPreviewSurface\"\n            normal3f inputs:normal.connect = </Looks/NoFile/Texture.outputs:rgb>\n        }\n        def Shader \"Texture\"\n        {\n            uniform token info:id = \"UsdUVTexture\"\n            token inputs:sourceColorSpace = \"raw\"\n            float3 outputs:rgb\n        }\n    }\n    def Material \"EmptyFile\"\n    {\n        def Shader \"Surface\"\n        {\n            uniform token info:id = \"UsdPreviewSurface\"\n            normal3f inputs:normal.connect = </Looks/EmptyFile/Texture.outputs:rgb>\n        }\n        def Shader \"Texture\"\n        {\n            uniform token info:id = \"UsdUVTexture\"\n            asset inputs:file = @@\n            float3 outputs:rgb\n        }\n    }\n    def Material \"Unresolved\"\n    {\n        def Shader \"Surface\"\n        {\n            uniform token info:id = \"UsdPreviewSurface\"\n            normal3f inputs:normal.connect = </Looks/Unresolved/Texture.outputs:rgb>\n        }\n        def Shader \"Texture\"\n        {\n            uniform token info:id = \"UsdUVTexture\"\n            asset inputs:file = @./missing.png@\n            token inputs:sourceColorSpace = \"sRGB\"\n            float3 outputs:rgb\n        }\n    }\n    def Material \"Transform\"\n    {\n        def Shader \"Surface\"\n        {\n            uniform token info:id = \"UsdPreviewSurface\"\n            normal3f inputs:normal.connect = </Looks/Transform/Texture.outputs:rgb>\n        }\n        def Shader \"Texture\"\n        {\n            uniform token info:id = \"UsdTransform2d\"\n            asset inputs:file = @normal.png@\n            token inputs:sourceColorSpace = \"raw\"\n            float4 inputs:scale = (2, 2, 2, 1)\n            float4 inputs:bias = (-1, -1, -1, 0)\n            float3 outputs:rgb\n        }\n    }\n    def Material \"Interface\"\n    {\n        asset inputs:file = @normal.png@\n        token inputs:colorSpace = \"sRGB\"\n        def Shader \"Surface\"\n        {\n            uniform token info:id = \"UsdPreviewSurface\"\n            normal3f inputs:normal.connect = </Looks/Interface/Texture.outputs:rgb>\n        }\n        def Shader \"Texture\"\n        {\n            uniform token info:id = \"UsdUVTexture\"\n            asset inputs:file.connect = </Looks/Interface.inputs:file>\n            token inputs:sourceColorSpace.connect = </Looks/Interface.inputs:colorSpace>\n            float4 inputs:scale = (2, 2, 2, 1)\n            float4 inputs:bias = (-1, -1, -1, 0)\n            float3 outputs:rgb\n        }\n    }\n    def Material \"Authored\"\n    {\n        def Shader \"Surface\"\n        {\n            uniform token info:id = \"UsdPreviewSurface\"\n            normal3f inputs:normal = (0, 0, 1)\n        }\n    }\n    def Material \"NotShader\"\n    {\n        def Shader \"Surface\"\n        {\n            uniform token info:id = \"UsdPreviewSurface\"\n            normal3f inputs:normal.connect = </Looks/NotShader/Group.outputs:rgb>\n        }\n        def Scope \"Group\"\n        {\n            float3 outputs:rgb = (0, 0, 1)\n        }\n    }\n}\n",
+      "session": null,
+      "validators": [
+        "usdShadeValidators:NormalMapTextureValidator"
+      ]
+    },
+    {
       "case": "rigid bodies",
       "errors": [
         {

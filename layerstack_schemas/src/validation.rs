@@ -225,6 +225,10 @@ pub enum BuiltinRule {
     /// material, or a material and an applied collection.
     #[cfg(feature = "usd-shade")]
     MaterialBindingCollections,
+    /// The texture a `UsdPreviewSurface`'s normal reads is a file and, an
+    /// 8-bit one, read raw and scaled to [-1, 1].
+    #[cfg(feature = "usd-shade")]
+    NormalMapTexture,
     /// A light is nested in no connectable prim but a light, a light
     /// filter in no material, and both only in connectable containers.
     #[cfg(feature = "usd-lux")]
@@ -366,6 +370,8 @@ impl BuiltinRule {
             Self::MaterialEncapsulation => &shade::MATERIAL_ENCAPSULATION,
             #[cfg(feature = "usd-shade")]
             Self::MaterialBindingCollections => &shade::MATERIAL_BINDING_COLLECTION,
+            #[cfg(feature = "usd-shade")]
+            Self::NormalMapTexture => &shade::NORMAL_MAP_TEXTURE,
             #[cfg(feature = "usd-lux")]
             Self::LightEncapsulation => &lux::ENCAPSULATION,
             #[cfg(feature = "usd-skel")]
@@ -1053,6 +1059,8 @@ impl ValidationContext {
             BuiltinRule::MaterialEncapsulation,
             #[cfg(feature = "usd-shade")]
             BuiltinRule::MaterialBindingCollections,
+            #[cfg(feature = "usd-shade")]
+            BuiltinRule::NormalMapTexture,
             #[cfg(feature = "usd-lux")]
             BuiltinRule::LightEncapsulation,
             #[cfg(feature = "usd-skel")]

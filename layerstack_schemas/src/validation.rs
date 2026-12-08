@@ -221,6 +221,10 @@ pub enum BuiltinRule {
     /// shaders and node graphs other than materials.
     #[cfg(feature = "usd-shade")]
     MaterialEncapsulation,
+    /// Each material binding of a prim with `MaterialBindingAPI` targets a
+    /// material, or a material and an applied collection.
+    #[cfg(feature = "usd-shade")]
+    MaterialBindingCollections,
     /// A light is nested in no connectable prim but a light, a light
     /// filter in no material, and both only in connectable containers.
     #[cfg(feature = "usd-lux")]
@@ -360,6 +364,8 @@ impl BuiltinRule {
             Self::ShadingEncapsulation => &shade::ENCAPSULATION,
             #[cfg(feature = "usd-shade")]
             Self::MaterialEncapsulation => &shade::MATERIAL_ENCAPSULATION,
+            #[cfg(feature = "usd-shade")]
+            Self::MaterialBindingCollections => &shade::MATERIAL_BINDING_COLLECTION,
             #[cfg(feature = "usd-lux")]
             Self::LightEncapsulation => &lux::ENCAPSULATION,
             #[cfg(feature = "usd-skel")]
@@ -1045,6 +1051,8 @@ impl ValidationContext {
             BuiltinRule::ShadingEncapsulation,
             #[cfg(feature = "usd-shade")]
             BuiltinRule::MaterialEncapsulation,
+            #[cfg(feature = "usd-shade")]
+            BuiltinRule::MaterialBindingCollections,
             #[cfg(feature = "usd-lux")]
             BuiltinRule::LightEncapsulation,
             #[cfg(feature = "usd-skel")]

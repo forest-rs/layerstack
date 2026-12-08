@@ -7,6 +7,8 @@
 //! Spec: AOUSD Core §12.4 (shading connections and encapsulation).
 
 use super::*;
+use alloc::string::ToString;
+use layerstack::TargetPath;
 
 /// Whether the prim at `path` is connectable: OpenUSD's
 /// `UsdShadeConnectableAPI(prim)` holds a behavior for it.
@@ -187,6 +189,134 @@ fn material_encapsulation(scene: &Scene<'_>, prim: PathId, findings: &mut Findin
                 )
                 .related
                 .push(ValidationSite::prim(scene, descendant));
+        }
+    }
+}
+
+/// `usdShadeValidators:MaterialBindingCollectionValidator`.
+pub(super) const MATERIAL_BINDING_COLLECTION: RuleSpec = RuleSpec {
+    name: "MaterialBindingCollections",
+    identifier: "usdShadeValidators:MaterialBindingCollectionValidator",
+    description: "Verify that a collection defining a material binding is well-formed",
+    keywords: &["UsdShadeValidators"],
+    schema_types: &["MaterialBindingAPI"],
+    time_domain: RuleTimeDomain::Structural,
+    check: Check::Prim(material_binding_collections),
+    fixers: &[],
+};
+
+/// OpenUSD: `_MaterialBindingCollectionValidator`. Each relationship in
+/// the `material:binding` namespace has one target, a material (a direct
+/// binding, unless it is named as a collection binding), or two, a
+/// material and a collection the collection's prim applies
+/// (`CollectionBinding`); the material and collection are read from the
+/// forwarded targets, the count from the targets, as OpenUSD reads them.
+///
+/// Spec: AOUSD Core §12.5 (material bindings), §12.6 (collections).
+fn material_binding_collections(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'_>) {
+    let Some(composed) = scene.prim(prim) else {
+        return;
+    };
+    let paths = scene.store().paths();
+    let tokens = scene.store().tokens();
+    let target_text = |target: Option<TargetPath>| {
+        target.map_or_else(String::new, |target| {
+            target.display(paths, tokens).to_string()
+        })
+    };
+    let material = |target: Option<TargetPath>| match target {
+        Some(TargetPath::Prim(path)) => scene.is_a(path, "Material"),
+        _ => false,
+    };
+    for property in composed.properties() {
+        let Some(relationship) = property
+            .as_relationship()
+            .filter(|_| property.name().starts_with("material:binding"))
+        else {
+            continue;
+        };
+        let rel_path = property.path();
+        let rel_text = rel_path.display(paths, tokens).to_string();
+        let site = || ValidationSite::property(scene, prim, rel_path.property());
+        let forwarded = relationship.forwarded_targets();
+        match relationship.targets().len() {
+            1 if property.name().starts_with("material:binding:collection") => {
+                let target = relationship.targets()[0];
+                findings.error(
+                    site(),
+                    "InvalidMaterialCollection",
+                    alloc::format!(
+                        "Collection-based material binding on <{}> has 1 target <{}>, needs 2: \
+                         a collection path and a UsdShadeMaterial path.",
+                        path_text(scene, prim),
+                        target_text(Some(target))
+                    ),
+                );
+            }
+            1 => {
+                let bound = match forwarded.as_slice() {
+                    [target @ TargetPath::Prim(_)] => Some(*target),
+                    _ => None,
+                };
+                if !material(bound) {
+                    findings.error(
+                        site(),
+                        "InvalidResourcePath",
+                        alloc::format!(
+                            "Direct material binding <{rel_text}> targets an invalid material \
+                             <{}>.",
+                            target_text(bound)
+                        ),
+                    );
+                }
+            }
+            2 => {
+                let (bound, collection) = match forwarded.as_slice() {
+                    [m @ TargetPath::Prim(_), c @ TargetPath::Property(_)]
+                    | [c @ TargetPath::Property(_), m @ TargetPath::Prim(_)] => {
+                        (Some(*m), Some(*c))
+                    }
+                    _ => (None, None),
+                };
+                if !material(bound) {
+                    findings.error(
+                        site(),
+                        "InvalidResourcePath",
+                        alloc::format!(
+                            "Collection-based material binding <{rel_text}> targets an invalid \
+                             material <{}>.",
+                            target_text(bound)
+                        ),
+                    );
+                }
+                let applied = match collection {
+                    Some(TargetPath::Property(path)) => {
+                        crate::collection::collection_name(tokens.resolve(path.property()))
+                            .is_some_and(|name| {
+                                scene.has_api(path.prim_path(), "CollectionAPI", Some(name))
+                            })
+                    }
+                    _ => false,
+                };
+                if !applied {
+                    findings.error(
+                        site(),
+                        "InvalidResourcePath",
+                        alloc::format!(
+                            "Collection-based material binding <{rel_text}> targets an invalid \
+                             collection <{}>.",
+                            target_text(collection)
+                        ),
+                    );
+                }
+            }
+            _ => {
+                findings.error(
+                    site(),
+                    "InvalidMaterialCollection",
+                    alloc::format!("Invalid number of targets on material binding <{rel_text}>"),
+                );
+            }
         }
     }
 }

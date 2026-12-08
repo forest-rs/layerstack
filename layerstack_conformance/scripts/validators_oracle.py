@@ -43,6 +43,7 @@ DEFAULT_PRIM = "usdValidation:StageMetadataChecker"
 ENCAPSULATION = "usdGeomValidators:EncapsulationChecker"
 BINDING_API = "usdShadeValidators:MaterialBindingApiAppliedValidator"
 LIGHT_ENCAPSULATION = "usdLuxValidators:EncapsulationRulesValidator"
+BINDING_COLLECTION = "usdShadeValidators:MaterialBindingCollectionValidator"
 SKEL_BINDING_APPLIED = "usdSkelValidators:SkelBindingApiAppliedValidator"
 SKEL_BINDING = "usdSkelValidators:SkelBindingApiValidator"
 MATERIAL_ENCAPSULATION = "usdShadeValidators:EncapsulationMaterialValidator"
@@ -430,6 +431,80 @@ def Mesh "Custom"
 def Mesh "Unrelated"
 {
     float skel:other = 1
+}
+""",
+        None,
+        False,
+    ),
+    (
+        "material binding collections",
+        [BINDING_COLLECTION],
+        """#usda 1.0
+def Material "Look"
+{
+}
+def Xform "NotMaterial"
+{
+}
+def "Single" (
+    prepend apiSchemas = ["MaterialBindingAPI"]
+)
+{
+    rel material:binding:collection = </Look>
+}
+def "Holder" (
+    prepend apiSchemas = ["CollectionAPI:set"]
+)
+{
+    rel collection:set:includes = </Holder/Bound>
+    def "Bound" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        rel material:binding:collection:good = [
+            </Holder.collection:set>,
+            </Look>,
+        ]
+        rel material:binding:collection:missing = [
+            </Holder.collection:other>,
+            </Look>,
+        ]
+        rel material:binding:collection:notMaterial = [
+            </NotMaterial>,
+            </Holder.collection:set>,
+        ]
+        rel material:binding:collection:twoPrims = [
+            </Look>,
+            </NotMaterial>,
+        ]
+        rel material:binding:collection:schemaProperty = [
+            </Holder.collection:set:includes>,
+            </Look>,
+        ]
+    }
+}
+def "Direct" (
+    prepend apiSchemas = ["MaterialBindingAPI"]
+)
+{
+    rel material:binding = </Look>
+    rel material:binding:preview = </NotMaterial>
+    rel material:binding:full = </Nowhere>
+    rel material:binding:three = [</Look>, </Direct>, </NotMaterial>]
+    rel material:binding:none
+    rel material:binding:toProperty = </Look.outputs:surface>
+    custom float material:binding:attribute = 1
+}
+def "Unapplied"
+{
+    rel material:binding = </NotMaterial>
+}
+def "Forwarding" (
+    prepend apiSchemas = ["MaterialBindingAPI"]
+)
+{
+    rel material:binding = </Forwarding.forward>
+    rel forward = </Look>
 }
 """,
         None,

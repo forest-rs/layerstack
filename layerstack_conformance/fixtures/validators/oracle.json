@@ -207,6 +207,188 @@
       ]
     },
     {
+      "case": "shading encapsulation",
+      "errors": [
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:EncapsulationMaterialValidator.InvalidConnectableInMaterial",
+          "sites": [
+            "/Look",
+            "/Look/Graph/MaterialInGraph"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:EncapsulationMaterialValidator.InvalidConnectableInMaterial",
+          "sites": [
+            "/Look",
+            "/Look/Inner"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:EncapsulationMaterialValidator.InvalidConnectableInMaterial",
+          "sites": [
+            "/Look",
+            "/Look/Surface/MaterialInShader"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:EncapsulationMaterialValidator.InvalidImageableInMaterial",
+          "sites": [
+            "/Look",
+            "/Look/Geometry"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:EncapsulationMaterialValidator.InvalidImageableInMaterial",
+          "sites": [
+            "/Look",
+            "/Look/Group"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:EncapsulationMaterialValidator.InvalidImageableInMaterial",
+          "sites": [
+            "/Look",
+            "/Look/Group/Deeper"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:EncapsulationMaterialValidator.InvalidImageableInMaterial",
+          "sites": [
+            "/Look",
+            "/Look/Grouping"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:EncapsulationRulesValidator.ConnectableInNonContainer",
+          "sites": [
+            "/Instance/Surface/InShader"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:EncapsulationRulesValidator.ConnectableInNonContainer",
+          "sites": [
+            "/Instance/Surface/MaterialInShader"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:EncapsulationRulesValidator.ConnectableInNonContainer",
+          "sites": [
+            "/Instance/Surface/MaterialInShader"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:EncapsulationRulesValidator.ConnectableInNonContainer",
+          "sites": [
+            "/Look/Surface/InShader"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:EncapsulationRulesValidator.ConnectableInNonContainer",
+          "sites": [
+            "/Look/Surface/MaterialInShader"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:EncapsulationRulesValidator.ConnectableInNonContainer",
+          "sites": [
+            "/Look/Surface/MaterialInShader"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:EncapsulationRulesValidator.InvalidConnectableHierarchy",
+          "sites": [
+            "/Instance/Group/Deeper/Graph"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:EncapsulationRulesValidator.InvalidConnectableHierarchy",
+          "sites": [
+            "/Instance/Group/InScope"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:EncapsulationRulesValidator.InvalidConnectableHierarchy",
+          "sites": [
+            "/Look/Group/Deeper/Graph"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:EncapsulationRulesValidator.InvalidConnectableHierarchy",
+          "sites": [
+            "/Look/Group/InScope"
+          ],
+          "type": "Error"
+        }
+      ],
+      "root": "#usda 1.0\ndef Material \"Look\"\n{\n    def Shader \"Surface\"\n    {\n        def Shader \"InShader\"\n        {\n        }\n        def Material \"MaterialInShader\"\n        {\n        }\n    }\n    def Scope \"Group\"\n    {\n        def Shader \"InScope\"\n        {\n        }\n        def Scope \"Deeper\"\n        {\n            def NodeGraph \"Graph\"\n            {\n            }\n        }\n    }\n    def NodeGraph \"Graph\"\n    {\n        def Shader \"InGraph\"\n        {\n        }\n        def Material \"MaterialInGraph\"\n        {\n        }\n    }\n    def Material \"Inner\"\n    {\n    }\n    def Mesh \"Geometry\"\n    {\n    }\n    def Xform \"Grouping\"\n    {\n    }\n    def Shader \"Inactive\" (\n        active = false\n    )\n    {\n    }\n}\ndef Scope \"Shaders\"\n{\n    def Shader \"Free\"\n    {\n    }\n    def Material \"Nested\"\n    {\n    }\n}\ndef Xform \"Model\"\n{\n    def Material \"ModelLook\"\n    {\n        def Shader \"Surface\"\n        {\n        }\n    }\n}\ndef \"Instance\" (\n    instanceable = true\n    references = </Look>\n)\n{\n}\n",
+      "session": null,
+      "validators": [
+        "usdShadeValidators:EncapsulationRulesValidator",
+        "usdShadeValidators:EncapsulationMaterialValidator"
+      ]
+    },
+    {
+      "case": "a material inside an instance",
+      "errors": [
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:EncapsulationMaterialValidator.InvalidImageableInMaterial",
+          "sites": [
+            "/Instance/Look",
+            "/Instance/Look/Patch"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:EncapsulationMaterialValidator.InvalidImageableInMaterial",
+          "sites": [
+            "/Prototype/Look",
+            "/Prototype/Look/Patch"
+          ],
+          "type": "Error"
+        }
+      ],
+      "root": "#usda 1.0\ndef Xform \"Prototype\"\n{\n    def Material \"Look\"\n    {\n        def Mesh \"Patch\"\n        {\n        }\n    }\n}\ndef Xform \"Instance\" (\n    instanceable = true\n    references = </Prototype>\n)\n{\n}\n",
+      "session": null,
+      "validators": [
+        "usdShadeValidators:EncapsulationMaterialValidator"
+      ]
+    },
+    {
       "case": "rigid bodies",
       "errors": [
         {

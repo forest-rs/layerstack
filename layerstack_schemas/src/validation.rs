@@ -106,6 +106,8 @@ mod media;
 mod physics;
 pub use fix::{FixError, FixerMetadata};
 mod rules;
+#[cfg(feature = "usd-shade")]
+mod shade;
 mod spec;
 use spec::{Check, Findings, FixerSpec, RuleSpec};
 #[cfg(test)]
@@ -207,6 +209,14 @@ pub enum BuiltinRule {
     /// Validate authored shading connections with built-in connectability policies.
     #[cfg(feature = "usd-shade")]
     ShadingConnections,
+    /// A connectable prim (a shader, node graph or material) is nested only
+    /// in a connectable container, through connectable ancestors.
+    #[cfg(feature = "usd-shade")]
+    ShadingEncapsulation,
+    /// A material holds no imageable prims, and no connectable prims but
+    /// shaders and node graphs other than materials.
+    #[cfg(feature = "usd-shade")]
+    MaterialEncapsulation,
 }
 /// How a rule uses time. This is inspectable before a run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -332,6 +342,10 @@ impl BuiltinRule {
             Self::SubsetsMaterialBindFamily => &rules::SUBSETS_MATERIAL_BIND_FAMILY,
             #[cfg(feature = "usd-shade")]
             Self::ShadingConnections => &rules::SHADING_CONNECTIONS,
+            #[cfg(feature = "usd-shade")]
+            Self::ShadingEncapsulation => &shade::ENCAPSULATION,
+            #[cfg(feature = "usd-shade")]
+            Self::MaterialEncapsulation => &shade::MATERIAL_ENCAPSULATION,
         }
     }
 }
@@ -1007,6 +1021,10 @@ impl ValidationContext {
             BuiltinRule::SubsetsMaterialBindFamily,
             #[cfg(feature = "usd-shade")]
             BuiltinRule::ShadingConnections,
+            #[cfg(feature = "usd-shade")]
+            BuiltinRule::ShadingEncapsulation,
+            #[cfg(feature = "usd-shade")]
+            BuiltinRule::MaterialEncapsulation,
         ]
     }
     /// The built-in rule whose [`BuiltinRule::identifier`] or

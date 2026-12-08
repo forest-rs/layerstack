@@ -42,6 +42,8 @@ STAGE_METADATA = "usdGeomValidators:StageMetadataChecker"
 DEFAULT_PRIM = "usdValidation:StageMetadataChecker"
 ENCAPSULATION = "usdGeomValidators:EncapsulationChecker"
 BINDING_API = "usdShadeValidators:MaterialBindingApiAppliedValidator"
+MATERIAL_ENCAPSULATION = "usdShadeValidators:EncapsulationMaterialValidator"
+SHADE_ENCAPSULATION = "usdShadeValidators:EncapsulationRulesValidator"
 ATTRIBUTE_TYPES = "usdValidation:AttributeTypeMismatch"
 SUBSET_FAMILIES = "usdGeomValidators:SubsetFamilies"
 MATERIAL_BIND_FAMILY = "usdShadeValidators:SubsetsMaterialBindFamily"
@@ -202,6 +204,108 @@ def Mesh "M"
             2: [8],
         }
     }
+}
+""",
+        None,
+        False,
+    ),
+    (
+        "shading encapsulation",
+        [SHADE_ENCAPSULATION, MATERIAL_ENCAPSULATION],
+        """#usda 1.0
+def Material "Look"
+{
+    def Shader "Surface"
+    {
+        def Shader "InShader"
+        {
+        }
+        def Material "MaterialInShader"
+        {
+        }
+    }
+    def Scope "Group"
+    {
+        def Shader "InScope"
+        {
+        }
+        def Scope "Deeper"
+        {
+            def NodeGraph "Graph"
+            {
+            }
+        }
+    }
+    def NodeGraph "Graph"
+    {
+        def Shader "InGraph"
+        {
+        }
+        def Material "MaterialInGraph"
+        {
+        }
+    }
+    def Material "Inner"
+    {
+    }
+    def Mesh "Geometry"
+    {
+    }
+    def Xform "Grouping"
+    {
+    }
+    def Shader "Inactive" (
+        active = false
+    )
+    {
+    }
+}
+def Scope "Shaders"
+{
+    def Shader "Free"
+    {
+    }
+    def Material "Nested"
+    {
+    }
+}
+def Xform "Model"
+{
+    def Material "ModelLook"
+    {
+        def Shader "Surface"
+        {
+        }
+    }
+}
+def "Instance" (
+    instanceable = true
+    references = </Look>
+)
+{
+}
+""",
+        None,
+        False,
+    ),
+    (
+        "a material inside an instance",
+        [MATERIAL_ENCAPSULATION],
+        """#usda 1.0
+def Xform "Prototype"
+{
+    def Material "Look"
+    {
+        def Mesh "Patch"
+        {
+        }
+    }
+}
+def Xform "Instance" (
+    instanceable = true
+    references = </Prototype>
+)
+{
 }
 """,
         None,

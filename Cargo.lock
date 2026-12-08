@@ -227,6 +227,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "exedra_mesh"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0ac08f82e8c48db68ca72602912931554a31d0ef413fe5d093381e990c5aa2f"
+dependencies = [
+ "exedra_math",
+ "exedra_triangulate",
+ "hashbrown",
+ "invalidation 0.2.0",
+ "libm",
+]
+
+[[package]]
 name = "exedra_triangulate"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -321,6 +334,15 @@ dependencies = [
 
 [[package]]
 name = "invalidation"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2217040acf2f123ec9ed6c37c368ba66d1e5a9f2048478c1fdd861bb5cfdecd"
+dependencies = [
+ "hashbrown",
+]
+
+[[package]]
+name = "invalidation"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d3dd8d315a8be4fd3f26ae727e3264141116a724a2f6ecc5a9a463ee1d5a469"
@@ -359,7 +381,7 @@ name = "layerstack"
 version = "0.1.0"
 dependencies = [
  "hashbrown",
- "invalidation",
+ "invalidation 0.3.1",
  "libm",
  "opinionated",
  "smallvec",
@@ -373,6 +395,7 @@ dependencies = [
  "layerstack",
  "layerstack_io",
  "layerstack_mtlx",
+ "layerstack_optimize",
  "layerstack_schemas",
 ]
 
@@ -464,6 +487,15 @@ dependencies = [
  "layerstack_io",
  "layerstack_schemas",
  "roxmltree",
+]
+
+[[package]]
+name = "layerstack_optimize"
+version = "0.1.0"
+dependencies = [
+ "exedra_mesh",
+ "layerstack",
+ "layerstack_schemas",
 ]
 
 [[package]]

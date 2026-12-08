@@ -315,3 +315,27 @@ describe validators that could not finish. The summary reports selected rules,
 warning counts and actual validator invocations.
 An invocation or stage-open failure produces an `error` object with a code
 and message.
+
+## Smooth mesh normals
+
+Select meshes by composed prim path. Repeat `--prim` to update several meshes
+in one edit.
+
+```sh
+layerstack optimize normals --prim /World/Mesh --sharp-angle 60 --dry-run scene.usda
+layerstack optimize normals --prim /World/Mesh --out normals.usda scene.usda
+layerstack optimize normals --prim /World/Mesh --in-place scene.usda
+```
+
+Use `--dry-run` to calculate normals and report work without writing. Use
+`--out` to write an override layer, then open it as the session layer over the
+original stage. Use `--in-place` to save the opinions into the root layer,
+including overrides for referenced meshes. The command reopens the result and
+checks the composed normals after a save.
+
+Polygonal meshes must have `subdivisionScheme = "none"` and static geometry
+and normals. The generated `primvars:normals` replaces effective normals with
+one value per face corner. Edges above `--sharp-angle` (default 60 degrees)
+are hard. Choose `--weighting angle`, `area` or `angle-area` (default).
+The report gives point, face and corner counts and phase timings. Use `--json`
+for scriptable results and errors. A refused edit exits with status 2.

@@ -10,6 +10,7 @@ mod explain;
 mod inspect;
 mod layer_file;
 mod material;
+mod optimize;
 mod query;
 mod stage;
 mod stats;
@@ -37,6 +38,7 @@ Usage: layerstack COMMAND [OPTIONS]
   explain       Trace a composed property to its source layers
   inspect       Browse prims and their authored properties
   material      Trace the winning material binding and its surface shader
+  optimize      Prepare and save geometry edits on selected meshes
   stats         Summarize populated prims, layers and instances
   stitch        Merge authored layers and their time samples
   stitch-clips  Build a value-clip bundle
@@ -115,6 +117,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> Result<u8, String> {
             material::query,
         )
         .map(|()| 0),
+        Some("optimize") => optimize::run(args, &mut output),
         Some("stats") => stats::run(args, &mut output),
         Some("stitch") => stitch::run(args, &mut output, false).map(|()| 0),
         Some("stitch-clips") => stitch::run(args, &mut output, true).map(|()| 0),

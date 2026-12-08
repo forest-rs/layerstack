@@ -28,6 +28,32 @@ fn time_order(a: &Time, b: &Time) -> core::cmp::Ordering {
             .then_with(|| (*ia as u8).cmp(&(*ib as u8))),
     }
 }
+/// The prims a stage run visits: OpenUSD's `UsdValidationContext::Validate`
+/// traverses `UsdTraverseInstanceProxies(UsdPrimDefaultPredicate)`.
+///
+/// Spec: AOUSD Core §11.3 (active, loaded), §11.5 (defined, abstract),
+/// §11.3.3 (instance proxies).
+const PRIMS: layerstack::PrimPredicate = layerstack::PrimPredicate {
+    traverse_instance_proxies: true,
+    ..layerstack::PrimPredicate::DEFAULT
+};
+/// How many times a prim validator limited to `schema_types` runs on
+/// `prim`: once with no schema types, else once for each of them the prim
+/// is (`IsA`) or has applied by that exact name, as OpenUSD's
+/// `UsdValidationContext` dispatches each schema type's validators
+/// (`_ShouldRunSchemaTypeValidator`). A multiple-apply schema's name never
+/// matches an applied instance (`CollectionAPI` is not
+/// `CollectionAPI:selection`), as in OpenUSD.
+fn runs_on(scene: &Scene<'_>, prim: PathId, schema_types: &[&str]) -> usize {
+    if schema_types.is_empty() {
+        return 1;
+    }
+    let applied = scene.applied_schemas(prim);
+    schema_types
+        .iter()
+        .filter(|&&schema| scene.is_a(prim, schema) || applied.contains(&schema))
+        .count()
+}
 pub(super) fn validate(
     rules: &[BuiltinRule],
     custom: &[custom::RegisteredValidator],
@@ -55,10 +81,16 @@ pub(super) fn validate(
             Some(p)
         }
     };
+    // Gather prims and layers only when a selected validator visits them.
+    let visits = |domain: ValidatorDomain| {
+        rules.iter().any(|rule| rule.domain() == domain)
+            || custom.iter().any(|v| v.metadata.domain == domain)
+    };
     let mut prims: Vec<_> = match (scope, scope_root) {
+        _ if !visits(ValidatorDomain::Prim) => Vec::new(),
         (ValidationScope::Prim(p), _) => vec![p],
         (_, Some(p)) => stage
-            .traverse(p)
+            .prim_range(p, scene.store(), PRIMS)
             .filter(|p| Some(*p) != root && scene.prim(*p).is_some())
             .collect(),
         _ => Vec::new(),
@@ -67,6 +99,13 @@ pub(super) fn validate(
         paths.resolve(*a).cmp_with_tokens(paths.resolve(*b), tokens)
     });
     prims.dedup();
+    // Clip layers too: OpenUSD's `GetUsedLayers()` includes them by default.
+    let layers: Vec<LayerId> = if scope == ValidationScope::Stage && visits(ValidatorDomain::Layer)
+    {
+        stage.used_layers(true).into_iter().collect()
+    } else {
+        Vec::new()
+    };
     let mut times = times.to_vec();
     sort::sort_by(&mut times, time_order);
     times.dedup();
@@ -91,72 +130,30 @@ pub(super) fn validate(
         },
     };
     for &rule in rules {
-        match rule {
-            BuiltinRule::CompositionErrors => {
-                out.work.rule_invocations += 1;
-                for error in stage.composition_errors() {
-                    let included = match (scope, error.prim()) {
-                        (ValidationScope::Stage, _) => true,
-                        (ValidationScope::Prim(p), Some(q)) => p == q,
-                        (ValidationScope::Subtree(p), Some(q)) => {
-                            paths.resolve(p).is_prefix_of(paths.resolve(q))
-                        }
-                        _ => false,
-                    };
-                    if included {
-                        push(
-                            &mut out,
-                            rule,
-                            composition_site(error),
-                            None,
-                            ValidationProblemKind::Composition(error.clone()),
-                        );
-                    }
-                }
-            }
-            BuiltinRule::DefaultPrim => {
+        let spec = rule.spec();
+        let mut findings = Findings {
+            rule,
+            report: &mut out,
+        };
+        match spec.check {
+            Check::Stage(check) => {
                 if scope == ValidationScope::Stage {
-                    out.work.rule_invocations += 1;
-                    if !valid_default_prim(scene) {
-                        push(
-                            &mut out,
-                            rule,
-                            stage_site(scene),
-                            None,
-                            ValidationProblemKind::InvalidDefaultPrim,
-                        );
-                    }
+                    findings.work().rule_invocations += 1;
+                    check(scene, &mut findings);
                 }
             }
-            #[cfg(feature = "usd-geom")]
-            BuiltinRule::GeometryStageMetadata => {
-                if scope == ValidationScope::Stage {
-                    out.work.rule_invocations += 1;
-                    for name in ["metersPerUnit", "upAxis"] {
-                        let authored = stage
-                            .root_layer()
-                            .and_then(|id| scene.store().layer(id))
-                            .is_some_and(|layer| {
-                                tokens.lookup(name).is_some_and(|key| {
-                                    layer.metadata_fields().iter().any(|f| f.name == key)
-                                })
-                            });
-                        if !authored {
-                            push(
-                                &mut out,
-                                rule,
-                                stage_site(scene),
-                                None,
-                                ValidationProblemKind::MissingGeometryMetadata(name),
-                            );
-                        }
-                    }
-                }
-            }
-            _ => {
+            Check::Prim(check) => {
                 for &prim in &prims {
-                    out.work.rule_invocations += 1;
-                    prim_rule(scene, prim, rule, &mut out);
+                    for _ in 0..runs_on(scene, prim, spec.schema_types) {
+                        findings.work().rule_invocations += 1;
+                        check(scene, prim, &mut findings);
+                    }
+                }
+            }
+            Check::Layer(check) => {
+                for &layer in &layers {
+                    findings.work().rule_invocations += 1;
+                    check(scene, layer, &mut findings);
                 }
             }
         }
@@ -166,14 +163,44 @@ pub(super) fn validate(
             ValidatorDomain::Stage if scope == ValidationScope::Stage => {
                 custom::run(registered, scene, ValidatorTarget::Stage, &mut out);
             }
-            ValidatorDomain::Stage => {}
             ValidatorDomain::Prim => {
+                let schema_types: Vec<&str> = registered
+                    .metadata
+                    .schema_types
+                    .iter()
+                    .map(|schema| &**schema)
+                    .collect();
+                if let Some(registry) = stage.schemas()
+                    && let Some(unknown) = schema_types.iter().find(|&&name| {
+                        tokens
+                            .lookup(name)
+                            .and_then(|name| registry.schema(name))
+                            .is_none()
+                    })
+                {
+                    out.failures.push(ValidationExecutionFailure {
+                        rule: ValidatorId::Custom(registered.metadata.id.clone()),
+                        target: ValidatorTarget::Stage,
+                        failure: ExecutionFailure::UnknownSchemaType((*unknown).into()),
+                    });
+                    continue;
+                }
                 for &prim in &prims {
-                    custom::run(registered, scene, ValidatorTarget::Prim(prim), &mut out);
+                    for _ in 0..runs_on(scene, prim, &schema_types) {
+                        custom::run(registered, scene, ValidatorTarget::Prim(prim), &mut out);
+                    }
                 }
             }
+            ValidatorDomain::Layer => {
+                for &layer in &layers {
+                    custom::run(registered, scene, ValidatorTarget::Layer(layer), &mut out);
+                }
+            }
+            ValidatorDomain::Stage => {}
         }
     }
+    // The sort is stable: findings a rule emits at one site, time and
+    // source with one code keep the order the rule emitted them in.
     sort::sort_by(&mut out.problems, |a, b| {
         a.rule
             .cmp(&b.rule)
@@ -191,6 +218,27 @@ pub(super) fn validate(
                 (Some(a), Some(b)) => time_order(a, b),
                 (a, b) => a.is_some().cmp(&b.is_some()),
             })
+            // Spec sites (no composed prim) order by their paths' text.
+            .then_with(|| {
+                let spec = |p: &ValidationProblem| {
+                    p.site
+                        .source
+                        .as_ref()
+                        .and_then(|s| s.spec.as_ref())
+                        .map(|s| {
+                            (
+                                paths.resolve(s.prim_path()),
+                                s.property().map(|t| tokens.resolve(t)),
+                            )
+                        })
+                };
+                match (spec(a), spec(b)) {
+                    (Some((ap, aprop)), Some((bp, bprop))) => ap
+                        .cmp_with_tokens(bp, tokens)
+                        .then_with(|| aprop.cmp(&bprop)),
+                    (a, b) => a.is_some().cmp(&b.is_some()),
+                }
+            })
             .then_with(|| {
                 a.site
                     .source
@@ -198,7 +246,7 @@ pub(super) fn validate(
                     .map(|s| (&s.layer, &s.spec))
                     .cmp(&b.site.source.as_ref().map(|s| (&s.layer, &s.spec)))
             })
-            .then_with(|| alloc::format!("{:?}", a.kind).cmp(&alloc::format!("{:?}", b.kind)))
+            .then_with(|| a.code().cmp(b.code()))
     });
     Ok(out)
 }
@@ -233,60 +281,6 @@ fn valid_default_prim(scene: &Scene<'_>) -> bool {
         .paths()
         .lookup(&Path::root().join(&segments))
         .is_some_and(|p| scene.prim(p).is_some())
-}
-fn stage_site(scene: &Scene<'_>) -> ValidationSite {
-    ValidationSite {
-        prim: None,
-        property: None,
-        source: scene
-            .stage()
-            .root_layer()
-            .map(|layer| ValidationSource { layer, spec: None }),
-    }
-}
-#[cfg(any(feature = "usd-geom", feature = "usd-shade"))]
-fn prim_site(scene: &Scene<'_>, prim: PathId) -> ValidationSite {
-    let source = scene
-        .prim(prim)
-        .and_then(|prim| prim.prim_stack().into_iter().next())
-        .map(|(layer, spec)| ValidationSource {
-            layer,
-            spec: Some(spec),
-        });
-    ValidationSite {
-        prim: Some(prim),
-        property: None,
-        source,
-    }
-}
-#[cfg(feature = "usd-shade")]
-fn property_site(scene: &Scene<'_>, prim: PathId, property: TokenId) -> ValidationSite {
-    let source = scene
-        .property(PropertyPath::new(prim, property))
-        .and_then(|property| property.opinions().first())
-        .map(|op| ValidationSource {
-            layer: op.layer(),
-            spec: Some(op.spec_path()),
-        });
-    ValidationSite {
-        prim: Some(prim),
-        property: Some(property),
-        source,
-    }
-}
-fn push(
-    out: &mut ValidationReport,
-    rule: BuiltinRule,
-    site: ValidationSite,
-    time: Option<Time>,
-    kind: ValidationProblemKind,
-) {
-    out.problems.push(ValidationProblem {
-        rule: ValidatorId::Builtin(rule),
-        site,
-        time,
-        kind,
-    });
 }
 fn type_name(t: Option<&PropertyType>) -> Option<AttributeTypeName> {
     t.map(|t| AttributeTypeName {
@@ -335,7 +329,7 @@ fn token_elements(value: &Value) -> Option<(Vec<TokenId>, bool)> {
 ///
 /// Spec: AOUSD Core §12.2.5 (property metadata), §13.3.2.3–§13.3.2.4
 /// (schema property metadata fallbacks).
-fn allowed_tokens(scene: &Scene<'_>, prim: PathId, rule: BuiltinRule, out: &mut ValidationReport) {
+fn allowed_tokens(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'_>) {
     let tokens = scene.store().tokens();
     let Some(key) = tokens.lookup("allowedTokens") else {
         return;
@@ -366,10 +360,10 @@ fn allowed_tokens(scene: &Scene<'_>, prim: PathId, rule: BuiltinRule, out: &mut 
         let times = if uniform {
             vec![Time::Default]
         } else {
-            out.times.clone()
+            findings.times().to_vec()
         };
         for time in times {
-            out.work.token_values += 1;
+            findings.work().token_values += 1;
             let Some(resolved) = attribute.read_with_provenance(time, token_elements) else {
                 continue;
             };
@@ -378,9 +372,8 @@ fn allowed_tokens(scene: &Scene<'_>, prim: PathId, rule: BuiltinRule, out: &mut 
                 if allowed.contains(token) {
                     continue;
                 }
-                push(
-                    out,
-                    rule,
+                findings.push(
+                    Severity::Error,
                     ValidationSite {
                         prim: Some(prim),
                         property: Some(property),
@@ -400,203 +393,357 @@ fn allowed_tokens(scene: &Scene<'_>, prim: PathId, rule: BuiltinRule, out: &mut 
         }
     }
 }
-fn prim_rule(scene: &Scene<'_>, prim: PathId, rule: BuiltinRule, out: &mut ValidationReport) {
-    match rule {
-        BuiltinRule::AttributeTypes => {
-            for handle in properties(scene, prim) {
-                let property = handle.path().property();
-                let Some(decl) = handle.declaration() else {
-                    continue;
-                };
-                let schema = handle.definition();
-                if handle.kind() != PropertyKind::Attribute {
-                    continue;
-                }
-                let declared = decl.type_name.as_ref();
-                let schema_type = schema.and_then(|s| s.type_name.as_ref());
-                let expected = schema_type.or(declared);
-                for op in handle.opinions() {
-                    if let Some(spec) = op.value().as_property() {
-                        out.work.property_specs += 1;
-                        let authored = spec.type_name.as_ref();
-                        if authored.map(PropertyType::type_name)
-                            != expected.map(PropertyType::type_name)
-                        {
-                            push(
-                                out,
-                                rule,
-                                ValidationSite {
-                                    prim: Some(prim),
-                                    property: Some(property),
-                                    source: Some(ValidationSource {
-                                        layer: op.layer(),
-                                        spec: Some(op.spec_path()),
-                                    }),
-                                },
-                                None,
-                                ValidationProblemKind::AttributeTypeMismatch {
-                                    expected: type_name(expected),
-                                    declared: type_name(declared),
-                                    schema: type_name(schema_type),
-                                    authored: type_name(authored),
-                                },
-                            );
-                        }
-                    }
-                }
-            }
-        }
-        BuiltinRule::AllowedTokens => allowed_tokens(scene, prim, rule, out),
-        #[cfg(feature = "usd-geom")]
-        BuiltinRule::MeshTopology => {
-            if let Some(mesh) = crate::usd_geom::Mesh::get(scene, prim) {
-                for time in out.times.clone() {
-                    out.work.mesh_time_evaluations += 1;
-                    if let Err(problem) = mesh.validate_topology(time) {
-                        push(
-                            out,
-                            rule,
-                            prim_site(scene, prim),
-                            Some(time),
-                            ValidationProblemKind::MeshTopology(problem),
-                        );
-                    }
-                }
-            }
-        }
-        #[cfg(feature = "usd-geom")]
-        BuiltinRule::SubsetFamilies => {
-            if let Some(imageable) = crate::usd_geom::Imageable::get(scene, prim) {
-                let families: BTreeSet<_> = imageable
-                    .geom_subsets(None, None)
-                    .iter()
-                    .filter_map(|s| {
-                        s.family_name()
-                            .filter(|f| !f.is_empty())
-                            .map(alloc::string::String::from)
-                    })
-                    .collect();
-                for family in families {
-                    let members = imageable.geom_subsets(None, Some(&family));
-                    let Some(element) = members.first().and_then(|s| s.element_type()) else {
-                        push(
-                            out,
-                            rule,
-                            prim_site(scene, prim),
-                            None,
-                            ValidationProblemKind::SubsetFamily {
-                                family: family.clone(),
-                                problem: crate::subset::SubsetProblemKind::InvalidGeometry,
-                            },
-                        );
-                        continue;
-                    };
-                    out.work.subset_families += 1;
-                    for problem in imageable.validate_subset_family(&element, &family).problems {
-                        push(
-                            out,
-                            rule,
-                            prim_site(scene, problem.path),
-                            Some(problem.time),
-                            ValidationProblemKind::SubsetFamily {
-                                family: family.clone(),
-                                problem: problem.kind,
-                            },
-                        );
-                    }
-                }
-            }
-        }
-        #[cfg(feature = "usd-geom")]
-        BuiltinRule::SubsetParent => {
-            if scene.is_a(prim, "GeomSubset")
-                && !scene
-                    .parent(prim)
-                    .is_some_and(|p| scene.is_a(p, "Imageable"))
-            {
-                push(
-                    out,
-                    rule,
-                    prim_site(scene, prim),
-                    None,
-                    ValidationProblemKind::SubsetParentNotImageable,
-                );
-            }
-        }
-        #[cfg(feature = "usd-geom")]
-        BuiltinRule::GeometryEncapsulation if scene.is_a(prim, "Boundable") => {
-            let mut parent = scene.parent(prim);
-            while let Some(p) = parent {
-                if scene.is_a(p, "Gprim") {
-                    push(
-                        out,
-                        rule,
-                        prim_site(scene, prim),
-                        None,
-                        ValidationProblemKind::GprimAncestor(p),
-                    );
-                    break;
-                }
-                parent = scene.parent(p);
-            }
-        }
-        #[cfg(feature = "usd-shade")]
-        BuiltinRule::MaterialBindingApi | BuiltinRule::MaterialBindingPropertyKinds => {
-            material_bindings(scene, prim, rule, out);
-        }
-        #[cfg(feature = "usd-shade")]
-        BuiltinRule::ShadingConnections => shading_connections(scene, prim, out),
-        #[cfg(all(feature = "usd-shade", feature = "usd-geom"))]
-        BuiltinRule::MaterialSubsetFamilies => material_subsets(scene, prim, rule, out),
-        _ => (),
+/// `usdValidation:CompositionErrorTest`: the stage's composition errors.
+/// A stage validator, as in OpenUSD: a prim or subtree run does not
+/// report them ([`Stage::composition_errors`] lists them at any time).
+///
+/// [`Stage::composition_errors`]: layerstack::Stage::composition_errors
+pub(super) const COMPOSITION_ERRORS: RuleSpec = RuleSpec {
+    name: "CompositionErrors",
+    identifier: "usdValidation:CompositionErrorTest",
+    description: "Validator aims at providing all composition errors, which were generated \
+                  while composing the stage.",
+    keywords: &["UsdCoreValidators"],
+    schema_types: &[],
+    time_domain: RuleTimeDomain::Structural,
+    check: Check::Stage(composition_errors),
+    fixers: &[],
+};
+fn composition_errors(scene: &Scene<'_>, findings: &mut Findings<'_>) {
+    for error in scene.stage().composition_errors() {
+        findings.push(
+            Severity::Error,
+            composition_site(error),
+            None,
+            ValidationProblemKind::Composition(error.clone()),
+        );
     }
 }
-#[cfg(feature = "usd-shade")]
-fn material_bindings(
-    scene: &Scene<'_>,
-    prim: PathId,
-    rule: BuiltinRule,
-    out: &mut ValidationReport,
-) {
-    let mut binding_rel = false;
-    for handle in properties(scene, prim).filter(|p| p.name().starts_with("material:binding")) {
-        if handle
-            .declaration()
-            .is_some_and(|d| d.kind == PropertyKind::Relationship)
-        {
-            binding_rel = true;
-        } else if rule == BuiltinRule::MaterialBindingPropertyKinds {
-            push(
-                out,
-                rule,
-                property_site(scene, prim, handle.path().property()),
+/// `usdValidation:StageMetadataChecker`: the root layer's `defaultPrim`
+/// names a composed prim (`UsdStage::GetDefaultPrim` reads the root layer
+/// only).
+pub(super) const DEFAULT_PRIM: RuleSpec = RuleSpec {
+    name: "DefaultPrim",
+    identifier: "usdValidation:StageMetadataChecker",
+    description: "Stages that can be consumed as referenceable assets must have a valid \
+                  'defaultPrim' specified.",
+    keywords: &["UsdCoreValidators"],
+    schema_types: &[],
+    time_domain: RuleTimeDomain::Structural,
+    check: Check::Stage(default_prim),
+    fixers: &[],
+};
+fn default_prim(scene: &Scene<'_>, findings: &mut Findings<'_>) {
+    if !valid_default_prim(scene) {
+        findings.push(
+            Severity::Error,
+            ValidationSite::stage(),
+            None,
+            ValidationProblemKind::InvalidDefaultPrim,
+        );
+    }
+}
+/// `usdGeomValidators:StageMetadataChecker`: the root layer authors
+/// `upAxis` and `metersPerUnit`; schema fallbacks do not count.
+#[cfg(feature = "usd-geom")]
+pub(super) const GEOMETRY_STAGE_METADATA: RuleSpec = RuleSpec {
+    name: "GeometryStageMetadata",
+    identifier: "usdGeomValidators:StageMetadataChecker",
+    description: "All stages must declare their 'upAxis' and 'metersPerUnit'.",
+    keywords: &["UsdGeomValidators"],
+    schema_types: &[],
+    time_domain: RuleTimeDomain::Structural,
+    check: Check::Stage(geometry_stage_metadata),
+    fixers: &[],
+};
+#[cfg(feature = "usd-geom")]
+fn geometry_stage_metadata(scene: &Scene<'_>, findings: &mut Findings<'_>) {
+    let tokens = scene.store().tokens();
+    for name in ["metersPerUnit", "upAxis"] {
+        let authored = scene
+            .stage()
+            .root_layer()
+            .and_then(|id| scene.store().layer(id))
+            .is_some_and(|layer| {
+                tokens
+                    .lookup(name)
+                    .is_some_and(|key| layer.metadata_fields().iter().any(|f| f.name == key))
+            });
+        if !authored {
+            findings.push(
+                Severity::Error,
+                ValidationSite::stage(),
                 None,
-                ValidationProblemKind::MaterialBindingNotRelationship,
+                ValidationProblemKind::MissingGeometryMetadata(name),
             );
         }
     }
-    if rule == BuiltinRule::MaterialBindingApi
-        && binding_rel
-        && !scene.has_api(prim, "MaterialBindingAPI", None)
+}
+/// `usdValidation:AttributeTypeMismatch`.
+pub(super) const ATTRIBUTE_TYPES: RuleSpec = RuleSpec {
+    name: "AttributeTypes",
+    identifier: "usdValidation:AttributeTypeMismatch",
+    description: "Validator that checks for attribute type mismatch with the schema definition.",
+    keywords: &["UsdCoreValidators"],
+    schema_types: &[],
+    time_domain: RuleTimeDomain::Structural,
+    check: Check::Prim(attribute_types),
+    fixers: &[],
+};
+fn attribute_types(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'_>) {
+    for handle in properties(scene, prim) {
+        let Some(decl) = handle.declaration() else {
+            continue;
+        };
+        let schema = handle.definition();
+        if handle.kind() != PropertyKind::Attribute {
+            continue;
+        }
+        let declared = decl.type_name.as_ref();
+        let schema_type = schema.and_then(|s| s.type_name.as_ref());
+        let expected = schema_type.or(declared);
+        for op in handle.opinions() {
+            if let Some(spec) = op.value().as_property() {
+                findings.work().property_specs += 1;
+                let authored = spec.type_name.as_ref();
+                if authored.map(PropertyType::type_name) != expected.map(PropertyType::type_name) {
+                    // OpenUSD names the spec, `UsdValidationErrorSite(layer,
+                    // specPath)`, not the composed property.
+                    findings.push(
+                        Severity::Error,
+                        ValidationSite::spec(op.layer(), op.spec_path()),
+                        None,
+                        ValidationProblemKind::AttributeTypeMismatch {
+                            expected: type_name(expected),
+                            declared: type_name(declared),
+                            schema: type_name(schema_type),
+                            authored: type_name(authored),
+                        },
+                    );
+                }
+            }
+        }
+    }
+}
+/// Layerstack's `allowedTokens` check ([`BuiltinRule::AllowedTokens`]).
+pub(super) const ALLOWED_TOKENS: RuleSpec = RuleSpec {
+    name: "AllowedTokens",
+    identifier: "layerstack:AllowedTokens",
+    description: "A token attribute's value is one of its allowedTokens.",
+    keywords: &["LayerstackValidators"],
+    schema_types: &[],
+    time_domain: RuleTimeDomain::RequestedTimes,
+    check: Check::Prim(allowed_tokens),
+    fixers: &[],
+};
+/// Layerstack's mesh topology check ([`BuiltinRule::MeshTopology`]).
+#[cfg(feature = "usd-geom")]
+pub(super) const MESH_TOPOLOGY: RuleSpec = RuleSpec {
+    name: "MeshTopology",
+    identifier: "layerstack:MeshTopology",
+    description: "A mesh's points, face vertex counts and indices are consistent \
+                  (UsdGeomMesh::ValidateTopology).",
+    keywords: &["LayerstackValidators"],
+    schema_types: &["Mesh"],
+    time_domain: RuleTimeDomain::RequestedTimes,
+    check: Check::Prim(mesh_topology),
+    fixers: &[],
+};
+#[cfg(feature = "usd-geom")]
+fn mesh_topology(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'_>) {
+    if let Some(mesh) = crate::usd_geom::Mesh::get(scene, prim) {
+        for time in findings.times().to_vec() {
+            findings.work().mesh_time_evaluations += 1;
+            if let Err(problem) = mesh.validate_topology(time) {
+                findings.push(
+                    Severity::Error,
+                    ValidationSite::prim(scene, prim),
+                    Some(time),
+                    ValidationProblemKind::MeshTopology(problem),
+                );
+            }
+        }
+    }
+}
+/// `usdGeomValidators:SubsetFamilies`.
+#[cfg(feature = "usd-geom")]
+pub(super) const SUBSET_FAMILIES: RuleSpec = RuleSpec {
+    name: "SubsetFamilies",
+    identifier: "usdGeomValidators:SubsetFamilies",
+    description: "Validates all of the geom subset families authored beneath an Imageable prim.",
+    keywords: &["UsdGeomValidators", "UsdGeomSubset"],
+    schema_types: &["Imageable"],
+    time_domain: RuleTimeDomain::AllSubsetSamples,
+    check: Check::Prim(subset_families),
+    fixers: &[],
+};
+#[cfg(feature = "usd-geom")]
+fn subset_families(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'_>) {
+    let Some(imageable) = crate::usd_geom::Imageable::get(scene, prim) else {
+        return;
+    };
+    let families: BTreeSet<_> = imageable
+        .geom_subsets(None, None)
+        .iter()
+        .filter_map(|s| s.family_name().filter(|f| !f.is_empty()).map(String::from))
+        .collect();
+    for family in families {
+        let members = imageable.geom_subsets(None, Some(&family));
+        let problems = match members.first().and_then(|s| s.element_type()) {
+            Some(element) => {
+                findings.work().subset_families += 1;
+                imageable.validate_subset_family(&element, &family).problems
+            }
+            None => vec![crate::subset::SubsetProblem {
+                path: prim,
+                time: Time::Default,
+                kind: crate::subset::SubsetProblemKind::InvalidGeometry,
+            }],
+        };
+        // One finding per family, at the imageable, as OpenUSD reports
+        // `ValidateFamily`'s reason; the problems keep their sites and times.
+        if !problems.is_empty() {
+            findings.push(
+                Severity::Error,
+                ValidationSite::prim(scene, prim),
+                None,
+                ValidationProblemKind::SubsetFamily { family, problems },
+            );
+        }
+    }
+}
+/// `usdGeomValidators:SubsetParentIsImageable`.
+#[cfg(feature = "usd-geom")]
+pub(super) const SUBSET_PARENT: RuleSpec = RuleSpec {
+    name: "SubsetParent",
+    identifier: "usdGeomValidators:SubsetParentIsImageable",
+    description: "Validates that GeomSubset prims are direct descendants of an Imageable prim.",
+    keywords: &["UsdGeomValidators", "UsdGeomSubset"],
+    schema_types: &["GeomSubset"],
+    time_domain: RuleTimeDomain::Structural,
+    check: Check::Prim(subset_parent),
+    fixers: &[],
+};
+#[cfg(feature = "usd-geom")]
+fn subset_parent(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'_>) {
+    if !scene
+        .parent(prim)
+        .is_some_and(|p| scene.is_a(p, "Imageable"))
     {
-        push(
-            out,
-            rule,
-            prim_site(scene, prim),
+        findings.push(
+            Severity::Error,
+            ValidationSite::prim(scene, prim),
+            None,
+            ValidationProblemKind::SubsetParentNotImageable,
+        );
+    }
+}
+/// `usdGeomValidators:EncapsulationChecker`.
+#[cfg(feature = "usd-geom")]
+pub(super) const GEOMETRY_ENCAPSULATION: RuleSpec = RuleSpec {
+    name: "GeometryEncapsulation",
+    identifier: "usdGeomValidators:EncapsulationChecker",
+    description: "Validates there are no nested Gprims.",
+    keywords: &["UsdGeomValidators"],
+    schema_types: &["Boundable"],
+    time_domain: RuleTimeDomain::Structural,
+    check: Check::Prim(geometry_encapsulation),
+    fixers: &[],
+};
+#[cfg(feature = "usd-geom")]
+fn geometry_encapsulation(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'_>) {
+    let mut parent = scene.parent(prim);
+    while let Some(p) = parent {
+        if scene.is_a(p, "Gprim") {
+            findings.push(
+                Severity::Error,
+                ValidationSite::prim(scene, prim),
+                None,
+                ValidationProblemKind::GprimAncestor(p),
+            );
+            break;
+        }
+        parent = scene.parent(p);
+    }
+}
+/// `usdShadeValidators:MaterialBindingApiAppliedValidator`, with its
+/// `ApplyMaterialBindingAPI` fixer.
+#[cfg(feature = "usd-shade")]
+pub(super) const MATERIAL_BINDING_API: RuleSpec = RuleSpec {
+    name: "MaterialBindingApi",
+    identifier: "usdShadeValidators:MaterialBindingApiAppliedValidator",
+    description: "Verify a prim has the MaterialBindingAPI applied if it has a material binding \
+                  relationship.",
+    keywords: &["UsdShadeValidators"],
+    schema_types: &[],
+    time_domain: RuleTimeDomain::Structural,
+    check: Check::Prim(material_binding_api),
+    fixers: &[fix::APPLY_MATERIAL_BINDING_API],
+};
+#[cfg(feature = "usd-shade")]
+fn material_binding_api(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'_>) {
+    let binding_rel = properties(scene, prim).any(|handle| {
+        handle.name().starts_with("material:binding")
+            && handle
+                .declaration()
+                .is_some_and(|d| d.kind == PropertyKind::Relationship)
+    });
+    if binding_rel && !scene.has_api(prim, "MaterialBindingAPI", None) {
+        findings.push(
+            Severity::Error,
+            ValidationSite::prim(scene, prim),
             None,
             ValidationProblemKind::MissingMaterialBindingApi,
         );
     }
 }
+/// `usdShadeValidators:MaterialBindingRelationships`.
 #[cfg(feature = "usd-shade")]
-fn shading_connections(scene: &Scene<'_>, prim: PathId, out: &mut ValidationReport) {
-    // Only built-in shading families and their derived types have shading ports.
-    if !(scene.is_a(prim, "Shader")
-        || scene.is_a(prim, "NodeGraph")
-        || scene.is_a(prim, "Material"))
-    {
-        return;
+pub(super) const MATERIAL_BINDING_PROPERTY_KINDS: RuleSpec = RuleSpec {
+    name: "MaterialBindingPropertyKinds",
+    identifier: "usdShadeValidators:MaterialBindingRelationships",
+    description: "All properties named 'material:binding' or in that namespace should be \
+                  relationships.",
+    keywords: &["UsdShadeValidators"],
+    schema_types: &[],
+    time_domain: RuleTimeDomain::Structural,
+    check: Check::Prim(material_binding_property_kinds),
+    fixers: &[],
+};
+#[cfg(feature = "usd-shade")]
+fn material_binding_property_kinds(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'_>) {
+    for handle in properties(scene, prim).filter(|p| p.name().starts_with("material:binding")) {
+        if !handle
+            .declaration()
+            .is_some_and(|d| d.kind == PropertyKind::Relationship)
+        {
+            findings.push(
+                Severity::Error,
+                ValidationSite::property(scene, prim, handle.path().property()),
+                None,
+                ValidationProblemKind::MaterialBindingNotRelationship,
+            );
+        }
     }
+}
+/// Layerstack's shading connection check ([`BuiltinRule::ShadingConnections`]).
+#[cfg(feature = "usd-shade")]
+pub(super) const SHADING_CONNECTIONS: RuleSpec = RuleSpec {
+    name: "ShadingConnections",
+    identifier: "layerstack:ShadingConnections",
+    description: "A shading input or output connects only to a source its connectability \
+                  allows (UsdShadeConnectableAPI::CanConnect).",
+    keywords: &["LayerstackValidators"],
+    // Only shaders and node graphs (materials among them) have shading
+    // ports; `Material` is a `NodeGraph`, so naming it too would run the
+    // check twice on a material.
+    schema_types: &["Shader", "NodeGraph"],
+    time_domain: RuleTimeDomain::Structural,
+    check: Check::Prim(shading_connections),
+    fixers: &[],
+};
+#[cfg(feature = "usd-shade")]
+fn shading_connections(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'_>) {
     for handle in properties(scene, prim) {
         let property = handle.path().property();
         let name = handle.name();
@@ -610,7 +757,7 @@ fn shading_connections(scene: &Scene<'_>, prim: PathId, out: &mut ValidationRepo
         let destination = PropertyPath::new(prim, property);
         if let Some(attribute) = handle.as_attribute() {
             for source in attribute.connections() {
-                out.work.connections += 1;
+                findings.work().connections += 1;
                 let problem = match source {
                     layerstack::TargetPath::Property(source) => scene
                         .validate_shading_connection(destination, source)
@@ -619,10 +766,9 @@ fn shading_connections(scene: &Scene<'_>, prim: PathId, out: &mut ValidationRepo
                     target => Some(ValidationProblemKind::ShadingSourceNotProperty(target)),
                 };
                 if let Some(problem) = problem {
-                    push(
-                        out,
-                        BuiltinRule::ShadingConnections,
-                        property_site(scene, prim, property),
+                    findings.push(
+                        Severity::Error,
+                        ValidationSite::property(scene, prim, property),
                         None,
                         problem,
                     );
@@ -631,40 +777,62 @@ fn shading_connections(scene: &Scene<'_>, prim: PathId, out: &mut ValidationRepo
         }
     }
 }
+/// `usdShadeValidators:SubsetMaterialBindFamilyName`.
 #[cfg(all(feature = "usd-shade", feature = "usd-geom"))]
-fn material_subsets(
-    scene: &Scene<'_>,
-    prim: PathId,
-    rule: BuiltinRule,
-    out: &mut ValidationReport,
-) {
-    if let Some(subset) = crate::usd_geom::GeomSubset::get(scene, prim) {
-        let bound = properties(scene, prim).into_iter().any(|p| {
-            p.name().starts_with("material:binding")
-                && p.declaration()
-                    .is_some_and(|d| d.kind == PropertyKind::Relationship)
-        });
-        // C++ checks authored presence, not equality to materialBind.
-        if bound && !subset.has_authored_value("familyName") {
-            push(
-                out,
-                rule,
-                prim_site(scene, prim),
-                None,
-                ValidationProblemKind::MissingMaterialSubsetFamilyName,
-            );
-        }
+pub(super) const SUBSET_MATERIAL_BIND_FAMILY_NAME: RuleSpec = RuleSpec {
+    name: "SubsetMaterialBindFamilyName",
+    identifier: "usdShadeValidators:SubsetMaterialBindFamilyName",
+    description: "Geom subsets with authored material bindings should have the 'materialBind' \
+                  family name.",
+    keywords: &["UsdShadeValidators", "UsdGeomSubset"],
+    schema_types: &["GeomSubset"],
+    time_domain: RuleTimeDomain::Structural,
+    check: Check::Prim(subset_material_bind_family_name),
+    fixers: &[],
+};
+#[cfg(all(feature = "usd-shade", feature = "usd-geom"))]
+fn subset_material_bind_family_name(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'_>) {
+    let Some(subset) = crate::usd_geom::GeomSubset::get(scene, prim) else {
+        return;
+    };
+    let bound = properties(scene, prim).any(|p| {
+        p.name().starts_with("material:binding")
+            && p.declaration()
+                .is_some_and(|d| d.kind == PropertyKind::Relationship)
+    });
+    // C++ checks authored presence, not equality to materialBind.
+    if bound && !subset.has_authored_value("familyName") {
+        findings.push(
+            Severity::Error,
+            ValidationSite::prim(scene, prim),
+            None,
+            ValidationProblemKind::MissingMaterialSubsetFamilyName,
+        );
     }
+}
+/// `usdShadeValidators:SubsetsMaterialBindFamily`.
+#[cfg(all(feature = "usd-shade", feature = "usd-geom"))]
+pub(super) const SUBSETS_MATERIAL_BIND_FAMILY: RuleSpec = RuleSpec {
+    name: "SubsetsMaterialBindFamily",
+    identifier: "usdShadeValidators:SubsetsMaterialBindFamily",
+    description: "Geom subsets of the 'materialBind' family should have a restricted family type.",
+    keywords: &["UsdShadeValidators", "UsdGeomSubset"],
+    schema_types: &["Imageable"],
+    time_domain: RuleTimeDomain::Structural,
+    check: Check::Prim(subsets_material_bind_family),
+    fixers: &[],
+};
+#[cfg(all(feature = "usd-shade", feature = "usd-geom"))]
+fn subsets_material_bind_family(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'_>) {
     if let Some(imageable) = crate::usd_geom::Imageable::get(scene, prim)
         && !imageable
             .geom_subsets(None, Some("materialBind"))
             .is_empty()
         && imageable.subset_family_type("materialBind") == "unrestricted"
     {
-        push(
-            out,
-            rule,
-            prim_site(scene, prim),
+        findings.push(
+            Severity::Error,
+            ValidationSite::prim(scene, prim),
             None,
             ValidationProblemKind::UnrestrictedMaterialSubsetFamily,
         );

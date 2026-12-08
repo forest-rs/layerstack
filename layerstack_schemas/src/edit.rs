@@ -818,7 +818,6 @@ impl<'s> SchemaEdit<'s> {
         self.store.tokens()
     }
 
-    #[cfg(any(feature = "usd-geom", feature = "usd-shade"))]
     pub(crate) fn scene(&self) -> crate::Scene<'_> {
         crate::Scene::new(self.stage, self.store)
     }

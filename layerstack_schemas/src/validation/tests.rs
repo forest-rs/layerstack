@@ -53,9 +53,12 @@ fn attribute_findings_keep_name_order_across_contributing_layers() {
         .problems
         .iter()
         .map(|p| {
+            let source = p.site.source.as_ref().unwrap();
             (
-                store.tokens().resolve(p.site.property.unwrap()),
-                p.site.source.as_ref().unwrap().layer,
+                store
+                    .tokens()
+                    .resolve(source.spec.as_ref().unwrap().property().unwrap()),
+                source.layer,
             )
         })
         .collect();
@@ -106,8 +109,9 @@ fn core_type_conflicts_include_weaker_source_and_requests_are_deterministic() {
     assert_eq!(report.times, vec![Time::Default, Time::at(2.)]);
     assert_eq!(report.problems.len(), 1);
     let error = &report.problems[0];
-    assert_eq!(error.site.prim, Some(p));
-    assert_eq!(error.site.property, Some(a));
+    // OpenUSD's site is the spec, not the composed property.
+    assert_eq!(error.site.prim, None);
+    assert_eq!(error.site.property, None);
     assert_eq!(error.site.source.as_ref().unwrap().layer, LayerId(2));
     assert_eq!(
         error
@@ -368,11 +372,10 @@ fn geometry_metadata_requires_authoring_and_subset_errors_are_structured() {
             .iter()
             .any(|problem| problem.site.prim == Some(p)
                 && matches!(
-                    problem.kind,
-                    ValidationProblemKind::SubsetFamily {
-                        problem: crate::subset::SubsetProblemKind::InvalidIndex(5),
-                        ..
-                    }
+                    &problem.kind,
+                    ValidationProblemKind::SubsetFamily { problems, .. }
+                        if problems.iter().any(|p| p.kind
+                            == crate::subset::SubsetProblemKind::InvalidIndex(5))
                 ))
     );
     assert_eq!(
@@ -465,7 +468,10 @@ fn material_subset_policy_matches_authored_presence_and_family_type() {
     );
     layer.insert_prim(part, subset.clone());
     store.insert_layer(layer.clone());
-    let context = ValidationContext::new([BuiltinRule::MaterialSubsetFamilies]);
+    let context = ValidationContext::new([
+        BuiltinRule::SubsetMaterialBindFamilyName,
+        BuiltinRule::SubsetsMaterialBindFamily,
+    ]);
     let initial = stage(&mut store);
     let report = context
         .validate(
@@ -595,10 +601,12 @@ fn schema_attribute_type_wins_over_an_incompatible_authored_declaration() {
 
 // These consumers import only the public validation and scene APIs.
 mod third_party {
+    use crate::SchemaEdit;
+    use crate::validation::{FixError, FixerMetadata, ValidationProblem};
     use crate::{
         Scene,
         validation::{
-            BuiltinRule, CustomValidationProblem, ExecutionFailure, RuleTimeDomain,
+            BuiltinRule, CustomValidationProblem, ExecutionFailure, RuleTimeDomain, Severity,
             ValidationContext, ValidationProblemKind, ValidationScope, ValidationSite,
             ValidationSource, Validator, ValidatorDomain, ValidatorFailure, ValidatorId,
             ValidatorMetadata, ValidatorRegistrationError, ValidatorTarget,
@@ -606,6 +614,7 @@ mod third_party {
     };
     use alloc::{sync::Arc, vec, vec::Vec};
     use core::sync::atomic::{AtomicUsize, Ordering};
+    use layerstack::edit::EditTarget;
     use layerstack::{
         InMemoryStore, Layer, LayerId, PathId, PrimSpec, Stage, StageOptions, Time, Value,
     };
@@ -626,10 +635,8 @@ mod third_party {
         fn metadata(&self) -> ValidatorMetadata {
             self.metadata_reads.fetch_add(1, Ordering::Relaxed);
             ValidatorMetadata {
-                id: self.id.clone(),
-                description: Arc::from("Require good prim names"),
-                domain: ValidatorDomain::Prim,
                 time_domain: RuleTimeDomain::RequestedTimes,
+                ..ValidatorMetadata::new(&self.id, "Require good prim names", ValidatorDomain::Prim)
             }
         }
         fn validate(
@@ -664,6 +671,8 @@ mod third_party {
                     });
                 for &time in times {
                     output.push(CustomValidationProblem {
+                        severity: Severity::Error,
+                        related: Vec::new(),
                         site: ValidationSite {
                             prim: Some(path),
                             property: None,
@@ -685,12 +694,7 @@ mod third_party {
     }
     impl Validator for StageFailure {
         fn metadata(&self) -> ValidatorMetadata {
-            ValidatorMetadata {
-                id: Arc::from("studio:stage-check"),
-                description: Arc::from("Stage check"),
-                domain: ValidatorDomain::Stage,
-                time_domain: RuleTimeDomain::Structural,
-            }
+            ValidatorMetadata::new("studio:stage-check", "Stage check", ValidatorDomain::Stage)
         }
         fn validate(
             &self,
@@ -702,6 +706,8 @@ mod third_party {
             assert_eq!(target, ValidatorTarget::Stage);
             assert_eq!(times, [Time::Default, Time::at(2.)]);
             output.push(CustomValidationProblem {
+                severity: Severity::Warning,
+                related: Vec::new(),
                 site: ValidationSite {
                     prim: None,
                     property: None,
@@ -775,7 +781,7 @@ mod third_party {
             assert_eq!(finding.site.source.as_ref().unwrap().layer, LayerId(1));
             assert!(finding.site.source.as_ref().unwrap().spec.is_some());
             assert!(
-                matches!(&finding.kind, ValidationProblemKind::Custom { code, details: Some(Value::String(name)), .. }
+                matches!(&finding.kind, ValidationProblemKind::Finding { code, details: Some(Value::String(name)), .. }
                 if &**code == "invalid-name" && &**name == "BadChild")
             );
         }
@@ -917,6 +923,254 @@ mod third_party {
             vec![ValidatorId::Custom(Arc::from("studio:stage-check"))]
         );
     }
+
+    /// A prim check limited to a schema type, a layer check and a fixer,
+    /// through the public surface alone.
+    struct Scoped {
+        metadata: ValidatorMetadata,
+    }
+    impl Validator for Scoped {
+        fn metadata(&self) -> ValidatorMetadata {
+            self.metadata.clone()
+        }
+        fn validate(
+            &self,
+            scene: &Scene<'_>,
+            target: ValidatorTarget,
+            _: &[Time],
+            output: &mut Vec<CustomValidationProblem>,
+        ) -> Result<(), ValidatorFailure> {
+            let site = match target {
+                ValidatorTarget::Prim(prim) => ValidationSite::prim(scene, prim),
+                ValidatorTarget::Layer(layer) => ValidationSite::layer(layer),
+                _ => ValidationSite::stage(),
+            };
+            output.push(CustomValidationProblem::new(
+                Severity::Info,
+                site,
+                "Seen",
+                "visited",
+            ));
+            Ok(())
+        }
+        fn can_fix(&self, _: &FixerMetadata, problem: &ValidationProblem, _: &Scene<'_>) -> bool {
+            problem.site.prim.is_some()
+        }
+        fn fix(
+            &self,
+            _: &FixerMetadata,
+            problem: &ValidationProblem,
+            edit: &mut SchemaEdit<'_>,
+        ) -> Result<(), FixError> {
+            edit.apply_api(problem.site.prim.unwrap(), "MaterialBindingAPI", None)?;
+            Ok(())
+        }
+    }
+    #[cfg(all(feature = "usd-geom", feature = "usd-shade"))]
+    #[test]
+    fn schema_types_limit_prim_checks_and_layer_checks_visit_used_layers() {
+        let mut store = InMemoryStore::default();
+        let (mesh, xform) = (store.path("/Mesh"), store.path("/Xform"));
+        let mut root = Layer::new(LayerId(1));
+        root.sublayers_mut()
+            .push(layerstack::SublayerEntry::new(LayerId(2)));
+        root.insert_prim(
+            mesh,
+            PrimSpec::def().with_type_name(store.tokens().intern("Mesh")),
+        );
+        root.insert_prim(
+            xform,
+            PrimSpec::def().with_type_name(store.tokens().intern("Xform")),
+        );
+        store.insert_layer(root);
+        store.insert_layer(Layer::new(LayerId(2)));
+        let schemas = crate::openusd(store.tokens());
+        let stage = Stage::compose(
+            &mut store,
+            LayerId(1),
+            StageOptions {
+                schemas: Some(Arc::new(schemas)),
+                ..StageOptions::default()
+            },
+        );
+        let scene = Scene::new(&stage, &store);
+        let mut context = ValidationContext::new([]);
+        context
+            .add_validator(Arc::new(Scoped {
+                metadata: ValidatorMetadata {
+                    schema_types: vec![Arc::from("Gprim")],
+                    fixers: vec![FixerMetadata::new("Bind", "Binds", Some("Seen"))],
+                    ..ValidatorMetadata::new("studio:gprims", "Gprims", ValidatorDomain::Prim)
+                },
+            }))
+            .unwrap();
+        context
+            .add_validator(Arc::new(Scoped {
+                metadata: ValidatorMetadata::new("studio:layers", "Layers", ValidatorDomain::Layer),
+            }))
+            .unwrap();
+        let report = context
+            .validate(&scene, ValidationScope::Stage, &[Time::Default])
+            .unwrap();
+        assert!(report.is_valid(), "remarks leave a report valid");
+        assert_eq!(report.problems_of(Severity::Info).count(), 3);
+        let sites: Vec<_> = report
+            .problems
+            .iter()
+            .map(|p| {
+                (
+                    p.identifier(),
+                    p.site.prim,
+                    p.site.source.as_ref().map(|s| s.layer),
+                )
+            })
+            .collect();
+        assert_eq!(
+            sites,
+            [
+                ("studio:gprims.Seen".into(), Some(mesh), Some(LayerId(1))),
+                ("studio:layers.Seen".into(), None, Some(LayerId(1))),
+                ("studio:layers.Seen".into(), None, Some(LayerId(2))),
+            ]
+        );
+        // A subtree run checks no layers.
+        let subtree = context
+            .validate(&scene, ValidationScope::Subtree(xform), &[Time::Default])
+            .unwrap();
+        assert_eq!(subtree.work.custom_invocations, 0);
+        // The custom fixer is listed for its code and collects its edit.
+        let problem = &report.problems[0];
+        let fixers = context.fixers(problem);
+        assert_eq!(fixers.len(), 1);
+        assert!(context.can_fix(problem, "Bind", &scene));
+        assert!(!context.can_fix(problem, "Other", &scene));
+        assert!(context.fixers(&report.problems[1]).is_empty());
+        let mut edit = SchemaEdit::new(&stage, &mut store, EditTarget::for_layer(LayerId(1)));
+        assert_eq!(
+            context.fix(problem, "Other", &mut edit),
+            Err(FixError::UnknownFixer(Arc::from("Other")))
+        );
+        context.fix(problem, "Bind", &mut edit).unwrap();
+        assert!(!edit.finish().is_empty());
+    }
+    #[test]
+    fn fixer_names_are_unique_per_validator() {
+        let mut context = ValidationContext::new([]);
+        let fixer = FixerMetadata::new("Same", "Fixes", None);
+        assert_eq!(
+            context.add_validator(Arc::new(Scoped {
+                metadata: ValidatorMetadata {
+                    fixers: vec![fixer.clone(), fixer],
+                    ..ValidatorMetadata::new("studio:twice", "Twice", ValidatorDomain::Prim)
+                },
+            })),
+            Err(ValidatorRegistrationError::DuplicateFixer(Arc::from(
+                "Same"
+            )))
+        );
+    }
+    #[test]
+    fn built_in_rules_declare_distinct_identifiers_found_by_name() {
+        let builtins = ValidationContext::builtins();
+        for (at, rule) in builtins.iter().enumerate() {
+            assert!(
+                builtins[..at]
+                    .iter()
+                    .all(|other| other.identifier() != rule.identifier()),
+                "{rule:?}"
+            );
+            assert_eq!(ValidationContext::builtin(rule.identifier()), Some(*rule));
+            assert_eq!(ValidationContext::builtin(rule.name()), Some(*rule));
+            assert!(!rule.keywords().is_empty() && !rule.description().is_empty());
+            let metadata = rule.metadata();
+            assert_eq!(&*metadata.id, rule.identifier());
+            assert_eq!(metadata.domain, rule.domain());
+        }
+        #[cfg(all(feature = "usd-geom", feature = "usd-shade"))]
+        {
+            let geometry: Vec<_> = builtins
+                .iter()
+                .filter(|rule| rule.has_keyword("UsdGeomSubset"))
+                .map(|rule| rule.identifier())
+                .collect();
+            assert_eq!(
+                geometry,
+                [
+                    "usdGeomValidators:SubsetFamilies",
+                    "usdGeomValidators:SubsetParentIsImageable",
+                    "usdShadeValidators:SubsetMaterialBindFamilyName",
+                    "usdShadeValidators:SubsetsMaterialBindFamily",
+                ]
+            );
+        }
+    }
+    #[test]
+    fn custom_validators_may_not_take_a_built_in_identifier() {
+        let mut context = ValidationContext::new([BuiltinRule::DefaultPrim]);
+        let id = BuiltinRule::DefaultPrim.identifier();
+        assert_eq!(
+            context.add_validator(Arc::new(Scoped {
+                metadata: ValidatorMetadata::new(id, "Again", ValidatorDomain::Stage),
+            })),
+            Err(ValidatorRegistrationError::DuplicateId(Arc::from(id)))
+        );
+        assert_eq!(context.registered_validators().len(), 0);
+    }
+    /// A prim validator runs once for each of its schema types the prim
+    /// matches, a multiple-apply schema's bare name matches no applied
+    /// instance, and a name no schema has is a failure, as in OpenUSD.
+    #[cfg(feature = "usd-geom")]
+    #[test]
+    fn schema_types_dispatch_as_openusd_does() {
+        let mut store = InMemoryStore::default();
+        let mesh = store.path("/Mesh");
+        let mut root = Layer::new(LayerId(1));
+        let collection = store.tokens().intern("CollectionAPI:selection");
+        root.insert_prim(
+            mesh,
+            PrimSpec::def()
+                .with_type_name(store.tokens().intern("Mesh"))
+                .with_field(
+                    store.tokens().intern("apiSchemas"),
+                    layerstack::FieldValue::from(layerstack::ListOp::explicit(vec![collection])),
+                ),
+        );
+        store.insert_layer(root);
+        let schemas = crate::openusd(store.tokens());
+        let stage = Stage::compose(
+            &mut store,
+            LayerId(1),
+            StageOptions {
+                schemas: Some(Arc::new(schemas)),
+                ..StageOptions::default()
+            },
+        );
+        let scene = Scene::new(&stage, &store);
+        let run = |types: &[&str]| {
+            let mut context = ValidationContext::new([]);
+            context
+                .add_validator(Arc::new(Scoped {
+                    metadata: ValidatorMetadata {
+                        schema_types: types.iter().map(|&t| Arc::from(t)).collect(),
+                        ..ValidatorMetadata::new("studio:typed", "Typed", ValidatorDomain::Prim)
+                    },
+                }))
+                .unwrap();
+            context
+                .validate(&scene, ValidationScope::Stage, &[Time::Default])
+                .unwrap()
+        };
+        assert!(scene.has_api(mesh, "CollectionAPI", None));
+        assert_eq!(run(&["Mesh", "Gprim"]).work.custom_invocations, 2);
+        assert_eq!(run(&["Mesh", "Xform"]).work.custom_invocations, 1);
+        assert_eq!(run(&["CollectionAPI"]).work.custom_invocations, 0);
+        let unknown = run(&["UsdGeomBoundable"]);
+        assert_eq!(unknown.work.custom_invocations, 0);
+        assert_eq!(
+            unknown.failures[0].failure,
+            ExecutionFailure::UnknownSchemaType(Arc::from("UsdGeomBoundable"))
+        );
+    }
 }
 
 /// An overlay declares a schema attribute with another type than the
@@ -953,8 +1207,7 @@ fn overlay_type_conflicts_name_declared_and_schema_types_per_layer() {
     let report = ValidationContext::new([BuiltinRule::AttributeTypes])
         .validate(&scene, ValidationScope::Stage, &[Time::Default])
         .unwrap();
-    let name =
-        |t: &Option<AttributeTypeName>| t.as_ref().map(|t| alloc::string::String::from(&*t.name));
+    let name = |t: &Option<AttributeTypeName>| t.as_ref().map(|t| String::from(&*t.name));
     let [problem] = report.problems.as_slice() else {
         panic!("one problem: {report:?}")
     };
@@ -986,6 +1239,7 @@ fn overlay_type_conflicts_name_declared_and_schema_types_per_layer() {
         .value::<f64>(Time::Default);
     assert_eq!(value, Some(2.));
 }
+#[cfg(feature = "usd-geom")]
 #[test]
 fn tokens_outside_allowed_tokens_are_reported_with_the_allowed_set() {
     let mut store = setup();

@@ -1,30 +1,68 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Selectable, immutable scene checks with structured diagnostics.
+//! Selectable, immutable scene checks with structured diagnostics: the
+//! counterpart of OpenUSD's `UsdValidation` framework
+//! (`pxr/usdValidation/usdValidation`).
 //!
-//! [`ValidationContext::builtins`] lists the rules actually compiled in. Custom
-//! checks implement [`Validator`] and register explicitly with
-//! [`ValidationContext::add_validator`]; clones share their implementations. This
-//! covers selected OpenUSD validators, not plugin discovery or full validator
-//! parity. Stage metadata rules run only for [`ValidationScope::Stage`]. Prim
-//! rules run on the selected prims, including inactive/abstract prims retained
-//! by the composed stage; unloaded and unselected branches are not inspected.
+//! A validator is either a [`BuiltinRule`], compiled in with its schema
+//! domain, or a caller's [`Validator`], registered explicitly with
+//! [`ValidationContext::add_validator`]; clones of a context share their
+//! implementations. Both declare the same [`ValidatorMetadata`]: OpenUSD's
+//! name (`usdGeomValidators:StageMetadataChecker`), keywords, the schema
+//! types whose prims it checks, its target ([`ValidatorDomain`]) and its
+//! fixers. There is no plugin discovery or global registry: select rules
+//! by name, keyword ([`BuiltinRule::has_keyword`]) or schema type from
+//! [`ValidationContext::builtins`].
+//!
+//! A run ([`ValidationContext::validate`]) visits the prims of its
+//! [`ValidationScope`] that OpenUSD's `UsdValidationContext::Validate(stage)`
+//! visits: active, loaded, defined, non-abstract prims and the instance
+//! proxies beneath instances (`UsdTraverseInstanceProxies` of the default
+//! predicate); unloaded and pruned branches are not inspected. A prim
+//! validator with schema types runs on a prim once for each of them the
+//! prim is (`IsA`) or has applied by that name, as OpenUSD dispatches it.
+//! Stage validators run for [`ValidationScope::Stage`] alone, as OpenUSD's
+//! `Validate(prims)` runs prim validators alone; layer validators then run
+//! on every layer the stage uses, the value clips it has read among them
+//! (`UsdStage::GetUsedLayers`).
+//!
+//! Every [`ValidationProblem`] names its validator, a [`Severity`], a
+//! stable code (OpenUSD's error name, [`ValidationProblem::code`]), its
+//! site, and its fixers ([`ValidationContext::fixers`]); OpenUSD never
+//! applies a fix itself, and neither does a run: a caller applies one
+//! through a [`SchemaEdit`](crate::SchemaEdit) with
+//! [`ValidationContext::fix`].
+//!
 //! Mesh topology uses exactly the requested times. Subset-family validation
 //! follows `UsdGeomSubset::ValidateFamily`: default time and all authored index
 //! samples, independently of requested times (see [`RuleTimeDomain`]).
 //!
 //! ```
 //! # fn check(scene: &layerstack_schemas::Scene<'_>) {
-//! use layerstack_schemas::validation::{BuiltinRule, ValidationContext, ValidationScope};
+//! use layerstack_schemas::validation::{BuiltinRule, Severity, ValidationContext, ValidationScope};
 //! use layerstack::Time;
 //! let checks = ValidationContext::new([BuiltinRule::AttributeTypes]);
 //! let report = checks.validate(scene, ValidationScope::Stage, &[Time::Default]).unwrap();
 //! for problem in &report.problems {
 //!     // Typed problems and source sites are suitable for editor navigation.
-//!     let _ = (&problem.kind, &problem.site.source);
+//!     let _ = (problem.severity == Severity::Error, problem.code(), &problem.site.source);
 //! }
 //! # }
+//! ```
+//!
+//! Every validator OpenUSD's `usdGeomValidators` plugin registers, chosen by
+//! its keyword:
+//!
+//! ```
+//! use layerstack_schemas::validation::ValidationContext;
+//! let geometry = ValidationContext::new(
+//!     ValidationContext::builtins()
+//!         .iter()
+//!         .copied()
+//!         .filter(|rule| rule.has_keyword("UsdGeomValidators")),
+//! );
+//! assert!(geometry.rules().iter().all(|rule| rule.identifier().starts_with("usdGeomValidators:")));
 //! ```
 //!
 //! Custom checks use the same run and report:
@@ -47,11 +85,11 @@
 //!
 //! AOUSD Core §7 (scene description), §10.6 (composition errors), §12
 //! (resolution); OpenUSD `pxr/usdValidation/*Validators/validators.cpp` and
-//! `usdValidation/coreValidators.cpp`. No scene edits or global registration.
+//! `usdValidation/coreValidators.cpp`. A run makes no scene edits.
 
 use crate::Scene;
 use crate::diagnostic::{Describe, Names, with_store};
-use alloc::{sync::Arc, vec::Vec};
+use alloc::{string::String, sync::Arc, vec::Vec};
 use layerstack::sort;
 use layerstack::{CompositionError, LayerId, LayerStore, PathId, SpecPath, Time, TokenId};
 
@@ -61,7 +99,11 @@ pub use custom::{
     ValidatorDomain, ValidatorFailure, ValidatorId, ValidatorMetadata, ValidatorRegistrationError,
     ValidatorTarget,
 };
+mod fix;
+pub use fix::{FixError, FixerMetadata};
 mod rules;
+mod spec;
+use spec::{Check, Findings, FixerSpec, RuleSpec};
 #[cfg(test)]
 mod tests;
 
@@ -125,9 +167,12 @@ pub enum BuiltinRule {
     /// Properties in the material:binding namespace must be relationships.
     #[cfg(feature = "usd-shade")]
     MaterialBindingPropertyKinds,
-    /// A bound subset must author familyName; materialBind families must be restricted.
+    /// A subset with a material binding must author `familyName`.
     #[cfg(all(feature = "usd-shade", feature = "usd-geom"))]
-    MaterialSubsetFamilies,
+    SubsetMaterialBindFamilyName,
+    /// A prim's `materialBind` subset family must not be `unrestricted`.
+    #[cfg(all(feature = "usd-shade", feature = "usd-geom"))]
+    SubsetsMaterialBindFamily,
     /// Validate authored shading connections with built-in connectability policies.
     #[cfg(feature = "usd-shade")]
     ShadingConnections,
@@ -151,42 +196,123 @@ impl BuiltinRule {
     /// with it: its variant's name (`DefaultPrim`).
     #[must_use]
     pub fn name(self) -> &'static str {
-        match self {
-            Self::CompositionErrors => "CompositionErrors",
-            Self::DefaultPrim => "DefaultPrim",
-            Self::AttributeTypes => "AttributeTypes",
-            Self::AllowedTokens => "AllowedTokens",
-            #[cfg(feature = "usd-geom")]
-            Self::GeometryStageMetadata => "GeometryStageMetadata",
-            #[cfg(feature = "usd-geom")]
-            Self::MeshTopology => "MeshTopology",
-            #[cfg(feature = "usd-geom")]
-            Self::SubsetFamilies => "SubsetFamilies",
-            #[cfg(feature = "usd-geom")]
-            Self::SubsetParent => "SubsetParent",
-            #[cfg(feature = "usd-geom")]
-            Self::GeometryEncapsulation => "GeometryEncapsulation",
-            #[cfg(feature = "usd-shade")]
-            Self::MaterialBindingApi => "MaterialBindingApi",
-            #[cfg(feature = "usd-shade")]
-            Self::MaterialBindingPropertyKinds => "MaterialBindingPropertyKinds",
-            #[cfg(all(feature = "usd-shade", feature = "usd-geom"))]
-            Self::MaterialSubsetFamilies => "MaterialSubsetFamilies",
-            #[cfg(feature = "usd-shade")]
-            Self::ShadingConnections => "ShadingConnections",
-        }
+        self.spec().name
+    }
+
+    /// The validator's stable identifier: OpenUSD's validator name
+    /// (`usdGeomValidators:StageMetadataChecker`) for a rule OpenUSD
+    /// registers, `layerstack:<name>` for layerstack's own.
+    #[must_use]
+    pub fn identifier(self) -> &'static str {
+        self.spec().identifier
+    }
+
+    /// What the rule checks, in a sentence (OpenUSD's validator `doc`).
+    #[must_use]
+    pub fn description(self) -> &'static str {
+        self.spec().description
+    }
+
+    /// The rule's keywords, its plugin's first (`UsdGeomValidators`), as
+    /// OpenUSD's `plugInfo.json` declares them; `LayerstackValidators` for
+    /// layerstack's own rules.
+    #[must_use]
+    pub fn keywords(self) -> &'static [&'static str] {
+        self.spec().keywords
+    }
+
+    /// Whether `keyword` is one of [`Self::keywords`].
+    #[must_use]
+    pub fn has_keyword(self, keyword: &str) -> bool {
+        self.keywords().contains(&keyword)
+    }
+
+    /// The schema types whose prims a prim rule checks, by schema name
+    /// (`Boundable`, `MaterialBindingAPI`); empty when it checks every
+    /// prim. OpenUSD's `schemaTypes` name the same schemas by their C++
+    /// type (`UsdGeomBoundable`).
+    #[must_use]
+    pub fn schema_types(self) -> &'static [&'static str] {
+        self.spec().schema_types
+    }
+
+    /// What the rule runs on.
+    #[must_use]
+    pub fn domain(self) -> ValidatorDomain {
+        self.spec().check.domain()
     }
 
     /// The actual temporal coverage of this rule.
     #[must_use]
     pub fn time_domain(self) -> RuleTimeDomain {
+        self.spec().time_domain
+    }
+
+    /// The rule's declaration, as a [`Validator`] declares its own.
+    #[must_use]
+    pub fn metadata(self) -> ValidatorMetadata {
+        let spec = self.spec();
+        let texts = |list: &[&str]| list.iter().map(|&text| Arc::from(text)).collect();
+        ValidatorMetadata {
+            keywords: texts(spec.keywords),
+            schema_types: texts(spec.schema_types),
+            time_domain: spec.time_domain,
+            fixers: spec.fixers.iter().map(FixerSpec::metadata).collect(),
+            ..ValidatorMetadata::new(spec.identifier, spec.description, spec.check.domain())
+        }
+    }
+
+    /// The rule's static declaration and check: one arm per rule.
+    fn spec(self) -> &'static RuleSpec {
         match self {
-            Self::AllowedTokens => RuleTimeDomain::RequestedTimes,
+            Self::CompositionErrors => &rules::COMPOSITION_ERRORS,
+            Self::DefaultPrim => &rules::DEFAULT_PRIM,
+            Self::AttributeTypes => &rules::ATTRIBUTE_TYPES,
+            Self::AllowedTokens => &rules::ALLOWED_TOKENS,
             #[cfg(feature = "usd-geom")]
-            Self::MeshTopology => RuleTimeDomain::RequestedTimes,
+            Self::GeometryStageMetadata => &rules::GEOMETRY_STAGE_METADATA,
             #[cfg(feature = "usd-geom")]
-            Self::SubsetFamilies => RuleTimeDomain::AllSubsetSamples,
-            _ => RuleTimeDomain::Structural,
+            Self::MeshTopology => &rules::MESH_TOPOLOGY,
+            #[cfg(feature = "usd-geom")]
+            Self::SubsetFamilies => &rules::SUBSET_FAMILIES,
+            #[cfg(feature = "usd-geom")]
+            Self::SubsetParent => &rules::SUBSET_PARENT,
+            #[cfg(feature = "usd-geom")]
+            Self::GeometryEncapsulation => &rules::GEOMETRY_ENCAPSULATION,
+            #[cfg(feature = "usd-shade")]
+            Self::MaterialBindingApi => &rules::MATERIAL_BINDING_API,
+            #[cfg(feature = "usd-shade")]
+            Self::MaterialBindingPropertyKinds => &rules::MATERIAL_BINDING_PROPERTY_KINDS,
+            #[cfg(all(feature = "usd-shade", feature = "usd-geom"))]
+            Self::SubsetMaterialBindFamilyName => &rules::SUBSET_MATERIAL_BIND_FAMILY_NAME,
+            #[cfg(all(feature = "usd-shade", feature = "usd-geom"))]
+            Self::SubsetsMaterialBindFamily => &rules::SUBSETS_MATERIAL_BIND_FAMILY,
+            #[cfg(feature = "usd-shade")]
+            Self::ShadingConnections => &rules::SHADING_CONNECTIONS,
+        }
+    }
+}
+/// How serious a finding is: OpenUSD's `UsdValidationErrorType`. Only
+/// errors make a report invalid ([`ValidationReport::is_valid`]), as
+/// `usdchecker` fails on errors and, with `--strict`, on warnings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Severity {
+    /// The scene breaks a rule (`UsdValidationErrorType::Error`).
+    Error,
+    /// The scene is valid but likely not what was meant
+    /// (`UsdValidationErrorType::Warn`).
+    Warning,
+    /// A remark (`UsdValidationErrorType::Info`).
+    Info,
+}
+impl Severity {
+    /// The severity as a word: `error`, `warning` or `info`.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warning => "warning",
+            Self::Info => "info",
         }
     }
 }
@@ -212,12 +338,86 @@ pub struct ValidationSource {
 /// The composed location and, where known, the authored source.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ValidationSite {
-    /// None denotes the stage/root-layer metadata.
+    /// The prim; `None` for the stage, or for a layer or one of its specs
+    /// when `source` names one.
     pub prim: Option<PathId>,
     /// Property token for a property-specific violation.
     pub property: Option<TokenId>,
     /// Authored origin when known without guessing a contributing spec.
     pub source: Option<ValidationSource>,
+}
+impl ValidationSite {
+    /// The stage as a whole, as OpenUSD's `UsdValidationErrorSite(stage,
+    /// SdfPath("/"))` names it: no prim, property or layer. A finding
+    /// about a layer's metadata names the layer ([`Self::layer`]).
+    #[must_use]
+    pub fn stage() -> Self {
+        Self {
+            prim: None,
+            property: None,
+            source: None,
+        }
+    }
+
+    /// A layer as a whole, as OpenUSD's `UsdValidationErrorSite(layer,
+    /// SdfPath())` names it.
+    #[must_use]
+    pub fn layer(layer: LayerId) -> Self {
+        Self {
+            prim: None,
+            property: None,
+            source: Some(ValidationSource { layer, spec: None }),
+        }
+    }
+
+    /// A spec in a layer, as OpenUSD's `UsdValidationErrorSite(layer,
+    /// specPath)` names it: no composed prim or property.
+    #[must_use]
+    pub fn spec(layer: LayerId, spec: SpecPath) -> Self {
+        Self {
+            prim: None,
+            property: None,
+            source: Some(ValidationSource {
+                layer,
+                spec: Some(spec),
+            }),
+        }
+    }
+
+    /// A prim, at the strongest spec that authors it.
+    #[must_use]
+    pub fn prim(scene: &Scene<'_>, prim: PathId) -> Self {
+        let source = scene
+            .prim(prim)
+            .and_then(|prim| prim.prim_stack().into_iter().next())
+            .map(|(layer, spec)| ValidationSource {
+                layer,
+                spec: Some(spec),
+            });
+        Self {
+            prim: Some(prim),
+            property: None,
+            source,
+        }
+    }
+
+    /// A property, at the strongest spec that authors it; none for a
+    /// property only its schema defines.
+    #[must_use]
+    pub fn property(scene: &Scene<'_>, prim: PathId, property: TokenId) -> Self {
+        let source = scene
+            .property(layerstack::PropertyPath::new(prim, property))
+            .and_then(|property| property.opinions().first())
+            .map(|op| ValidationSource {
+                layer: op.layer(),
+                spec: Some(op.spec_path()),
+            });
+        Self {
+            prim: Some(prim),
+            property: Some(property),
+            source,
+        }
+    }
 }
 /// A type name, retaining array-ness without incidental default-value storage.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -231,9 +431,13 @@ pub struct AttributeTypeName {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ValidationProblemKind {
-    /// Domain-specific custom finding, with common site/time attribution.
-    Custom {
-        /// Stable diagnostic code within the producing validator's domain.
+    /// A finding described by its code and message: what a custom
+    /// validator reports, and what a built-in rule reports when the
+    /// problem's site, code and message say all a consumer acts on, as an
+    /// OpenUSD `UsdValidationError` does.
+    Finding {
+        /// Stable code within the producing validator: OpenUSD's error
+        /// name (`MissingUpAxisMetadata`) for a built-in rule.
         code: Arc<str>,
         /// Human-readable invariant violation.
         message: Arc<str>,
@@ -278,13 +482,14 @@ pub enum ValidationProblemKind {
     /// A mesh topology failure at the diagnostic's time.
     #[cfg(feature = "usd-geom")]
     MeshTopology(crate::subset::MeshTopologyError),
-    /// Subset family validation, including its original sample time and site.
+    /// An invalid subset family, reported once at its imageable as OpenUSD's
+    /// `SubsetFamilies` reports `UsdGeomSubset::ValidateFamily`'s reason.
     #[cfg(feature = "usd-geom")]
     SubsetFamily {
         /// Family name.
-        family: alloc::string::String,
-        /// The violated family invariant.
-        problem: crate::subset::SubsetProblemKind,
+        family: String,
+        /// Every violation, each with its subset (or the geometry) and time.
+        problems: Vec<crate::subset::SubsetProblem>,
     },
     /// A subset's direct parent is not imageable.
     #[cfg(feature = "usd-geom")]
@@ -311,20 +516,80 @@ pub enum ValidationProblemKind {
     #[cfg(feature = "usd-shade")]
     ShadingSourceNotProperty(layerstack::TargetPath),
 }
-/// One error emitted by a selected rule.
+impl ValidationProblemKind {
+    /// The problem's stable code: OpenUSD's error name for what it
+    /// reports (`MissingDefaultPrim`, `InvalidNestedGprims`), the
+    /// finding's own for [`Self::Finding`].
+    #[must_use]
+    pub fn code(&self) -> &str {
+        match self {
+            Self::Finding { code, .. } => code,
+            Self::Composition(_) => "CompositionError",
+            Self::InvalidDefaultPrim => "MissingDefaultPrim",
+            Self::AttributeTypeMismatch { .. } => "AttributeTypeMismatch",
+            Self::DisallowedToken { .. } => "DisallowedToken",
+            #[cfg(feature = "usd-geom")]
+            Self::MissingGeometryMetadata("upAxis") => "MissingUpAxisMetadata",
+            #[cfg(feature = "usd-geom")]
+            Self::MissingGeometryMetadata(_) => "MissingMetersPerUnitMetadata",
+            #[cfg(feature = "usd-geom")]
+            Self::MeshTopology(_) => "InvalidMeshTopology",
+            #[cfg(feature = "usd-geom")]
+            Self::SubsetFamily { .. } => "InvalidSubsetFamily",
+            #[cfg(feature = "usd-geom")]
+            Self::SubsetParentNotImageable => "NotImageableSubsetParent",
+            #[cfg(feature = "usd-geom")]
+            Self::GprimAncestor(_) => "InvalidNestedGprims",
+            #[cfg(feature = "usd-shade")]
+            Self::MissingMaterialBindingApi => "MissingMaterialBindingAPI",
+            #[cfg(feature = "usd-shade")]
+            Self::MaterialBindingNotRelationship => "MaterialBindingPropNotARel",
+            #[cfg(all(feature = "usd-shade", feature = "usd-geom"))]
+            Self::MissingMaterialSubsetFamilyName => "MissingFamilyNameOnGeomSubset",
+            #[cfg(all(feature = "usd-shade", feature = "usd-geom"))]
+            Self::UnrestrictedMaterialSubsetFamily => "InvalidFamilyType",
+            #[cfg(feature = "usd-shade")]
+            Self::ShadingConnection(_) => "InvalidShadingConnection",
+            #[cfg(feature = "usd-shade")]
+            Self::ShadingSourceNotProperty(_) => "ShadingSourceNotProperty",
+        }
+    }
+}
+/// One finding emitted by a selected rule: OpenUSD's `UsdValidationError`.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ValidationProblem {
     /// Producing rule.
     pub rule: ValidatorId,
-    /// Exact location, including authored source when known.
+    /// How serious the finding is.
+    pub severity: Severity,
+    /// Exact location, including authored source when known: OpenUSD's
+    /// first error site.
     pub site: ValidationSite,
+    /// Further sites the finding involves, in OpenUSD's order after the
+    /// first (a texture that feeds the shader at `site`); usually none.
+    pub related: Vec<ValidationSite>,
     /// Some only for value-time-dependent failures.
     pub time: Option<Time>,
     /// Machine-readable error details.
     pub kind: ValidationProblemKind,
 }
 impl ValidationProblem {
+    /// The problem's stable code within its validator
+    /// ([`ValidationProblemKind::code`]): OpenUSD's error name.
+    #[must_use]
+    pub fn code(&self) -> &str {
+        self.kind.code()
+    }
+
+    /// The validator's identifier and the code, joined by a dot, as
+    /// OpenUSD's `UsdValidationError::GetIdentifier` writes them
+    /// (`usdGeomValidators:StageMetadataChecker.MissingUpAxisMetadata`).
+    #[must_use]
+    pub fn identifier(&self) -> String {
+        alloc::format!("{}.{}", self.rule.identifier(), self.code())
+    }
+
     /// The problem in words, its paths and names written as text with
     /// `store`, the store the stage was composed from: the rule, the
     /// prim or property and the spec that authors it, the time, and what
@@ -338,6 +603,9 @@ impl ValidationProblem {
                 ValidatorId::Builtin(rule) => write!(f, "{}: ", rule.name())?,
                 ValidatorId::Custom(id) => write!(f, "{id}: ")?,
             }
+            if self.severity != Severity::Error {
+                write!(f, "{}: ", self.severity.name())?;
+            }
             match (self.site.prim, self.site.property) {
                 (Some(prim), Some(property)) => write!(
                     f,
@@ -345,9 +613,28 @@ impl ValidationProblem {
                     layerstack::PropertyPath::new(prim, property).display(paths, tokens)
                 )?,
                 (Some(prim), None) => f.write_str(&paths.display(prim, tokens))?,
-                (None, _) => f.write_str("the stage")?,
+                (None, _) => match &self.site.source {
+                    Some(ValidationSource {
+                        layer,
+                        spec: Some(spec),
+                    }) => write!(
+                        f,
+                        "{} in {}",
+                        spec.display(paths, tokens),
+                        Names(Some(store)).layer(*layer)
+                    )?,
+                    Some(source) => {
+                        write!(f, "the layer {}", Names(Some(store)).layer(source.layer))?;
+                    }
+                    None => f.write_str("the stage")?,
+                },
             }
-            if let Some(source) = &self.site.source {
+            if let Some(source) = self
+                .site
+                .source
+                .as_ref()
+                .filter(|_| self.site.prim.is_some())
+            {
                 match &source.spec {
                     Some(spec) => write!(
                         f,
@@ -367,10 +654,10 @@ impl ValidationProblem {
             let type_name = |name: &Option<AttributeTypeName>| match name {
                 Some(name) if name.is_array => alloc::format!("`{}[]`", name.name),
                 Some(name) => alloc::format!("`{}`", name.name),
-                None => alloc::string::String::from("no type"),
+                None => String::from("no type"),
             };
             match &self.kind {
-                ValidationProblemKind::Custom { code, message, .. } => {
+                ValidationProblemKind::Finding { code, message, .. } => {
                     write!(f, "{code}: {message}")
                 }
                 ValidationProblemKind::Composition(error) => {
@@ -411,8 +698,22 @@ impl ValidationProblem {
                 #[cfg(feature = "usd-geom")]
                 ValidationProblemKind::MeshTopology(error) => write!(f, "{}", error.display(store)),
                 #[cfg(feature = "usd-geom")]
-                ValidationProblemKind::SubsetFamily { family, problem } => {
-                    write!(f, "the `{family}` subset family: {problem}")
+                ValidationProblemKind::SubsetFamily { family, problems } => {
+                    write!(f, "the `{family}` subset family is invalid:")?;
+                    for (at, problem) in problems.iter().enumerate() {
+                        let separator = if at == 0 { " " } else { "; " };
+                        write!(
+                            f,
+                            "{separator}{} at {}",
+                            problem.kind,
+                            paths.display(problem.path, tokens)
+                        )?;
+                        match problem.time {
+                            Time::At { code, .. } => write!(f, " at time {code}")?,
+                            Time::Default => {}
+                        }
+                    }
+                    Ok(())
                 }
                 #[cfg(feature = "usd-geom")]
                 ValidationProblemKind::SubsetParentNotImageable => {
@@ -501,10 +802,16 @@ impl ValidationReport {
     pub fn is_complete(&self) -> bool {
         self.failures.is_empty()
     }
-    /// Whether all selected checks found no errors in their documented coverage.
+    /// Whether every check completed and found no [`Severity::Error`]
+    /// in its documented coverage; warnings and remarks leave a report
+    /// valid, as `usdchecker` passes them without `--strict`.
     #[must_use]
     pub fn is_valid(&self) -> bool {
-        self.is_complete() && self.problems.is_empty()
+        self.is_complete() && !self.problems.iter().any(|p| p.severity == Severity::Error)
+    }
+    /// The problems of `severity`, in report order.
+    pub fn problems_of(&self, severity: Severity) -> impl Iterator<Item = &ValidationProblem> + '_ {
+        self.problems.iter().filter(move |p| p.severity == severity)
     }
     /// The problems whose authored source is in `layer`, in report order: an
     /// overlay validated against the stage it composes into, without
@@ -604,15 +911,39 @@ impl ValidationContext {
             #[cfg(feature = "usd-shade")]
             BuiltinRule::MaterialBindingPropertyKinds,
             #[cfg(all(feature = "usd-shade", feature = "usd-geom"))]
-            BuiltinRule::MaterialSubsetFamilies,
+            BuiltinRule::SubsetMaterialBindFamilyName,
+            #[cfg(all(feature = "usd-shade", feature = "usd-geom"))]
+            BuiltinRule::SubsetsMaterialBindFamily,
             #[cfg(feature = "usd-shade")]
             BuiltinRule::ShadingConnections,
         ]
+    }
+    /// The built-in rule whose [`BuiltinRule::identifier`] or
+    /// [`BuiltinRule::name`] is `name`, among those compiled in.
+    #[must_use]
+    pub fn builtin(name: &str) -> Option<BuiltinRule> {
+        Self::builtins()
+            .iter()
+            .copied()
+            .find(|rule| rule.identifier() == name || rule.name() == name)
     }
     /// The selected built-in rules in their execution order.
     #[must_use]
     pub fn rules(&self) -> &[BuiltinRule] {
         &self.rules
+    }
+    /// Every selected validator, built-in rules first, then custom ones
+    /// in identifier order: the order a run executes them in.
+    pub fn validators(&self) -> impl Iterator<Item = (ValidatorId, ValidatorMetadata)> + '_ {
+        self.rules
+            .iter()
+            .map(|&rule| (ValidatorId::Builtin(rule), rule.metadata()))
+            .chain(self.custom.iter().map(|registered| {
+                (
+                    ValidatorId::Custom(registered.metadata.id.clone()),
+                    registered.metadata.clone(),
+                )
+            }))
     }
     /// Runs selected checks against an immutable scene snapshot. Numeric times
     /// must be finite; at least one time is required even for structural-only

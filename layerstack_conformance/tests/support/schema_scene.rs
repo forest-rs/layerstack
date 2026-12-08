@@ -52,7 +52,34 @@ pub(crate) fn layered_scene(weak: &str) -> (InMemoryStore, LiveStage) {
     (store, live)
 }
 
-fn scene_in(mut store: InMemoryStore, text: &str, id: LayerId) -> (InMemoryStore, LiveStage) {
+/// `root` as the root layer, `LayerId(1)`, under `session`, when there is
+/// one, as the stage's session layer, `LayerId(2)`.
+#[allow(
+    dead_code,
+    reason = "the wind tunnel benches include this module without session layers"
+)]
+pub(crate) fn session_scene(root: &str, session: Option<&str>) -> (InMemoryStore, LiveStage) {
+    let mut store = InMemoryStore::default();
+    if let Some(session) = session {
+        let layer = layer(&mut store, session, LayerId(2));
+        store.insert_layer(layer);
+    }
+    let layer = layer(&mut store, root, LayerId(1));
+    store.insert_layer(layer);
+    let schemas = Arc::new(layerstack_schemas::openusd(store.tokens()));
+    let live = LiveStage::compose(
+        &mut store,
+        LayerId(1),
+        StageOptions {
+            schemas: Some(schemas),
+            session_layer: session.map(|_| LayerId(2)),
+            ..StageOptions::default()
+        },
+    );
+    (store, live)
+}
+
+fn layer(store: &mut InMemoryStore, text: &str, id: LayerId) -> layerstack::Layer {
     let parsed = layerstack_io::usda::parser::parse(text);
     let emitted = layerstack_io::usda::emit::emit(
         &parsed.layer,
@@ -67,7 +94,12 @@ fn scene_in(mut store: InMemoryStore, text: &str, id: LayerId) -> (InMemoryStore
         parsed.diagnostics,
         emitted.diagnostics
     );
-    store.insert_layer(emitted.layer);
+    emitted.layer
+}
+
+fn scene_in(mut store: InMemoryStore, text: &str, id: LayerId) -> (InMemoryStore, LiveStage) {
+    let layer = layer(&mut store, text, id);
+    store.insert_layer(layer);
     let schemas = Arc::new(layerstack_schemas::openusd(store.tokens()));
     let live = LiveStage::compose(
         &mut store,

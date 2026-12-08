@@ -49,6 +49,25 @@ describe("presentation types", () => {
     assert.deepEqual(types.slice(binding, binding + 3), ["MaterialBindingAPI", "CollectionAPI:parts", "CollectionAPI"]);
     assert.equal(types.at(-1), "Prim");
     assert.deepEqual(primTypes(stage.prim("/World/Bare")!), ["Prim"]);
+    // A type the stage's fallbackPrimTypes maps is presented as the schema it maps to.
+    const future = layerstack.open({
+      identifier: "future.usda",
+      bytes: new TextEncoder().encode(`#usda 1.0
+(
+    fallbackPrimTypes = {
+        token[] FutureMesh = ["Mesh"]
+    }
+)
+def FutureMesh "Ground"
+{
+}
+`),
+    });
+    try {
+      assert.deepEqual(primTypes(future.prim("/Ground")!).slice(0, 3), ["Mesh", "PointBased", "Gprim"]);
+    } finally {
+      future.free();
+    }
     // A type's built-in applied schemas are the prim's too.
     const lamp = primTypes(stage.prim("/World/Lamp")!);
     assert.ok(lamp.includes("LightAPI") && lamp.includes("CollectionAPI:lightLink"), lamp.join(" "));

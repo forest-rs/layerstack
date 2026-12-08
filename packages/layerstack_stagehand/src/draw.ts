@@ -2185,11 +2185,12 @@ export class DrawList implements Disposable {
   /**
    * What `prim`'s schema makes of it, by `IsA`, as `layerstack_stagehand`
    * classifies a prim: a schema derived from `Mesh` or a shape is drawn
-   * as one. Cached by type name.
+   * as one. Cached by type name and the schema it types the prim by,
+   * which the stage's `fallbackPrimTypes` can change for one type name.
    */
   #kind(prim: Prim | null): Kind {
     if (prim === null) return { gprim: null, instancer: false, subset: false, camera: false, light: null };
-    const key = prim.typeName ?? "";
+    const key = `${prim.typeName ?? ""}\u0000${prim.schemaTypeName ?? ""}`;
     let kind = this.#kinds.get(key);
     if (kind === undefined) {
       const mesh = prim.typeName === "Mesh" || prim.isA("Mesh");

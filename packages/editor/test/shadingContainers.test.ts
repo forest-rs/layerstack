@@ -137,3 +137,29 @@ test("a connection across a container's boundary, other than through its interfa
   const across = judge(other, findPort(other, `${M}/Tex.outputs:r`)!, far);
   assert.match(across.kind === "warn" ? across.reason : "", /Far and Tex are not in the same container/);
 });
+
+test("a material typed through fallbackPrimTypes passes none of its inputs through, as CanConnect decides", () => {
+  const stage = layerstack.open({
+    identifier: "future.usda",
+    bytes: new TextEncoder().encode(`#usda 1.0
+(
+    fallbackPrimTypes = {
+        token[] FutureMaterial = ["Material"]
+    }
+)
+def FutureMaterial "M"
+{
+    float inputs:scalar
+    float outputs:scalar
+}
+`),
+  });
+  try {
+    const network = readNetwork(stage, "/M");
+    const at = (path: string) => findPort(network, path)!;
+    // OpenUSD 26.11's `CanConnect` refuses it, as for a `Material`.
+    assert.notEqual(encapsulation(at("/M.inputs:scalar"), at("/M.outputs:scalar")), null);
+  } finally {
+    stage.free();
+  }
+});

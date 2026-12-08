@@ -145,6 +145,47 @@ describe("draw lists", () => {
     }
   });
 
+  it("draw a prim as the schema fallbackPrimTypes maps its type to, after the mapping changes", () => {
+    const bytes = new TextEncoder().encode(`#usda 1.0
+(
+    fallbackPrimTypes = {
+        token[] Future = ["Scope"]
+    }
+)
+def Future "P" {
+}
+`);
+    const stage = layerstack.open({ identifier: "future.usda", bytes });
+    const heard: Changes[] = [];
+    stage.onChange((changes) => heard.push(changes));
+    const list = stagehand.drawList(stage, {});
+    try {
+      list.refresh();
+      assert.deepEqual(list.items(), []);
+      const mapping = (to: string) =>
+        ({ type: "dictionary", value: { Future: { type: "token[]", value: [to] } } }) as const;
+      stage.apply([{ type: "setLayerMetadata", key: "fallbackPrimTypes", value: mapping("Sphere") }], stage.root);
+      for (const changes of heard.splice(0)) list.applyChanges(changes);
+      const fresh = stagehand.drawList(stage, {});
+      try {
+        fresh.refresh();
+        assert.deepEqual(
+          list.items().map((item) => item.prim),
+          fresh.items().map((item) => item.prim),
+        );
+        assert.deepEqual(
+          list.items().map((item) => item.prim),
+          ["/P"],
+        );
+      } finally {
+        fresh.dispose();
+      }
+    } finally {
+      list.dispose();
+      stage.free();
+    }
+  });
+
   it("read nothing for a prim's own metadata", () => {
     const { stage, list, edit } = fixture();
     try {

@@ -188,15 +188,17 @@ function schemaTable(stage: Stage): ReadonlyMap<string, SchemaInfo> {
 }
 
 /**
- * A prim's presentation types, most specific first: its type and its
- * type's ancestors (`UsdPrim::IsA` order), its applied schemas
+ * A prim's presentation types, most specific first: its type (the schema
+ * it is typed by, which the stage's `fallbackPrimTypes` can put in place
+ * of its type name) and its type's ancestors (`UsdPrim::IsA` order), its
+ * applied schemas
  * (`UsdPrim::GetAppliedSchemas` order; a multiple-apply instance
  * `CollectionAPI:parts` followed by its schema `CollectionAPI`, once),
  * then `Prim`.
  */
 export function primTypes(prim: Prim): string[] {
   const types: string[] = [];
-  const typeName = prim.typeName;
+  const typeName = prim.schemaTypeName ?? prim.typeName;
   if (typeName !== null && typeName !== "") {
     types.push(typeName);
     for (const base of schemaTable(prim.stage).get(typeName)?.bases ?? []) if (!types.includes(base)) types.push(base);

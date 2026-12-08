@@ -16,7 +16,7 @@ workspace = true
 
 [dependencies]
 layerstack = { features = ["std"], workspace = true }
-layerstack_io = { features = ["std", "unstable-internals"], workspace = true }
+layerstack_io = { features = ["std", "unstable-internals", "validation"], workspace = true }
 layerstack_mesh_export = { workspace = true }
 layerstack_schemas = { features = ["all"], workspace = true }
 serde = { features = ["derive"], version = "1.0.229" }

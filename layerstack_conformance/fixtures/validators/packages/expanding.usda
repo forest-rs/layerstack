@@ -1,0 +1,24 @@
+#usda 1.0
+(
+    expressionVariables = {
+        string NAME = "expr"
+    }
+)
+def "Root" (
+    clips = {
+        dictionary default = {
+            double2[] active = [(0, 0)]
+            string primPath = "/Clip"
+            string templateAssetPath = "./outside/frame.#.usda"
+            double templateEndTime = 2
+            double templateStartTime = 1
+            double templateStride = 1
+        }
+    }
+)
+{
+    asset expression = @`"missing-${NAME}.png"`@
+    asset literal = @image#one.png@
+    asset star = @image*two.png@
+    asset parameterized = @./part.usda:SDF_FORMAT_ARGS:foo=bar@
+}

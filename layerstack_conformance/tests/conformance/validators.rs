@@ -20,11 +20,15 @@
 use crate::support::schema_scene as support;
 
 use layerstack::{EditTarget, FieldValue, LayerId, StageOptions, Time};
-use layerstack_io::{MemoryStorage, StageDocument};
+use layerstack_io::validation::PackageRule;
+use layerstack_io::{
+    Filesystem, ImportPolicy, IoError, IoErrorKind, LoadOptions, MemoryStorage, OpenOptions,
+    StageDocument, Storage,
+};
 use layerstack_schemas::validation::{
-    CustomValidationProblem, Severity, ValidationContext, ValidationProblem, ValidationProblemKind,
-    ValidationScope, ValidationSite, Validator, ValidatorDomain, ValidatorFailure,
-    ValidatorMetadata, ValidatorTarget,
+    CustomValidationProblem, ExecutionFailure, Severity, ValidationContext, ValidationProblem,
+    ValidationProblemKind, ValidationScope, ValidationSite, Validator, ValidatorDomain,
+    ValidatorFailure, ValidatorMetadata, ValidatorTarget,
 };
 use layerstack_schemas::{Scene, SchemaEdit};
 use serde::Deserialize;
@@ -37,6 +41,8 @@ const ORACLE: &str = include_str!("../../fixtures/validators/oracle.json");
 struct Oracle {
     openusd_version: String,
     cases: Vec<Case>,
+    #[serde(default)]
+    package_cases: Vec<PackageCase>,
 }
 
 #[derive(Deserialize)]
@@ -55,7 +61,7 @@ struct Case {
     after_fixes: Option<Vec<Error>>,
 }
 
-#[derive(Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 struct Error {
     identifier: String,
     #[serde(rename = "type")]
@@ -294,4 +300,234 @@ fn layer_validators_visit_clip_layers() {
         .filter_map(|p| p.site.source.as_ref().map(|s| s.layer))
         .collect();
     assert!(seen.contains(&clip), "{seen:?}");
+}
+
+/// A stage opened from a file of `fixtures/validators/packages`.
+#[derive(Deserialize)]
+struct PackageCase {
+    case: String,
+    validators: Vec<String>,
+    root: String,
+    errors: Vec<PackageError>,
+}
+
+/// One of OpenUSD's errors on a package case, with its message; files
+/// are named relative to the package fixtures, and a layer site other
+/// than the root by its identifier (`@compressed.usdz`).
+#[derive(Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+struct PackageError {
+    identifier: String,
+    message: String,
+    #[serde(rename = "type")]
+    severity: String,
+    sites: Vec<String>,
+}
+
+/// The package fixtures; under WASI, relative to the preopened crate
+/// directory.
+fn packages() -> std::path::PathBuf {
+    if cfg!(target_os = "wasi") {
+        return "fixtures/validators/packages".into();
+    }
+    layerstack_conformance::workspace_root()
+        .join("layerstack_conformance/fixtures/validators/packages")
+}
+
+/// `message` with each file path relative to the package fixtures, as the
+/// oracle writes it. Separators become `/` first, so a Windows checkout's
+/// paths match the spelling the oracle recorded.
+fn relative(message: &str) -> String {
+    const DIRECTORY: &str = "fixtures/validators/packages/";
+    message
+        .split('\'')
+        .map(|part| {
+            let part = part.replace('\\', "/");
+            part.find(DIRECTORY)
+                .map_or(part.clone(), |at| part[at + DIRECTORY.len()..].to_owned())
+        })
+        .collect::<Vec<_>>()
+        .join("'")
+}
+
+/// A package case's document, opened with recovery, as OpenUSD opens a
+/// stage whose dependency fails to read and a package that breaks a USDZ
+/// constraint.
+fn open_package_case(root: &str) -> StageDocument<Filesystem> {
+    let storage = Filesystem::new(packages(), []).unwrap();
+    let options = OpenOptions {
+        loading: LoadOptions {
+            import_policy: ImportPolicy::AllowRecovery,
+            ..LoadOptions::default()
+        },
+        ..OpenOptions::default()
+    };
+    StageDocument::open(storage, root, options).unwrap_or_else(|e| panic!("{root}: {e}"))
+}
+
+/// The package validators (`layerstack_io::validation`) on stages opened
+/// from files, against what OpenUSD reports on the same files: identifier,
+/// severity, sites and message.
+#[test]
+fn package_validators_report_what_openusd_reports() {
+    let oracle: Oracle = serde_json::from_str(ORACLE).unwrap();
+    assert!(!oracle.package_cases.is_empty());
+    for case in &oracle.package_cases {
+        let document = open_package_case(&case.root);
+        let rules: Vec<PackageRule> = case
+            .validators
+            .iter()
+            .map(|name| PackageRule::named(name).unwrap())
+            .collect();
+        let checks = document.package_checks(&rules);
+        let mut context = ValidationContext::new([]);
+        for validator in checks.validators() {
+            context.add_validator(validator).unwrap();
+        }
+        let scene = Scene::new(document.stage().stage(), document.store());
+        let report = context
+            .validate(&scene, ValidationScope::Stage, &[Time::Default])
+            .unwrap();
+        assert!(report.is_complete(), "{}: {:?}", case.case, report.failures);
+        let mut found: Vec<PackageError> = report
+            .problems
+            .iter()
+            .map(|problem| {
+                let layer = problem.site.source.as_ref().map(|source| source.layer);
+                let site = if layer == scene.stage().root_layer() {
+                    "@root".into()
+                } else {
+                    format!(
+                        "@{}",
+                        relative(document.identifier(layer.unwrap()).unwrap())
+                    )
+                };
+                PackageError {
+                    identifier: problem.identifier(),
+                    message: relative(&message(problem)),
+                    severity: match problem.severity {
+                        Severity::Error => "Error",
+                        _ => "Warn",
+                    }
+                    .into(),
+                    sites: vec![site],
+                }
+            })
+            .collect();
+        found.sort_by(|a, b| (&a.identifier, &a.message).cmp(&(&b.identifier, &b.message)));
+        assert_eq!(found, case.errors, "{}", case.case);
+    }
+}
+
+/// Memory storage that has not supplied one source yet.
+struct Pending {
+    storage: MemoryStorage,
+    pending: &'static str,
+}
+
+impl Pending {
+    fn check(&self, identifier: &str) -> Result<(), IoError> {
+        if identifier == self.pending {
+            return Err(IoError::new(IoErrorKind::Unavailable, "not supplied yet"));
+        }
+        Ok(())
+    }
+}
+
+impl Storage for Pending {
+    fn identify(&self, asset: &str, anchor: Option<&str>) -> Result<String, IoError> {
+        self.storage.identify(asset, anchor)
+    }
+    fn read(&self, identifier: &str) -> Result<Vec<u8>, IoError> {
+        self.check(identifier)?;
+        self.storage.read(identifier)
+    }
+    fn read_bounded(&self, identifier: &str, max_bytes: u64) -> Result<Vec<u8>, IoError> {
+        self.check(identifier)?;
+        self.storage.read_bounded(identifier, max_bytes)
+    }
+    fn exists(&self, identifier: &str) -> Result<bool, IoError> {
+        self.check(identifier)?;
+        self.storage.exists(identifier)
+    }
+    fn write(&mut self, identifier: &str, bytes: &[u8]) -> Result<(), IoError> {
+        self.storage.write(identifier, bytes)
+    }
+}
+
+/// The closure rules fail while storage has not supplied a dependency,
+/// rather than report it missing; the rules that read only the root's own
+/// file still run. A check of another document's stage fails.
+#[test]
+fn package_checks_fail_rather_than_guess() {
+    let mut memory = MemoryStorage::new();
+    memory
+        .insert(
+            "root.usda",
+            b"#usda 1.0\ndef \"Root\" (references = @part.usda@) {}\n".to_vec(),
+        )
+        .unwrap();
+    let storage = Pending {
+        storage: memory,
+        pending: "part.usda",
+    };
+    let options = OpenOptions {
+        loading: LoadOptions {
+            import_policy: ImportPolicy::AllowRecovery,
+            ..LoadOptions::default()
+        },
+        ..OpenOptions::default()
+    };
+    let document = StageDocument::open(storage, "root.usda", options).unwrap();
+    let checks = document.package_checks(&PackageRule::ALL);
+    let mut context = ValidationContext::new([]);
+    for validator in checks.validators() {
+        context.add_validator(validator).unwrap();
+    }
+    let scene = Scene::new(document.stage().stage(), document.store());
+    let report = context
+        .validate(&scene, ValidationScope::Stage, &[Time::Default])
+        .unwrap();
+    let mut failed: Vec<(String, String)> = report
+        .failures
+        .iter()
+        .map(|failure| match &failure.failure {
+            ExecutionFailure::Validator(found) => {
+                (failure.rule.identifier().into(), found.code.to_string())
+            }
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    failed.sort_unstable();
+    assert_eq!(
+        failed,
+        [
+            PackageRule::MissingReference,
+            PackageRule::PackageEncapsulation,
+            PackageRule::UsdzPackage,
+        ]
+        .map(|rule| (rule.identifier().into(), "DependencyUnavailable".into()))
+    );
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+
+    // The root's own file is all these two read: nothing is pending.
+    let checks = document.package_checks(&[PackageRule::FileExtension, PackageRule::RootPackage]);
+    let mut own_file = ValidationContext::new([]);
+    for validator in checks.validators() {
+        own_file.add_validator(validator).unwrap();
+    }
+    let report = own_file
+        .validate(&scene, ValidationScope::Stage, &[Time::Default])
+        .unwrap();
+    assert!(report.is_valid(), "{report:?}");
+
+    let other = open_package_case("loose.usda");
+    let scene = Scene::new(other.stage().stage(), other.store());
+    let report = context
+        .validate(&scene, ValidationScope::Stage, &[Time::Default])
+        .unwrap();
+    assert_eq!(report.failures.len(), PackageRule::ALL.len());
+    assert!(report.failures.iter().all(|failure| matches!(
+        &failure.failure,
+        ExecutionFailure::Validator(failure) if &*failure.code == "ForeignStage"
+    )));
 }

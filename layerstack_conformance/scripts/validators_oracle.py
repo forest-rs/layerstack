@@ -786,13 +786,256 @@ def "Withdrawn" (
 ]
 
 
+UTILS = [
+    "usdUtilsValidators:FileExtensionValidator",
+    "usdUtilsValidators:MissingReferenceValidator",
+    "usdUtilsValidators:PackageEncapsulationValidator",
+    "usdUtilsValidators:RootPackageValidator",
+    "usdUtilsValidators:UsdzPackageValidator",
+]
+
+PACKAGES = OUT.parent / "packages"
+
+# Each package case: label, validators, the root file in `PACKAGES`.
+PACKAGE_CASES = [
+    ("a self-contained package", UTILS, "clean.usdz"),
+    ("a package that depends on files beside it", UTILS, "leaky.usdz"),
+    ("a package with members of other types", UTILS, "extensions.usdz"),
+    ("a layer with missing dependencies", UTILS, "loose.usda"),
+    ("a layer referencing a compressed, misaligned package", UTILS, "referencing.usda"),
+    ("a compressed, misaligned package as the root", UTILS, "compressed.usdz"),
+    ("a member of a package as the root", UTILS, "extensions.usdz[root.usda]"),
+    ("a layer referencing a package nested in another", UTILS, "nesting.usda"),
+    ("dependencies to expand, and one with format arguments", UTILS, "expanding.usda"),
+    ("one missing file authored in two directories", UTILS, "anchoring.usda"),
+    ("the clips a template matches", UTILS, "clipped.usda"),
+]
+
+PNG = b"\x89PNG\r\n\x1a\n"
+
+
+def write_zip(path, members, aligned=True, deflated=()):
+    """Writes `members` (name, bytes) as a ZIP archive with fixed times:
+    stored and padded to 64-byte data offsets as USDZ requires, unless
+    `aligned` is false or the member is `deflated`."""
+    import struct
+    import zipfile
+
+    with open(path, "wb") as out, zipfile.ZipFile(out, "w") as archive:
+        for name, data in members:
+            info = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
+            if name in deflated:
+                info.compress_type = zipfile.ZIP_DEFLATED
+            elif aligned:
+                start = out.tell() + 30 + len(name.encode()) + 4
+                pad = -start % 64
+                info.extra = struct.pack("<HH", 0x1986, pad) + b"\0" * pad
+            archive.writestr(info, data)
+
+
+def write_package_fixtures():
+    PACKAGES.mkdir(exist_ok=True)
+    (PACKAGES / "outside").mkdir(exist_ok=True)
+    texts = {
+        "part.usda": '#usda 1.0\ndef "Part"\n{\n}\n',
+        "outside/layer.usda": '#usda 1.0\ndef "Layer"\n{\n}\n',
+        "loose.usda": """#usda 1.0
+def "Root" (
+    prepend references = [@part.usda@</Part>, @missing.usda@</Part>]
+    variants = {
+        string look = "plain"
+    }
+    prepend variantSets = "look"
+)
+{
+    asset texture = @missing.png@
+    asset found = @outside/image.png@
+    variantSet "look" = {
+        "plain" {
+        }
+        "unselected" (
+            prepend references = @gone.usda@</Part>
+        ) {
+        }
+    }
+}
+""",
+        "referencing.usda": """#usda 1.0
+def "Root" (
+    prepend references = @compressed.usdz@
+)
+{
+}
+""",
+        "nesting.usda": """#usda 1.0
+def "Root" (
+    prepend references = @outer.usdz[inner.usdz]@
+)
+{
+}
+""",
+        "expanding.usda": """#usda 1.0
+(
+    expressionVariables = {
+        string NAME = "expr"
+    }
+)
+def "Root" (
+    clips = {
+        dictionary default = {
+            double2[] active = [(0, 0)]
+            string primPath = "/Clip"
+            string templateAssetPath = "./outside/frame.#.usda"
+            double templateEndTime = 2
+            double templateStartTime = 1
+            double templateStride = 1
+        }
+    }
+)
+{
+    asset expression = @`"missing-${NAME}.png"`@
+    asset literal = @image#one.png@
+    asset star = @image*two.png@
+    asset parameterized = @./part.usda:SDF_FORMAT_ARGS:foo=bar@
+}
+""",
+        "anchoring.usda": """#usda 1.0
+(
+    subLayers = [@a/part.usda@, @b/part.usda@]
+)
+""",
+        "clipped.usda": """#usda 1.0
+def "Root" (
+    clips = {
+        dictionary default = {
+            double2[] active = [(0, 0)]
+            string primPath = "/Clip"
+            string templateAssetPath = "./clips/frame.#.usda"
+            double templateEndTime = 12
+            double templateStartTime = 1
+            double templateStride = 1
+        }
+    }
+)
+{
+}
+""",
+        "clips/frame.1.usda": '#usda 1.0\ndef "Clip"\n{\n    asset lost = @./gone-1.png@\n}\n',
+        "clips/frame.12.usda": '#usda 1.0\ndef "Clip"\n{\n    asset lost = @./gone-12.png@\n}\n',
+        "clips/other.1.usda": '#usda 1.0\ndef "Clip"\n{\n    asset lost = @./never.png@\n}\n',
+        "a/part.usda": """#usda 1.0
+def "A"
+{
+    asset lost = @./lost.png@
+}
+""",
+        "b/part.usda": """#usda 1.0
+def "B"
+{
+    asset lost = @./lost.png@
+}
+""",
+    }
+    for directory in ("a", "b", "clips"):
+        (PACKAGES / directory).mkdir(exist_ok=True)
+    for name, text in texts.items():
+        (PACKAGES / name).write_text(text)
+    (PACKAGES / "outside/image.png").write_bytes(PNG)
+    root = b"""#usda 1.0
+def "Root" (
+    prepend references = @layers/part.usda@</Part>
+)
+{
+    asset texture = @textures/a.png@
+}
+"""
+    part = b'#usda 1.0\ndef "Part"\n{\n}\n'
+    write_zip(
+        PACKAGES / "clean.usdz",
+        [("root.usda", root), ("layers/part.usda", part), ("textures/a.png", PNG)],
+    )
+    leaky = b"""#usda 1.0
+def "Root" (
+    prepend references = @outside/layer.usda@</Layer>
+)
+{
+    asset texture = @outside/image.png@
+}
+"""
+    write_zip(PACKAGES / "leaky.usdz", [("root.usda", leaky)])
+    write_zip(
+        PACKAGES / "extensions.usdz",
+        [
+            ("root.usda", b'#usda 1.0\ndef "Root"\n{\n}\n'),
+            ("notes.txt", b"notes"),
+            ("cache.pmc", b"pmc"),
+            ("more.pmc", b"pmc"),
+            ("sound.wav", b"RIFF"),
+            ("image.avif", b"avif"),
+            ("textures/.png", PNG),
+        ],
+    )
+    inner = PACKAGES / "inner.usdz"
+    write_zip(
+        inner,
+        [("root.usda", b'#usda 1.0\ndef "Inner"\n{\n}\n'), ("texture.png", PNG * 64)],
+        deflated=("texture.png",),
+    )
+    write_zip(
+        PACKAGES / "outer.usdz",
+        [("root.usda", b'#usda 1.0\ndef "Outer"\n{\n}\n'), ("inner.usdz", inner.read_bytes())],
+    )
+    inner.unlink()
+    write_zip(
+        PACKAGES / "compressed.usdz",
+        [("root.usda", b'#usda 1.0\ndef "Root"\n{\n}\n'), ("texture.png", PNG * 64)],
+        aligned=False,
+        deflated=("texture.png",),
+    )
+
+
+def package_site(stage, site, prefix):
+    """A package problem's site: `@root`, or `@` and the identifier of
+    another layer relative to `PACKAGES`, then the spec path when the site
+    names a spec of that layer."""
+    layer = site.GetLayer()
+    if not layer or layer == stage.GetRootLayer():
+        return site_text(stage, site)
+    spec = site.GetPropertySpec() or site.GetPrimSpec()
+    name = "@" + layer.identifier.replace(prefix, "")
+    return name + (f"<{spec.path}>" if spec else "")
+
+
+def run_package(label, names, root):
+    registry = UsdValidation.ValidationRegistry()
+    validators = [registry.GetOrLoadValidatorByName(name) for name in names]
+    stage = Usd.Stage.Open(str(PACKAGES / root))
+    # Messages name files by path: keep them relative to `PACKAGES`.
+    prefix = str(PACKAGES.resolve()) + "/"
+    errors = sorted(
+        (
+            {
+                "identifier": str(error.GetIdentifier()),
+                "type": str(error.GetType()).rsplit(".", 1)[-1],
+                "sites": [package_site(stage, site, prefix) for site in error.GetSites()],
+                "message": error.GetMessage().replace(prefix, ""),
+            }
+            for error in UsdValidation.ValidationContext(validators).Validate(stage)
+        ),
+        key=lambda e: (e["identifier"], e["message"]),
+    )
+    return {"case": label, "validators": names, "root": root, "errors": errors}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
+    write_package_fixtures()
     result = {
         "openusd_version": ".".join(map(str, Usd.GetVersion()[1:])),
         "cases": [run(*case) for case in CASES + PHYSICS_CASES + MEDIA_CASES],
+        "package_cases": [run_package(*case) for case in PACKAGE_CASES],
     }
     text = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if args.check:

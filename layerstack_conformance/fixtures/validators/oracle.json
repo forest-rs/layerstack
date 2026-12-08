@@ -619,5 +619,364 @@
       ]
     }
   ],
-  "openusd_version": "26.11"
+  "openusd_version": "26.11",
+  "package_cases": [
+    {
+      "case": "a self-contained package",
+      "errors": [],
+      "root": "clean.usdz",
+      "validators": [
+        "usdUtilsValidators:FileExtensionValidator",
+        "usdUtilsValidators:MissingReferenceValidator",
+        "usdUtilsValidators:PackageEncapsulationValidator",
+        "usdUtilsValidators:RootPackageValidator",
+        "usdUtilsValidators:UsdzPackageValidator"
+      ]
+    },
+    {
+      "case": "a package that depends on files beside it",
+      "errors": [
+        {
+          "identifier": "usdUtilsValidators:PackageEncapsulationValidator.AssetNotInPackage",
+          "message": "Found asset reference 'outside/image.png' that does not belong to the package 'leaky.usdz'.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Warn"
+        },
+        {
+          "identifier": "usdUtilsValidators:PackageEncapsulationValidator.LayerNotInPackage",
+          "message": "Found referenced layer 'outside/layer.usda' that does not belong to the package 'leaky.usdz'.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Warn"
+        }
+      ],
+      "root": "leaky.usdz",
+      "validators": [
+        "usdUtilsValidators:FileExtensionValidator",
+        "usdUtilsValidators:MissingReferenceValidator",
+        "usdUtilsValidators:PackageEncapsulationValidator",
+        "usdUtilsValidators:RootPackageValidator",
+        "usdUtilsValidators:UsdzPackageValidator"
+      ]
+    },
+    {
+      "case": "a package with members of other types",
+      "errors": [
+        {
+          "identifier": "usdUtilsValidators:FileExtensionValidator.ContainsPmcFile",
+          "message": "This package contains a file with the 'pmc' extension. The UsdPmc plugin is required in order to read files of this type. This plugin is not part of the default USD build and therefore a client may not be able to read it.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Warn"
+        },
+        {
+          "identifier": "usdUtilsValidators:FileExtensionValidator.UnsupportedFileExtensionInPackage",
+          "message": "File 'notes.txt' in package 'extensions.usdz' has an unknown unsupported extension 'txt'.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Error"
+        },
+        {
+          "identifier": "usdUtilsValidators:FileExtensionValidator.UnsupportedFileExtensionInPackage",
+          "message": "File 'textures/.png' in package 'extensions.usdz' has an unknown unsupported extension ''.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Error"
+        }
+      ],
+      "root": "extensions.usdz",
+      "validators": [
+        "usdUtilsValidators:FileExtensionValidator",
+        "usdUtilsValidators:MissingReferenceValidator",
+        "usdUtilsValidators:PackageEncapsulationValidator",
+        "usdUtilsValidators:RootPackageValidator",
+        "usdUtilsValidators:UsdzPackageValidator"
+      ]
+    },
+    {
+      "case": "a layer with missing dependencies",
+      "errors": [
+        {
+          "identifier": "usdUtilsValidators:MissingReferenceValidator.UnresolvableDependency",
+          "message": "Found unresolvable external dependency 'gone.usda'.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Error"
+        },
+        {
+          "identifier": "usdUtilsValidators:MissingReferenceValidator.UnresolvableDependency",
+          "message": "Found unresolvable external dependency 'missing.png'.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Error"
+        },
+        {
+          "identifier": "usdUtilsValidators:MissingReferenceValidator.UnresolvableDependency",
+          "message": "Found unresolvable external dependency 'missing.usda'.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Error"
+        }
+      ],
+      "root": "loose.usda",
+      "validators": [
+        "usdUtilsValidators:FileExtensionValidator",
+        "usdUtilsValidators:MissingReferenceValidator",
+        "usdUtilsValidators:PackageEncapsulationValidator",
+        "usdUtilsValidators:RootPackageValidator",
+        "usdUtilsValidators:UsdzPackageValidator"
+      ]
+    },
+    {
+      "case": "a layer referencing a compressed, misaligned package",
+      "errors": [
+        {
+          "identifier": "usdUtilsValidators:UsdzPackageValidator.ByteMisalignment",
+          "message": "File 'root.usda' in package 'compressed.usdz' has an invalid offset 39.",
+          "sites": [
+            "@compressed.usdz"
+          ],
+          "type": "Error"
+        },
+        {
+          "identifier": "usdUtilsValidators:UsdzPackageValidator.ByteMisalignment",
+          "message": "File 'texture.png' in package 'compressed.usdz' has an invalid offset 105.",
+          "sites": [
+            "@compressed.usdz"
+          ],
+          "type": "Error"
+        },
+        {
+          "identifier": "usdUtilsValidators:UsdzPackageValidator.CompressionDetected",
+          "message": "File 'texture.png' in package 'compressed.usdz' has compression. Compression method is '8', actual size is 15. Uncompressed size is 512.",
+          "sites": [
+            "@compressed.usdz"
+          ],
+          "type": "Error"
+        }
+      ],
+      "root": "referencing.usda",
+      "validators": [
+        "usdUtilsValidators:FileExtensionValidator",
+        "usdUtilsValidators:MissingReferenceValidator",
+        "usdUtilsValidators:PackageEncapsulationValidator",
+        "usdUtilsValidators:RootPackageValidator",
+        "usdUtilsValidators:UsdzPackageValidator"
+      ]
+    },
+    {
+      "case": "a compressed, misaligned package as the root",
+      "errors": [
+        {
+          "identifier": "usdUtilsValidators:RootPackageValidator.ByteMisalignment",
+          "message": "File 'root.usda' in package 'compressed.usdz' has an invalid offset 39.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Error"
+        },
+        {
+          "identifier": "usdUtilsValidators:RootPackageValidator.ByteMisalignment",
+          "message": "File 'texture.png' in package 'compressed.usdz' has an invalid offset 105.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Error"
+        },
+        {
+          "identifier": "usdUtilsValidators:RootPackageValidator.CompressionDetected",
+          "message": "File 'texture.png' in package 'compressed.usdz' has compression. Compression method is '8', actual size is 15. Uncompressed size is 512.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Error"
+        },
+        {
+          "identifier": "usdUtilsValidators:UsdzPackageValidator.ByteMisalignment",
+          "message": "File 'root.usda' in package 'compressed.usdz' has an invalid offset 39.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Error"
+        },
+        {
+          "identifier": "usdUtilsValidators:UsdzPackageValidator.ByteMisalignment",
+          "message": "File 'texture.png' in package 'compressed.usdz' has an invalid offset 105.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Error"
+        },
+        {
+          "identifier": "usdUtilsValidators:UsdzPackageValidator.CompressionDetected",
+          "message": "File 'texture.png' in package 'compressed.usdz' has compression. Compression method is '8', actual size is 15. Uncompressed size is 512.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Error"
+        }
+      ],
+      "root": "compressed.usdz",
+      "validators": [
+        "usdUtilsValidators:FileExtensionValidator",
+        "usdUtilsValidators:MissingReferenceValidator",
+        "usdUtilsValidators:PackageEncapsulationValidator",
+        "usdUtilsValidators:RootPackageValidator",
+        "usdUtilsValidators:UsdzPackageValidator"
+      ]
+    },
+    {
+      "case": "a member of a package as the root",
+      "errors": [],
+      "root": "extensions.usdz[root.usda]",
+      "validators": [
+        "usdUtilsValidators:FileExtensionValidator",
+        "usdUtilsValidators:MissingReferenceValidator",
+        "usdUtilsValidators:PackageEncapsulationValidator",
+        "usdUtilsValidators:RootPackageValidator",
+        "usdUtilsValidators:UsdzPackageValidator"
+      ]
+    },
+    {
+      "case": "a layer referencing a package nested in another",
+      "errors": [
+        {
+          "identifier": "usdUtilsValidators:UsdzPackageValidator.ByteMisalignment",
+          "message": "File 'texture.png' in package 'outer.usdz' has an invalid offset 131.",
+          "sites": [
+            "@outer.usdz[inner.usdz]"
+          ],
+          "type": "Error"
+        },
+        {
+          "identifier": "usdUtilsValidators:UsdzPackageValidator.CompressionDetected",
+          "message": "File 'texture.png' in package 'outer.usdz' has compression. Compression method is '8', actual size is 15. Uncompressed size is 512.",
+          "sites": [
+            "@outer.usdz[inner.usdz]"
+          ],
+          "type": "Error"
+        }
+      ],
+      "root": "nesting.usda",
+      "validators": [
+        "usdUtilsValidators:FileExtensionValidator",
+        "usdUtilsValidators:MissingReferenceValidator",
+        "usdUtilsValidators:PackageEncapsulationValidator",
+        "usdUtilsValidators:RootPackageValidator",
+        "usdUtilsValidators:UsdzPackageValidator"
+      ]
+    },
+    {
+      "case": "dependencies to expand, and one with format arguments",
+      "errors": [
+        {
+          "identifier": "usdUtilsValidators:MissingReferenceValidator.UnresolvableDependency",
+          "message": "Found unresolvable external dependency 'image#one.png'.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Error"
+        },
+        {
+          "identifier": "usdUtilsValidators:MissingReferenceValidator.UnresolvableDependency",
+          "message": "Found unresolvable external dependency 'image*two.png'.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Error"
+        },
+        {
+          "identifier": "usdUtilsValidators:MissingReferenceValidator.UnresolvableDependency",
+          "message": "Found unresolvable external dependency 'missing-expr.png'.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Error"
+        },
+        {
+          "identifier": "usdUtilsValidators:MissingReferenceValidator.UnresolvableDependency",
+          "message": "Found unresolvable external dependency 'outside/frame.#.usda'.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Error"
+        }
+      ],
+      "root": "expanding.usda",
+      "validators": [
+        "usdUtilsValidators:FileExtensionValidator",
+        "usdUtilsValidators:MissingReferenceValidator",
+        "usdUtilsValidators:PackageEncapsulationValidator",
+        "usdUtilsValidators:RootPackageValidator",
+        "usdUtilsValidators:UsdzPackageValidator"
+      ]
+    },
+    {
+      "case": "one missing file authored in two directories",
+      "errors": [
+        {
+          "identifier": "usdUtilsValidators:MissingReferenceValidator.UnresolvableDependency",
+          "message": "Found unresolvable external dependency 'a/lost.png'.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Error"
+        },
+        {
+          "identifier": "usdUtilsValidators:MissingReferenceValidator.UnresolvableDependency",
+          "message": "Found unresolvable external dependency 'b/lost.png'.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Error"
+        }
+      ],
+      "root": "anchoring.usda",
+      "validators": [
+        "usdUtilsValidators:FileExtensionValidator",
+        "usdUtilsValidators:MissingReferenceValidator",
+        "usdUtilsValidators:PackageEncapsulationValidator",
+        "usdUtilsValidators:RootPackageValidator",
+        "usdUtilsValidators:UsdzPackageValidator"
+      ]
+    },
+    {
+      "case": "the clips a template matches",
+      "errors": [
+        {
+          "identifier": "usdUtilsValidators:MissingReferenceValidator.UnresolvableDependency",
+          "message": "Found unresolvable external dependency 'clips/gone-1.png'.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Error"
+        },
+        {
+          "identifier": "usdUtilsValidators:MissingReferenceValidator.UnresolvableDependency",
+          "message": "Found unresolvable external dependency 'clips/gone-12.png'.",
+          "sites": [
+            "@root"
+          ],
+          "type": "Error"
+        }
+      ],
+      "root": "clipped.usda",
+      "validators": [
+        "usdUtilsValidators:FileExtensionValidator",
+        "usdUtilsValidators:MissingReferenceValidator",
+        "usdUtilsValidators:PackageEncapsulationValidator",
+        "usdUtilsValidators:RootPackageValidator",
+        "usdUtilsValidators:UsdzPackageValidator"
+      ]
+    }
+  ]
 }

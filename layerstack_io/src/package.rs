@@ -598,45 +598,7 @@ impl<B: Storage> StageDocument<B> {
         layer: LayerId,
         asset: &str,
     ) -> Result<String, IoError> {
-        let source = catalog.source(layer);
-        if let Some(package) = source.and_then(|s| s.package)
-            && !asset.starts_with('/')
-            && !asset.contains(':')
-        {
-            let authoring = if package == layer {
-                String::from(catalog.package_root(package).expect("package root"))
-            } else {
-                package_member_path(&source.expect("package source").identifier)
-                    .expect("package member")
-            };
-            let archive = catalog.package_bytes(package).expect("package bytes");
-            let member = catalog
-                .package_member(archive, asset, layer, package)?
-                .or_else(|| {
-                    asset
-                        .starts_with('.')
-                        .then(|| PackagePath::anchor_member(asset, &authoring))
-                        .flatten()
-                });
-            if let Some(member) = member {
-                return Ok(alloc::format!(
-                    "{}[{member}]",
-                    catalog.package_identifier(package)
-                ));
-            }
-        }
-        let path = PackagePath::parse(asset, 32)
-            .map_err(|reason| IoError::new(IoErrorKind::Rejected, reason))?;
-        let anchor = source.map(|s| {
-            s.package.map_or(&*s.identifier, |package| {
-                catalog.package_identifier(package)
-            })
-        });
-        let outer = self
-            .storage
-            .identify(path.outer(), anchor)
-            .map_err(|e| e.at(path.outer()))?;
-        Ok(path.with_outer(&outer))
+        external_package_dependency(&self.storage, catalog, layer, asset)
     }
 }
 
@@ -708,4 +670,54 @@ fn unresolved(error: IoError) -> UnresolvedDependency {
         reason: Arc::from(error.to_string()),
         error: asset_error(error),
     }
+}
+
+/// The identifier `asset`, authored in `layer`, names: a member of the
+/// layer's package when the package holds it (or, for a `./` path, would),
+/// else `asset` identified by `storage` from the layer's file (or its
+/// package's).
+pub(crate) fn external_package_dependency(
+    storage: &impl Storage,
+    catalog: &Catalog,
+    layer: LayerId,
+    asset: &str,
+) -> Result<String, IoError> {
+    let source = catalog.source(layer);
+    if let Some(package) = source.and_then(|s| s.package)
+        && !asset.starts_with('/')
+        && !asset.contains(':')
+    {
+        let authoring = if package == layer {
+            String::from(catalog.package_root(package).expect("package root"))
+        } else {
+            package_member_path(&source.expect("package source").identifier)
+                .expect("package member")
+        };
+        let archive = catalog.package_bytes(package).expect("package bytes");
+        let member = catalog
+            .package_member(archive, asset, layer, package)?
+            .or_else(|| {
+                asset
+                    .starts_with('.')
+                    .then(|| PackagePath::anchor_member(asset, &authoring))
+                    .flatten()
+            });
+        if let Some(member) = member {
+            return Ok(alloc::format!(
+                "{}[{member}]",
+                catalog.package_identifier(package)
+            ));
+        }
+    }
+    let path = PackagePath::parse(asset, 32)
+        .map_err(|reason| IoError::new(IoErrorKind::Rejected, reason))?;
+    let anchor = source.map(|s| {
+        s.package.map_or(&*s.identifier, |package| {
+            catalog.package_identifier(package)
+        })
+    });
+    let outer = storage
+        .identify(path.outer(), anchor)
+        .map_err(|e| e.at(path.outer()))?;
+    Ok(path.with_outer(&outer))
 }

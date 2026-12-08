@@ -1204,10 +1204,12 @@ impl Stage {
     }
 
     /// The composed prim at `path`:
-    /// `[typeName, specifier, active, defined, abstract, instance, instanceProxy, loaded, hasAuthoredPayloads]`,
+    /// `[typeName, specifier, active, defined, abstract, instance, instanceProxy, loaded, hasAuthoredPayloads, schemaTypeName]`,
     /// or `null` when there is none: `loaded` as `UsdPrim::IsLoaded`
     /// answers ([`layerstack::Prim::is_loaded`]), `hasAuthoredPayloads` as
-    /// `UsdPrim::HasAuthoredPayloads` ([`layerstack::Prim::has_authored_payloads`]).
+    /// `UsdPrim::HasAuthoredPayloads` ([`layerstack::Prim::has_authored_payloads`]),
+    /// `schemaTypeName` as `UsdPrimTypeInfo::GetSchemaTypeName`
+    /// ([`layerstack::Prim::schema_type_name`]), `null` when it is empty.
     ///
     /// # Errors
     ///
@@ -1231,6 +1233,7 @@ impl Stage {
             Wire::Bool(prim.is_instance_proxy()),
             Wire::Bool(prim.is_loaded()),
             Wire::Bool(prim.has_authored_payloads()),
+            Wire::text_or_null(prim.schema_type_name()),
         ]))
     }
 

@@ -3089,6 +3089,15 @@ export class Prim {
   readonly name: string;
   /** Its type name (`Sphere`), `null` when typeless. */
   readonly typeName: string | null;
+  /**
+   * The concrete typed schema it is typed by, as OpenUSD's
+   * `UsdPrimTypeInfo::GetSchemaTypeName` answers: its type name when that
+   * names one, else the schema the stage's `fallbackPrimTypes` puts in
+   * its place (a `FutureMesh` read as a `Mesh`); `null` when it is
+   * typeless, its type naming an abstract or unknown schema no fallback
+   * maps included. {@link Prim.isA} answers for this type.
+   */
+  readonly schemaTypeName: string | null;
   /** Its composed specifier. */
   readonly specifier: "def" | "over" | "class";
   /** Whether it is active. */
@@ -3116,11 +3125,12 @@ export class Prim {
 
   /** @internal */
   constructor(stage: Stage, path: string, row: Row) {
-    const [typeName, specifier, active, defined, abstract, instance, instanceProxy, loaded, hasAuthoredPayloads] = row;
+    const [typeName, specifier, active, defined, abstract, instance, instanceProxy, loaded, hasAuthoredPayloads, schemaTypeName] = row;
     this.stage = stage;
     this.path = path;
     this.name = path === "/" ? "" : path.slice(path.lastIndexOf("/") + 1);
     this.typeName = typeName as string | null;
+    this.schemaTypeName = schemaTypeName as string | null;
     this.specifier = specifier as Prim["specifier"];
     this.active = active as boolean;
     this.defined = defined as boolean;

@@ -540,6 +540,32 @@ class "Branch" {
   });
 });
 
+describe("fallback prim types", () => {
+  it("type a prim by the schema the stage maps its unknown type to", () => {
+    const bytes = new TextEncoder().encode(`#usda 1.0
+(
+    fallbackPrimTypes = {
+        token[] FutureMesh = ["Mesh"]
+    }
+)
+def FutureMesh "Mapped" {
+}
+def FutureCube "Unmapped" {
+}
+def Sphere "Known" {
+}
+`);
+    using stage = layerstack.open({ identifier: "future.usda", bytes });
+    const mapped = stage.prim("/Mapped")!;
+    assert.equal(mapped.typeName, "FutureMesh");
+    assert.equal(mapped.schemaTypeName, "Mesh");
+    assert.equal(mapped.isA("Mesh"), true);
+    assert.equal(stage.prim("/Unmapped")!.schemaTypeName, null);
+    assert.equal(stage.prim("/Known")!.schemaTypeName, "Sphere");
+    assert.equal(stage.prim("/")!.schemaTypeName, null);
+  });
+});
+
 describe("typed schemas registered at open", () => {
   const bytes = new TextEncoder().encode(`#usda 1.0
 def RockMesh "Rock" {

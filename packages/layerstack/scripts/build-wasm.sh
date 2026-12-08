@@ -8,7 +8,8 @@
 # that traps), the glue with
 # the wasm-bindgen CLI (which must be the version Cargo.lock holds), then
 # `wasm-opt -Oz --converge --low-memory-unused`, with the functions laid out
-# so that similar ones sit together. Set WASM_BINDGEN and WASM_OPT to use
+# so that similar ones sit together; and copies the MaterialX attribute table
+# beside it. Set WASM_BINDGEN and WASM_OPT to use
 # binaries off PATH.
 set -euo pipefail
 package=$(cd "$(dirname "$0")/.." && pwd)
@@ -63,6 +64,13 @@ node "$package/scripts/order-functions.mjs" "$ordered" "$ordered"
 # shellcheck disable=SC2086
 "$wasm_opt" --optimize-level=2 --shrink-level=2 --generate-stack-ir --optimize-stack-ir \
   --reorder-functions-by-name $features "$ordered" -o "$package/wasm/layerstack_bg.wasm"
+
+# The MaterialX library's attribute table, which the module does not embed:
+# `ShaderNodeRegistry.registerMaterialXStandardLibrary()` fetches it the
+# first time it is asked.
+# It is the file the generator wrote with the module's signature table, and
+# the module refuses any other.
+cp "$workspace/layerstack_schemas/src/materialx/attributes.txt" "$package/wasm/materialx_attributes.txt"
 
 # Package the workspace and upstream license material with the finished module.
 licenses="$package/wasm/licenses"

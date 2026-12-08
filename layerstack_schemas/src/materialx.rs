@@ -45,7 +45,14 @@
 use crate::shading::PortKind;
 use alloc::{borrow::Cow, format};
 
+#[cfg(feature = "usd-mtlx")]
+mod attributes;
 mod connections;
+#[cfg(feature = "usd-mtlx")]
+pub use attributes::{
+    MaterialXAttributes, MaterialXAttributesError, MaterialXNodeDefAttributes,
+    MaterialXPortAttributes,
+};
 pub use connections::MaterialXConnectionError;
 
 /// A `MaterialX` `<nodedef>` selected when generating bindings.
@@ -101,6 +108,9 @@ pub enum MaterialXDefault {
 /// of every definition of the bundled `MaterialX` libraries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MaterialXNodeDef {
+    /// Its position in the library, which indexes its attributes
+    /// ([`MaterialXAttributes`]).
+    index: u16,
     node: &'static str,
     /// The name as packed: `~` for `ND_<node>`, `~x` for `ND_<node>_x`,
     /// `^tx` for `ND_<node>_<type t>x`.
@@ -114,8 +124,6 @@ pub struct MaterialXNodeDef {
     /// One letter per port, inputs then outputs, indexing `types`.
     port_types: &'static str,
     types: &'static [&'static str],
-    /// Its attributes, then `,` and each port's, packed ([`Packed`]).
-    attributes: &'static str,
 }
 
 /// A port of a [`MaterialXNodeDef`]: its name and `MaterialX` type.
@@ -125,62 +133,30 @@ pub struct MaterialXPortSignature {
     pub name: &'static str,
     /// `MaterialX` type name, such as `color3` or `surfaceshader`.
     pub type_name: &'static str,
-    /// Its attributes, packed ([`Packed`]).
-    attributes: &'static str,
+    /// Its definition's [`MaterialXNodeDef::index`].
+    definition: u16,
+    /// Its position among the definition's ports, inputs then outputs.
+    position: u16,
 }
 
+#[cfg(feature = "materialx-attributes")]
 impl MaterialXPortSignature {
     /// The attribute `name` of the `<input>` or `<output>` that declares
     /// the port (its own, or an ancestor's when inherited), among those
     /// [`MaterialXNodeDef::attribute`] lists; `None` when not authored.
+    /// Reads the embedded table ([`MaterialXAttributes::port`]).
     #[must_use]
     pub fn attribute(&self, name: &str) -> Option<&'static str> {
-        packed_attribute(self.attributes, name)
+        MaterialXAttributes::standard().port(self).get(name)
     }
 
     /// Whether an ancestor (`inherit`) declares the port rather than the
     /// definition itself, as `MaterialX`'s `getActiveInputs` tells them
-    /// apart.
+    /// apart. Reads the embedded table
+    /// ([`MaterialXPortAttributes::is_inherited`]).
     #[must_use]
     pub fn is_inherited(&self) -> bool {
-        self.attributes.starts_with('+')
-    }
-}
-
-/// The value of the attribute `name` in a packed attribute group: a
-/// letter for each attribute's name, then two digits for its value
-/// ([`Packed`]).
-fn packed_attribute(group: &'static str, name: &str) -> Option<&'static str> {
-    #[cfg(feature = "usd-mtlx")]
-    {
-        let digit = |byte: u8| match byte {
-            b'0'..=b'9' => usize::from(byte - b'0'),
-            b'A'..=b'Z' => usize::from(byte - b'A') + 10,
-            _ => usize::from(byte.wrapping_sub(b'a')) + 36,
-        };
-        let bytes = group.trim_start_matches('+').as_bytes();
-        bytes
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .find_map(|&[key, high, low]| {
-                let key = library::ATTRIBUTE_NAMES.get(usize::from(key.wrapping_sub(b'a')))?;
-                if *key != name {
-                    return None;
-                }
-                let index = digit(high) * 62 + digit(low);
-                let end = usize::from(*library::ATTRIBUTE_ENDS.get(index)?);
-                let start = match index {
-                    0 => 0,
-                    _ => usize::from(library::ATTRIBUTE_ENDS[index - 1]),
-                };
-                library::ATTRIBUTE_VALUES.get(start..end)
-            })
-    }
-    #[cfg(not(feature = "usd-mtlx"))]
-    {
-        let _ = (group, name);
-        None
+        MaterialXAttributes::standard().port(self).is_inherited()
     }
 }
 
@@ -264,20 +240,20 @@ impl MaterialXNodeDef {
     /// `colorspace`, `default`, `defaultgeomprop`, `defaultinput`, `doc`,
     /// `enum`, `enumvalues`, `target`, `uifolder`, `uimax`, `uimin`,
     /// `uiname`, `uisoftmax`, `uisoftmin`, `uistep`, `unit`, `unittype` and
-    /// `value`.
+    /// `value`. Reads the embedded table ([`MaterialXAttributes::node_def`]).
+    #[cfg(feature = "materialx-attributes")]
     #[must_use]
     pub fn attribute(&self, name: &str) -> Option<&'static str> {
-        packed_attribute(self.attributes.split(',').next().unwrap_or_default(), name)
+        MaterialXAttributes::standard().node_def(self).get(name)
     }
 
-    /// The library file it comes from, `/`-separated and relative to the
-    /// `MaterialX` repository (`libraries/stdlib/stdlib_defs.mtlx`): the
-    /// file whose path `MaterialX`'s `getSourceUri` gives in an
-    /// installation, which OpenUSD's `usdMtlx` reports as the node's
-    /// definition URI.
+    /// The library file it comes from, relative to the `MaterialX`
+    /// repository (`libraries/stdlib/stdlib_defs.mtlx`). Reads the embedded
+    /// table ([`MaterialXNodeDefAttributes::source_file`]).
+    #[cfg(feature = "materialx-attributes")]
     #[must_use]
     pub fn source_file(&self) -> Option<&'static str> {
-        self.attribute("#source")
+        MaterialXAttributes::standard().node_def(self).source_file()
     }
 
     /// The inputs, inherited ones included.
@@ -318,20 +294,19 @@ impl MaterialXNodeDef {
     ) -> impl Iterator<Item = MaterialXPortSignature> + use<> {
         let def = *self;
         let letters = self.port_types.as_bytes().get(first..).unwrap_or_default();
-        let attributes = self
-            .attributes
-            .split(',')
-            .skip(1 + first)
-            .chain(core::iter::repeat(""));
         names
             .split(' ')
             .filter(|name| !name.is_empty())
             .zip(letters)
-            .zip(attributes)
-            .map(move |((name, letter), attributes)| MaterialXPortSignature {
+            .zip(0_u16..)
+            .map(move |((name, letter), offset)| MaterialXPortSignature {
                 name,
                 type_name: def.type_of(*letter),
-                attributes,
+                definition: def.index,
+                // Fewer than `u16::MAX` ports, as the table spells them.
+                position: u16::try_from(first)
+                    .unwrap_or(u16::MAX)
+                    .saturating_add(offset),
             })
     }
 }
@@ -347,16 +322,12 @@ impl MaterialXNodeDef {
 ///   `ND_<node>`, `~x` for `ND_<node>_x`, `^cx` for `ND_<node>_<type c>x`),
 ///   its port list's number followed by one letter per port type (`a` to
 ///   `z`, then `A` to `Z`), its `version`, and `*` when
-///   `isdefaultversion="true"`; then, after a tab when it has any, its
-///   attributes, and `,` before each port's (inputs then outputs, trailing
-///   empty ones left out). An attribute is a letter for its name in
-///   `ATTRIBUTE_NAMES` (`a` first) and two digits (`0`–`9`, `A`–`Z`,
-///   `a`–`z`) for its value's index in `ATTRIBUTE_VALUES`; a port group
-///   starting with `+` is inherited. A definition's library file is its
-///   attribute `#source`, a name no XML attribute can have.
+///   `isdefaultversion="true"`.
 ///
 /// The bundled library is packed because every build that reads `.mtlx`
-/// ships it, the WebAssembly module included.
+/// ships it, the WebAssembly module included. Its attributes are in a
+/// table of their own ([`MaterialXAttributes`]), by definition in this
+/// order.
 #[cfg_attr(
     not(feature = "usd-mtlx"),
     expect(dead_code, reason = "only the bundled library is packed")
@@ -372,25 +343,31 @@ struct Packed {
     expect(dead_code, reason = "only the bundled library is packed")
 )]
 impl Packed {
-    /// Every node's block: the node, then its lines.
-    fn blocks(self) -> impl Iterator<Item = (&'static str, &'static str)> {
+    /// Every node's block: the node, its lines, and the position of its
+    /// first definition in the library.
+    fn blocks(self) -> impl Iterator<Item = (&'static str, &'static str, u16)> {
         self.text
             .split('@')
             .filter_map(|block| block.split_once('\n'))
+            .scan(0_u16, |first, (node, lines)| {
+                let block = (node, lines, *first);
+                let count = definition_lines(lines).count();
+                *first = first.saturating_add(u16::try_from(count).unwrap_or(u16::MAX));
+                Some(block)
+            })
     }
 
-    /// The definitions of a block.
+    /// The definitions of a block, the first at position `first`.
     fn definitions(
         self,
         node: &'static str,
         lines: &'static str,
+        first: u16,
     ) -> impl Iterator<Item = MaterialXNodeDef> {
         let lists = || lines.lines().filter(|line| line.starts_with('='));
-        lines
-            .lines()
-            .filter(|line| !line.is_empty() && !line.starts_with('='))
-            .map(move |line| {
-                let (line, attributes) = line.split_once('\t').unwrap_or((line, ""));
+        definition_lines(lines)
+            .zip(first..)
+            .map(move |(line, index)| {
                 let (line, default_version) = match line.strip_suffix('*') {
                     Some(line) => (line, true),
                     None => (line, false),
@@ -409,6 +386,7 @@ impl Packed {
                     .split_once('|')
                     .unwrap_or_default();
                 MaterialXNodeDef {
+                    index,
                     node,
                     name,
                     version,
@@ -417,21 +395,31 @@ impl Packed {
                     output_names,
                     port_types: ports.get(1..).unwrap_or_default(),
                     types: self.types,
-                    attributes,
                 }
             })
     }
 
     fn all(self) -> impl Iterator<Item = MaterialXNodeDef> {
         self.blocks()
-            .flat_map(move |(node, lines)| self.definitions(node, lines))
+            .flat_map(move |(node, lines, first)| self.definitions(node, lines, first))
     }
 
     fn node(self, node: &str) -> impl Iterator<Item = MaterialXNodeDef> {
         self.blocks()
-            .filter(move |(name, _)| *name == node)
-            .flat_map(move |(node, lines)| self.definitions(node, lines))
+            .filter(move |(name, ..)| *name == node)
+            .flat_map(move |(node, lines, first)| self.definitions(node, lines, first))
     }
+}
+
+/// The definition lines of a block, past its port lists.
+#[cfg_attr(
+    not(feature = "usd-mtlx"),
+    expect(dead_code, reason = "only the bundled library is packed")
+)]
+fn definition_lines(lines: &'static str) -> impl Iterator<Item = &'static str> {
+    lines
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('='))
 }
 
 #[cfg(feature = "usd-mtlx")]
@@ -548,6 +536,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "materialx-attributes")]
     #[test]
     fn signatures_carry_the_attributes_usdmtlx_reads() {
         // `libraries/bxdf/disney_principled.mtlx`.

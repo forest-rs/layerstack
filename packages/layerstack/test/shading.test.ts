@@ -10,6 +10,8 @@ import { describe, it } from "node:test";
 
 import { ArrayCopy, LayerstackError, Material, Shader, loadLayerstack } from "../dist/index.js";
 import type { Edit, Layerstack, Stage } from "../dist/index.js";
+import type { NativeModule } from "../dist/native.js";
+import * as glue from "../wasm/layerstack.js";
 import { mockSource } from "./fixtures.ts";
 
 const layerstack: Layerstack = await loadLayerstack();
@@ -723,7 +725,7 @@ function openLooks(): Stage {
 }
 
 describe("shader nodes", () => {
-  it("give an engine the node a shader names, OpenUSD's and the MaterialX library's", () => {
+  it("give an engine the node a shader names, OpenUSD's and the MaterialX library's", async () => {
     using stage = openLooks();
     using registry = layerstack.createShaderNodeRegistry();
     const update = registry.registerOpenUsd();
@@ -758,7 +760,7 @@ describe("shader nodes", () => {
 
     // MaterialX nodes come in only when asked for.
     assert.equal(registry.node("ND_image_color3", "mtlx"), null);
-    const library = registry.registerMaterialXStandardLibrary();
+    const library = await registry.registerMaterialXStandardLibrary();
     assert.ok(library.added.length > 500 && library.conflicts.length === 0);
     const image = registry.node("ND_image_color3", "mtlx")!;
     assert.equal(image.role, "texture");
@@ -771,7 +773,7 @@ describe("shader nodes", () => {
     assert.equal(registry.nodeByName("ND_UsdUVTexture", ["mtlx"])?.identifier, "ND_UsdUVTexture_23");
     assert.ok(registry.nodesByName("ND_UsdUVTexture", "allVersions").length >= 2);
     // A second registration conflicts with the first, key by key.
-    const again = registry.registerMaterialXStandardLibrary();
+    const again = await registry.registerMaterialXStandardLibrary();
     assert.equal(again.added.length, 0);
     assert.equal(again.conflicts[0]?.registered.identifier, again.conflicts[0]?.rejected.identifier);
     assert.match(again.conflicts[0]!.message, /bundled MaterialX/);
@@ -1063,5 +1065,45 @@ describe("shader nodes", () => {
     // A document older than 1.39 is read without MaterialX's upgrade, and says so.
     const older = layerstack.materialxDocumentShaderNodes(`<materialx version="1.36">${def("ND_old")}</materialx>`, "old.mtlx");
     assert.deepEqual(older.issues.map((issue) => [issue.kind, issue.kind === "olderVersion" && issue.version]), [["olderVersion", "1.36"]]);
+  });
+
+  it("read the library's attributes from the file beside the module, or from where they are given", async () => {
+    // A wrapper of its own over the same module, which has not read the file.
+    const own: Layerstack = await loadLayerstack(glue as unknown as NativeModule);
+    using registry = own.createShaderNodeRegistry();
+    const file = new URL("../wasm/materialx_attributes.txt", import.meta.url);
+    await assert.rejects(registry.registerMaterialXStandardLibrary({ source: new URL("missing.txt", file) }), (error: LayerstackError) => {
+      assert.equal(error.code, "data.load");
+      assert.match(error.message, /missing\.txt/);
+      return true;
+    });
+    const bytes = readFileSync(file);
+    // A failure is not kept: the next call reads again.
+    await assert.rejects(registry.registerMaterialXStandardLibrary({ source: bytes.subarray(0, bytes.length - 2) }), (error: LayerstackError) => {
+      assert.equal(error.code, "data.invalid");
+      assert.match(error.message, /truncated or edited/);
+      return true;
+    });
+    const update = await registry.registerMaterialXStandardLibrary({ source: bytes });
+    assert.ok(update.added.length > 500);
+    // A freed registry reads nothing.
+    const freed = own.createShaderNodeRegistry();
+    freed.free();
+    await assert.rejects(freed.registerMaterialXStandardLibrary({ source: new URL("missing.txt", file) }), { code: "registry.disposed" });
+  });
+
+  it("refuse another build's attribute table", async () => {
+    const own: Layerstack = await loadLayerstack(glue as unknown as NativeModule);
+    using registry = own.createShaderNodeRegistry();
+    const bytes = readFileSync(new URL("../wasm/materialx_attributes.txt", import.meta.url));
+    const other = Buffer.concat([Buffer.from("layerstack-materialx-attributes 1 0123456789abcdef"), bytes.subarray(bytes.indexOf(10))]);
+    await assert.rejects(registry.registerMaterialXStandardLibrary({ source: other }), { code: "data.invalid" });
+    // A refused table is not kept, so the right one reads next, and then once.
+    using fresh = own.createShaderNodeRegistry();
+    const update = await fresh.registerMaterialXStandardLibrary({ source: bytes });
+    assert.ok(update.added.length > 500);
+    using second = own.createShaderNodeRegistry();
+    const reused = await second.registerMaterialXStandardLibrary({ source: new URL("missing.txt", import.meta.url) });
+    assert.equal(reused.added.length, update.added.length, "the bytes are read once per module instance");
   });
 });

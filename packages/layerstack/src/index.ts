@@ -39,6 +39,7 @@ import init, {
   trapCause,
   valueTypes,
 } from "../wasm/layerstack.js";
+import { readFileUrl } from "./assets.js";
 import { LayerstackError } from "./errors.js";
 import { Layerstack } from "./stage.js";
 import type { NativeModule } from "./stage.js";
@@ -137,7 +138,7 @@ async function instantiate(source: URL | string | BufferSource | WebAssembly.Mod
   let memory: WebAssembly.Memory;
   try {
     if (input instanceof URL && input.protocol === "file:") {
-      input = await readModuleFile(input);
+      input = await readFileUrl(input);
     }
     ({ memory } = await init({ module_or_path: input }));
   } catch (error) {
@@ -166,17 +167,6 @@ async function instantiate(source: URL | string | BufferSource | WebAssembly.Mod
     own = undefined;
     throw error;
   }
-}
-
-/**
- * Reads the module from disk, in Node, where `fetch` does not take `file:`
- * URLs. The built-in is reached through `process.getBuiltinModule`, not an
- * `import`, so a bundler building for the browser has nothing to resolve.
- */
-async function readModuleFile(url: URL): Promise<Uint8Array> {
-  const fs = globalThis.process?.getBuiltinModule?.("fs/promises");
-  if (fs === undefined) throw new Error(`cannot read ${url.href}: no filesystem in this runtime`);
-  return fs.readFile(url);
 }
 
 function isNativeModule(source: unknown): source is NativeModule {

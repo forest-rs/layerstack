@@ -10,6 +10,7 @@ const groups = [
       "wasm/layerstack.js",
       "wasm/layerstack.d.ts",
       "wasm/layerstack_bg.wasm",
+      "wasm/materialx_attributes.txt",
       ...[
         "LICENSE-APACHE",
         "LICENSE-MIT",

@@ -75,6 +75,8 @@ mod shader_defs;
 mod shader_nodes;
 mod views;
 
+pub use materialx::MaterialXLibrary;
+
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -104,7 +106,8 @@ Usage:
   layerstack_schemagen compile <schema.usda> [options]
   layerstack_schemagen --shader-defs <shaderDefs.usda> --out <file.rs> [--check]
   layerstack_schemagen --materialx <file.mtlx> --node <NodeDef>... --out <file.rs> [--check]
-  layerstack_schemagen --materialx-library <file.mtlx> --out <file.rs> [--check]
+  layerstack_schemagen --materialx-library <file.mtlx> --out <file.rs> --attributes-out <file>
+      [--check]
   layerstack_schemagen --kind-plugin <plugInfo.json>... --out <file.rs> [--check]
   layerstack_schemagen --help
 
@@ -118,7 +121,9 @@ Generators:
   --shader-defs  Typed shader node APIs from a shaderDefs.usda.
   --materialx    Typed APIs for the selected MaterialX NodeDefs (--node, repeatable).
   --materialx-library
-                 The signature of every MaterialX NodeDef, packed for materialx::standard_library.
+                 The signature of every MaterialX NodeDef, packed for materialx::standard_library
+                 (--out), and the attributes usdMtlx reads, as a MaterialXAttributes table
+                 (--attributes-out).
   --kind-plugin  Kind registrations from plugInfo.json files (repeatable).
 
 Options:
@@ -218,6 +223,7 @@ fn generate(args: impl Iterator<Item = String>) -> Result<String, String> {
     let mut output = None;
     let mut materialx = None;
     let mut materialx_library = None;
+    let mut attributes_output = None;
     let mut kind_plugins = Vec::new();
     let mut selected = Vec::new();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -231,6 +237,7 @@ fn generate(args: impl Iterator<Item = String>) -> Result<String, String> {
             "--out" => output = args.next().map(PathBuf::from),
             "--materialx" => materialx = args.next().map(PathBuf::from),
             "--materialx-library" => materialx_library = args.next().map(PathBuf::from),
+            "--attributes-out" => attributes_output = args.next().map(PathBuf::from),
             "--kind-plugin" => kind_plugins.push(PathBuf::from(
                 args.next()
                     .ok_or("--kind-plugin requires a plugInfo.json path")?,
@@ -244,6 +251,7 @@ fn generate(args: impl Iterator<Item = String>) -> Result<String, String> {
             || source.is_some()
             || definitions.is_some()
             || materialx.is_some()
+            || attributes_output.is_some()
             || !selected.is_empty()
         {
             return Err("--kind-plugin cannot be combined with schema or shader generation".into());
@@ -273,18 +281,27 @@ fn generate(args: impl Iterator<Item = String>) -> Result<String, String> {
             return Err("--materialx-library cannot be combined with other generators".into());
         }
         let output = output.ok_or("--out <Rust file> is required for a MaterialX library")?;
-        let text = rustfmt(&generate_materialx_signatures(&path)?)?;
-        if check {
-            if fs::read_to_string(&output).ok().as_deref() != Some(text.as_str()) {
-                return Err(format!("{} is stale", output.display()));
+        let attributes_output = attributes_output
+            .ok_or("--attributes-out <file> is required for a MaterialX library")?;
+        let library = generate_materialx_signatures(&path)?;
+        let files = [
+            (&output, rustfmt(&library.signatures)?),
+            (&attributes_output, library.attributes),
+        ];
+        for (path, text) in &files {
+            if check {
+                if fs::read_to_string(path).ok().as_deref() != Some(text.as_str()) {
+                    return Err(format!("{} is stale", path.display()));
+                }
+            } else {
+                output::write_if_changed(path, text)?;
             }
-        } else {
-            output::write_if_changed(&output, &text)?;
         }
         return Ok(format!(
-            "{} MaterialX library {}",
+            "{} MaterialX library {} and {}",
             if check { "checked" } else { "wrote" },
-            output.display()
+            output.display(),
+            attributes_output.display()
         ));
     }
     if definitions.is_some() && materialx.is_some() {
@@ -319,6 +336,9 @@ fn generate(args: impl Iterator<Item = String>) -> Result<String, String> {
             if check { "checked" } else { "wrote" },
             output.display()
         ));
+    }
+    if attributes_output.is_some() {
+        return Err("--attributes-out requires --materialx-library".into());
     }
     if output.is_some() {
         return Err("--out requires --shader-defs or --materialx".into());
@@ -393,8 +413,10 @@ fn generate(args: impl Iterator<Item = String>) -> Result<String, String> {
 }
 
 /// The Cargo features of `layerstack_schemas`: one per domain, enabling
-/// the domains it depends on, and `all`, the default. Runtime features such as
-/// `std` and `simd` remain owned by the handwritten manifest.
+/// the domains it depends on, and `all`; the default is `all` with the
+/// embedded `MaterialX` attribute table. Runtime features such as `std`,
+/// `simd` and `materialx-attributes` remain owned by the handwritten
+/// manifest.
 fn features(model: &model::Model) -> String {
     let quoted = |names: &mut dyn Iterator<Item = String>| {
         names
@@ -403,7 +425,7 @@ fn features(model: &model::Model) -> String {
             .join(", ")
     };
     let mut out = format!(
-        "{FEATURES_BEGIN}\n[features]\ndefault = [\"all\"]\n# Every domain.\nall = [{}]\n",
+        "{FEATURES_BEGIN}\n[features]\ndefault = [\"all\", \"materialx-attributes\"]\n# Every domain.\nall = [{}]\n",
         quoted(&mut model.domains.iter().map(|d| views::feature(d.plugin)))
     );
     for domain in &model.domains {
@@ -579,13 +601,14 @@ pub fn generate_materialx_library(
 /// Generates the signature of every `MaterialX` `NodeDef` in `path` and its
 /// includes, packed for `layerstack_schemas`' `materialx::standard_library`:
 /// name, node, version and ports, which is what OpenUSD's `usdMtlx` matches
-/// a node against. Returns unformatted Rust.
+/// a node against, as unformatted Rust; and the attributes its parser reads,
+/// as the `materialx::MaterialXAttributes` table that pairs with them.
 ///
 /// # Errors
 ///
 /// Reports unreadable or malformed XML, cyclic inheritance and port names or
 /// types the packed table cannot spell.
-pub fn generate_materialx_signatures(path: impl AsRef<Path>) -> Result<String, String> {
+pub fn generate_materialx_signatures(path: impl AsRef<Path>) -> Result<MaterialXLibrary, String> {
     materialx::render_signatures(path.as_ref())
 }
 

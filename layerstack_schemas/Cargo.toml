@@ -29,7 +29,7 @@ include = [
 
 # BEGIN GENERATED FEATURES (layerstack_schemagen)
 [features]
-default = ["all"]
+default = ["all", "materialx-attributes"]
 # Every domain.
 all = ["usd", "usd-geom", "usd-shade", "usd-lux", "usd-skel", "usd-physics", "usd-vol", "usd-render", "usd-lod", "usd-ui", "usd-ri", "usd-hydra", "usd-media", "usd-proc", "usd-semantics", "usd-profiles", "usd-mtlx"]
 usd = []
@@ -50,6 +50,13 @@ usd-semantics = []
 usd-profiles = []
 usd-mtlx = ["usd-shade"]
 # END GENERATED FEATURES
+
+# Embeds the attribute table of the bundled MaterialX library
+# (`materialx::MaterialXAttributes::standard`, about 59 KB), which
+# `MaterialXNodeDef::attribute` and its ports' read. Without it, a build
+# with `usd-mtlx` reads a copy supplied at run time
+# (`MaterialXAttributes::parse`), as the WebAssembly package does.
+materialx-attributes = ["usd-mtlx"]
 
 std = ["fearless_simd?/std", "layerstack/std"]
 # Optional CPU skinning acceleration; scalar kernels remain dependency-free.

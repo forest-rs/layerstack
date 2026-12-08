@@ -37,7 +37,7 @@ describe("loading the module", () => {
   });
 
   it("imports no Node built-in, so a browser bundle resolves nothing extra", () => {
-    for (const file of ["index.js", "stage.js", "arrays.js", "edits.js", "errors.js", "schemas.js", "skinning.js"]) {
+    for (const file of ["index.js", "assets.js", "stage.js", "arrays.js", "edits.js", "errors.js", "schemas.js", "skinning.js"]) {
       const source = readFileSync(new URL(`../dist/${file}`, import.meta.url), "utf8");
       assert.doesNotMatch(source, /\bimport\s*\(|from\s+["']node:/, file);
     }

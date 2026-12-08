@@ -12,6 +12,10 @@ fi
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 bindings=layerstack_schemas/src/materialx/standard.rs
 library=layerstack_schemas/src/materialx/library.rs
+# The attributes usdMtlx reads, apart from the signatures: the
+# `materialx-attributes` feature embeds the table, and the WebAssembly
+# package ships it beside its module.
+attributes=layerstack_schemas/src/materialx/attributes.txt
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
@@ -41,7 +45,8 @@ cargo run --locked -p layerstack_schemagen -- \
     --out "$tmp/bindings.rs"
 cargo run --locked -p layerstack_schemagen -- \
     --materialx-library "$definitions" \
-    --out "$tmp/library.rs"
+    --out "$tmp/library.rs" \
+    --attributes-out "$tmp/attributes.txt"
 
 for file in bindings library; do
     {
@@ -58,7 +63,9 @@ done
 if [[ "${1:-}" == --check ]]; then
     diff -u "$bindings" "$tmp/bindings.out.rs"
     diff -u "$library" "$tmp/library.out.rs"
+    cmp "$attributes" "$tmp/attributes.txt"
 else
     cp "$tmp/bindings.out.rs" "$bindings"
     cp "$tmp/library.out.rs" "$library"
+    cp "$tmp/attributes.txt" "$attributes"
 fi

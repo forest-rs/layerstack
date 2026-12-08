@@ -13,6 +13,12 @@ const layerstack = await load();
 const bytes = new TextEncoder().encode('#usda 1.0\ndef Xform "World" {}\n');
 using stage = layerstack.open({ identifier: "smoke.usda", bytes });
 assert.equal(stage.prim("/World")?.typeName, "Xform");
+// The MaterialX attribute table ships beside the module and is found there.
+{
+  using registry = layerstack.createShaderNodeRegistry();
+  await registry.registerMaterialXStandardLibrary();
+  assert.equal(registry.node("ND_image_color3", "mtlx")?.input("file")?.label, "Filename");
+}
 
 const main = import.meta.resolve("@forest-rs/layerstack");
 for (const file of [

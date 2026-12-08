@@ -12,8 +12,12 @@ keywords = ["usd", "materialx", "mtlx", "shading", "no-std"]
 categories = ["graphics", "encoding", "parser-implementations"]
 
 [features]
-default = ["io", "std"]
+default = ["io", "materialx-attributes", "std"]
 io = ["dep:layerstack_io"]
+# The bundled MaterialX library's attribute table, embedded, for
+# `standard_shader_nodes`. Without it, `standard_shader_nodes_with` reads a
+# copy supplied at run time, as the WebAssembly package does.
+materialx-attributes = ["layerstack_schemas/materialx-attributes"]
 std = ["layerstack/std", "layerstack_io?/std", "layerstack_schemas/std"]
 
 [dependencies]

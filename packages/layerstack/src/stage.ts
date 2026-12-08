@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 import { ArrayCopy, ArrayHandle } from "./arrays.js";
+import { readBytes } from "./assets.js";
 import type { NativeArrayHandle } from "./arrays.js";
 import { lowerEdits } from "./edits.js";
 import type { NativeEditBatch } from "./edits.js";
@@ -410,6 +411,7 @@ export class Layerstack {
   #bytesViewed = 0;
   #valueTypes: readonly ValueTypeInfo[] | undefined = undefined;
   #materialxAuthoringSignatures: ReadonlyMap<string, MaterialXNode> | undefined = undefined;
+  #materialxAttributes: Promise<Uint8Array> | undefined = undefined;
 
   /** Wraps an initialized module, refusing one of another ABI (`module.abi`). */
   constructor(module: NativeModule) {
@@ -641,6 +643,43 @@ export class Layerstack {
    */
   createShaderNodeRegistry(): ShaderNodeRegistry {
     return new ShaderNodeRegistry(this, this.call("createShaderNodeRegistry", () => new this.#module.ShaderNodeRegistry()));
+  }
+
+  /**
+   * @internal What `use` makes of the MaterialX attribute table's bytes,
+   * read once from `source`, else from `wasm/materialx_attributes.txt`
+   * beside the module. A failure is not kept: neither bytes that cannot be
+   * read (`data.load`) nor bytes `use` refuses (`data.invalid`).
+   */
+  async materialxAttributes<T>(source: URL | string | BufferSource | undefined, use: (bytes: Uint8Array) => T): Promise<T> {
+    const pending = (this.#materialxAttributes ??= this.#readMaterialXAttributes(source).catch((error: unknown) => {
+      this.#materialxAttributes = undefined;
+      throw error;
+    }));
+    const bytes = await pending;
+    try {
+      return use(bytes);
+    } catch (error) {
+      if (error instanceof LayerstackError && error.code === "data.invalid" && this.#materialxAttributes === pending) {
+        this.#materialxAttributes = undefined;
+      }
+      throw error;
+    }
+  }
+
+  async #readMaterialXAttributes(source: URL | string | BufferSource | undefined): Promise<Uint8Array> {
+    const from = source ?? new URL("../wasm/materialx_attributes.txt", import.meta.url);
+    try {
+      return await readBytes(from);
+    } catch (error) {
+      const where = from instanceof URL || typeof from === "string" ? String(from) : "the given bytes";
+      throw new LayerstackError(
+        "data.load",
+        "registerMaterialXStandardLibrary",
+        `could not read the MaterialX attribute table from ${where}: ${String(error)}`,
+        { cause: error },
+      );
+    }
   }
 
   /**

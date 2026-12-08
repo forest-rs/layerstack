@@ -425,8 +425,9 @@
 //! (`src/mass/diagonalize.rs`) and the blackbody table and conversion
 //! (`src/light/helpers.rs`). The `MaterialX` `NodeDef`s
 //! (`materialx/standard.mtlx`), their generated bindings
-//! (`src/materialx/standard.rs`) and signature table
-//! (`src/materialx/library.rs`) are under Apache-2.0. The rest of the
+//! (`src/materialx/standard.rs`), signature table
+//! (`src/materialx/library.rs`) and attribute table
+//! (`src/materialx/attributes.txt`) are under Apache-2.0. The rest of the
 //! crate is under Apache-2.0 OR MIT (`LICENSE-APACHE`, `LICENSE-MIT`).
 //!
 //! Spec: AOUSD Core §13 (schemas); §13.1 leaves how schemas are defined to

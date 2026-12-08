@@ -31,13 +31,28 @@ targets to its own instances. `shared.usda` reads the proxies of
 instances that share their prototype, and `/Bogus.prototypes`, which a
 schema defines as a relationship, is authored as an attribute.
 
+It also opens `fixtures/forwarded_targets/callers.usda`, whose `/World/Use`
+references `kit.usda`'s `/Kit`, where every relationship also targets a
+path outside the reference, and records what each schema read that
+forwards or reads targets makes of it: coordinate-system bindings (under
+each value of `USD_SHADE_COORD_SYS_IS_MULTI_APPLY`, which OpenUSD reads
+once per process, so the script runs itself once per value), the bound
+material, the inherited skeleton, volume field paths, string primvars read
+from targets, point instancer transforms and extents, level-of-detail
+query extents and light lists; and the forwarded targets render settings
+read (the render spec is not in the Python bindings, and ignores the
+read's result).
+
 `tests/conformance/forwarded_targets.rs` compares everything.
 """
 import argparse
 import json
+import os
 import pathlib
+import subprocess
+import sys
 
-from pxr import Sdf, Tf, Usd, UsdSkel
+from pxr import Sdf, Tf, Usd, UsdGeom, UsdLod, UsdLux, UsdShade, UsdSkel, UsdVol
 
 ROOT = pathlib.Path(__file__).resolve().parents[1] / "fixtures" / "forwarded_targets"
 RELATIONSHIPS = [
@@ -128,15 +143,99 @@ def attribute_defined():
     return {"exists": bool(relationship), "targets": targets, "raised": raised}
 
 
+MODES = ["True", "Warn", "False"]
+
+
+def binding(b):
+    name, relationship, target = b
+    if not relationship:
+        return None
+    return {"name": str(name), "relationship": str(relationship), "target": str(target)}
+
+
+def coord_sys_mode():
+    """`/World/Use`'s coordinate-system reads under the setting this
+    process was started with."""
+    stage = Usd.Stage.Open(str(ROOT / "callers.usda"))
+    use = stage.GetPrimAtPath("/World/Use")
+    deprecated = UsdShade.CoordSysAPI(use, "")
+    with Tf.DiagnosticTrap() as trap:
+        result = {
+            "local": [binding(b) for b in UsdShade.CoordSysAPI.GetLocalBindingsForPrim(use)],
+            "inherited": [binding(b) for b in
+                          UsdShade.CoordSysAPI.FindBindingsWithInheritanceForPrim(use)],
+            "find_a": binding(UsdShade.CoordSysAPI(use, "a").FindBindingWithInheritance()),
+            "deprecated_local": [binding(b) for b in deprecated.GetLocalBindings()],
+            "deprecated_inherited": [binding(b) for b in deprecated.FindBindingsWithInheritance()],
+        }
+        trap.Clear()
+    return result
+
+
+def callers():
+    """What each schema read makes of `/World/Use` in `callers.usda`."""
+    stage = Usd.Stage.Open(str(ROOT / "callers.usda"))
+    prim = lambda path: stage.GetPrimAtPath("/World/Use" + path)
+    default = Usd.TimeCode.Default()
+    result = {}
+    with Tf.DiagnosticTrap() as trap:
+        material, _ = UsdShade.MaterialBindingAPI(prim("")).ComputeBoundMaterial()
+        result["material"] = str(material.GetPath()) if material else None
+        skeleton = UsdSkel.BindingAPI(prim("")).GetInheritedSkeleton()
+        result["skeleton"] = str(skeleton.GetPath()) if skeleton else None
+        result["fields"] = {str(k): str(v) for k, v in
+                            UsdVol.Volume(prim("/Vol")).GetFieldPaths().items()}
+        primvars = UsdGeom.PrimvarsAPI(prim("/Mesh"))
+        result["primvars"] = {name: primvars.GetPrimvar(name).Get() for name in ["bad", "good"]}
+        instancers = {}
+        for name in ["Instancer", "CleanInstancer"]:
+            instancer = UsdGeom.PointInstancer(prim("/" + name))
+            transforms = instancer.ComputeInstanceTransformsAtTime(default, default)
+            extent = instancer.ComputeExtentAtTime(default, default)
+            instancers[name] = {
+                "transforms": [[list(row) for row in m] for m in transforms],
+                "extent": [list(v) for v in extent] if extent else None,
+            }
+        result["instancers"] = instancers
+        lods = {}
+        for name in ["Lod", "CleanLod"]:
+            query = UsdLod.DistanceHeuristic(prim("/" + name)).CreateDistanceHeuristicQuery(default)
+            extent = query.extent
+            lods[name] = None if extent.IsEmpty() else [list(extent.min), list(extent.max)]
+        result["lods"] = lods
+        result["lights"] = paths(UsdLux.LightListAPI(prim("/Lights")).ComputeLightList(
+            UsdLux.LightListAPI.ComputeModeConsultModelHierarchyCache))
+        settings, product = prim("/Settings"), prim("/Product")
+        result["render"] = {
+            "camera": paths(settings.GetRelationship("camera").GetForwardedTargets()),
+            "products": paths(settings.GetRelationship("products").GetForwardedTargets()),
+            "ordered_vars": paths(product.GetRelationship("orderedVars").GetForwardedTargets()),
+        }
+        trap.Clear()
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--mode", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.mode:
+        json.dump(coord_sys_mode(), sys.stdout)
+        return
+    modes = {}
+    for mode in MODES:
+        env = dict(os.environ, USD_SHADE_COORD_SYS_IS_MULTI_APPLY=mode)
+        output = subprocess.run([sys.executable, __file__, "--mode", mode], env=env,
+                                check=True, capture_output=True, text=True).stdout
+        modes[mode] = json.loads(output)
     result = {
         "openusd_version": ".".join(map(str, Usd.GetVersion()[1:])),
         "relationships": relationship_reads("root.usda", RELATIONSHIPS),
         "shared_relationships": relationship_reads("shared.usda", SHARED_RELATIONSHIPS),
         "attribute_defined": attribute_defined(),
+        "coord_sys": modes,
+        "callers": callers(),
     }
     text = json.dumps(result, indent=2, sort_keys=True) + "\n"
     output = ROOT / "oracle.json"

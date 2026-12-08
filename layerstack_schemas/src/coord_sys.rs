@@ -41,7 +41,7 @@ use layerstack::{PathId, PropertyKind, PropertyPath, TargetPath};
 use crate::SchemaEdit;
 use crate::diagnostic::{Describe, Names, with_store};
 use crate::usd_shade::{CoordSysApi, CoordSysApiEdit};
-use crate::view::{Scene, forwarded_targets};
+use crate::view::{Scene, checked_forwarded_targets};
 
 /// The applied schema that binds coordinate systems.
 const COORD_SYS_API: &str = "CoordSysAPI";
@@ -242,11 +242,16 @@ pub fn has_local_coord_sys_bindings(scene: &Scene<'_>, path: PathId, mode: Coord
 }
 
 /// The binding the prim at `path` authors for the instance `name`, applied
-/// or not: its relationship's first forwarded target.
+/// or not: its relationship's first forwarded target, when forwarding meets
+/// no target path error.
+///
+/// OpenUSD: `rel.GetForwardedTargets(&targets) && !targets.empty()` in
+/// `UsdShadeCoordSysAPI`, so a relationship whose forwarding meets an error
+/// binds nothing, whatever targets survive it.
 fn instance_binding(scene: &Scene<'_>, path: PathId, name: &str) -> Option<CoordSysBinding> {
     let token = scene.store().tokens().lookup(&binding_relationship(name))?;
     let relationship = PropertyPath::new(path, token);
-    let target = *forwarded_targets(scene, relationship).first()?;
+    let target = *checked_forwarded_targets(scene, relationship)?.first()?;
     Some(CoordSysBinding {
         name: Arc::from(name),
         relationship,
@@ -265,7 +270,8 @@ fn multi_apply_bindings(scene: &Scene<'_>, path: PathId) -> Vec<CoordSysBinding>
 }
 
 /// The non-applied bindings of the prim at `path`: each authored
-/// `coordSys:` relationship with a forwarded target, in property order,
+/// `coordSys:` relationship with a forwarded target and no target path
+/// error (as [`instance_binding`] reads one), in property order,
 /// named by its last namespace component. Names may repeat
 /// (`coordSys:paint`, `coordSys:a:paint`).
 ///
@@ -280,7 +286,7 @@ fn non_applied_bindings(scene: &Scene<'_>, path: PathId) -> Vec<CoordSysBinding>
         .filter(|property| property.kind() == PropertyKind::Relationship)
         .filter_map(|property| {
             let relationship = property.path();
-            let target = *forwarded_targets(scene, relationship).first()?;
+            let target = *checked_forwarded_targets(scene, relationship)?.first()?;
             let name = property.name().rsplit(':').next().unwrap_or_default();
             Some(CoordSysBinding {
                 name: Arc::from(name),

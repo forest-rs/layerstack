@@ -613,7 +613,18 @@ kinds and reporting invalid indices or decoding failures without a partial resul
 with checked `element_range` mappings for direct vertex expansion or GPU upload.
 It validates complete ranges for `elementSize` without allocating flattened data.
 String `:idFrom` primvars resolve forwarded relationship targets with native USD
-cardinality rules; invalid target cardinality returns no value.
+cardinality rules; invalid target cardinality, or a target path error met while
+forwarding, returns no value.
+
+Schema reads that forward relationship targets follow OpenUSD on target path
+errors (a target an arc cannot map, such as one outside a reference): where
+OpenUSD checks `GetForwardedTargets`'s result (coordinate-system, skeleton and
+animation bindings, volume fields, `:idFrom` primvars, level-of-detail bounding
+volumes) or `GetTargets`'s (point instancer prototypes), such a relationship
+binds nothing and inherited bindings are looked for further up; where it
+ignores the result (material bindings, render settings, light lists) the
+surviving targets are read. `Relationship::resolve_forwarded_targets` reports
+the errors.
 
 `PrimEdit::write_property_metadata` and `clear_property_metadata` author a
 property's metadata (`documentation`, USDA `doc`; `displayName`, `customData`, `bindMaterialAs`,

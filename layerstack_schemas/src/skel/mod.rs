@@ -540,15 +540,14 @@ fn inherited_target_with_root(
         if scene.has_api(path, "SkelBindingAPI", None)
             && let Some(token) = scene.store().tokens().lookup(name)
         {
-            let property = PropertyPath::new(path, token);
-            let authored = scene.property(property).is_some_and(|property| {
-                property
-                    .opinions()
-                    .iter()
-                    .any(|o| o.value().as_property().is_some_and(|p| p.targets.is_some()))
-            });
-            let targets = crate::view::forwarded_targets(scene, property);
-            if authored || !targets.is_empty() {
+            // OpenUSD's `GetSkeleton` and `GetAnimationSource` bind only when
+            // `GetForwardedTargets` returns `true` and the targets are not
+            // empty or the relationship authors targets; `true` implies the
+            // latter (`RelationshipTargets::authored`). Otherwise the
+            // binding is looked for further up.
+            if let Some(targets) =
+                crate::view::checked_forwarded_targets(scene, PropertyPath::new(path, token))
+            {
                 return match targets.first() {
                     None => Ok(None),
                     Some(&TargetPath::Prim(target)) if scene.is_a(target, schema) => {

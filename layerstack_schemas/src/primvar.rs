@@ -433,7 +433,9 @@ impl<'a> Primvar<'a> {
     /// Reads the composed value, resolving string ID targets through forwarded
     /// relationship targets. Scalar strings require exactly one terminal target.
     /// OpenUSD 26.11 string arrays require multiple targets and return the first.
-    /// Empty or ambiguous targets return `None`, without retrying the local value.
+    /// Empty or ambiguous targets, or forwarding that meets a target path error
+    /// ([`layerstack::RelationshipTargets::is_ok`]), return `None`, without
+    /// retrying the local value.
     ///
     /// OpenUSD: `UsdGeomPrimvar::Get`; AOUSD Core §12.4 (relationship resolution).
     #[doc(alias = "UsdGeomPrimvar::Get")]
@@ -446,13 +448,16 @@ impl<'a> Primvar<'a> {
                 .prim(self.prim.path(), scene.store())
                 .and_then(|p| p.relationship(&format!("{}:idFrom", self.name)))
                 .expect("defined ID relationship")
-                .forwarded_targets();
+                .resolve_forwarded_targets();
+            let is_ok = targets.is_ok();
+            let targets = targets.targets;
             let is_array = self.string_type().expect("string ID primvar");
-            let valid = if is_array {
-                targets.len() > 1
-            } else {
-                targets.len() == 1
-            };
+            let valid = is_ok
+                && if is_array {
+                    targets.len() > 1
+                } else {
+                    targets.len() == 1
+                };
             return Ok(valid.then(|| {
                 let value = Value::string(
                     targets[0].display(scene.store().paths(), scene.store().tokens()),

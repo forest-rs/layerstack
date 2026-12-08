@@ -220,8 +220,8 @@ fn errors_name_paths_and_tokens_with_the_store() {
         ),
         (
             PointInstancerError::InvalidPrototypes,
-            "invalid point instancer: `prototypes` is empty, or targets a property where a \
-             prim is needed",
+            "invalid point instancer: `prototypes` is empty or met a target path error, or \
+             targets a property where a prim is needed",
         ),
         (
             PointInstancerError::InvalidPrototypeIndex {
@@ -312,7 +312,7 @@ fn errors_name_paths_and_tokens_with_the_store() {
                 source: PointInstancerError::InvalidPrototypes,
             },
             "cannot compute bounds: the point instancer /World/Lamp is invalid: `prototypes` \
-             is empty, or targets a property where a prim is needed",
+             is empty or met a target path error, or targets a property where a prim is needed",
         ),
         (
             BoundsError::PointInstancerCycle(lamp),
@@ -668,7 +668,8 @@ fn geometry_scene_and_skeleton_errors_name_paths_with_the_store() {
             source: PointInstancerError::InvalidPrototypes,
         } =>
             "cannot extract the scene: the point instancer /World/Robot is invalid: \
-             `prototypes` is empty, or targets a property where a prim is needed",
+             `prototypes` is empty or met a target path error, or targets a property where a \
+             prim is needed",
         SceneError::Transform(robot) =>
             "cannot extract the scene: cannot compute the transform of /World/Robot",
         SceneError::MaterialNetwork {

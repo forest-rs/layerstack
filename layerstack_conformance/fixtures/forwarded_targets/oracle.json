@@ -4,6 +4,182 @@
     "raised": true,
     "targets": []
   },
+  "callers": {
+    "fields": {
+      "clean": "/World/Use/Vol/Density"
+    },
+    "instancers": {
+      "CleanInstancer": {
+        "extent": [
+          [
+            0.0,
+            1.0,
+            2.0
+          ],
+          [
+            2.0,
+            3.0,
+            4.0
+          ]
+        ],
+        "transforms": [
+          [
+            [
+              1.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              1.0,
+              2.0,
+              3.0,
+              1.0
+            ]
+          ]
+        ]
+      },
+      "Instancer": {
+        "extent": null,
+        "transforms": []
+      }
+    },
+    "lights": [
+      "/World/Use/Lights/Lamp"
+    ],
+    "lods": {
+      "CleanLod": [
+        [
+          -2.0,
+          -2.0,
+          -2.0
+        ],
+        [
+          2.0,
+          2.0,
+          2.0
+        ]
+      ],
+      "Lod": null
+    },
+    "material": "/World/Use/Mat",
+    "primvars": {
+      "bad": null,
+      "good": "/World/Use/Mesh"
+    },
+    "render": {
+      "camera": [
+        "/World/Use/Camera"
+      ],
+      "ordered_vars": [
+        "/World/Use/Var"
+      ],
+      "products": [
+        "/World/Use/Product"
+      ]
+    },
+    "skeleton": "/World/Skel"
+  },
+  "coord_sys": {
+    "False": {
+      "deprecated_inherited": [
+        {
+          "name": "legacy",
+          "relationship": "/World/Use.coordSys:legacy",
+          "target": "/World/Use/Space"
+        },
+        {
+          "name": "binding",
+          "relationship": "/World.coordSys:a:binding",
+          "target": "/World/Frame"
+        }
+      ],
+      "deprecated_local": [
+        {
+          "name": "legacy",
+          "relationship": "/World/Use.coordSys:legacy",
+          "target": "/World/Use/Space"
+        }
+      ],
+      "find_a": {
+        "name": "a:binding",
+        "relationship": "/World.coordSys:a:binding",
+        "target": "/World/Frame"
+      },
+      "inherited": [
+        {
+          "name": "a:binding",
+          "relationship": "/World.coordSys:a:binding",
+          "target": "/World/Frame"
+        }
+      ],
+      "local": []
+    },
+    "True": {
+      "deprecated_inherited": [
+        {
+          "name": "a:binding",
+          "relationship": "/World.coordSys:a:binding",
+          "target": "/World/Frame"
+        }
+      ],
+      "deprecated_local": [],
+      "find_a": {
+        "name": "a:binding",
+        "relationship": "/World.coordSys:a:binding",
+        "target": "/World/Frame"
+      },
+      "inherited": [
+        {
+          "name": "a:binding",
+          "relationship": "/World.coordSys:a:binding",
+          "target": "/World/Frame"
+        }
+      ],
+      "local": []
+    },
+    "Warn": {
+      "deprecated_inherited": [
+        {
+          "name": "a:binding",
+          "relationship": "/World.coordSys:a:binding",
+          "target": "/World/Frame"
+        }
+      ],
+      "deprecated_local": [
+        {
+          "name": "legacy",
+          "relationship": "/World/Use.coordSys:legacy",
+          "target": "/World/Use/Space"
+        }
+      ],
+      "find_a": {
+        "name": "a:binding",
+        "relationship": "/World.coordSys:a:binding",
+        "target": "/World/Frame"
+      },
+      "inherited": [
+        {
+          "name": "a:binding",
+          "relationship": "/World.coordSys:a:binding",
+          "target": "/World/Frame"
+        }
+      ],
+      "local": []
+    }
+  },
   "openusd_version": "26.11",
   "relationships": {
     "/Clash.attr": {

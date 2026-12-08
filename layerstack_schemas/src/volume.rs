@@ -14,7 +14,7 @@ use layerstack::{PathId, PropertyKind, TargetPath};
 use crate::{
     SchemaEdit,
     usd_vol::{Volume, VolumeEdit},
-    view::{forwarded_targets, is_relationship},
+    view::{checked_forwarded_targets, is_relationship},
 };
 
 /// An invalid field binding edit; rejected before collecting any operations.
@@ -93,8 +93,10 @@ impl<'a> Volume<'a> {
     }
 
     /// The sole forwarded prim target of `field:name`, or `None` for an absent,
-    /// empty, ambiguous or property-targeted relationship. The target need not
-    /// exist or derive from a field schema. Accepts bare and namespaced names.
+    /// empty, ambiguous or property-targeted relationship, or one whose
+    /// forwarding meets a target path error (OpenUSD reads the field only when
+    /// `GetForwardedTargets` returns `true`). The target need not exist or
+    /// derive from a field schema. Accepts bare and namespaced names.
     ///
     /// OpenUSD: `UsdVolVolume::GetFieldPath`.
     #[must_use]
@@ -102,7 +104,7 @@ impl<'a> Volume<'a> {
     #[doc(alias = "GetFieldPath")]
     pub fn field_path(&self, name: &str) -> Option<PathId> {
         let property = self.property_path(&field_name(name))?;
-        match forwarded_targets(&self.scene(), property).as_slice() {
+        match checked_forwarded_targets(&self.scene(), property)?.as_slice() {
             [TargetPath::Prim(path)]
                 if !self
                     .scene()

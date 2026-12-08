@@ -4,7 +4,8 @@
 //! Stage opening shared by the read-only composition commands.
 
 use layerstack::{
-    CompositionError, FlattenRequirements, InMemoryStore, PropertyPath, StageOptions, Time,
+    CompositionError, FlattenRequirements, InMemoryStore, PayloadLoadRules, PropertyPath,
+    StageOptions, Time,
     stage::flatten::Instancing,
     value_clips::{ClipAssetRole, ClipAssetStatus, ClipAssetUnavailable},
 };
@@ -38,15 +39,28 @@ pub(super) fn default_formats() -> FileFormats {
         .expect("mtlx file format registers cleanly")
 }
 
+/// Hierarchy queries preserve encoded numeric arrays and can skip payloads.
+pub(super) fn open_hierarchy(root: &str, unloaded: bool) -> Result<Document, QueryError> {
+    let mut options = OpenOptions::default();
+    options.loading.usdc.arrays = layerstack_io::usdc::UsdcArrayLoading::Retained;
+    if unloaded {
+        options.stage.load_rules = PayloadLoadRules::load_none();
+    }
+    open_with(root, options)
+}
+
 pub(super) fn open(root: &str) -> Result<Document, QueryError> {
     open_with(root, OpenOptions::default())
 }
 
-pub(super) fn open_with(root: &str, mut options: OpenOptions) -> Result<Document, QueryError> {
+pub(super) fn open_document(root: &str, mut options: OpenOptions) -> Result<Document, QueryError> {
     options.loading.formats = default_formats();
     let fs = Filesystem::new(".", []).map_err(|e| QueryError("open", e.to_string()))?;
-    let doc = StageDocument::open(fs, root, options)
-        .map_err(|e| QueryError("open", format!("{root}: {e}")))?;
+    StageDocument::open(fs, root, options).map_err(|e| QueryError("open", format!("{root}: {e}")))
+}
+
+pub(super) fn open_with(root: &str, options: OpenOptions) -> Result<Document, QueryError> {
+    let doc = open_document(root, options)?;
     if let Some(failure) = doc.load_report().asset_failures.first() {
         let anchor = failure
             .anchor
@@ -144,7 +158,7 @@ fn snapshot(root: &Path) -> Result<writer::Document, QueryError> {
         .map_err(|e| QueryError("unsupported_content", e.to_string()))
 }
 
-fn load_clip_sources(doc: &mut Document) -> Result<(), QueryError> {
+pub(super) fn load_clip_sources(doc: &mut Document) -> Result<(), QueryError> {
     let mut attempted = BTreeSet::new();
     loop {
         // Loading a manifest or confirming a template candidate can change the

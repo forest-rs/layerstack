@@ -3,13 +3,19 @@
 
 //! Command line tools for USD layers and composed stages.
 
+mod cat;
 mod check;
 mod deps;
 mod explain;
 mod inspect;
+mod layer_file;
 mod material;
 mod query;
 mod stage;
+mod stats;
+mod stitch;
+mod tree;
+mod zip;
 
 use layerstack_io::diff::{Change, ComparableLayer, DiffScope, DiffSide, DiffStats, LayerDiff};
 use std::{
@@ -24,12 +30,18 @@ use std::{
 const HELP: &str = "\
 Usage: layerstack COMMAND [OPTIONS]
 
-  check    Report missing assets, composition errors and invalid mesh topology
-  deps     List authored asset uses and the layers that contain them
-  diff     Compare two authored layers or composed stages
-  explain  Trace a composed property to its source layers
-  inspect  Browse prims and their authored properties
-  material Trace the winning material binding and its surface shader
+  cat           Print, convert or flatten a USD layer
+  check         Validate a stage with named rules
+  deps          List authored asset uses and their anchors
+  diff          Compare two authored layers or composed stages
+  explain       Trace a composed property to its source layers
+  inspect       Browse prims and their authored properties
+  material      Trace the winning material binding and its surface shader
+  stats         Summarize populated prims, layers and instances
+  stitch        Merge authored layers and their time samples
+  stitch-clips  Build a value-clip bundle
+  tree          Display a composed prim hierarchy
+  zip           Plan, create or list a USDZ package
 
 Run 'layerstack COMMAND --help' for arguments and examples.
 ";
@@ -74,45 +86,49 @@ fn run(mut args: impl Iterator<Item = OsString>) -> Result<u8, String> {
         output.flush().map_err(output_error)?;
         return Ok(0);
     }
-    if command.as_deref() == Some("explain".as_ref()) {
-        return explain::run(args, &mut output).map(|()| 0);
-    }
-    if command.as_deref() == Some("inspect".as_ref()) {
-        return query::run(
+    match command.as_deref().and_then(|name| name.to_str()) {
+        Some("cat") => cat::run(args, &mut output).map(|()| 0),
+        Some("check") => check::run(args, &mut output),
+        Some("deps") => query::run(
+            args,
+            &mut output,
+            deps::HELP,
+            &["--asset", "--layer", "--spec", "--field"],
+            deps::query,
+        )
+        .map(|()| 0),
+        Some("diff") => run_diff(args, &mut output),
+        Some("explain") => explain::run(args, &mut output).map(|()| 0),
+        Some("inspect") => query::run(
             args,
             &mut output,
             inspect::HELP,
             &["--limit"],
             inspect::query,
         )
-        .map(|()| 0);
-    }
-    if command.as_deref() == Some("check".as_ref()) {
-        return query::run_with_status(
-            args,
-            &mut output,
-            check::HELP,
-            &["--time"],
-            check::query,
-            check::status,
-        );
-    }
-    if command.as_deref() == Some("deps".as_ref()) {
-        return query::run(args, &mut output, deps::HELP, &[], deps::query).map(|()| 0);
-    }
-    if command.as_deref() == Some("material".as_ref()) {
-        return query::run(
+        .map(|()| 0),
+        Some("material") => query::run(
             args,
             &mut output,
             material::HELP,
             &["--purpose", "--context"],
             material::query,
         )
-        .map(|()| 0);
+        .map(|()| 0),
+        Some("stats") => stats::run(args, &mut output),
+        Some("stitch") => stitch::run(args, &mut output, false).map(|()| 0),
+        Some("stitch-clips") => stitch::run(args, &mut output, true).map(|()| 0),
+        Some("tree") => tree::run(args, &mut output),
+        Some("zip") => zip::run(args, &mut output),
+        _ => Err(String::from("expected a command. See 'layerstack --help'")),
     }
-    if command.as_deref() != Some("diff".as_ref()) {
-        return Err(String::from("expected a command. See 'layerstack --help'"));
-    }
+}
+
+fn run_diff(
+    mut args: impl Iterator<Item = OsString>,
+    output: &mut impl Write,
+) -> Result<u8, String> {
+    let output_error = |error: io::Error| format!("writing output: {error}");
     let mut json = false;
     let mut composed = false;
     let mut stat = false;
@@ -193,7 +209,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> Result<u8, String> {
                     DiffSide::After => after,
                 };
                 if json {
-                    write_stage_error(&mut output, side, path, &error).map_err(output_error)?;
+                    write_stage_error(output, side, path, &error).map_err(output_error)?;
                     output.flush().map_err(output_error)?;
                 }
                 return Err(format!("{side} stage {}: {}", path.display(), error.1));
@@ -205,16 +221,15 @@ fn run(mut args: impl Iterator<Item = OsString>) -> Result<u8, String> {
     let different = match report {
         Report::Quiet(different) => different,
         Report::Stat(stats) => {
-            write_stat(&mut output, &stats, composed, json, scope_path.as_deref())
+            write_stat(output, &stats, composed, json, scope_path.as_deref())
                 .map_err(output_error)?;
             stats.paths != 0
         }
         Report::Full(diff) => {
             if json {
-                write_json(&mut output, &diff, composed, scope_path.as_deref())
-                    .map_err(output_error)?;
+                write_json(output, &diff, composed, scope_path.as_deref()).map_err(output_error)?;
             } else {
-                write_text(&mut output, &diff, composed).map_err(output_error)?;
+                write_text(output, &diff, composed).map_err(output_error)?;
             }
             !diff.changes.is_empty()
         }

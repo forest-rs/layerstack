@@ -2,6 +2,84 @@
 
 Install with Rust 1.89 or later. The executable is named `layerstack`. From a checkout, use `cargo install --path layerstack_cli` in place of the former `--path layerstack_io`.
 
+## Print, convert and flatten layers
+
+```sh
+layerstack cat scene.usdz
+layerstack cat --out scene.usdc scene.usda
+layerstack cat --flatten --out baked.usdc scene.usda
+layerstack cat --flatten-layer-stack --out consolidated.usda scene.usda
+```
+
+In its default mode, `cat` reads a single layer without composing external
+dependencies. A USDZ input selects its default layer. Use the explicit
+`archive.usdz[member.usda]` form to select a member. Output is USDA on stdout
+or USDA/USDC in a file. The file extension selects the format unless
+`--format usda` or `--format usdc` overrides it.
+
+`--flatten` composes the stage and prepares its clip inputs before baking
+composed opinions. `--flatten-layer-stack` consolidates recursive sublayers
+while keeping references, payloads, and variants authored. Missing sublayers
+fail the operation. External reference and payload layers are outside the
+sublayer merge and retain their authored arcs.
+
+## Browse and summarize a composed hierarchy
+
+```sh
+layerstack tree --depth 2 --properties scene.usda /World
+layerstack stats --unloaded --json scene.usdz
+```
+
+`tree` displays the stage or one selected subtree. Depth zero shows the
+starting prim. Use `--metadata` for authored stage and prim information,
+`--properties` for attributes and relationships, and `--simple` for names.
+The JSON tree carries full paths, payload state, and optional property names.
+
+`stats` counts opened layers and the populated prim namespace, excluding the
+pseudo-root and including inactive roots. It reports instance roots, instance
+proxy descendants, shared prototypes, prototype descendants, and counts by
+prim type. Untyped prims use an empty type key in JSON. The JSON counts are
+numbers. Both commands retain USDC arrays without reading geometry values.
+Use `--unloaded` to open with payloads excluded. Stats report that policy
+alongside their counts.
+
+## Localize or list a USDZ package
+
+```sh
+layerstack zip --dry-run --json scene.usda
+layerstack zip --out scene.usdz scene.usda
+layerstack zip --list scene.usdz
+```
+
+Package creation follows authored asset uses across variants, names the root
+member `scene.usda`, and localizes the dependency layers and resources into
+the archive. The report shows member names, original and rewritten asset
+spellings, and unresolved uses. A dry run prepares the same candidate and can
+read its resources. It writes no files. An incomplete dependency inventory
+returns status 1 and prevents publication. Usage and I/O failures return 2.
+
+`--list` reads the outer directory by ranges. Its report labels verification
+as `directoryOnly` because the command reads no member bodies.
+
+## Stitch layers and author value clips
+
+```sh
+layerstack stitch --out merged.usda strong.usda weak.usda
+layerstack stitch-clips --clip-path /Model --out motion clip01.usda clip02.usda
+layerstack explain --time 12 motion/scene.usda /Model.height
+```
+
+`stitch` merges authored layers in strongest-first order. It unions time
+samples, keeping the stronger value at duplicate times. The report identifies
+approximated list operations and conflicting time metadata that kept the
+stronger value.
+
+`stitch-clips` takes an explicit sequence and uses each input's authored
+time bounds. It creates a new directory containing `scene.usda`,
+`topology.usda`, and `manifest.usda`. The root points back to the original
+clip assets, using paths relative to the bundle where possible. Use
+`--clip-set NAME` to choose a set name. Both commands support JSON reports.
+
 ## Compare authored layers
 
 Install the command from a workspace checkout and compare two files.
@@ -126,6 +204,7 @@ relationship is a property path you can query with `explain`. Repeat
 ```sh
 layerstack deps scene.usda
 layerstack deps --json scene.usdz
+layerstack deps --asset ./model.usda --spec /World/Model scene.usda
 ```
 
 Each record names the authored asset, role, source layer and spec. A field is
@@ -136,6 +215,9 @@ Missing files stay in the report so you can locate the broken opinion.
 Identity metadata is labeled separately. Resolver expressions, clip templates
 and opaque package resources can have `unchecked` status. Exit status 0 means
 the inventory ran, including when it found missing uses.
+Use `--asset`, `--layer`, `--spec`, or `--field` to narrow to exact authored
+uses. A filtered result includes the identifier anchored to the authoring
+layer when known. A filter with no matching use returns status 2.
 
 ## Browse scene paths
 
@@ -156,6 +238,8 @@ path with `explain` to query its value or targets.
 layerstack check scene.usda
 layerstack check scene.usda --json
 layerstack check --time 1 --time 12.5 scene.usda
+layerstack check --list-rules --json
+layerstack check --rule DefaultPrim --rule AttributeTypes scene.usda
 ```
 
 The check reports missing assets, composition errors and inconsistent mesh face
@@ -164,6 +248,12 @@ checks as `deps` and visits all authored variant branches in the layers it can
 load. Resolver expressions, clip templates and opaque package resources can
 yield `unchecked` records. Asset existence checks leave contents such as
 texture pixels unread.
+
+Without `--rule`, the command runs `Assets`, `CompositionErrors`, and
+`MeshTopology`. Repeat `--rule` to select checks. `--list-rules` enumerates
+the available rules, their time domains, and whether they run by default.
+The check summary lists the selected rules and records the asset and requested
+time coverage where applicable.
 
 Mesh validation uses the stage's active composition and ordinary stage traversal,
 which skips inactive branches and instance proxy descendants. With no `--time`,

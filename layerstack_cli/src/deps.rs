@@ -3,25 +3,26 @@
 
 use super::{
     query::{Arguments, Record},
-    stage::{Document, QueryError},
+    stage::{self, Document, QueryError},
 };
 use layerstack::{
-    LayerStore,
+    AssetResolver, LayerStore,
     asset::UdimPattern,
     asset_dependencies::{AssetDependency, AssetDependencyKind, extract_layer_dependencies},
 };
-use layerstack_io::{
-    Filesystem, LoadOptions, OpenOptions, StageDocument, Storage, UdimDiscovery, VariantArcLoading,
-};
+use layerstack_io::{OpenOptions, Storage, UdimDiscovery, VariantArcLoading};
 
 pub(super) const HELP: &str = "\
-Usage: layerstack deps [--json] STAGE
+Usage: layerstack deps [--json] [--asset PATH] [--layer ID] [--spec PATH]
+                       [--field NAME] STAGE
 
 List authored asset uses across loaded layers, including variant branches.
 Each row names the source layer, spec, field, authored identifier and status.
 Checks loose files and UDIM tiles without reading image contents.
 Missing uses stay in the inventory. Resolver expressions and opaque package
-resources are marked unchecked. Exit status 2 means the inventory failed.
+resources are marked unchecked. Filters match exact authored spellings and
+authoring sites. Selected records also show the anchored identifier when known.
+Exit status 2 means the inventory failed or no authored use matched.
 ";
 
 pub(super) fn query(args: Arguments) -> Result<Vec<Record>, QueryError> {
@@ -31,26 +32,46 @@ pub(super) fn query(args: Arguments) -> Result<Vec<Record>, QueryError> {
             "expected STAGE. See 'deps --help'".into(),
         ));
     };
-    inventory(&open(root, OpenOptions::default())?, root, Inventory::All)
+    let filter = Filter {
+        asset: args.option("--asset")?,
+        layer: args.option("--layer")?,
+        spec: args.option("--spec")?,
+        field: args.option("--field")?,
+    };
+    let rows = inventory(
+        &open(root, OpenOptions::default())?,
+        root,
+        Inventory::All,
+        filter,
+    )?;
+    if filter.active() && rows.is_empty() {
+        return Err(QueryError(
+            "missing_use",
+            "no authored asset use matched the filters".into(),
+        ));
+    }
+    Ok(rows)
 }
 
-pub(super) fn open(root: &str, options: OpenOptions) -> Result<Document, QueryError> {
-    let fs = Filesystem::new(".", []).map_err(|e| QueryError("open", e.to_string()))?;
+pub(super) fn open(root: &str, mut options: OpenOptions) -> Result<Document, QueryError> {
     // Discovery visits authored arcs even when a different variant is selected.
     // A missing arc remains a useful row in the inventory (AOUSD Core §9, §10.3).
-    StageDocument::open(
-        fs,
-        root,
-        OpenOptions {
-            loading: LoadOptions {
-                variant_arcs: VariantArcLoading::All,
-                formats: super::stage::default_formats(),
-                ..Default::default()
-            },
-            ..options
-        },
-    )
-    .map_err(|e| QueryError("open", format!("{root}: {e}")))
+    options.loading.variant_arcs = VariantArcLoading::All;
+    stage::open_document(root, options)
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Filter<'a> {
+    asset: Option<&'a str>,
+    layer: Option<&'a str>,
+    spec: Option<&'a str>,
+    field: Option<&'a str>,
+}
+
+impl Filter<'_> {
+    fn active(self) -> bool {
+        self.asset.is_some() || self.layer.is_some() || self.spec.is_some() || self.field.is_some()
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -63,13 +84,31 @@ pub(super) fn inventory(
     doc: &Document,
     root: &str,
     mode: Inventory,
+    filter: Filter<'_>,
 ) -> Result<Vec<Record>, QueryError> {
     let mut rows = Vec::new();
     let store = doc.store();
     let mut discovery = UdimDiscovery::default();
     for id in store.layer_ids() {
         let layer = store.layer(id).expect("enumerated layer");
+        let identifier = doc.identifier(id).unwrap_or(root);
+        if filter.layer.is_some_and(|value| value != identifier) {
+            continue;
+        }
         for dep in extract_layer_dependencies(layer, store.paths(), store.tokens()) {
+            let field = dep.field.map(|field| store.tokens().resolve(field));
+            if filter.asset.is_some_and(|value| value != &*dep.identifier)
+                || filter.field.is_some_and(|value| field != Some(value))
+            {
+                continue;
+            }
+            let spec = dep
+                .spec
+                .as_ref()
+                .map_or_else(|| "/".into(), |p| p.display(store.paths(), store.tokens()));
+            if filter.spec.is_some_and(|value| value != spec) {
+                continue;
+            }
             let kind = match dep.kind {
                 AssetDependencyKind::Sublayer => "sublayer",
                 AssetDependencyKind::Reference => "reference",
@@ -80,16 +119,9 @@ pub(super) fn inventory(
                 _ => "other",
             };
             let source_fields = || {
-                let spec = dep
-                    .spec
-                    .as_ref()
-                    .map_or_else(|| "/".into(), |p| p.display(store.paths(), store.tokens()));
-                let mut fields = vec![
-                    ("layer", doc.identifier(id).unwrap_or(root).into()),
-                    ("spec", spec),
-                ];
-                if let Some(field) = dep.field {
-                    fields.push(("field", store.tokens().resolve(field).into()));
+                let mut fields = vec![("layer", identifier.into()), ("spec", spec.clone())];
+                if let Some(field) = field {
+                    fields.push(("field", field.into()));
                 }
                 fields.push(("asset", dep.identifier.to_string()));
                 fields
@@ -106,6 +138,13 @@ pub(super) fn inventory(
                         fields.push(("status", status.into()));
                         if let Some(path) = resolved {
                             fields.push(("resolved", path));
+                        }
+                        if filter.active()
+                            && dep.kind != AssetDependencyKind::Identity
+                            && let Some(anchored) =
+                                doc.layer_locations().anchor_asset_path(&dep.identifier, id)
+                        {
+                            fields.push(("anchored", anchored));
                         }
                         rows.push(Record { kind, fields });
                     }

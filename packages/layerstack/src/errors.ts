@@ -142,6 +142,13 @@
  *   schema the prim may not have.
  * - `coord_sys.no_binding`: {@link ClearCoordSysEdit} of a binding that
  *   does not exist.
+ * - `validation.*`: `validation.unknown_validator`, a name
+ *   {@link Stage.validators} does not list; and refused
+ *   {@link FixValidationProblemEdit}s: `validation.no_problem` (the
+ *   validator no longer reports the problem), `validation.fix_after_edit`
+ *   (the fix follows another edit of its apply), `validation.unknown_fixer`,
+ *   `validation.fix_not_applicable` (OpenUSD's `CanApplyFix` is false)
+ *   and `validation.fix_failed`.
  * - `xform.*`: a refused common transform edit
  *   ({@link SetCommonTransformEdit}), as OpenUSD's
  *   `UsdGeomXformCommonAPI` refuses it: `xform.incompatible_ops` (the
@@ -319,6 +326,12 @@ export type ErrorCode =
   | "schema.cannot_apply"
   | "schema.cannot_edit"
   | "coord_sys.no_binding"
+  | "validation.unknown_validator"
+  | "validation.no_problem"
+  | "validation.fix_after_edit"
+  | "validation.unknown_fixer"
+  | "validation.fix_not_applicable"
+  | "validation.fix_failed"
   | "xform.attribute_type"
   | "xform.incompatible_ops"
   | "xform.not_xformable"

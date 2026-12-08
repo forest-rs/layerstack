@@ -3541,6 +3541,34 @@ impl Stage {
         Ok(self.subset_family_type(path, family)?)
     }
 
+    /// The record `validators_record` builds, as documented in
+    /// `validation.rs`.
+    #[wasm_bindgen(js_name = validators)]
+    pub fn js_validators(&self) -> JsValue {
+        crate::validation::validators_record().into()
+    }
+
+    /// The record `validate` builds, as documented in `validation.rs`.
+    #[wasm_bindgen(js_name = validate)]
+    pub fn js_validate(
+        &self,
+        validators: Vec<String>,
+        keywords: Vec<String>,
+        path: Option<String>,
+        subtree: bool,
+        times: Option<Vec<f64>>,
+    ) -> Result<JsValue, JsValue> {
+        Ok(self
+            .validate(
+                &validators,
+                &keywords,
+                path.as_deref(),
+                subtree,
+                times.as_deref(),
+            )?
+            .into())
+    }
+
     /// The record `validate_subset_family` builds, as documented in `schemas.rs`.
     #[wasm_bindgen(js_name = validateSubsetFamily)]
     pub fn js_validate_subset_family(

@@ -30,6 +30,7 @@ import type {
   ShaderDefinitions,
 } from "./sdr.js";
 import { SkinningQuery } from "./skinning.js";
+import { decodeReport, decodeValidators } from "./validation.js";
 import {
   Primvar,
   Xformable,
@@ -39,6 +40,9 @@ import {
   decodePurpose,
 } from "./geometry.js";
 import type {
+  ValidateOptions,
+  ValidationReport,
+  ValidatorInfo,
   ArcKind,
   ArrayData,
   BoundingBoxes,
@@ -243,6 +247,14 @@ export interface NativeStage extends Disposable {
   subsetFamilyType(path: string, family: string): string;
   meshTopology(path: string, time?: number | null): unknown;
   validateSubsetFamily(path: string, element: string, family: string, time?: number | null): unknown;
+  validators(): unknown;
+  validate(
+    validators: string[],
+    keywords: string[],
+    path: string | null | undefined,
+    subtree: boolean,
+    times: Float64Array | null | undefined,
+  ): unknown;
   coordSysBindings(path: string, inherited: boolean, mode?: string | null): unknown;
   skinning(path: string): unknown;
   skinningInfluences(path: string, time: number | null | undefined, interleaved: boolean): unknown;
@@ -1747,6 +1759,43 @@ export class Stage implements Disposable {
    */
   muteAndUnmuteLayers(mute: Iterable<Layer | string>, unmute: Iterable<Layer | string>): boolean {
     return this.#mute("muteAndUnmuteLayers", [...mute], [...unmute]);
+  }
+
+  /**
+   * The validators the stage can run, in the order a run executes them:
+   * OpenUSD's validators by their names
+   * (`usdGeomValidators:StageMetadataChecker`), with their keywords,
+   * schema types and fixers, and Layerstack's own checks
+   * (`layerstack:MeshTopology`). OpenUSD: `UsdValidationRegistry`.
+   */
+  validators(): ValidatorInfo[] {
+    return decodeValidators(this.native("validators", (native) => native.validators()));
+  }
+
+  /**
+   * Validates the stage, as OpenUSD's `UsdValidationContext::Validate`
+   * does: the validators `options` names and those with one of its
+   * keywords (every validator with neither), on active, loaded, defined,
+   * non-abstract prims and instance proxies, or only on `options.prim`
+   * (and beneath it, with `subtree`). A run edits nothing: apply a fixer
+   * with {@link fixValidationProblem}.
+   *
+   * Throws `validation.unknown_validator` for a name no validator has,
+   * `prim.not_found` for `options.prim`, `argument.invalid` for no times
+   * or a time that is not finite.
+   */
+  validate(options: ValidateOptions = {}): ValidationReport {
+    const record = this.native("validate", (native) =>
+      native.validate(
+        [...(options.validators ?? [])],
+        [...(options.keywords ?? [])],
+        options.prim,
+        options.subtree ?? false,
+        // The module reads NaN as the default time.
+        options.times === undefined ? undefined : Float64Array.from(options.times, (time) => time ?? Number.NaN),
+      ),
+    );
+    return decodeReport(record, (id) => this.#layer(id, "validate"));
   }
 
   /**

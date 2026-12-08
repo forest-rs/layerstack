@@ -253,6 +253,7 @@ mod usdc_namespace_depth;
 mod usdc_versions;
 mod usdz_package;
 mod usdz_packages;
+mod validators;
 mod value_clips;
 mod value_matrix;
 mod value_transforms;

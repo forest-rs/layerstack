@@ -1,0 +1,193 @@
+{
+  "cases": [
+    {
+      "case": "stage metadata on the root layer",
+      "errors": [],
+      "root": "#usda 1.0\n(\n    metersPerUnit = 0.01\n    upAxis = \"Z\"\n)\n",
+      "session": null,
+      "validators": [
+        "usdGeomValidators:StageMetadataChecker"
+      ]
+    },
+    {
+      "case": "stage metadata missing",
+      "errors": [
+        {
+          "fixers": [],
+          "identifier": "usdGeomValidators:StageMetadataChecker.MissingMetersPerUnitMetadata",
+          "sites": [
+            "/"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdGeomValidators:StageMetadataChecker.MissingUpAxisMetadata",
+          "sites": [
+            "/"
+          ],
+          "type": "Error"
+        }
+      ],
+      "root": "#usda 1.0\n",
+      "session": null,
+      "validators": [
+        "usdGeomValidators:StageMetadataChecker"
+      ]
+    },
+    {
+      "case": "default prim on the session layer only",
+      "errors": [
+        {
+          "fixers": [],
+          "identifier": "usdValidation:StageMetadataChecker.MissingDefaultPrim",
+          "sites": [
+            "/"
+          ],
+          "type": "Error"
+        }
+      ],
+      "root": "#usda 1.0\ndef Xform \"World\"\n{\n}\n",
+      "session": "#usda 1.0\n(\n    defaultPrim = \"World\"\n)\n",
+      "validators": [
+        "usdValidation:StageMetadataChecker"
+      ]
+    },
+    {
+      "case": "prims a stage run visits",
+      "errors": [
+        {
+          "fixers": [],
+          "identifier": "usdGeomValidators:EncapsulationChecker.InvalidNestedGprims",
+          "sites": [
+            "/Gprim/Nested"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdGeomValidators:EncapsulationChecker.InvalidNestedGprims",
+          "sites": [
+            "/Instance/Nested"
+          ],
+          "type": "Error"
+        }
+      ],
+      "root": "#usda 1.0\ndef Mesh \"Gprim\"\n{\n    def Cube \"Nested\"\n    {\n    }\n}\nclass Mesh \"Class\"\n{\n    def Cube \"InClass\"\n    {\n    }\n}\nover Mesh \"Over\"\n{\n    def Cube \"InOver\"\n    {\n    }\n}\ndef Mesh \"Inactive\" (\n    active = false\n)\n{\n    def Cube \"InInactive\"\n    {\n    }\n}\ndef \"Instance\" (\n    instanceable = true\n    references = </Gprim>\n)\n{\n}\n",
+      "session": null,
+      "validators": [
+        "usdGeomValidators:EncapsulationChecker"
+      ]
+    },
+    {
+      "after_fixes": [],
+      "case": "material binding without its API, fixed",
+      "errors": [
+        {
+          "fixers": [
+            "ApplyMaterialBindingAPI"
+          ],
+          "identifier": "usdShadeValidators:MaterialBindingApiAppliedValidator.MissingMaterialBindingAPI",
+          "sites": [
+            "/Bound"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [
+            "ApplyMaterialBindingAPI"
+          ],
+          "identifier": "usdShadeValidators:MaterialBindingApiAppliedValidator.MissingMaterialBindingAPI",
+          "sites": [
+            "/Collected"
+          ],
+          "type": "Error"
+        }
+      ],
+      "fixed": {
+        "/Bound": {
+          "api_schemas": [
+            "MaterialBindingAPI"
+          ],
+          "fixer": "ApplyMaterialBindingAPI"
+        },
+        "/Collected": {
+          "api_schemas": [
+            "CollectionAPI:extra",
+            "MaterialBindingAPI"
+          ],
+          "fixer": "ApplyMaterialBindingAPI"
+        }
+      },
+      "root": "#usda 1.0\ndef Material \"Look\"\n{\n}\ndef Xform \"Bound\"\n{\n    rel material:binding = </Look>\n}\ndef Xform \"Applied\" (\n    prepend apiSchemas = [\"MaterialBindingAPI\"]\n)\n{\n    rel material:binding = </Look>\n}\ndef Xform \"Collected\" (\n    prepend apiSchemas = [\"CollectionAPI:extra\"]\n)\n{\n    rel material:binding = </Look>\n}\n",
+      "session": null,
+      "validators": [
+        "usdShadeValidators:MaterialBindingApiAppliedValidator"
+      ]
+    },
+    {
+      "case": "an attribute of another type than its schema's",
+      "errors": [
+        {
+          "fixers": [],
+          "identifier": "usdValidation:AttributeTypeMismatch.AttributeTypeMismatch",
+          "sites": [
+            "@root</S.radius>"
+          ],
+          "type": "Error"
+        }
+      ],
+      "root": "#usda 1.0\ndef Sphere \"S\"\n{\n    string radius = \"bad\"\n}\n",
+      "session": null,
+      "validators": [
+        "usdValidation:AttributeTypeMismatch"
+      ]
+    },
+    {
+      "case": "subset families seen from an instance",
+      "errors": [
+        {
+          "fixers": [],
+          "identifier": "usdGeomValidators:SubsetFamilies.InvalidSubsetFamily",
+          "sites": [
+            "/Source"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:SubsetsMaterialBindFamily.InvalidFamilyType",
+          "sites": [
+            "/Source"
+          ],
+          "type": "Error"
+        }
+      ],
+      "root": "#usda 1.0\ndef Mesh \"Source\"\n{\n    int[] faceVertexCounts = [3]\n    int[] faceVertexIndices = [0, 1, 2]\n    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]\n    def GeomSubset \"Bound\"\n    {\n        uniform token elementType = \"face\"\n        uniform token familyName = \"materialBind\"\n        int[] indices = [7]\n    }\n}\ndef \"Instance\" (\n    instanceable = true\n    references = </Source>\n)\n{\n}\n",
+      "session": null,
+      "validators": [
+        "usdGeomValidators:SubsetFamilies",
+        "usdShadeValidators:SubsetsMaterialBindFamily"
+      ]
+    },
+    {
+      "case": "a subset family invalid at several times",
+      "errors": [
+        {
+          "fixers": [],
+          "identifier": "usdGeomValidators:SubsetFamilies.InvalidSubsetFamily",
+          "sites": [
+            "/M"
+          ],
+          "type": "Error"
+        }
+      ],
+      "root": "#usda 1.0\ndef Mesh \"M\"\n{\n    int[] faceVertexCounts = [3]\n    int[] faceVertexIndices = [0, 1, 2]\n    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]\n    def GeomSubset \"F\"\n    {\n        uniform token elementType = \"face\"\n        uniform token familyName = \"faces\"\n        int[] indices = [9, 10]\n        int[] indices.timeSamples = {\n            1: [7],\n            2: [8],\n        }\n    }\n}\n",
+      "session": null,
+      "validators": [
+        "usdGeomValidators:SubsetFamilies"
+      ]
+    }
+  ],
+  "openusd_version": "26.11"
+}

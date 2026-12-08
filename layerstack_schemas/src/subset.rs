@@ -703,8 +703,13 @@ fn validation_elements(
     }
 }
 impl<'a> Imageable<'a> {
-    /// Direct, active, concrete defining subset children in composed child order.
-    /// `None` or an empty filter matches every element type or family.
+    /// Direct, active, loaded, concrete defining subset children in composed
+    /// child order. `None` or an empty filter matches every element type or
+    /// family. An instance's children are instance proxies, which OpenUSD's
+    /// child predicate (`UsdPrimIsActive && UsdPrimHasDefiningSpecifier &&
+    /// UsdPrimIsLoaded && !UsdPrimIsAbstract`) does not traverse: an
+    /// instance has no subsets here, its prototype's source prims and its
+    /// instance proxies do.
     /// OpenUSD: `UsdGeomSubset::GetGeomSubsets` (no recursive descendant search).
     #[must_use]
     #[doc(alias = "UsdGeomSubset::GetGeomSubsets")]
@@ -718,16 +723,20 @@ impl<'a> Imageable<'a> {
         let Some(prim) = scene.prim(self.path()) else {
             return Vec::new();
         };
-        prim.children()
+        let children = layerstack::PrimPredicate {
+            active: Some(true),
+            loaded: Some(true),
+            defined: None,
+            abstract_: Some(false),
+            instance: None,
+            traverse_instance_proxies: false,
+        };
+        prim.filtered_children(children)
             .filter_map(|child| {
-                if child.specifier() != layerstack::Specifier::Def || child.is_abstract() {
+                if child.specifier() != layerstack::Specifier::Def {
                     return None;
                 }
-                let path = child.path();
-                let subset = Subset::get(&scene, path)?;
-                if subset.metadata().value("active") == Some(Value::Bool(false)) {
-                    return None;
-                }
+                let subset = Subset::get(&scene, child.path())?;
                 if element.is_some_and(|e| subset.element_type().as_ref() != Some(e))
                     || family
                         .filter(|f| !f.is_empty())

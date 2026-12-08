@@ -114,6 +114,8 @@ pub struct MaterialXNodeDef {
     /// One letter per port, inputs then outputs, indexing `types`.
     port_types: &'static str,
     types: &'static [&'static str],
+    /// Its attributes, then `,` and each port's, packed ([`Packed`]).
+    attributes: &'static str,
 }
 
 /// A port of a [`MaterialXNodeDef`]: its name and `MaterialX` type.
@@ -123,6 +125,63 @@ pub struct MaterialXPortSignature {
     pub name: &'static str,
     /// `MaterialX` type name, such as `color3` or `surfaceshader`.
     pub type_name: &'static str,
+    /// Its attributes, packed ([`Packed`]).
+    attributes: &'static str,
+}
+
+impl MaterialXPortSignature {
+    /// The attribute `name` of the `<input>` or `<output>` that declares
+    /// the port (its own, or an ancestor's when inherited), among those
+    /// [`MaterialXNodeDef::attribute`] lists; `None` when not authored.
+    #[must_use]
+    pub fn attribute(&self, name: &str) -> Option<&'static str> {
+        packed_attribute(self.attributes, name)
+    }
+
+    /// Whether an ancestor (`inherit`) declares the port rather than the
+    /// definition itself, as `MaterialX`'s `getActiveInputs` tells them
+    /// apart.
+    #[must_use]
+    pub fn is_inherited(&self) -> bool {
+        self.attributes.starts_with('+')
+    }
+}
+
+/// The value of the attribute `name` in a packed attribute group: a
+/// letter for each attribute's name, then two digits for its value
+/// ([`Packed`]).
+fn packed_attribute(group: &'static str, name: &str) -> Option<&'static str> {
+    #[cfg(feature = "usd-mtlx")]
+    {
+        let digit = |byte: u8| match byte {
+            b'0'..=b'9' => usize::from(byte - b'0'),
+            b'A'..=b'Z' => usize::from(byte - b'A') + 10,
+            _ => usize::from(byte.wrapping_sub(b'a')) + 36,
+        };
+        let bytes = group.trim_start_matches('+').as_bytes();
+        bytes
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .find_map(|&[key, high, low]| {
+                let key = library::ATTRIBUTE_NAMES.get(usize::from(key.wrapping_sub(b'a')))?;
+                if *key != name {
+                    return None;
+                }
+                let index = digit(high) * 62 + digit(low);
+                let end = usize::from(*library::ATTRIBUTE_ENDS.get(index)?);
+                let start = match index {
+                    0 => 0,
+                    _ => usize::from(library::ATTRIBUTE_ENDS[index - 1]),
+                };
+                library::ATTRIBUTE_VALUES.get(start..end)
+            })
+    }
+    #[cfg(not(feature = "usd-mtlx"))]
+    {
+        let _ = (group, name);
+        None
+    }
 }
 
 impl MaterialXNodeDef {
@@ -198,6 +257,29 @@ impl MaterialXNodeDef {
         self.default_version
     }
 
+    /// The attribute `name` of the `<nodedef>` itself, as authored: one of
+    /// those OpenUSD's `usdMtlx` parser reads (`doc`, `inherit`,
+    /// `internalgeomprops`, `nodegroup`, `target`); `None` when not
+    /// authored. Its ports' ([`MaterialXPortSignature::attribute`]):
+    /// `colorspace`, `default`, `defaultgeomprop`, `defaultinput`, `doc`,
+    /// `enum`, `enumvalues`, `target`, `uifolder`, `uimax`, `uimin`,
+    /// `uiname`, `uisoftmax`, `uisoftmin`, `uistep`, `unit`, `unittype` and
+    /// `value`.
+    #[must_use]
+    pub fn attribute(&self, name: &str) -> Option<&'static str> {
+        packed_attribute(self.attributes.split(',').next().unwrap_or_default(), name)
+    }
+
+    /// The library file it comes from, `/`-separated and relative to the
+    /// `MaterialX` repository (`libraries/stdlib/stdlib_defs.mtlx`): the
+    /// file whose path `MaterialX`'s `getSourceUri` gives in an
+    /// installation, which OpenUSD's `usdMtlx` reports as the node's
+    /// definition URI.
+    #[must_use]
+    pub fn source_file(&self) -> Option<&'static str> {
+        self.attribute("#source")
+    }
+
     /// The inputs, inherited ones included.
     pub fn inputs(&self) -> impl Iterator<Item = MaterialXPortSignature> + use<> {
         self.ports(self.input_names, 0)
@@ -236,13 +318,20 @@ impl MaterialXNodeDef {
     ) -> impl Iterator<Item = MaterialXPortSignature> + use<> {
         let def = *self;
         let letters = self.port_types.as_bytes().get(first..).unwrap_or_default();
+        let attributes = self
+            .attributes
+            .split(',')
+            .skip(1 + first)
+            .chain(core::iter::repeat(""));
         names
             .split(' ')
             .filter(|name| !name.is_empty())
             .zip(letters)
-            .map(move |(name, letter)| MaterialXPortSignature {
+            .zip(attributes)
+            .map(move |((name, letter), attributes)| MaterialXPortSignature {
                 name,
                 type_name: def.type_of(*letter),
+                attributes,
             })
     }
 }
@@ -258,7 +347,13 @@ impl MaterialXNodeDef {
 ///   `ND_<node>`, `~x` for `ND_<node>_x`, `^cx` for `ND_<node>_<type c>x`),
 ///   its port list's number followed by one letter per port type (`a` to
 ///   `z`, then `A` to `Z`), its `version`, and `*` when
-///   `isdefaultversion="true"`.
+///   `isdefaultversion="true"`; then, after a tab when it has any, its
+///   attributes, and `,` before each port's (inputs then outputs, trailing
+///   empty ones left out). An attribute is a letter for its name in
+///   `ATTRIBUTE_NAMES` (`a` first) and two digits (`0`–`9`, `A`–`Z`,
+///   `a`–`z`) for its value's index in `ATTRIBUTE_VALUES`; a port group
+///   starting with `+` is inherited. A definition's library file is its
+///   attribute `#source`, a name no XML attribute can have.
 ///
 /// The bundled library is packed because every build that reads `.mtlx`
 /// ships it, the WebAssembly module included.
@@ -295,6 +390,7 @@ impl Packed {
             .lines()
             .filter(|line| !line.is_empty() && !line.starts_with('='))
             .map(move |line| {
+                let (line, attributes) = line.split_once('\t').unwrap_or((line, ""));
                 let (line, default_version) = match line.strip_suffix('*') {
                     Some(line) => (line, true),
                     None => (line, false),
@@ -321,6 +417,7 @@ impl Packed {
                     output_names,
                     port_types: ports.get(1..).unwrap_or_default(),
                     types: self.types,
+                    attributes,
                 }
             })
     }
@@ -417,7 +514,7 @@ pub use standard::{
 
 #[cfg(all(test, feature = "usd-mtlx"))]
 mod tests {
-    use super::{MaterialXPortSignature, standard_library, standard_node_def, standard_node_defs};
+    use super::{standard_library, standard_node_def, standard_node_defs};
     use alloc::vec::Vec;
 
     #[test]
@@ -452,6 +549,55 @@ mod tests {
     }
 
     #[test]
+    fn signatures_carry_the_attributes_usdmtlx_reads() {
+        // `libraries/bxdf/disney_principled.mtlx`.
+        let disney = standard_node_def("ND_disney_principled").expect("disney_principled");
+        assert_eq!(disney.attribute("doc"), Some("The Disney Principled BSDF"));
+        assert_eq!(disney.attribute("nodegroup"), Some("pbr"));
+        assert_eq!(disney.attribute("uiname"), None);
+        assert_eq!(
+            disney.source_file(),
+            Some("libraries/bxdf/disney_principled.mtlx")
+        );
+        assert_eq!(
+            standard_node_def("ND_image_color3").and_then(|def| def.source_file()),
+            Some("libraries/stdlib/stdlib_defs.mtlx")
+        );
+        let ior = disney
+            .inputs()
+            .find(|port| port.name == "ior")
+            .expect("ior");
+        assert_eq!(ior.attribute("value"), Some("1.5"));
+        assert_eq!(ior.attribute("uisoftmin"), Some("1.0"));
+        assert_eq!(ior.attribute("uisoftmax"), Some("3.0"));
+        assert_eq!(ior.attribute("uiname"), Some("IOR"));
+        assert_eq!(ior.attribute("uifolder"), Some("Transmission"));
+        assert_eq!(ior.attribute("uimin"), None);
+        let out = disney.outputs().next().expect("out");
+        assert_eq!(out.attribute("value"), None);
+
+        // `ND_standard_surface_surfaceshader` (1.0.1) redeclares `base` and
+        // inherits the rest from `ND_standard_surface_surfaceshader_100`.
+        let surface = standard_node_def("ND_standard_surface_surfaceshader").expect("surface");
+        assert_eq!(
+            surface.attribute("inherit"),
+            Some("ND_standard_surface_surfaceshader_100")
+        );
+        let port = |name: &str| {
+            surface
+                .inputs()
+                .find(|port| port.name == name)
+                .expect("port")
+        };
+        assert!(!port("base").is_inherited());
+        assert!(port("diffuse_roughness").is_inherited());
+        assert_eq!(
+            port("diffuse_roughness").attribute("uiname"),
+            Some("Diffuse Roughness")
+        );
+    }
+
+    #[test]
     fn signatures_carry_port_types_versions_and_inheritance() {
         let clamp = standard_node_def("ND_clamp_color3FA").expect("clamp");
         assert_eq!(clamp.node(), "clamp");
@@ -460,11 +606,11 @@ mod tests {
         assert_eq!(clamp.input_type("low"), Some("float"));
         assert_eq!(clamp.input_type("missing"), None);
         assert_eq!(
-            clamp.outputs().collect::<Vec<_>>(),
-            [MaterialXPortSignature {
-                name: "out",
-                type_name: "color3"
-            }]
+            clamp
+                .outputs()
+                .map(|port| (port.name, port.type_name))
+                .collect::<Vec<_>>(),
+            [("out", "color3")]
         );
         assert_eq!(clamp.version(), None);
         assert!(!clamp.is_default_version());

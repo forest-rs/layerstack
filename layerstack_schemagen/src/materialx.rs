@@ -40,8 +40,10 @@ pub(crate) struct PortDefinition {
     default: Option<Default>,
 }
 
-/// A `NodeDef`'s name, node, own `version` and `isdefaultversion`, and its
-/// input and output `(name, type)` pairs, inherited ones included.
+/// A `NodeDef`'s name, node, own `version` and `isdefaultversion`, its
+/// input and output `(name, type)` pairs, inherited ones included, its own
+/// attributes OpenUSD's `usdMtlx` parser reads, and each port's (inputs,
+/// then outputs): whether an ancestor declares it, and its attributes.
 type XmlSignature = (
     String,
     String,
@@ -49,7 +51,12 @@ type XmlSignature = (
     bool,
     Vec<(String, String)>,
     Vec<(String, String)>,
+    Vec<(String, String)>,
+    Vec<(bool, Vec<(String, String)>)>,
 );
+
+/// The characters an attribute value's index is spelled in, two per index.
+const INDEX_DIGITS: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 /// Runs `materialx.py` with `args`: the JSON it prints.
 fn extract(args: &[&std::ffi::OsStr]) -> Result<Vec<u8>, String> {
@@ -310,10 +317,12 @@ pub(crate) fn render_signatures(path: &Path) -> Result<String, String> {
     let plain = |word: &str| {
         !word.is_empty()
             && word.is_ascii()
-            && !word.contains([' ', '|', '@', '=', '~', '^', '*', '"', '#', '\n', '\r'])
+            && !word.contains([
+                ' ', '|', '@', '=', '~', '^', '*', '"', '#', '\t', '\n', '\r',
+            ])
     };
     let mut types: Vec<&str> = Vec::new();
-    for (name, node, version, _, inputs, outputs) in &signatures {
+    for (name, node, version, _, inputs, outputs, _, _) in &signatures {
         if !plain(name) || !plain(node) || !(version.is_empty() || plain(version)) {
             return Err(format!("{name}: unsupported name, node or version"));
         }
@@ -340,10 +349,44 @@ pub(crate) fn render_signatures(path: &Path) -> Result<String, String> {
         char::from(LETTERS[index])
     };
 
+    // Attribute names are spelled by a letter, values by two index digits
+    // into one table of distinct values.
+    let mut attribute_names: Vec<&str> = Vec::new();
+    let mut values: Vec<&str> = Vec::new();
+    for (.., attributes, ports) in &signatures {
+        let pairs = attributes
+            .iter()
+            .chain(ports.iter().flat_map(|(_, pairs)| pairs));
+        for (key, value) in pairs {
+            attribute_names.push(key);
+            values.push(value);
+        }
+    }
+    attribute_names.sort_unstable();
+    attribute_names.dedup();
+    values.sort_unstable();
+    values.dedup();
+    if attribute_names.len() > 26 || values.len() > INDEX_DIGITS.len().pow(2) {
+        return Err("too many MaterialX attribute names or values to pack".into());
+    }
+    let spell = |pairs: &[(String, String)]| -> String {
+        let mut text = String::new();
+        for (key, value) in pairs {
+            let key = attribute_names
+                .binary_search(&key.as_str())
+                .unwrap_or_default();
+            let index = values.binary_search(&value.as_str()).unwrap_or_default();
+            text.push(char::from(b'a' + u8::try_from(key).unwrap_or_default()));
+            text.push(char::from(INDEX_DIGITS[index / INDEX_DIGITS.len()]));
+            text.push(char::from(INDEX_DIGITS[index % INDEX_DIGITS.len()]));
+        }
+        text
+    };
+
     let mut text = String::new();
     let mut lists: Vec<String> = Vec::new();
     let mut current: Option<&str> = None;
-    for (name, node, version, default_version, inputs, outputs) in &signatures {
+    for (name, node, version, default_version, inputs, outputs, attributes, ports) in &signatures {
         if current != Some(node.as_str()) {
             current = Some(node);
             lists.clear();
@@ -396,6 +439,20 @@ pub(crate) fn render_signatures(path: &Path) -> Result<String, String> {
         if *default_version {
             text.push('*');
         }
+        let mut tail = spell(attributes);
+        let last = ports
+            .iter()
+            .rposition(|(inherited, pairs)| *inherited || !pairs.is_empty());
+        for (inherited, pairs) in ports.iter().take(last.map_or(0, |last| last + 1)) {
+            tail.push(',');
+            if *inherited {
+                tail.push('+');
+            }
+            tail.push_str(&spell(pairs));
+        }
+        if !tail.is_empty() {
+            let _ = write!(text, "\t{tail}");
+        }
     }
 
     let mut out = String::from(
@@ -409,7 +466,35 @@ pub(crate) fn render_signatures(path: &Path) -> Result<String, String> {
     }
     out.push_str(
         "];\n\n\
-         /// Every `<nodedef>` of the bundled `MaterialX` libraries, by node,\n\
+         /// The attribute names `STANDARD_LIBRARY`'s attribute letters index, `a` first.\n\
+         pub(super) static ATTRIBUTE_NAMES: &[&str] = &[\n",
+    );
+    for name in &attribute_names {
+        let _ = writeln!(out, "    {name:?},");
+    }
+    let mut ends = Vec::new();
+    let mut joined = String::new();
+    for value in &values {
+        joined.push_str(value);
+        ends.push(
+            u16::try_from(joined.len())
+                .map_err(|_| "MaterialX attribute values exceed 64 KiB".to_owned())?,
+        );
+    }
+    let ends: Vec<String> = ends.iter().map(ToString::to_string).collect();
+    let _ = write!(
+        out,
+        "];\n\n\
+         /// Every distinct attribute value, in order, each ending at its\n\
+         /// `ATTRIBUTE_ENDS` offset: what `STANDARD_LIBRARY`'s attribute\n\
+         /// indices spell.\n\
+         pub(super) static ATTRIBUTE_VALUES: &str = {joined:?};\n\n\
+         /// Where each of `ATTRIBUTE_VALUES` ends.\n\
+         pub(super) static ATTRIBUTE_ENDS: &[u16] = &[{}];\n\n",
+        ends.join(", ")
+    );
+    out.push_str(
+        "/// Every `<nodedef>` of the bundled `MaterialX` libraries, by node,\n\
          /// in the packed form `super::standard_library` reads.\n\
          pub(super) static STANDARD_LIBRARY: &str = r\"",
     );
@@ -529,8 +614,8 @@ mod tests {
         let source = Source::new(
             r#"<materialx>
                 <nodedef name="ND_b_float" node="b"><input name="in" type="float"/><output name="out" type="float"/></nodedef>
-                <nodedef name="ND_a_new" node="a" version="2" isdefaultversion="true">
-                    <input name="x" type="color3"/>
+                <nodedef name="ND_a_new" node="a" version="2" isdefaultversion="true" doc="A">
+                    <input name="x" type="color3" uiname="X"/>
                     <output name="out" type="color3"/>
                     <output name="alpha" type="float"/>
                 </nodedef>
@@ -542,13 +627,20 @@ mod tests {
         assert!(text.contains(
             "pub(super) static PORT_TYPES: &[&str] = &[\n    \"BSDF\",\n    \"color3\",\n    \"float\",\n    \"vector2\",\n];"
         ));
+        assert!(text.contains(
+            "ATTRIBUTE_NAMES: &[&str] = &[\n    \"doc\",\n    \"inherit\",\n    \"uiname\",\n];"
+        ));
+        assert!(text.contains("ATTRIBUTE_VALUES: &str = \"AND_a_newX\";"));
+        assert!(text.contains("ATTRIBUTE_ENDS: &[u16] = &[1, 9, 10];"));
         assert!(text.ends_with(concat!(
             "pub(super) static STANDARD_LIBRARY: &str = r\"@a\n",
             "=x|out alpha\n",
-            "~new 0bbc 2*\n",
-            // Inherited ports, the definition's own version attributes.
+            // Attributes: `doc` (`a`) and `uiname` (`c`) by value index.
+            "~new 0bbc 2*\ta00,c02\n",
+            // Inherited ports, the definition's own version attributes;
+            // `+` marks a port an ancestor declares.
             "=x y|out alpha\n",
-            "~old 1babc 1\n",
+            "~old 1babc 1\tb01,+c02,,+,+\n",
             "=|out\n",
             "ND_legacy 2d\n",
             "@b\n",

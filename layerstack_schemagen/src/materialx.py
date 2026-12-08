@@ -3,17 +3,30 @@
 """Extract MaterialX NodeDef interfaces using Python's XML reader.
 
 `extract` gives the selected NodeDefs' ports and attributes; `signatures`
-gives every NodeDef's name, node, version and port types. This does not
+gives every NodeDef's name, node, version and port types, with the
+attributes OpenUSD's usdMtlx parser reads (`SDR_NODE_ATTRIBUTES`,
+`SDR_PORT_ATTRIBUTES`). This does not
 convert node graphs, implementations, looks or material bindings.
 """
 import json
 from pathlib import Path
+import re
 import sys
 import xml.etree.ElementTree as ET
 
+# A top-level comment naming a library file, as `standard.mtlx` marks the
+# file each run of its NodeDefs comes from (`libraries/stdlib/stdlib_defs.mtlx`).
+SOURCE_MARKER = re.compile(r"libraries/[^\s]+\.mtlx")
+
+# The pseudo-attribute that holds the file a NodeDef comes from: no XML
+# attribute can be named so.
+SOURCE_ATTRIBUTE = "#source"
+
 
 def load_definitions(path):
-    """Every NodeDef of `path` and its includes, by name, in document order."""
+    """Every NodeDef of `path` and its includes, by name, in document order.
+    A NodeDef after a top-level comment naming a library file
+    (`SOURCE_MARKER`) records it as its `SOURCE_ATTRIBUTE`."""
     definitions, loaded, active = {}, set(), set()
 
     def load(path):
@@ -28,11 +41,17 @@ def load_definitions(path):
         text = path.read_text(encoding="utf8")
         if "<!DOCTYPE" in text or "<!ENTITY" in text:
             raise ValueError("XML declarations are unsupported")
-        root = ET.fromstring(text)
+        parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
+        root = ET.fromstring(text, parser=parser)
         if root.tag != "materialx":
             raise ValueError("expected materialx root")
+        source = None
         for element in root:
-            if element.tag == "{http://www.w3.org/2001/XInclude}include":
+            if element.tag is ET.Comment:
+                marker = (element.text or "").strip()
+                if SOURCE_MARKER.fullmatch(marker):
+                    source = marker
+            elif element.tag == "{http://www.w3.org/2001/XInclude}include":
                 if element.get("parse", "xml") != "xml" or element.get("xpointer"):
                     raise ValueError("only whole-file XML includes are supported")
                 href = element.get("href", "")
@@ -44,6 +63,8 @@ def load_definitions(path):
                 if not name or name in definitions:
                     raise ValueError(f"{path}: duplicate or unnamed NodeDef {name!r}")
                 definitions[name] = element
+                if source is not None:
+                    element.set(SOURCE_ATTRIBUTE, source)
         active.remove(path)
         loaded.add(path)
 
@@ -116,10 +137,40 @@ def extract(path, selected):
     return nodes
 
 
+# The attributes of a NodeDef and of its ports that OpenUSD's usdMtlx
+# parser reads (`pxr/usd/usdMtlx/parser.cpp`, `ParseElement` and
+# `ShaderBuilder::AddProperty`; `discovery.cpp` for `inherit`).
+# `SOURCE_ATTRIBUTE` stands for the element's source URI (`getSourceUri`),
+# relative to the MaterialX repository.
+SDR_NODE_ATTRIBUTES = (
+    SOURCE_ATTRIBUTE, "doc", "inherit", "internalgeomprops", "nodegroup", "target",
+)
+SDR_PORT_ATTRIBUTES = (
+    "colorspace", "default", "defaultgeomprop", "defaultinput", "doc", "enum",
+    "enumvalues", "target", "uifolder", "uimax", "uimin", "uiname", "uisoftmax",
+    "uisoftmin", "uistep", "unit", "unittype", "value",
+)
+
+
+def declaring_element(definitions, name, tag, port_name):
+    """The element MaterialX's `getActiveInputs`/`getActiveOutputs` gives
+    for a port: the nearest NodeDef up the inheritance chain that declares
+    it; None for an inferred legacy output."""
+    while name in definitions:
+        for port in definitions[name]:
+            if port.tag == tag and port.get("name") == port_name:
+                return name, port
+        name = definitions[name].get("inherit")
+    return None, None
+
+
 def signatures(path):
-    """[name, node, version, isdefaultversion, inputs, outputs] of every NodeDef,
-    in document order; ports are [name, type] pairs, inherited ones included.
-    The version attributes are the NodeDef's own, as MaterialX reads them."""
+    """[name, node, version, isdefaultversion, inputs, outputs, attributes,
+    port attributes] of every NodeDef, in document order; ports are [name,
+    type] pairs, inherited ones included. The version attributes are the
+    NodeDef's own, as MaterialX reads them. Attributes are [name, value]
+    pairs; each port's (inputs, then outputs) are [inherited, pairs], from
+    the element that declares it, inherited when an ancestor does."""
     definitions = load_definitions(path)
     interface = interfaces(definitions)
     result = []
@@ -135,6 +186,19 @@ def signatures(path):
                 if tag == direction
             ]
 
+        def kept(element, names):
+            return [[key, element.get(key)] for key in names if element.get(key) is not None]
+
+        port_attributes = []
+        for direction in ("input", "output"):
+            for (tag, port_name) in ports:
+                if tag != direction:
+                    continue
+                owner, port = declaring_element(definitions, name, tag, port_name)
+                port_attributes.append([
+                    owner is not None and owner != name,
+                    [] if port is None else kept(port, SDR_PORT_ATTRIBUTES),
+                ])
         result.append([
             name,
             element.get("node"),
@@ -142,6 +206,8 @@ def signatures(path):
             element.get("isdefaultversion") == "true",
             typed("input"),
             typed("output"),
+            kept(element, SDR_NODE_ATTRIBUTES),
+            port_attributes,
         ])
     return result
 

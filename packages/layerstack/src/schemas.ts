@@ -6,6 +6,8 @@
 // coordinate-system records.
 import { ArrayHandle } from "./arrays.js";
 import type { NativeArrayHandle } from "./arrays.js";
+import { decodeImplementation } from "./sdr.js";
+import type { ShaderImplementation, ShaderNodeRegistry } from "./sdr.js";
 import type { Layerstack, Stage } from "./stage.js";
 import type {
   ConnectionSourceInfo,
@@ -232,6 +234,21 @@ export class Shader {
   /** Its output `name` (`outputs:<name>`), or `null`. */
   output(name: string): ShaderPort | null {
     return readPort(this.stage, `${this.path}.outputs:${name}`);
+  }
+
+  /**
+   * What its implementation names for `shadingSystem`, as OpenUSD's
+   * `GetShaderNodeForShadingSystem` reads it before asking its registry:
+   * its `info:id`, or its source asset (anchored to the layer that
+   * authors it) or source code for the system, else the universal one.
+   * `null` when it names nothing for the system, or the prim is no longer
+   * a `Shader`; {@link ShaderNodeRegistry.nodeForShader} tells those
+   * apart. Reads the stage now.
+   */
+  implementation(shadingSystem: string): ShaderImplementation | null {
+    return decodeImplementation(
+      this.stage.native("implementation", (native) => native.shaderImplementation(this.path, shadingSystem)) as Row | null,
+    );
   }
 }
 

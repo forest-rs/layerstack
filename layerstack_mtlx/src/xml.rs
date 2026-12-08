@@ -149,17 +149,18 @@ where
     resolve_includes_inner(doc, options, 0, &mut active, &mut loaded, &mut load)
 }
 
-fn resolve_includes_inner<F>(
+/// The loader of [`resolve_includes_with`], taken as `dyn` so that the
+/// traversal compiles once however many loaders call it.
+type Loader<'l> = dyn FnMut(&str) -> Result<Option<String>, MtlxError> + 'l;
+
+fn resolve_includes_inner(
     doc: &mut MtlxDocument,
     options: &MtlxOptions,
     depth: usize,
     active: &mut HashSet<String>,
     loaded: &mut HashSet<String>,
-    load: &mut F,
-) -> Result<(), MtlxError>
-where
-    F: FnMut(&str) -> Result<Option<String>, MtlxError>,
-{
+    load: &mut Loader<'_>,
+) -> Result<(), MtlxError> {
     if doc.includes.is_empty() {
         return Ok(());
     }

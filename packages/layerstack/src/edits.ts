@@ -493,6 +493,22 @@ function referenceCustomData(batch: NativeEditBatch, edit: AddArcEdit | RemoveAr
   return encodeDictionary(batch, (customData as { value?: unknown }).value, host, 0);
 }
 
+/**
+ * @internal Puts `input` into a value slot of `batch` and returns the
+ * slot, throwing a {@link LayerstackError} of `operation` (`argument.invalid`
+ * or a `value.*` code) whose message begins with `what` when it is
+ * malformed: a value that is not an edit's, such as a shader property's
+ * default.
+ */
+export function lowerValue(batch: NativeEditBatch, input: ValueInput, operation: string, what: string, host: ArrayHost): number {
+  try {
+    return encodeValue(batch, input, host);
+  } catch (error) {
+    if (!(error instanceof EditFailure)) throw error;
+    throw new LayerstackError(error.code, operation, `${what}: ${error.message}`);
+  }
+}
+
 /** How deep dictionaries may nest in one value, as the module allows. */
 const DICTIONARY_DEPTH = 32;
 

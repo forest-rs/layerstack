@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
-import { LayerstackError, Material, Shader, loadLayerstack } from "../dist/index.js";
+import { ArrayCopy, LayerstackError, Material, Shader, loadLayerstack } from "../dist/index.js";
 import type { Edit, Layerstack, Stage } from "../dist/index.js";
 import { mockSource } from "./fixtures.ts";
 
@@ -612,10 +612,10 @@ describe("a renderer linking lights", () => {
   });
 });
 
-describe("MaterialX node definitions", () => {
+describe("MaterialX authoring signatures", () => {
   it("give each port its USD name, type and declared default", () => {
-    const nodes = layerstack.materialxNodes();
-    assert.equal(layerstack.materialxNodes(), nodes, "read once");
+    const nodes = layerstack.materialxAuthoringSignatures();
+    assert.equal(layerstack.materialxAuthoringSignatures(), nodes, "read once");
     const surface = nodes.get("ND_open_pbr_surface_surfaceshader");
     assert.ok(surface !== undefined);
     const baseColor = surface.ports.find((port) => port.name === "base_color");
@@ -631,5 +631,437 @@ describe("MaterialX node definitions", () => {
     // Texture coordinates read from geometry by default.
     const texcoord = nodes.get("ND_image_color3")?.ports.find((port) => port.name === "texcoord");
     assert.deepEqual(texcoord?.default, { kind: "geomProp", name: "UV0" });
+  });
+});
+
+/** A preview-surface network, shaders a source asset or source code implements, and a prim that is not a shader. */
+const looks = `#usda 1.0
+def Material "Stone"
+{
+    def Shader "Surface"
+    {
+        uniform token info:id = "UsdPreviewSurface"
+        color3f inputs:diffuseColor.connect = </Stone/Texture.outputs:rgb>
+        float inputs:roughness = 0.4
+        token outputs:surface
+    }
+    def Shader "Texture"
+    {
+        uniform token info:id = "UsdUVTexture"
+        asset inputs:file = @stone.png@
+        float3 outputs:rgb
+    }
+    def Shader "Glow"
+    {
+        uniform token info:implementationSource = "sourceAsset"
+        uniform asset info:mtlx:sourceAsset = @./nodes/glow.mtlx@
+        uniform token info:mtlx:sourceAsset:subIdentifier = "ND_glow"
+    }
+    def Shader "Ramp"
+    {
+        uniform token info:implementationSource = "sourceAsset"
+        uniform asset info:glslfx:sourceAsset = @./defs.usda@
+        uniform token info:glslfx:sourceAsset:subIdentifier = "Ramp"
+    }
+    def Shader "Coded"
+    {
+        uniform token info:implementationSource = "sourceCode"
+        uniform string info:osl:sourceCode = "shader coded() {}"
+    }
+}
+`;
+
+/** Custom nodes as shader-definition prims (a `shaderDefs.usda`). */
+const definitions = `#usda 1.0
+def Shader "Ramp" (
+    sdrMetadata = {
+        string role = "texture"
+        string primvars = "st|$uvSet"
+    }
+)
+{
+    uniform token info:implementationSource = "sourceAsset"
+    uniform asset info:glslfx:sourceAsset = @./ramp.glslfx@
+    float inputs:position = 0.5 (
+        sdrMetadata = {
+            string label = "Position"
+            string uimin = "0"
+        }
+    )
+    string inputs:uvSet = "st"
+    color3f outputs:result
+}
+def Shader "Wave"
+{
+    uniform token info:implementationSource = "sourceAsset"
+    uniform asset info:glslfx:sourceAsset = @./wave.glslfx@
+    float outputs:result
+}
+def Shader "Surface"
+{
+    uniform token info:id = "UsdPreviewSurface"
+}
+`;
+
+const glowDocument = `<materialx version="1.39" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <xi:include href="base.mtlx" />
+  <nodedef name="ND_glow" node="glow" inherit="ND_base" nodegroup="texture2d">
+    <input name="strength" type="float" value="0.5" uiname="Strength" uisoftmax="2" />
+    <output name="out" type="color3" />
+  </nodedef>
+</materialx>`;
+
+const baseDocument = `<materialx version="1.39">
+  <nodedef name="ND_base" node="base">
+    <input name="tint" type="color3" value="1, 1, 1" />
+    <output name="out" type="color3" />
+  </nodedef>
+</materialx>`;
+
+function openLooks(): Stage {
+  return layerstack.open({ identifier: "/scenes/looks.usda", bytes: text.encode(looks) });
+}
+
+describe("shader nodes", () => {
+  it("give an engine the node a shader names, OpenUSD's and the MaterialX library's", () => {
+    using stage = openLooks();
+    using registry = layerstack.createShaderNodeRegistry();
+    const update = registry.registerOpenUsd();
+    assert.ok(update.changed && update.conflicts.length === 0);
+    assert.equal(update.added.length, registry.size);
+    assert.deepEqual(registry.shadingSystems(), ["USD", "glslfx"]);
+
+    const surface = registry.nodeForShader(stage.shader("/Stone/Surface")!, "glslfx");
+    assert.equal(surface.kind, "found");
+    const node = surface.kind === "found" ? surface.node : assert.fail();
+    assert.equal(node.context, "usda");
+    assert.deepEqual(node.origin, { kind: "bundled", library: "usdShaders", version: node.origin.kind === "bundled" ? node.origin.version : "", relativePath: "resources/shaders/shaderDefs.usda" });
+    assert.equal(node.sourceKey, null);
+    const diffuse = node.input("diffuseColor")!;
+    assert.equal(diffuse.type, "color");
+    assert.equal(diffuse.sdfTypeName, "color3f");
+    assert.deepEqual(diffuse.sdfDefault, { kind: "tuple", type: "color3f", value: [0.18, 0.18, 0.18].map(Math.fround) });
+    assert.deepEqual(
+      node.outputs.map((output) => [output.name, output.type, output.hasSdfType]),
+      [["displacement", "terminal", true], ["surface", "terminal", true]],
+    );
+    // Another system defines it; this one does not.
+    assert.deepEqual(registry.nodeForShader(stage.shader("/Stone/Surface")!, "osl"), {
+      kind: "unavailableInSystem",
+      identifier: "UsdPreviewSurface",
+      requested: "osl",
+      availableSystems: ["glslfx"],
+    });
+    assert.deepEqual(registry.nodesByIdentifier("UsdPreviewSurface").map((other) => other.shadingSystem), ["glslfx"]);
+    assert.equal(registry.nodeByIdentifier("UsdPreviewSurface", ["osl", "glslfx"])?.shadingSystem, "glslfx");
+    assert.equal(registry.node("SphereLight", "USD")?.context, "light");
+
+    // MaterialX nodes come in only when asked for.
+    assert.equal(registry.node("ND_image_color3", "mtlx"), null);
+    const library = registry.registerMaterialXStandardLibrary();
+    assert.ok(library.added.length > 500 && library.conflicts.length === 0);
+    const image = registry.node("ND_image_color3", "mtlx")!;
+    assert.equal(image.role, "texture");
+    assert.deepEqual(image.origin.kind, "bundled");
+    const mode = image.input("uaddressmode")!;
+    assert.equal(mode.label, "Address Mode U");
+    assert.deepEqual(mode.sdfDefault, { kind: "scalar", type: "string", value: "periodic" });
+    assert.deepEqual(mode.options.map((option) => option.name), ["constant", "clamp", "periodic", "mirror"]);
+    // Versions share a name; a lookup by name picks the default one.
+    assert.equal(registry.nodeByName("ND_UsdUVTexture", ["mtlx"])?.identifier, "ND_UsdUVTexture_23");
+    assert.ok(registry.nodesByName("ND_UsdUVTexture", "allVersions").length >= 2);
+    // A second registration conflicts with the first, key by key.
+    const again = registry.registerMaterialXStandardLibrary();
+    assert.equal(again.added.length, 0);
+    assert.equal(again.conflicts[0]?.registered.identifier, again.conflicts[0]?.rejected.identifier);
+    assert.match(again.conflicts[0]!.message, /bundled MaterialX/);
+  });
+
+  it("parse a source asset's node on request and find it from then on", () => {
+    using stage = openLooks();
+    using registry = layerstack.createShaderNodeRegistry();
+    const glow = registry.nodeForShader(stage.shader("/Stone/Glow")!, "mtlx");
+    assert.equal(glow.kind, "unregisteredAsset");
+    const request = glow.kind === "unregisteredAsset" ? glow.request : assert.fail();
+    assert.deepEqual(
+      [request.assetPath, request.authoringLayer, request.anchoredIdentifier, request.subIdentifier, request.shadingSystem],
+      ["./nodes/glow.mtlx", "/scenes/looks.usda", "/scenes/nodes/glow.mtlx", "ND_glow", "mtlx"],
+    );
+    assert.deepEqual(stage.shader("/Stone/Glow")!.implementation("mtlx"), request);
+    // The host fetches the asset where it was anchored, and its includes.
+    const read = registry.registerMaterialXNodeFor(request, glowDocument, request.anchoredIdentifier!, {
+      includes: { "base.mtlx": baseDocument },
+    });
+    assert.deepEqual([read.unresolvedIncludes, read.issues], [[], []]);
+    assert.deepEqual(read.node?.inputs.map((input) => input.name), ["strength", "tint"]);
+    const found = registry.nodeForShader(stage.shader("/Stone/Glow")!, "mtlx");
+    assert.equal(found.kind === "found" && found.node.name, "glow.mtlx");
+    // Anchored, the asset is keyed by where it was anchored, not as authored.
+    assert.deepEqual(found.kind === "found" && found.node.sourceKey, {
+      kind: "sourceAsset",
+      anchoredIdentifier: "/scenes/nodes/glow.mtlx",
+      assetPath: null,
+      authoringLayer: null,
+      subIdentifier: "ND_glow",
+      shadingSystem: "mtlx",
+      sdrMetadata: new Map(),
+    });
+    assert.equal(registry.sources().length, 1);
+    assert.equal(registry.size, 0, "source nodes are apart from the identifier index");
+
+    // A USD shader-definition asset, read as a stage of its own.
+    const ramp = registry.nodeForShader(stage.shader("/Stone/Ramp")!, "glslfx");
+    const rampRequest = ramp.kind === "unregisteredAsset" ? ramp.request : assert.fail();
+    using assetStage = layerstack.open({ identifier: rampRequest.anchoredIdentifier!, bytes: text.encode(definitions) });
+    const parsed = registry.registerShaderDefinitionFor(rampRequest, assetStage);
+    assert.deepEqual(parsed.issues, []);
+    assert.equal(parsed.node?.identifier, "Ramp");
+    assert.equal(registry.nodeForShader(stage.shader("/Stone/Ramp")!, "glslfx").kind, "found");
+    // A request naming no definition there says so.
+    const missing = registry.registerShaderDefinitionFor({ ...rampRequest, subIdentifier: "Gone" }, assetStage);
+    assert.equal(missing.node, null);
+    assert.deepEqual(
+      missing.issues.map((issue) => [issue.kind, issue.kind === "missingDefinition" && issue.name]),
+      [["missingDefinition", "Gone"]],
+    );
+
+    // Source code: the host parses it and registers a node it describes.
+    const coded = registry.nodeForShader(stage.shader("/Stone/Coded")!, "osl");
+    const codeRequest = coded.kind === "unregisteredCode" ? coded.request : assert.fail();
+    assert.equal(codeRequest.sourceCode, "shader coded() {}");
+    assert.equal(
+      registry.registerSource(codeRequest, { identifier: "coded", shadingSystem: "osl", properties: [{ name: "out", type: "color", isOutput: true }] }),
+      null,
+    );
+    assert.equal(registry.nodeBySource(codeRequest)?.identifier, "coded");
+    // Parsed again, it displaces the node, which keeps its key.
+    const displaced = registry.registerSource(codeRequest, { identifier: "coded", shadingSystem: "osl", properties: [] });
+    assert.equal(displaced?.sourceKey?.kind, "sourceCode");
+    assert.equal(registry.removeSource(codeRequest)?.identifier, "coded");
+    assert.equal(registry.nodeForShader(stage.shader("/Stone/Coded")!, "osl").kind, "unregisteredCode");
+  });
+
+  it("keep an editor's definitions current as their file changes", () => {
+    using stage = layerstack.open({ identifier: "/library/defs.usda", bytes: text.encode(definitions) });
+    using registry = layerstack.createShaderNodeRegistry();
+    const read = stage.shaderDefinitions();
+    // Only `sourceAsset` shaders define nodes.
+    assert.deepEqual(
+      read.issues.map((issue) => [issue.kind, issue.kind === "noNodes" && issue.primPath]),
+      [["noNodes", "/Surface"]],
+    );
+    const ramp = read.nodes[0]!;
+    assert.deepEqual([ramp.identifier, ramp.context, ramp.definitionUri], ["Ramp", "usda", "/library/defs.usda"]);
+    assert.deepEqual(ramp.origin, { kind: "file", uri: "/library/defs.usda" });
+    assert.deepEqual(ramp.implementationAsset, {
+      assetPath: "./ramp.glslfx",
+      authoringLayer: "/library/defs.usda",
+      anchoredIdentifier: "/library/ramp.glslfx",
+    });
+    assert.equal(ramp.implementationUri, "/library/ramp.glslfx");
+    assert.equal(ramp.role, "texture");
+    assert.deepEqual(ramp.primvars, ["st"]);
+    assert.deepEqual(ramp.additionalPrimvarProperties, ["uvSet"]);
+    const position = ramp.input("position")!;
+    assert.equal(position.label, "Position");
+    // The USD parser keeps UI metadata as metadata; only other parsers fill hints.
+    assert.equal(position.metadata.get("uimin"), "0");
+    assert.equal(position.hints.size, 0);
+    assert.deepEqual(position.sdrDefault, { kind: "scalar", type: "float", value: 0.5 });
+    // Unanchored, the asset stays as authored.
+    assert.equal(stage.shaderDefinitions({ anchorAssets: false }).nodes[0]?.implementationUri, "./ramp.glslfx");
+
+    const first = registry.reloadShaderDefinitions(stage);
+    assert.deepEqual(first.update.added, [
+      { identifier: "Ramp", shadingSystem: "glslfx" },
+      { identifier: "Wave", shadingSystem: "glslfx" },
+    ]);
+    // Read again unchanged, nothing changes; after the file loses a definition, it is removed.
+    assert.equal(registry.reloadShaderDefinitions(stage).update.changed, false);
+    stage.apply([{ type: "removePrim", path: "/Wave" }]);
+    const second = registry.reloadShaderDefinitions(stage);
+    assert.deepEqual(second.update.removed, [{ identifier: "Wave", shadingSystem: "glslfx" }]);
+    assert.deepEqual(second.update.unchanged, [{ identifier: "Ramp", shadingSystem: "glslfx" }]);
+    assert.equal(registry.node("Wave", "glslfx"), null);
+    // A file that defines no node any more loses the last one too.
+    stage.apply([{ type: "removePrim", path: "/Ramp" }]);
+    assert.deepEqual(registry.reloadShaderDefinitions(stage).update.removed, [{ identifier: "Ramp", shadingSystem: "glslfx" }]);
+    assert.equal(registry.size, 0);
+
+    // A stale selection says what happened to it.
+    using looksStage = openLooks();
+    const texture = looksStage.shader("/Stone/Texture")!;
+    looksStage.apply([{ type: "removePrim", path: "/Stone/Texture" }]);
+    assert.deepEqual(registry.nodeForShader(texture, "glslfx"), { kind: "missingPrim" });
+    assert.equal(texture.implementation("glslfx"), null);
+    looksStage.apply([{ type: "definePrim", path: "/Stone/Texture", specifier: "def", typeName: "Xform" }]);
+    assert.deepEqual(registry.nodeForShader(texture, "glslfx"), { kind: "notShader" });
+    assert.deepEqual(registry.nodeForShader(looksStage.shader("/Stone/Surface")!, "glslfx"), {
+      kind: "unknownIdentifier",
+      identifier: "UsdPreviewSurface",
+    });
+  });
+
+  it("give a validator both defaults, the full type and connectability", () => {
+    using stage = openLooks();
+    using registry = layerstack.createShaderNodeRegistry();
+    registry.registerOpenUsd();
+    const surfaceShader = stage.shader("/Stone/Surface")!;
+    const surface = registry.node("UsdPreviewSurface", "glslfx")!;
+    // Each authored input against its definition's type.
+    for (const port of surfaceShader.inputs()) {
+      const property = surface.input(port.name);
+      assert.ok(property !== null, port.name);
+      assert.equal(port.typeName, property.sdfTypeName, port.name);
+    }
+    const roughness = surface.input("roughness")!;
+    assert.deepEqual(roughness.sdrDefault, { kind: "scalar", type: "float", value: 0.5 });
+    assert.deepEqual(roughness.sdfDefault, roughness.sdrDefault);
+    assert.equal(roughness.hasSdfType, true);
+    const texture = registry.node("UsdUVTexture", "glslfx")!;
+    assert.equal(texture.input("file")?.isAssetIdentifier, true);
+    assert.equal(registry.canConnect(texture, "rgb", surface, "diffuseColor"), true);
+    assert.equal(registry.canConnect(texture, "rgb", surface, "roughness"), false);
+    assert.equal(registry.canConnect(texture, "r", surface, "roughness"), true);
+    assert.throws(() => registry.canConnect(texture, "rgb", surface, "nope"), { code: "argument.invalid" });
+  });
+
+  it("register a custom schema's nodes, refusing a taken key unless replaced", () => {
+    using registry = layerstack.createShaderNodeRegistry();
+    const glow = {
+      identifier: "Glow",
+      shadingSystem: "glslfx",
+      origin: { kind: "file", uri: "studio.usda" },
+      metadata: { role: "texture", label: "Glow", primvars: "st|$uvSet" },
+      collections: ["studio"],
+      pagesShownIf: { Advanced: "strength > 1" },
+      properties: [
+        { name: "strength", type: "float", default: { type: "float", value: 0.25 }, metadata: { page: "Advanced" } },
+        { name: "tint", type: "color", default: { type: "color3f", value: [1, 0.5, 0] } },
+        { name: "uvSet", type: "string", default: { type: "string", value: "st" } },
+        { name: "out", type: "color", isOutput: true },
+      ],
+    } as const;
+    registry.register(glow);
+    const node = registry.node("Glow", "glslfx")!;
+    assert.deepEqual([node.role, node.label, node.collections, node.pages], ["texture", "Glow", ["studio"], ["Advanced", ""]]);
+    assert.equal(node.pagesShownIf.get("Advanced"), "strength > 1");
+    assert.deepEqual([node.primvars, node.additionalPrimvarProperties], [["st"], ["uvSet"]]);
+    // Rust derives the USD types and conforms the defaults.
+    const tint = node.input("tint")!;
+    assert.deepEqual([tint.sdfTypeName, tint.sdfDefault], ["color3f", { kind: "tuple", type: "color3f", value: [1, 0.5, 0] }]);
+    assert.deepEqual(node.input("strength")?.sdfDefault, { kind: "scalar", type: "float", value: 0.25 });
+
+    assert.throws(() => registry.register({ ...glow, origin: { kind: "file", uri: "other.usda" } }), (error: LayerstackError) => {
+      assert.equal(error.code, "shader_node.duplicate");
+      assert.match(error.message, /other\.usda.*studio\.usda/);
+      return true;
+    });
+    // An override hides the registered node until it is removed.
+    assert.equal(registry.replace({ ...glow, metadata: { label: "Glow 2" } }), null);
+    assert.equal(registry.node("Glow", "glslfx")?.label, "Glow 2");
+    assert.equal(registry.removeOverride("Glow", "glslfx")?.label, "Glow 2");
+    assert.equal(registry.node("Glow", "glslfx")?.label, "Glow");
+    const bulk = registry.registerAll([{ ...glow, identifier: "Spark" }, glow]);
+    assert.deepEqual(bulk.added, [{ identifier: "Spark", shadingSystem: "glslfx" }]);
+    assert.equal(bulk.conflicts[0]?.key.identifier, "Glow");
+    // A provider owns what it reloads, and may not take a key registered without one.
+    const first = registry.reload("studio.usda", [{ ...glow, identifier: "Flare" }, { ...glow, identifier: "Spark" }]);
+    assert.deepEqual(first.added, [{ identifier: "Flare", shadingSystem: "glslfx" }]);
+    assert.equal(first.conflicts[0]?.key.identifier, "Spark");
+    // Reloaded under an override, the registered node goes and the override stays.
+    registry.replace({ ...glow, identifier: "Flare", metadata: { label: "Studio flare" } });
+    const second = registry.reload("studio.usda", []);
+    assert.deepEqual([second.removed, second.overridden], [[{ identifier: "Flare", shadingSystem: "glslfx" }], [{ identifier: "Flare", shadingSystem: "glslfx" }]]);
+    assert.equal(registry.node("Flare", "glslfx")?.label, "Studio flare");
+    assert.throws(() => registry.reload("", []), { code: "argument.invalid" });
+    for (const identifier of ["Flare", "Spark", "Glow"]) assert.equal(registry.remove(identifier, "glslfx")?.identifier, identifier);
+    assert.equal(registry.size, 0);
+    // A `token[]` default keeps its tokens, as text, in both types.
+    registry.register({
+      identifier: "Tags",
+      shadingSystem: "glslfx",
+      function: "tag",
+      properties: [{ name: "tags", type: "string", metadata: { isDynamicArray: "1", sdrUsdDefinitionType: "token[]" }, default: { type: "token[]", value: ["red", "blue"] } }],
+    });
+    const tags = registry.node("Tags", "glslfx")!.input("tags")!;
+    for (const value of [tags.sdfDefault, tags.sdrDefault]) {
+      assert.deepEqual(value?.kind === "array" && value.array.copy(), ["red", "blue"]);
+    }
+    // A numeric array default is a copy the snapshot owns, not a view of the registry.
+    registry.register({
+      identifier: "Weights",
+      shadingSystem: "glslfx",
+      properties: [{ name: "weights", type: "float", metadata: { isDynamicArray: "1" }, default: { type: "float[]", value: [0.25, 0.5] } }],
+    });
+    const weights = registry.node("Weights", "glslfx")!.input("weights")!;
+    for (const value of [weights.sdfDefault, weights.sdrDefault]) {
+      assert.ok(value?.kind === "array" && value.array instanceof ArrayCopy);
+      assert.deepEqual(value.kind === "array" && [...value.array.view()], [0.25, 0.5]);
+    }
+    registry.remove("Weights", "glslfx");
+    // An empty function is any function, as OpenUSD's empty token.
+    assert.deepEqual([registry.identifiers("", "allVersions"), registry.nodesByFunction("", "allVersions").length], [["Tags"], 1]);
+    registry.remove("Tags", "glslfx");
+    // Malformed definitions name what is wrong.
+    assert.throws(() => registry.register({ identifier: "Bad", shadingSystem: "glslfx", properties: [{ name: "x", type: "float", default: { type: "float", value: "no" } }] }), {
+      code: "value.kind",
+    });
+    assert.throws(() => registry.register({ identifier: 1 } as never), { code: "argument.invalid" });
+    registry.free();
+    assert.equal(registry.disposed, true);
+    assert.throws(() => registry.size, { code: "registry.disposed" });
+  });
+
+  it("read a MaterialX document's nodes with the includes the host fetched", () => {
+    const alone = layerstack.materialxDocumentShaderNodes(glowDocument, "glow.mtlx");
+    assert.deepEqual(alone.unresolvedIncludes, [{ document: "glow.mtlx", href: "base.mtlx" }]);
+    assert.deepEqual(
+      alone.issues.map((issue) => [issue.kind, issue.kind === "unknownInherit" && issue.inherit]),
+      [["unknownInherit", "ND_base"]],
+    );
+    assert.deepEqual(alone.nodes[0]?.inputs.map((input) => input.name), ["strength"]);
+    const merged = layerstack.materialxDocumentShaderNodes(glowDocument, "glow.mtlx", {
+      includes: new Map([["base.mtlx", baseDocument]]),
+    });
+    assert.deepEqual([merged.unresolvedIncludes, merged.issues], [[], []]);
+    const glow = merged.nodes.find((node) => node.identifier === "ND_glow")!;
+    assert.deepEqual(glow.inputs.map((input) => input.name), ["strength", "tint"]);
+    assert.equal(glow.input("strength")?.hints.get("uisoftmax"), "2");
+    assert.deepEqual(glow.origin, { kind: "file", uri: "glow.mtlx" });
+    assert.throws(() => layerstack.materialxDocumentShaderNodes("<nope/>", "bad.mtlx"), { code: "argument.invalid" });
+
+    using registry = layerstack.createShaderNodeRegistry();
+    const first = registry.reloadMaterialXDocument(glowDocument, "glow.mtlx", { includes: { "base.mtlx": baseDocument } });
+    assert.equal(first.update.added.length, 2);
+    // The included definitions keep their own origin across reloads.
+    const second = registry.reloadMaterialXDocument(glowDocument, "glow.mtlx", { includes: { "base.mtlx": baseDocument } });
+    assert.deepEqual([second.update.changed, second.update.conflicts.length], [false, 0]);
+    assert.deepEqual(registry.node("ND_base", "mtlx")?.origin, { kind: "file", uri: "./base.mtlx" });
+    // A document that declares and includes nothing any more loses every node it provided.
+    const emptied = registry.reloadMaterialXDocument(`<materialx version="1.39" />`, "glow.mtlx");
+    assert.deepEqual(emptied.update.removed, [
+      { identifier: "ND_base", shadingSystem: "mtlx" },
+      { identifier: "ND_glow", shadingSystem: "mtlx" },
+    ]);
+    assert.equal(registry.size, 0);
+
+    // A definition moving between includes stays registered, in either order.
+    const def = (name: string) => `<nodedef name="${name}" node="${name}"><output name="out" type="float" /></nodedef>`;
+    const doc = (body: string, hrefs: string[] = []) =>
+      `<materialx version="1.39" xmlns:xi="http://www.w3.org/2001/XInclude">${hrefs.map((href) => `<xi:include href="${href}" />`).join("")}${body}</materialx>`;
+    for (const order of [["b.mtlx", "a.mtlx"], ["a.mtlx", "b.mtlx"]]) {
+      using moving = layerstack.createShaderNodeRegistry();
+      moving.reloadMaterialXDocument(doc("", order), "/m/main.mtlx", { includes: { "a.mtlx": doc(def("K") + def("A")), "b.mtlx": doc(def("B")) } });
+      const moved = moving.reloadMaterialXDocument(doc("", order), "/m/main.mtlx", { includes: { "a.mtlx": doc(def("A")), "b.mtlx": doc(def("B") + def("K")) } });
+      assert.deepEqual(moved.update.conflicts, [], order.join());
+      assert.deepEqual(moving.node("K", "mtlx")?.origin, { kind: "file", uri: "/m/b.mtlx" }, order.join());
+    }
+    // An include an include names, not given, is the one to fetch.
+    const nested = layerstack.materialxDocumentShaderNodes(doc(def("R"), ["a.mtlx"]), "root.mtlx", { includes: { "a.mtlx": doc(def("A"), ["b.mtlx"]) } });
+    assert.deepEqual(nested.unresolvedIncludes, [{ document: "a.mtlx", href: "b.mtlx" }]);
+    // A document older than 1.39 is read without MaterialX's upgrade, and says so.
+    const older = layerstack.materialxDocumentShaderNodes(`<materialx version="1.36">${def("ND_old")}</materialx>`, "old.mtlx");
+    assert.deepEqual(older.issues.map((issue) => [issue.kind, issue.kind === "olderVersion" && issue.version]), [["olderVersion", "1.36"]]);
   });
 });

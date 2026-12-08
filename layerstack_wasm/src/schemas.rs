@@ -204,7 +204,7 @@ fn metadata_pairs(entries: Vec<(alloc::sync::Arc<str>, String)>) -> Wire {
 
 impl Stage {
     /// The composed scene the schema views read.
-    fn scene(&self) -> Scene<'_> {
+    pub(crate) fn scene(&self) -> Scene<'_> {
         Scene::new(self.document().stage().stage(), self.document().store())
     }
 

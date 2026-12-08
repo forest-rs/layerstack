@@ -142,9 +142,9 @@ test("an OpenPBR surface reads its image through the interface", () => {
 });
 
 test("a MaterialX shader's unauthored inputs show their node definition's defaults", () => {
-  registerMaterialXNodes(layerstack.materialxNodes());
+  registerMaterialXNodes(layerstack.materialxAuthoringSignatures());
   // Every literal default the module ships reads as its port's type, but a matrix's.
-  for (const node of layerstack.materialxNodes().values()) {
+  for (const node of layerstack.materialxAuthoringSignatures().values()) {
     for (const port of node.ports) {
       if (port.kind !== "input" || port.default?.kind !== "literal" || port.usdTypeName.startsWith("matrix")) continue;
       const value = materialXLiteral(port.default.value, port.usdTypeName);

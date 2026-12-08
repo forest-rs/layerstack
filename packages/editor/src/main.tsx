@@ -17,7 +17,7 @@ import "./index.css";
 
 async function start(): Promise<void> {
   const [layerstack, stagehand] = await Promise.all([loadLayerstack(), loadStagehand()]);
-  registerMaterialXNodes(layerstack.materialxNodes());
+  registerMaterialXNodes(layerstack.materialxAuthoringSignatures());
   const store = new EditorStore(layerstack, stagehand);
   registerBuiltInPresentations();
   // A module that traps outside an open (an edit, a frame, a draw) stops the

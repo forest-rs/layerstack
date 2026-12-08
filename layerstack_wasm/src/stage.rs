@@ -3467,6 +3467,29 @@ impl Stage {
         Ok(self.shader(path)?.into())
     }
 
+    /// The record `shader_definitions` builds, as documented in `sdr.rs`.
+    #[wasm_bindgen(js_name = shaderDefinitions)]
+    pub fn js_shader_definitions(
+        &self,
+        definition_uri: Option<String>,
+        discovery_type: Option<String>,
+        anchor: bool,
+    ) -> Result<JsValue, JsValue> {
+        Ok(self
+            .shader_definitions(definition_uri.as_deref(), discovery_type.as_deref(), anchor)?
+            .into())
+    }
+
+    /// The record `shader_implementation` builds, as documented in `sdr.rs`.
+    #[wasm_bindgen(js_name = shaderImplementation)]
+    pub fn js_shader_implementation(
+        &self,
+        path: &str,
+        shading_system: &str,
+    ) -> Result<JsValue, JsValue> {
+        Ok(self.shader_implementation(path, shading_system)?.into())
+    }
+
     /// The record `ports` builds, as documented in `schemas.rs`.
     #[wasm_bindgen(js_name = ports)]
     pub fn js_ports(&self, path: &str, kind: &str) -> Result<JsValue, JsValue> {

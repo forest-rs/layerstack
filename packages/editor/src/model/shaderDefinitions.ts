@@ -12,8 +12,8 @@
 // editor knows besides, so the shading view and the inspector can show
 // an input the prim does not author yet with its fallback (and an edit
 // authors it, `UsdShadeConnectableAPI::CreateInput`), and "Add shader"
-// offers these ids. The MaterialX node definitions the module ships
-// (`Layerstack.materialxNodes`, registered at startup) give `ND_*`
+// offers these ids. The MaterialX authoring signatures the module ships
+// (`Layerstack.materialxAuthoringSignatures`, registered at startup) give `ND_*`
 // shaders theirs, each input's fallback its declared default; an input
 // whose default is a geometry property (`UV0`) has none to show.
 import type { MaterialXNode, Value } from "@forest-rs/layerstack";
@@ -157,7 +157,7 @@ const BY_ID = new Map(SHADER_DEFINITIONS.map((definition) => [definition.id, def
 /** The MaterialX node definitions, by id, once {@link registerMaterialXNodes} has run. */
 const MATERIALX = new Map<string, ShaderDefinition>();
 
-/** Adds the MaterialX node definitions `nodes` (the module's, `Layerstack.materialxNodes`) to those {@link shaderDefinition} knows. */
+/** Adds the MaterialX node definitions `nodes` (the module's, `Layerstack.materialxAuthoringSignatures`) to those {@link shaderDefinition} knows. */
 export function registerMaterialXNodes(nodes: ReadonlyMap<string, MaterialXNode>): void {
   for (const node of nodes.values()) MATERIALX.set(node.id, materialXDefinition(node));
 }

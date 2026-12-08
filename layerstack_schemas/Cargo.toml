@@ -17,6 +17,7 @@ categories = ["graphics"]
 include = [
     "src/**",
     "materialx/generate.sh",
+    "materialx/graphs.mtlx",
     "materialx/standard.mtlx",
     "Cargo.toml",
     "README.md",

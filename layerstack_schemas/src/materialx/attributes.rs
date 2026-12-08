@@ -15,8 +15,10 @@ use super::{MaterialXNodeDef, MaterialXPortSignature, library};
 /// `colorspace`, `default`, `defaultgeomprop`, `defaultinput`, `doc`,
 /// `enum`, `enumvalues`, `target`, `uifolder`, `uimax`, `uimin`, `uiname`,
 /// `uisoftmax`, `uisoftmin`, `uistep`, `unit`, `unittype` and `value`;
-/// and the library file each definition comes from
-/// ([`MaterialXNodeDefAttributes::source_file`]). The interpretation stays
+/// the library file each definition comes from
+/// ([`MaterialXNodeDefAttributes::source_file`]); and the nodes of its
+/// node-graph implementation the parser reads for its primvars
+/// ([`MaterialXNodeDefAttributes::graph_nodes`]). The interpretation stays
 /// with the reader (`layerstack_mtlx`'s shader nodes).
 ///
 /// The table is apart from the signatures because only a node's shader
@@ -43,7 +45,10 @@ use super::{MaterialXNodeDef, MaterialXPortSignature, library};
 /// empty ones left out), `+` starting the port's when an ancestor
 /// (`inherit`) declares the port. An attribute is a letter for its name
 /// (`a` the first) and two digits for its value's index. A definition's
-/// file is its attribute `#source`, a name no XML attribute can have.
+/// file is its attribute `#source`, and its graph's nodes its attribute
+/// `#graph` (`|` between nodes, each `<category> <type>`, a
+/// `geompropvalue` followed by a space and its `geomprop` value), names no
+/// XML attribute can have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MaterialXAttributes<'a> {
     names: &'a str,
@@ -228,8 +233,49 @@ impl<'a> MaterialXNodeDefAttributes<'a> {
     }
 }
 
+impl<'a> MaterialXNodeDefAttributes<'a> {
+    /// The nodes of the definition's node-graph implementation that
+    /// OpenUSD's `usdMtlx` parser reads for its primvars (`ParseElement`):
+    /// its `geompropvalue`, `texcoord`, `image` and `tiledimage` nodes, in
+    /// the graph's order. The implementation is the one `MaterialX`'s
+    /// `NodeDef::getImplementation` finds in the libraries, read from
+    /// `materialx/graphs.mtlx`; none when it is not a node graph.
+    pub fn graph_nodes(&self) -> impl Iterator<Item = MaterialXGraphNode<'a>> + use<'a> {
+        self.table
+            .lookup(self.group, GRAPH)
+            .unwrap_or_default()
+            .split('|')
+            .filter(|node| !node.is_empty())
+            .map(|node| {
+                let mut parts = node.splitn(3, ' ');
+                MaterialXGraphNode {
+                    category: parts.next().unwrap_or_default(),
+                    type_name: parts.next().unwrap_or_default(),
+                    geomprop: parts.next(),
+                }
+            })
+    }
+}
+
+/// A node of a definition's node-graph implementation
+/// ([`MaterialXNodeDefAttributes::graph_nodes`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct MaterialXGraphNode<'a> {
+    /// Its category: `geompropvalue`, `texcoord`, `image` or `tiledimage`.
+    pub category: &'a str,
+    /// Its output type, such as `vector2`.
+    pub type_name: &'a str,
+    /// A `geompropvalue`'s `geomprop` input value: empty when the input is
+    /// connected rather than set, `None` for other nodes.
+    pub geomprop: Option<&'a str>,
+}
+
 /// The attribute that holds a definition's library file.
 const SOURCE: &str = "#source";
+
+/// The attribute that holds a definition's graph nodes.
+const GRAPH: &str = "#graph";
 
 /// The attributes of a `<nodedef>`'s port ([`MaterialXAttributes::port`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

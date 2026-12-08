@@ -786,7 +786,10 @@ without it, such as the WebAssembly module, reads a copy at run time with
 library: the table names a hash of the signatures it pairs with.
 
 The bindings and the tables use the pinned `materialx/standard.mtlx`, every
-NodeDef of the MaterialX v1.39.5 libraries (see `NOTICE`). Regenerate them
+NodeDef of the MaterialX v1.39.5 libraries (see `NOTICE`), and
+`materialx/graphs.mtlx`, the libraries' node graphs that implement them,
+reduced to the nodes usdMtlx reads for a node's primvars, which the
+attribute table records (`MaterialXNodeDefAttributes::graph_nodes`). Regenerate them
 from the workspace root with Python 3, rustfmt and cached Cargo dependencies.
 Add `--check` to verify the checked-in files.
 

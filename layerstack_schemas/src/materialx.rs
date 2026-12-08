@@ -50,7 +50,7 @@ mod attributes;
 mod connections;
 #[cfg(feature = "usd-mtlx")]
 pub use attributes::{
-    MaterialXAttributes, MaterialXAttributesError, MaterialXNodeDefAttributes,
+    MaterialXAttributes, MaterialXAttributesError, MaterialXGraphNode, MaterialXNodeDefAttributes,
     MaterialXPortAttributes,
 };
 pub use connections::MaterialXConnectionError;
@@ -552,6 +552,25 @@ mod tests {
             standard_node_def("ND_image_color3").and_then(|def| def.source_file()),
             Some("libraries/stdlib/stdlib_defs.mtlx")
         );
+        // The nodes of a definition's graph usdMtlx reads for primvars.
+        let graph_nodes = |name: &str| {
+            let def = standard_node_def(name).expect("a standard definition");
+            super::MaterialXAttributes::standard()
+                .node_def(&def)
+                .graph_nodes()
+                .map(|node| (node.category, node.type_name, node.geomprop))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            graph_nodes("ND_tiledimage_color3"),
+            [("image", "color3", None)]
+        );
+        assert_eq!(
+            graph_nodes("ND_UsdPrimvarReader_vector2"),
+            [("geompropvalue", "vector2", Some(""))]
+        );
+        assert_eq!(graph_nodes("ND_image_color3"), []);
+        assert_eq!(disney.attribute("#graph"), None);
         let ior = disney
             .inputs()
             .find(|port| port.name == "ior")

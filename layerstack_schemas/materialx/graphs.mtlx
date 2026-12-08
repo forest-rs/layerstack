@@ -1,0 +1,172 @@
+<?xml version="1.0"?>
+<!--
+  Copyright Contributors to the MaterialX Project
+  SPDX-License-Identifier: Apache-2.0
+
+  The node graphs that implement NodeDefs of the Academy Software Foundation
+  MaterialX v1.39.5 libraries (7b64921ef1d42f2d57871e9d2c43dc11f041f26b),
+  reduced to what OpenUSD's usdMtlx parser reads from them for a node's
+  primvars (`ParseElement` in `pxr/usd/usdMtlx/parser.cpp`): each NodeDef
+  of `standard.mtlx` whose implementation (`NodeDef::getImplementation()`,
+  the first `<implementation>` or `<nodegraph>` naming it in the libraries
+  in path order, an `<implementation nodegraph>` read as its graph) is a
+  node graph with a `geompropvalue`, `texcoord`, `image` or `tiledimage`
+  node, that graph under its upstream name with `nodedef` naming the
+  NodeDef, keeping only those nodes, their `name` and `type`, and a
+  `geompropvalue`'s `geomprop` input.
+-->
+<materialx version="1.39">
+  <!-- libraries/bxdf/gltf_pbr.mtlx -->
+  <nodegraph name="NG_NG_gltf_image_color3_color3_1_0" nodedef="ND_gltf_image_color3_color3_1_0">
+    <image name="image" type="color3" />
+  </nodegraph>
+
+  <!-- libraries/bxdf/gltf_pbr.mtlx -->
+  <nodegraph name="NG_gltf_image_color4_color4_1_0" nodedef="ND_gltf_image_color4_color4_1_0">
+    <image name="image" type="color4" />
+  </nodegraph>
+
+  <!-- libraries/bxdf/gltf_pbr.mtlx -->
+  <nodegraph name="NG_gltf_image_float_float_1_0" nodedef="ND_gltf_image_float_float_1_0">
+    <image name="image" type="float" />
+  </nodegraph>
+
+  <!-- libraries/bxdf/gltf_pbr.mtlx -->
+  <nodegraph name="NG_gltf_image_vector3_vector3_1_0" nodedef="ND_gltf_image_vector3_vector3_1_0">
+    <image name="image" type="vector3" />
+  </nodegraph>
+
+  <!-- libraries/bxdf/gltf_pbr.mtlx -->
+  <nodegraph name="NG_gltf_normalmap_vector3_1_0" nodedef="ND_gltf_normalmap_vector3_1_0">
+    <image name="image" type="vector3" />
+  </nodegraph>
+
+  <!-- libraries/bxdf/usd_preview_surface.mtlx -->
+  <nodegraph name="IMP_UsdUVTexture_22" nodedef="ND_UsdUVTexture">
+    <image name="image_reader" type="color4" />
+  </nodegraph>
+
+  <!-- libraries/bxdf/usd_preview_surface.mtlx -->
+  <nodegraph name="IMP_UsdUVTexture_23" nodedef="ND_UsdUVTexture_23">
+    <image name="image_reader" type="color4" />
+  </nodegraph>
+
+  <!-- libraries/bxdf/usd_preview_surface.mtlx -->
+  <nodegraph name="IMP_UsdPrimvarReader_integer" nodedef="ND_UsdPrimvarReader_integer">
+    <geompropvalue name="primvar" type="integer">
+      <input name="geomprop" type="string" interfacename="varname" />
+    </geompropvalue>
+  </nodegraph>
+
+  <!-- libraries/bxdf/usd_preview_surface.mtlx -->
+  <nodegraph name="IMP_UsdPrimvarReader_boolean" nodedef="ND_UsdPrimvarReader_boolean">
+    <geompropvalue name="primvar" type="boolean">
+      <input name="geomprop" type="string" interfacename="varname" />
+    </geompropvalue>
+  </nodegraph>
+
+  <!-- libraries/bxdf/usd_preview_surface.mtlx -->
+  <nodegraph name="IMP_UsdPrimvarReader_float" nodedef="ND_UsdPrimvarReader_float">
+    <geompropvalue name="primvar" type="float">
+      <input name="geomprop" type="string" interfacename="varname" />
+    </geompropvalue>
+  </nodegraph>
+
+  <!-- libraries/bxdf/usd_preview_surface.mtlx -->
+  <nodegraph name="IMP_UsdPrimvarReader_vector2" nodedef="ND_UsdPrimvarReader_vector2">
+    <geompropvalue name="primvar" type="vector2">
+      <input name="geomprop" type="string" interfacename="varname" />
+    </geompropvalue>
+  </nodegraph>
+
+  <!-- libraries/bxdf/usd_preview_surface.mtlx -->
+  <nodegraph name="IMP_UsdPrimvarReader_vector3" nodedef="ND_UsdPrimvarReader_vector3">
+    <geompropvalue name="primvar" type="vector3">
+      <input name="geomprop" type="string" interfacename="varname" />
+    </geompropvalue>
+  </nodegraph>
+
+  <!-- libraries/bxdf/usd_preview_surface.mtlx -->
+  <nodegraph name="IMP_UsdPrimvarReader_vector4" nodedef="ND_UsdPrimvarReader_vector4">
+    <geompropvalue name="primvar" type="vector4">
+      <input name="geomprop" type="string" interfacename="varname" />
+    </geompropvalue>
+  </nodegraph>
+
+  <!-- libraries/stdlib/stdlib_ng.mtlx -->
+  <nodegraph name="NG_tiledimage_float" nodedef="ND_tiledimage_float">
+    <image name="N_img_float" type="float" />
+  </nodegraph>
+
+  <!-- libraries/stdlib/stdlib_ng.mtlx -->
+  <nodegraph name="NG_tiledimage_color3" nodedef="ND_tiledimage_color3">
+    <image name="N_img_color3" type="color3" />
+  </nodegraph>
+
+  <!-- libraries/stdlib/stdlib_ng.mtlx -->
+  <nodegraph name="NG_tiledimage_color4" nodedef="ND_tiledimage_color4">
+    <image name="N_img_color4" type="color4" />
+  </nodegraph>
+
+  <!-- libraries/stdlib/stdlib_ng.mtlx -->
+  <nodegraph name="NG_tiledimage_vector2" nodedef="ND_tiledimage_vector2">
+    <image name="N_img_vector2" type="vector2" />
+  </nodegraph>
+
+  <!-- libraries/stdlib/stdlib_ng.mtlx -->
+  <nodegraph name="NG_tiledimage_vector3" nodedef="ND_tiledimage_vector3">
+    <image name="N_img_vector3" type="vector3" />
+  </nodegraph>
+
+  <!-- libraries/stdlib/stdlib_ng.mtlx -->
+  <nodegraph name="NG_tiledimage_vector4" nodedef="ND_tiledimage_vector4">
+    <image name="N_img_vector4" type="vector4" />
+  </nodegraph>
+
+  <!-- libraries/stdlib/stdlib_ng.mtlx -->
+  <nodegraph name="NG_latlongimage" nodedef="ND_latlongimage">
+    <image name="envImage" type="color3" />
+  </nodegraph>
+
+  <!-- libraries/stdlib/stdlib_ng.mtlx -->
+  <nodegraph name="NG_triplanarprojection_float" nodedef="ND_triplanarprojection_float">
+    <image name="N_imgX_float" type="float" />
+    <image name="N_imgY_float" type="float" />
+    <image name="N_imgZ_float" type="float" />
+  </nodegraph>
+
+  <!-- libraries/stdlib/stdlib_ng.mtlx -->
+  <nodegraph name="NG_triplanarprojection_color3" nodedef="ND_triplanarprojection_color3">
+    <image name="N_imgX_color3" type="color3" />
+    <image name="N_imgY_color3" type="color3" />
+    <image name="N_imgZ_color3" type="color3" />
+  </nodegraph>
+
+  <!-- libraries/stdlib/stdlib_ng.mtlx -->
+  <nodegraph name="NG_triplanarprojection_color4" nodedef="ND_triplanarprojection_color4">
+    <image name="N_imgX_color4" type="color4" />
+    <image name="N_imgY_color4" type="color4" />
+    <image name="N_imgZ_color4" type="color4" />
+  </nodegraph>
+
+  <!-- libraries/stdlib/stdlib_ng.mtlx -->
+  <nodegraph name="NG_triplanarprojection_vector2" nodedef="ND_triplanarprojection_vector2">
+    <image name="N_imgX_vector2" type="vector2" />
+    <image name="N_imgY_vector2" type="vector2" />
+    <image name="N_imgZ_vector2" type="vector2" />
+  </nodegraph>
+
+  <!-- libraries/stdlib/stdlib_ng.mtlx -->
+  <nodegraph name="NG_triplanarprojection_vector3" nodedef="ND_triplanarprojection_vector3">
+    <image name="N_imgX_vector3" type="vector3" />
+    <image name="N_imgY_vector3" type="vector3" />
+    <image name="N_imgZ_vector3" type="vector3" />
+  </nodegraph>
+
+  <!-- libraries/stdlib/stdlib_ng.mtlx -->
+  <nodegraph name="NG_triplanarprojection_vector4" nodedef="ND_triplanarprojection_vector4">
+    <image name="N_imgX_vector4" type="vector4" />
+    <image name="N_imgY_vector4" type="vector4" />
+    <image name="N_imgZ_vector4" type="vector4" />
+  </nodegraph>
+</materialx>

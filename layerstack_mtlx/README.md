@@ -39,7 +39,12 @@ Pure-Rust, `no_std + alloc`, zero-`unsafe` MaterialX (`.mtlx`) reader and
   `sdr::ShaderNodeOptions` names the primary UV set (`st` by default, as
   OpenUSD's `USDMTLX_PRIMARY_UV_NAME` setting does). A document's result
   lists the includes it has not merged and the inherited definitions it
-  cannot see.
+  cannot see. The standard library's attributes (labels, help, ranges,
+  options) come from its attribute table, which the default
+  `materialx-attributes` feature embeds; without it,
+  `standard_shader_nodes_with` takes a copy read at run time
+  (`layerstack_schemas::materialx::MaterialXAttributes::parse`), as the
+  WebAssembly package does. Translation never needs the table.
 - Provides `MtlxFileFormat` (under the default `io` feature) implementing
   `layerstack_io::FileFormat`, so `StageDocument` can open `.mtlx` files
   directly or compose `.mtlx` layers referenced from `.usda`, `.usdc`, or

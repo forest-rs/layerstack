@@ -35,8 +35,10 @@ extend-exclude = [
     "core-spec-supplemental-release_dec2025/",
     # OpenUSD's schema documentation, as the views generated from it quote it.
     "layerstack_schemas/src/generated/views/",
-    # The packed MaterialX NodeDef signatures spell port types as letters.
+    # The packed MaterialX NodeDef signatures spell port types as letters,
+    # and their attribute table names and values by letters and digits.
     "layerstack_schemas/src/materialx/library.rs",
+    "layerstack_schemas/src/materialx/attributes.txt",
     # Random regular expressions and what OpenUSD matches with them.
     "layerstack_conformance/fixtures/path_expression/selection_globs.json",
     "layerstack_conformance/fixtures/path_expression/selection_glob_divergences.json",

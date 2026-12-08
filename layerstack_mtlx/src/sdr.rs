@@ -4,14 +4,16 @@
 //! Shader nodes (`layerstack_schemas::sdr`) for `MaterialX` node
 //! definitions, as OpenUSD's `usdMtlx` Sdr plugins make them.
 //!
-//! [`standard_shader_nodes`] gives a node for every `<nodedef>` of the
+//! [`standard_shader_nodes_with`] gives a node for every `<nodedef>` of the
 //! bundled `MaterialX` 1.39.5 standard library, which a build of OpenUSD
-//! with `MaterialX` registers; [`shader_nodes`] the nodes a document
-//! declares; and [`shader_node_for`] the node a `Shader` prim's `mtlx`
-//! source asset names. Each goes into a caller's [`ShaderNodeRegistry`]:
-//! the registry of OpenUSD's own nodes ([`ShaderNodeRegistry::openusd`])
-//! has no `MaterialX` nodes until a host adds them, as OpenUSD's `usdMtlx`
-//! plugin adds them to its registry.
+//! with `MaterialX` registers, from the library's attribute table
+//! ([`MaterialXAttributes`]; [`standard_shader_nodes`] reads the embedded
+//! one); [`shader_nodes`] the nodes a document declares; and
+//! [`shader_node_for`] the node a `Shader` prim's `mtlx` source asset names.
+//! Each goes into a caller's [`ShaderNodeRegistry`]: the registry of
+//! OpenUSD's own nodes ([`ShaderNodeRegistry::openusd`]) has no `MaterialX`
+//! nodes until a host adds them, as OpenUSD's `usdMtlx` plugin adds them
+//! to its registry.
 //!
 //! A node is what `UsdMtlxDiscoveryPlugin` (`pxr/usd/usdMtlx/discovery.cpp`)
 //! discovers and `UsdMtlxParserPlugin` (`parser.cpp`) parses:
@@ -80,7 +82,9 @@ use alloc::{format, string::String, sync::Arc, vec::Vec};
 
 use hashbrown::{HashMap, HashSet};
 use layerstack::{TokenInterner, Value, asset::create_identifier};
-use layerstack_schemas::materialx::{MaterialXNodeDef, MaterialXPortSignature, standard_library};
+use layerstack_schemas::materialx::{
+    MaterialXAttributes, MaterialXNodeDef, MaterialXPortSignature, standard_library,
+};
 #[cfg(doc)]
 use layerstack_schemas::sdr::ShaderNodeRegistry;
 use layerstack_schemas::sdr::{
@@ -745,19 +749,24 @@ const PORT_ATTRIBUTES: &[&str] = &[
     "value",
 ];
 
-/// A bundled definition as the parser reads it: its own ports first, then
-/// inherited ones (`getActiveInputs` walks the definition before its
-/// ancestors).
-fn standard_definition<'a>(def: &MaterialXNodeDef, name: &'a str) -> Definition<'a> {
+/// A bundled definition as the parser reads it, with its attributes from
+/// `table`: its own ports first, then inherited ones (`getActiveInputs`
+/// walks the definition before its ancestors).
+fn standard_definition<'a>(
+    def: &MaterialXNodeDef,
+    name: &'a str,
+    table: &MaterialXAttributes<'a>,
+) -> Definition<'a> {
     let ports = |ports: &mut dyn Iterator<Item = MaterialXPortSignature>| {
         let (mut own, inherited): (Vec<_>, Vec<_>) = ports
             .map(|port| {
+                let found = table.port(&port);
                 let attributes = PORT_ATTRIBUTES
                     .iter()
-                    .filter_map(|key| port.attribute(key).map(|value| (*key, value)))
+                    .filter_map(|key| found.get(key).map(|value| (*key, value)))
                     .collect();
                 (
-                    port.is_inherited(),
+                    found.is_inherited(),
                     Port {
                         name: port.name,
                         type_name: port.type_name,
@@ -773,16 +782,17 @@ fn standard_definition<'a>(def: &MaterialXNodeDef, name: &'a str) -> Definition<
         own.extend(inherited);
         own.into_iter().map(|(_, port)| port).collect::<Vec<_>>()
     };
+    let attributes = table.node_def(def);
     Definition {
         name,
         node: def.node(),
         version: def.version(),
         default_version: def.is_default_version(),
         type_name: def.type_name(),
-        doc: def.attribute("doc"),
-        target: def.attribute("target"),
-        node_group: def.attribute("nodegroup"),
-        internal_geom_props: def.attribute("internalgeomprops"),
+        doc: attributes.get("doc"),
+        target: attributes.get("target"),
+        node_group: attributes.get("nodegroup"),
+        internal_geom_props: attributes.get("internalgeomprops"),
         inputs: ports(&mut def.inputs()),
         outputs: ports(&mut def.outputs()),
         context: standard_context(def.type_name()),
@@ -791,14 +801,15 @@ fn standard_definition<'a>(def: &MaterialXNodeDef, name: &'a str) -> Definition<
         origin: NodeOrigin::Bundled {
             library: Arc::from("MaterialX"),
             version: Arc::from(LIBRARY_VERSION),
-            relative_path: Arc::from(def.source_file().unwrap_or_default()),
+            relative_path: Arc::from(attributes.source_file().unwrap_or_default()),
         },
     }
 }
 
 /// A node for every `<nodedef>` of the bundled `MaterialX` 1.39.5 standard
 /// library ([`standard_library`]), in its order, as a build of OpenUSD
-/// with `MaterialX` registers them (`UsdMtlxGetDocument("")`).
+/// with `MaterialX` registers them (`UsdMtlxGetDocument("")`), from the
+/// embedded attribute table ([`MaterialXAttributes::standard`]).
 ///
 /// Add them to a registry with OpenUSD's own nodes:
 ///
@@ -813,8 +824,22 @@ fn standard_definition<'a>(def: &MaterialXNodeDef, name: &'a str) -> Definition<
 /// let image = registry.node("ND_image_color3", "mtlx").expect("a standard node");
 /// assert_eq!(image.input("file").map(|file| file.is_asset_identifier()), Some(true));
 /// ```
+#[cfg(feature = "materialx-attributes")]
 #[must_use]
 pub fn standard_shader_nodes(options: &ShaderNodeOptions) -> Vec<ShaderNode> {
+    standard_shader_nodes_with(&MaterialXAttributes::standard(), options)
+}
+
+/// [`standard_shader_nodes`] with the library's attributes (labels, help,
+/// pages, ranges, options, defaults) from `table`, such as a copy read at
+/// run time ([`MaterialXAttributes::parse`]) by a build without the
+/// embedded one. The signatures are always embedded, so only these nodes
+/// need the table; translating `.mtlx` does not.
+#[must_use]
+pub fn standard_shader_nodes_with(
+    table: &MaterialXAttributes<'_>,
+    options: &ShaderNodeOptions,
+) -> Vec<ShaderNode> {
     let tokens = TokenInterner::default();
     let names: Vec<(MaterialXNodeDef, String)> = standard_library()
         .map(|def| (def, def.name().into_owned()))
@@ -822,12 +847,12 @@ pub fn standard_shader_nodes(options: &ShaderNodeOptions) -> Vec<ShaderNode> {
     let mapping = name_mapping(
         names
             .iter()
-            .map(|(def, name)| (name.as_str(), def.attribute("inherit"))),
+            .map(|(def, name)| (name.as_str(), table.node_def(def).get("inherit"))),
     );
     names
         .iter()
         .map(|(def, name)| {
-            let definition = standard_definition(def, name);
+            let definition = standard_definition(def, name, table);
             let sdr_name = mapping.get(name.as_str()).copied().unwrap_or(name);
             shader_node(&definition, sdr_name, options, &tokens)
         })
@@ -1195,15 +1220,19 @@ mod tests {
 
     use layerstack::{TokenInterner, Value};
     use layerstack_schemas::assets::AssetReference;
+    #[cfg(feature = "materialx-attributes")]
     use layerstack_schemas::materialx::standard_library;
     use layerstack_schemas::sdr::{
-        NodeOrigin, SdrMetadata, ShaderNode, ShaderNodeRegistry, ShaderPropertyType,
-        SourceAssetRequest, VersionFilter, node_keys, property_keys,
+        NodeOrigin, SdrMetadata, ShaderNode, ShaderPropertyType, SourceAssetRequest, node_keys,
+        property_keys,
     };
+    #[cfg(feature = "materialx-attributes")]
+    use layerstack_schemas::sdr::{ShaderNodeRegistry, VersionFilter};
 
+    #[cfg(feature = "materialx-attributes")]
+    use super::standard_shader_nodes;
     use super::{
         DocumentNodeIssue, ShaderNodeOptions, UnresolvedInclude, shader_node_for, shader_nodes,
-        standard_shader_nodes,
     };
     use crate::{MtlxDocument, MtlxOptions, parse_mtlx, resolve_includes_with};
 
@@ -1229,6 +1258,7 @@ mod tests {
 
     /// Checked by hand against the library's XML (`stdlib_defs.mtlx`,
     /// `pbrlib`, `bxdf`) and `parser.cpp`.
+    #[cfg(feature = "materialx-attributes")]
     #[test]
     fn standard_nodes_read_as_usdmtlx_parses_them() {
         let nodes = standard_shader_nodes(&ShaderNodeOptions::default());
@@ -1619,6 +1649,7 @@ mod tests {
         assert_eq!(texts(find(&read.nodes, "ND_coded").primvars()), ["uv0"]);
     }
 
+    #[cfg(feature = "materialx-attributes")]
     #[test]
     fn the_primary_uv_set_is_an_option_for_the_standard_library() {
         let uv = ShaderNodeOptions::default().with_primary_uv_name("uv0");

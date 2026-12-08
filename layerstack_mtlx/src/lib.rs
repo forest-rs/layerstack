@@ -56,12 +56,19 @@
 //! - `<xi:include>` and `filename` texture paths reported explicitly in
 //!   [`ExternalDependencies`].
 //!
-//! [`standard_shader_nodes`], [`shader_nodes`] and [`shader_node_for`]
+//! [`standard_shader_nodes`] (or [`standard_shader_nodes_with`], given
+//! the library's attribute table), [`shader_nodes`] and [`shader_node_for`]
 //! describe the standard library's and a document's `<nodedef>`s as shader
 //! nodes
 //! ([`layerstack_schemas::sdr::ShaderNode`]: types, defaults, labels,
 //! pages, hints, options), as OpenUSD's `usdMtlx` Sdr plugins do
 //! ([`sdr`]).
+//!
+//! The default `materialx-attributes` feature embeds the standard
+//! library's attribute table (about 59 KB) for [`standard_shader_nodes`];
+//! without it, a build supplies the table at run time
+//! ([`layerstack_schemas::materialx::MaterialXAttributes::parse`]). Reading
+//! and translating `.mtlx` never needs it.
 //!
 //! With the default `io` feature enabled, [`MtlxFileFormat`] implements
 //! [`layerstack_io::FileFormat`] (both `read` and `write`) so `StageDocument`
@@ -125,7 +132,9 @@ pub use model::{
     MtlxDocument, MtlxProperty, NodeDef, NodeGraph, PortInput, PortOutput, PropertySet, ShaderNode,
     TypeDef, UiRange, Variant, VariantAssign, VariantSet,
 };
-pub use sdr::{shader_node_for, shader_nodes, standard_shader_nodes};
+#[cfg(feature = "materialx-attributes")]
+pub use sdr::standard_shader_nodes;
+pub use sdr::{shader_node_for, shader_nodes, standard_shader_nodes_with};
 pub use translate::translate_document;
 pub use types::{MtlxType, apply_file_prefix, parse_mtlx_value, sanitize_usd_identifier};
 pub use writer::{MtlxWriteOptions, write_mtlx, write_mtlx_with_options};

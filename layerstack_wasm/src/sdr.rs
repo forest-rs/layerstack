@@ -8,7 +8,8 @@
 //! [`ShaderNodeRegistry`] handle and frees when it is disposed, so a Rust
 //! check linked into the module reads the nodes the host registered,
 //! overrides included. Nodes enter it natively and in bulk: the nodes of
-//! a stock OpenUSD install, the `MaterialX` standard library, a stage's
+//! a stock OpenUSD install, the `MaterialX` standard library (read with
+//! the attribute table the package ships beside the module), a stage's
 //! shader definitions, a `MaterialX` document's `<nodedef>`s, the node a
 //! source asset defines for a shader's request, or nodes a caller
 //! describes by their header, property definitions and metadata, from
@@ -38,6 +39,7 @@ use layerstack_mtlx::{
 };
 use layerstack_schemas::{
     assets::AssetReference,
+    materialx::MaterialXAttributes,
     sdr::{
         AssetIdentity, DefaultValue, ImplementationAsset, NodeKey, NodeOrigin, RegistryUpdate,
         SdrMetadata, SdrOption, ShaderDefinitionIssue, ShaderDefinitionOptions, ShaderDefinitions,
@@ -1066,18 +1068,27 @@ impl ShaderNodeRegistry {
     }
 
     /// Registers every `MaterialX` standard-library node
-    /// (`layerstack_mtlx::standard_shader_nodes`), with the primary UV set
+    /// (`layerstack_mtlx::standard_shader_nodes_with`), with the library's
+    /// attributes from `attributes`, the table the package ships beside
+    /// the module (`materialx_attributes.txt`), and the primary UV set
     /// `primary_uv_name` (`st` when `None`); returns the update record.
     ///
     /// # Errors
     ///
-    /// None in practice: every library default encodes.
+    /// `data.invalid` when `attributes` is not this build's table
+    /// (`MaterialXAttributes::parse`).
     #[wasm_bindgen(js_name = registerMaterialXStandardLibrary)]
     pub fn register_materialx_standard_library(
         &mut self,
+        attributes: &[u8],
         primary_uv_name: Option<String>,
     ) -> Result<JsValue, JsValue> {
-        let nodes = layerstack_mtlx::standard_shader_nodes(&materialx_options(primary_uv_name));
+        let table = MaterialXAttributes::parse(attributes)
+            .map_err(|error| Error::new("data.invalid", error.to_string()))?;
+        let nodes = layerstack_mtlx::standard_shader_nodes_with(
+            &table,
+            &materialx_options(primary_uv_name),
+        );
         let update = self.registry.register_all(nodes);
         self.update(&update)
     }
@@ -1473,7 +1484,11 @@ impl ShaderNodeRegistry {
 
 #[cfg(test)]
 mod tests {
-    use alloc::{string::String, vec, vec::Vec};
+    use alloc::{
+        string::{String, ToString},
+        vec,
+        vec::Vec,
+    };
 
     use layerstack::TokenInterner;
     use layerstack_schemas::sdr::ShaderNodeRegistry as Registry;
@@ -1482,6 +1497,11 @@ mod tests {
     use crate::edit::EditBatch;
     use crate::schemas::tests::{open, show};
     use crate::wire::Wire;
+
+    /// The table the package ships beside the module, which the module
+    /// does not embed.
+    const ATTRIBUTES: &[u8] =
+        include_bytes!("../../layerstack_schemas/src/materialx/attributes.txt");
 
     fn texts(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| String::from(*item)).collect()
@@ -1509,11 +1529,12 @@ mod tests {
     }
 
     #[test]
-    fn materialx_nodes_carry_the_library_attributes() {
+    fn materialx_nodes_read_the_attribute_table_they_are_given() {
         let mut registry = ShaderNodeRegistry::new();
         let update = registry
             .registry
-            .register_all(layerstack_mtlx::standard_shader_nodes(
+            .register_all(layerstack_mtlx::standard_shader_nodes_with(
+                &layerstack_schemas::materialx::MaterialXAttributes::parse(ATTRIBUTES).unwrap(),
                 &super::materialx_options(None),
             ));
         assert!(update.conflicts.is_empty());
@@ -1531,6 +1552,11 @@ mod tests {
             record.contains("[uisoftmax, 3.0, uisoftmin, 1.0]"),
             "{record}"
         );
+
+        let mut edited = ATTRIBUTES.to_vec();
+        edited.truncate(edited.len() - 2);
+        let error = layerstack_schemas::materialx::MaterialXAttributes::parse(&edited).unwrap_err();
+        assert!(error.to_string().contains("truncated or edited"), "{error}");
     }
 
     #[test]

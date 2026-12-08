@@ -8,3 +8,6 @@ core-spec-supplemental-release_dec2025/** -text
 layerstack_conformance/fixtures/** -text
 layerstack_conformance/tests/assets/** -text
 layerstack_conformance/tests/data/** -text
+# The MaterialX attribute table is hashed byte for byte with the signatures
+# it pairs with (`MaterialXAttributes`).
+layerstack_schemas/src/materialx/attributes.txt -text

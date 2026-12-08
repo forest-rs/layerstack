@@ -133,6 +133,10 @@ use crate::wire::Wire;
 /// - `package.failed`: the stage has no root layer to package.
 /// - `receipt.affinity`: a receipt of another stage was passed in.
 /// - `receipt.released`: the receipt was already undone or released.
+/// - `data.invalid`: a data file the module reads is not this build's:
+///   the `MaterialX` attribute table
+///   (`layerstack_schemas::materialx::MaterialXAttributesError`) of
+///   another build, of another format, or truncated or edited.
 /// - `shader_node.duplicate`: a shader node registry already holds a node
 ///   with the identifier and shading system of the one registered
 ///   (`layerstack_schemas::sdr::DuplicateNode`); the message names where

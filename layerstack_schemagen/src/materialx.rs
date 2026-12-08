@@ -303,8 +303,13 @@ pub(crate) fn render_definition(out: &mut String, node: &Node, schema_crate: &st
 /// `_FindMatchingNodeDef` (`pxr/usd/usdMtlx/reader.cpp`) depends on.
 ///
 /// The text is packed because it ships in every build that reads `.mtlx`,
-/// the WebAssembly module included.
-pub(crate) fn render_signatures(path: &Path) -> Result<String, String> {
+/// the WebAssembly module included. The attributes OpenUSD's `usdMtlx`
+/// parser reads go to a separate table (`MaterialXAttributes`
+/// documents its form), which only a shader node description reads: the
+/// WebAssembly package ships it beside its module rather than in it. The
+/// table names a hash of both, so a table pairs only with the signatures
+/// it was made with.
+pub(crate) fn render_signatures(path: &Path) -> Result<MaterialXLibrary, String> {
     const LETTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
     let json = extract(&[std::ffi::OsStr::new("--signatures"), path.as_os_str()])?;
     let mut signatures: Vec<XmlSignature> = serde_json::from_slice(&json)
@@ -384,6 +389,8 @@ pub(crate) fn render_signatures(path: &Path) -> Result<String, String> {
     };
 
     let mut text = String::new();
+    let mut groups = String::new();
+    let mut group_ends = Vec::new();
     let mut lists: Vec<String> = Vec::new();
     let mut current: Option<&str> = None;
     for (name, node, version, default_version, inputs, outputs, attributes, ports) in &signatures {
@@ -439,68 +446,114 @@ pub(crate) fn render_signatures(path: &Path) -> Result<String, String> {
         if *default_version {
             text.push('*');
         }
-        let mut tail = spell(attributes);
+        let mut group = spell(attributes);
         let last = ports
             .iter()
             .rposition(|(inherited, pairs)| *inherited || !pairs.is_empty());
         for (inherited, pairs) in ports.iter().take(last.map_or(0, |last| last + 1)) {
-            tail.push(',');
+            group.push(',');
             if *inherited {
-                tail.push('+');
+                group.push('+');
             }
-            tail.push_str(&spell(pairs));
+            group.push_str(&spell(pairs));
         }
-        if !tail.is_empty() {
-            let _ = write!(text, "\t{tail}");
-        }
+        groups.push_str(&group);
+        group_ends.push(groups.len());
     }
+    let signatures = format!("{}\n", text.trim_start_matches('\n'));
 
-    let mut out = String::from(
+    // The attribute table: the attribute names, where each definition's
+    // group and each value ends, the groups and the values, a line each.
+    let mut joined = String::new();
+    let mut value_ends = Vec::new();
+    for value in &values {
+        if value.contains(['\n', '\r']) {
+            return Err(format!("MaterialX attribute value {value:?} spans lines"));
+        }
+        joined.push_str(value);
+        value_ends.push(joined.len());
+    }
+    let offsets = |ends: &[usize]| -> Result<String, String> {
+        let base = INDEX_DIGITS.len();
+        let mut text = String::new();
+        for &end in ends {
+            if end >= base.pow(4) {
+                return Err("MaterialX attribute table exceeds its offsets".into());
+            }
+            for place in [3, 2, 1, 0] {
+                text.push(char::from(INDEX_DIGITS[end / base.pow(place) % base]));
+            }
+        }
+        Ok(text)
+    };
+    let body = format!(
+        "{}\n{}\n{}\n{groups}\n{joined}\n",
+        attribute_names.join(" "),
+        offsets(&group_ends)?,
+        offsets(&value_ends)?,
+    );
+    let hash = fnv1a(fnv1a(FNV_OFFSET, signatures.as_bytes()), body.as_bytes());
+
+    let mut rust = String::from(
         "//! Every `MaterialX` `<nodedef>` signature of the bundled libraries,\n\
-         //! generated from `materialx/standard.mtlx`.\n\n\
+         //! generated from `materialx/standard.mtlx` with `attributes.txt`.\n\n\
          /// The port types `STANDARD_LIBRARY`'s type letters index, `a` first.\n\
          pub(super) static PORT_TYPES: &[&str] = &[\n",
     );
     for ty in &types {
-        let _ = writeln!(out, "    {ty:?},");
+        let _ = writeln!(rust, "    {ty:?},");
     }
-    out.push_str(
-        "];\n\n\
-         /// The attribute names `STANDARD_LIBRARY`'s attribute letters index, `a` first.\n\
-         pub(super) static ATTRIBUTE_NAMES: &[&str] = &[\n",
-    );
-    for name in &attribute_names {
-        let _ = writeln!(out, "    {name:?},");
-    }
-    let mut ends = Vec::new();
-    let mut joined = String::new();
-    for value in &values {
-        joined.push_str(value);
-        ends.push(
-            u16::try_from(joined.len())
-                .map_err(|_| "MaterialX attribute values exceed 64 KiB".to_owned())?,
-        );
-    }
-    let ends: Vec<String> = ends.iter().map(ToString::to_string).collect();
+    let hex = format!("{hash:016x}");
     let _ = write!(
-        out,
+        rust,
         "];\n\n\
-         /// Every distinct attribute value, in order, each ending at its\n\
-         /// `ATTRIBUTE_ENDS` offset: what `STANDARD_LIBRARY`'s attribute\n\
-         /// indices spell.\n\
-         pub(super) static ATTRIBUTE_VALUES: &str = {joined:?};\n\n\
-         /// Where each of `ATTRIBUTE_VALUES` ends.\n\
-         pub(super) static ATTRIBUTE_ENDS: &[u16] = &[{}];\n\n",
-        ends.join(", ")
+         /// The hash an attribute table made with this library names in its\n\
+         /// header: FNV-1a (64-bit) of `STANDARD_LIBRARY`, then of the table\n\
+         /// past its header line.\n\
+         pub(super) const LIBRARY_HASH: u64 = 0x{}_{}_{}_{};\n\n",
+        &hex[..4],
+        &hex[4..8],
+        &hex[8..12],
+        &hex[12..],
     );
-    out.push_str(
+    rust.push_str(
         "/// Every `<nodedef>` of the bundled `MaterialX` libraries, by node,\n\
          /// in the packed form `super::standard_library` reads.\n\
          pub(super) static STANDARD_LIBRARY: &str = r\"",
     );
-    out.push_str(text.trim_start_matches('\n'));
-    out.push_str("\n\";\n");
-    Ok(out)
+    rust.push_str(&signatures);
+    rust.push_str("\";\n");
+    Ok(MaterialXLibrary {
+        signatures: rust,
+        attributes: format!("{ATTRIBUTES_HEADER} {hex}\n{body}"),
+    })
+}
+
+/// The first line of an attribute table, before its library hash: the
+/// format and its version, as `layerstack_schemas`' `MaterialXAttributes`
+/// reads them.
+const ATTRIBUTES_HEADER: &str = "layerstack-materialx-attributes 1";
+
+/// FNV-1a's 64-bit offset basis.
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+
+/// FNV-1a (64-bit) of `bytes`, continuing from `hash`.
+fn fnv1a(hash: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(hash, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// The two files `--materialx-library` writes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MaterialXLibrary {
+    /// The Rust module of the packed signatures (`materialx/library.rs`),
+    /// unformatted.
+    pub signatures: String,
+    /// The attribute table (`materialx/attributes.txt`), which
+    /// `layerstack_schemas` embeds with its `materialx-attributes` feature
+    /// and the WebAssembly package ships beside its module.
+    pub attributes: String,
 }
 
 #[cfg(test)]
@@ -623,24 +676,18 @@ mod tests {
                 <nodedef name="ND_legacy" node="a" type="vector2"/>
             </materialx>"#,
         );
-        let text = generate_materialx_signatures(source.0.join("nodes.mtlx")).unwrap();
+        let library = generate_materialx_signatures(source.0.join("nodes.mtlx")).unwrap();
+        let text = &library.signatures;
         assert!(text.contains(
             "pub(super) static PORT_TYPES: &[&str] = &[\n    \"BSDF\",\n    \"color3\",\n    \"float\",\n    \"vector2\",\n];"
         ));
-        assert!(text.contains(
-            "ATTRIBUTE_NAMES: &[&str] = &[\n    \"doc\",\n    \"inherit\",\n    \"uiname\",\n];"
-        ));
-        assert!(text.contains("ATTRIBUTE_VALUES: &str = \"AND_a_newX\";"));
-        assert!(text.contains("ATTRIBUTE_ENDS: &[u16] = &[1, 9, 10];"));
         assert!(text.ends_with(concat!(
             "pub(super) static STANDARD_LIBRARY: &str = r\"@a\n",
             "=x|out alpha\n",
-            // Attributes: `doc` (`a`) and `uiname` (`c`) by value index.
-            "~new 0bbc 2*\ta00,c02\n",
-            // Inherited ports, the definition's own version attributes;
-            // `+` marks a port an ancestor declares.
+            "~new 0bbc 2*\n",
+            // Inherited ports, the definition's own version attributes.
             "=x y|out alpha\n",
-            "~old 1babc 1\tb01,+c02,,+,+\n",
+            "~old 1babc 1\n",
             "=|out\n",
             "ND_legacy 2d\n",
             "@b\n",
@@ -648,6 +695,33 @@ mod tests {
             "^c 0cc\n",
             "\";\n",
         )));
+        let (header, body) = library.attributes.split_once('\n').unwrap();
+        let hash = header
+            .strip_prefix("layerstack-materialx-attributes 1 ")
+            .unwrap();
+        assert_eq!(hash.len(), 16);
+        let grouped = format!(
+            "{}_{}_{}_{}",
+            &hash[..4],
+            &hash[4..8],
+            &hash[8..12],
+            &hash[12..]
+        );
+        assert!(text.contains(&format!("LIBRARY_HASH: u64 = 0x{grouped};")));
+        assert_eq!(
+            body,
+            concat!(
+                "doc inherit uiname\n",
+                // Where each definition's group ends, in library order.
+                "0007000K000K000K\n",
+                // Where each value ends.
+                "00010009000A\n",
+                // `doc` (`a`) and `uiname` (`c`) by value index; `+` marks a
+                // port an ancestor declares.
+                "a00,c02b01,+c02,,+,+\n",
+                "AND_a_newX\n",
+            )
+        );
         let unnamed = Source::new(r#"<materialx><nodedef name="ND_x"/></materialx>"#);
         assert!(generate_materialx_signatures(unnamed.0.join("nodes.mtlx")).is_err());
     }

@@ -772,11 +772,21 @@ pass its generated `NODE_DEFINITIONS` table. An editor can call
 MaterialX libraries OpenUSD loads as its standard library: name, node,
 version and ports, what `usdMtlx` matches a node against when it picks the
 node's `info:id`. `materialx::standard_node_defs` lists a node's overloads.
-The table is packed text (about 30 KB) since every build that reads `.mtlx`
+The table is packed text (about 26 KB) since every build that reads `.mtlx`
 carries it, the WebAssembly module included.
 
-The bindings and the table use the pinned `materialx/standard.mtlx`, every
-NodeDef of the MaterialX v1.39.5 libraries (see `NOTICE`). Regenerate both
+The attributes OpenUSD's `usdMtlx` parser reads beyond a signature (`doc`,
+`uiname`, `uifolder`, the `ui*` ranges, `enum`, `value` and the like) are a
+table of their own, `materialx::MaterialXAttributes` (about 59 KB, mostly
+`doc` strings), since only a node's shader description reads them. The
+default `materialx-attributes` feature embeds it, for
+`MaterialXNodeDef::attribute` and `MaterialXAttributes::standard`. A build
+without it, such as the WebAssembly module, reads a copy at run time with
+`MaterialXAttributes::parse`, which refuses a table made with another
+library: the table names a hash of the signatures it pairs with.
+
+The bindings and the tables use the pinned `materialx/standard.mtlx`, every
+NodeDef of the MaterialX v1.39.5 libraries (see `NOTICE`). Regenerate them
 from the workspace root with Python 3, rustfmt and cached Cargo dependencies.
 Add `--check` to verify the checked-in files.
 
@@ -885,8 +895,8 @@ the same license: the Gf matrix decomposition (`src/gf/decomposition.rs`), the
 physics inertia diagonalization (`src/mass/diagonalize.rs`) and the blackbody
 table and conversion (`src/light/helpers.rs`). The MaterialX NodeDefs
 (`materialx/standard.mtlx`), their generated bindings
-(`src/materialx/standard.rs`) and signature table (`src/materialx/library.rs`)
-are under Apache-2.0. The rest of the crate is under Apache-2.0 OR MIT
+(`src/materialx/standard.rs`), signature table (`src/materialx/library.rs`)
+and attribute table (`src/materialx/attributes.txt`) are under Apache-2.0. The rest of the crate is under Apache-2.0 OR MIT
 (`LICENSE-APACHE`, `LICENSE-MIT`).
 
 With `usd-skel`, `Skeleton::query` prepares a validated parent-first joint

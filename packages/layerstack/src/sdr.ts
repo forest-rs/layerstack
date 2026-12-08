@@ -494,7 +494,7 @@ export interface NativeShaderNodeRegistry {
   free(): void;
   readonly size: number;
   registerOpenUsd(): unknown;
-  registerMaterialXStandardLibrary(primaryUvName: string | undefined): unknown;
+  registerMaterialXStandardLibrary(attributes: Uint8Array, primaryUvName: string | undefined): unknown;
   define(operation: string, batch: NativeEditBatch, texts: string[], numbers: Float64Array): unknown;
   reloadShaderDefinitions(stage: NativeStage, uri: string | undefined, discoveryType: string | undefined, anchor: boolean): unknown;
   reloadMaterialXDocument(text: string, uri: string, hrefs: string[], includes: string[], primaryUvName: string | undefined): unknown;
@@ -968,13 +968,34 @@ export class ShaderNodeRegistry implements Disposable {
    * label, page, hints and options from the library's `uiname`,
    * `uifolder`, `uimin`, `enum` and the like, and the primvars of the
    * library's node graphs. A USD-only host never calls it.
-   * `primaryUvName` (default `st`) is the UV set nodes reading `UV0` list
-   * among their primvars.
+   *
+   * Those attributes are not in the module: they ship beside it, in
+   * `wasm/materialx_attributes.txt` (about 63 KB, 19 KB gzipped), which
+   * the module instance fetches once (reads from disk in Node), or reads
+   * from `source` (a URL or the file's bytes) when the file is served
+   * from elsewhere. `primaryUvName` (default `st`) is the UV set nodes
+   * reading `UV0` list among their primvars.
+   *
+   * Rejects with `data.load` when the file cannot be fetched or read,
+   * `data.invalid` when it is not this module's (another release's, or
+   * damaged), after which a later call tries again, and
+   * `registry.disposed` when the registry is freed first.
    */
-  registerMaterialXStandardLibrary(options: { readonly primaryUvName?: string } = {}): RegistryUpdate {
-    return decodeUpdate(
-      this.layerstack,
-      this.#call("registerMaterialXStandardLibrary", (native) => native.registerMaterialXStandardLibrary(options.primaryUvName)),
+  async registerMaterialXStandardLibrary(
+    options: { readonly source?: URL | string | BufferSource; readonly primaryUvName?: string } = {},
+  ): Promise<RegistryUpdate> {
+    // A freed registry reads nothing; one freed while the file is read
+    // fails in `#call`.
+    if (this.#native === null) {
+      throw new LayerstackError("registry.disposed", "registerMaterialXStandardLibrary", "the shader node registry was freed");
+    }
+    return this.layerstack.materialxAttributes(options.source, (attributes) =>
+      decodeUpdate(
+        this.layerstack,
+        this.#call("registerMaterialXStandardLibrary", (native) =>
+          native.registerMaterialXStandardLibrary(attributes, options.primaryUvName),
+        ),
+      ),
     );
   }
 

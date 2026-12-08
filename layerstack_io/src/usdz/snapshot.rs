@@ -7,11 +7,13 @@ use crate::usdz::{
     zip::{ZipArchive, ZipEntry},
 };
 use alloc::{
-    collections::BTreeMap,
     string::{String, ToString},
     sync::Arc,
+    vec::Vec,
 };
-use layerstack::{asset::PackagePath, encoded_bytes::EncodedBytes};
+use core::fmt;
+use hashbrown::HashMap;
+use layerstack::{asset::PackagePath, encoded_bytes::EncodedBytes, sort};
 
 /// Explicit limits for a complete package snapshot, including nested packages.
 ///
@@ -58,13 +60,38 @@ pub struct PackageStats {
 /// Members retain checked ranges into one encoded owner, including nested
 /// archives. Clones share indexes; a replacement snapshot cannot alter old views.
 /// Strict verification includes unused members and unused nested packages.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct PackageSnapshot {
     bytes: EncodedBytes,
-    entries: BTreeMap<Arc<str>, ZipEntry>,
+    entries: HashMap<Arc<str>, ZipEntry>,
     root: Option<Arc<str>>,
-    nested: BTreeMap<Arc<str>, Arc<Self>>,
+    nested: HashMap<Arc<str>, Arc<Self>>,
     stats: PackageStats,
+}
+
+impl fmt::Debug for PackageSnapshot {
+    /// Lists the members and nested packages by path, so equal snapshots
+    /// print alike.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PackageSnapshot")
+            .field("bytes", &self.bytes)
+            .field("entries", &ByPath(&self.entries))
+            .field("root", &self.root)
+            .field("nested", &ByPath(&self.nested))
+            .field("stats", &self.stats)
+            .finish()
+    }
+}
+
+/// A hashed map that prints its entries in path order.
+struct ByPath<'a, V>(&'a HashMap<Arc<str>, V>);
+
+impl<V: fmt::Debug> fmt::Debug for ByPath<'_, V> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut entries: Vec<(&Arc<str>, &V)> = self.0.iter().collect();
+        sort::sort_by(&mut entries, |a, b| a.0.cmp(b.0));
+        f.debug_map().entries(entries).finish()
+    }
 }
 /// A selected member and its normalized physical path within the outer archive.
 #[derive(Clone, Debug)]
@@ -128,8 +155,8 @@ impl PackageSnapshot {
             .min_by_key(|entry| entry.data_offset)
             .filter(|e| crate::usdz::is_root_member(&e.name))
             .map(|e| e.name.clone());
-        let mut entries = BTreeMap::new();
-        let mut nested = BTreeMap::new();
+        let mut entries = HashMap::new();
+        let mut nested = HashMap::new();
         for entry in archive.entries() {
             let validated = PackagePath::parse(&alloc::format!("package[{}]", entry.name), 1)
                 .map_err(|reason| UsdzError::ConstraintViolation { reason })?;

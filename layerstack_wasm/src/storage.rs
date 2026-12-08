@@ -4,13 +4,15 @@
 //! The byte map a host supplies sources to.
 
 use alloc::{
-    collections::BTreeMap,
     string::{String, ToString},
     sync::Arc,
     vec::Vec,
 };
 
-use layerstack::encoded_bytes::EncodedBytes;
+use core::fmt;
+
+use hashbrown::HashMap;
+use layerstack::{encoded_bytes::EncodedBytes, sort};
 use layerstack_io::{IoError, IoErrorKind, SourceVersion, Storage};
 
 /// What the host said about one identifier.
@@ -94,9 +96,9 @@ pub struct Released {
 /// removes `.` and `..` segments, and keeps an absolute one (`/a.usda`, or
 /// a URL with `://`) as written. There are no search paths. The host maps
 /// identifiers to URLs or files however it likes.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct HostStorage {
-    sources: BTreeMap<String, Source>,
+    sources: HashMap<String, Source>,
     supplied_bytes: u64,
     released: Released,
     /// What saves wrote since the host last took it: the last bytes
@@ -106,7 +108,33 @@ pub struct HostStorage {
     written_bytes: u64,
     /// The version of each source supplied or written, kept when its
     /// bytes are released.
-    versions: BTreeMap<String, SourceVersion>,
+    versions: HashMap<String, SourceVersion>,
+}
+
+impl fmt::Debug for HostStorage {
+    /// Lists the sources and versions by identifier, so equal storages
+    /// print alike.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HostStorage")
+            .field("sources", &ByIdentifier(&self.sources))
+            .field("supplied_bytes", &self.supplied_bytes)
+            .field("released", &self.released)
+            .field("written", &self.written)
+            .field("written_bytes", &self.written_bytes)
+            .field("versions", &ByIdentifier(&self.versions))
+            .finish()
+    }
+}
+
+/// A hashed map that prints its entries in identifier order.
+struct ByIdentifier<'a, V>(&'a HashMap<String, V>);
+
+impl<V: fmt::Debug> fmt::Debug for ByIdentifier<'_, V> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut entries: Vec<(&String, &V)> = self.0.iter().collect();
+        sort::sort_by(&mut entries, |a, b| a.0.cmp(b.0));
+        f.debug_map().entries(entries).finish()
+    }
 }
 
 impl HostStorage {
@@ -188,7 +216,7 @@ impl HostStorage {
     /// bytes written to each identifier. They stay the identifiers' sources.
     pub fn take_written(&mut self) -> Vec<(String, EncodedBytes)> {
         let mut written = core::mem::take(&mut self.written);
-        layerstack::sort::sort_unstable_by(&mut written, |a, b| a.0.cmp(&b.0));
+        sort::sort_unstable_by(&mut written, |a, b| a.0.cmp(&b.0));
         written
     }
 

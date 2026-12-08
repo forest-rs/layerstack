@@ -2484,7 +2484,7 @@ impl<B: Storage> StageDocument<B> {
 }
 
 /// Storage identities, keyed by anchor identifier and authored asset.
-type Identities = BTreeMap<(Option<String>, String), Result<String, IoError>>;
+type Identities = HashMap<(Option<String>, String), Result<String, IoError>>;
 
 /// The layers the asset paths an operation resolved bind to, by the layer
 /// anchoring each path, then by path: the shape the store keeps them in
@@ -2557,7 +2557,7 @@ impl<'a, B: Storage> Reader<'a, B> {
             pending: Vec::new(),
             diagnostics: Vec::new(),
             bindings: Bindings::new(),
-            identities: BTreeMap::new(),
+            identities: HashMap::new(),
             failures: Vec::new(),
             reachable_only: false,
             variant_arcs: VariantArcLoading::All,

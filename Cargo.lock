@@ -508,6 +508,7 @@ name = "layerstack_wasm"
 version = "0.1.0"
 dependencies = [
  "dlmalloc",
+ "hashbrown",
  "layerstack",
  "layerstack_io",
  "layerstack_mtlx",

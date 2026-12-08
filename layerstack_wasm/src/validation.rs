@@ -21,16 +21,18 @@
 
 use alloc::{
     string::{String, ToString},
+    sync::Arc,
     vec,
     vec::Vec,
 };
 
 use layerstack::{InMemoryStore, Time};
 use layerstack_io::validation::PackageRule;
+use layerstack_schemas::sdr::ShaderNodeRegistry;
 use layerstack_schemas::validation::{
     BuiltinRule, ExecutionFailure, FixError, FixerMetadata, RuleTimeDomain, Severity,
-    ValidationContext, ValidationError, ValidationProblem, ValidationScope, ValidationSite,
-    ValidatorDomain,
+    ValidationContext, ValidationError, ValidationProblem, ValidationProblemKind, ValidationScope,
+    ValidationSite, ValidatorDomain,
 };
 use layerstack_schemas::{Scene, SchemaEdit};
 
@@ -149,6 +151,19 @@ fn severity_name(severity: Severity) -> &'static str {
     }
 }
 
+/// The request an `UnregisteredShaderSource` problem names, as the request
+/// record `shaderSourceRequests` writes (anchored as the run anchored it,
+/// so a host registers the node it parses under it); `null` for any other
+/// problem.
+fn shader_source_record(kind: &ValidationProblemKind) -> Wire {
+    match kind {
+        ValidationProblemKind::UnregisteredShaderSource(request) => {
+            crate::sdr::implementation_record(request)
+        }
+        _ => Wire::Null,
+    }
+}
+
 impl Stage {
     /// Runs the validators named in `validators` (by identifier or
     /// name), and those with any of `keywords` (every one when both are
@@ -157,16 +172,23 @@ impl Stage {
     /// `subtree`, the prims beneath it too). `[valid, problems,
     /// failures]`: whether every validator completed and no problem is an
     /// error; per problem `[validator, code, identifier, severity, site,
-    /// related, time, message, fixers]`, sites as [`site_record`] writes
-    /// them, `time` `null` for a structural finding or the default time,
-    /// `message` the problem in words and `fixers` the names of the fixers
-    /// that apply to it; per validator that could not complete
-    /// `[validator, code, message]`, such as a package validator's
-    /// `DependencyUnavailable` while the host has not supplied a file. A
-    /// whole-stage run with package validators first gathers what they
-    /// check from the document's files
+    /// related, time, message, fixers, shaderSource]`, sites as
+    /// [`site_record`] writes them, `time` `null` for a structural finding
+    /// or the default time, `message` the problem in words, `fixers` the
+    /// names of the fixers that apply to it and `shaderSource` the source
+    /// request an `UnregisteredShaderSource` names
+    /// ([`shader_source_record`]), `null` for any other; per validator
+    /// that could not complete `[validator, code, message]`, such as a
+    /// package validator's `DependencyUnavailable` while the host has not
+    /// supplied a file. A whole-stage run with package validators first
+    /// gathers what they check from the document's files
     /// ([`StageDocument::package_checks`]), changing nothing; a prim run
     /// runs none of them.
+    ///
+    /// Shaders are checked against `shader_nodes`, the caller's registry
+    /// shared, or a stock OpenUSD install's nodes when there is none, with
+    /// source assets anchored as the document locates its layers, as
+    /// `shaderSourceRequests` lists them.
     ///
     /// OpenUSD: `UsdValidationContext::Validate`.
     ///
@@ -184,6 +206,7 @@ impl Stage {
         path: Option<&str>,
         subtree: bool,
         times: Option<&[f64]>,
+        shader_nodes: Option<Arc<ShaderNodeRegistry>>,
     ) -> Result<Wire, Error> {
         let mut rules = Vec::new();
         let mut packages = Vec::new();
@@ -240,7 +263,15 @@ impl Stage {
         {
             return Err(invalid_times());
         }
+        // Only `ShaderSdrCompliance` reads the nodes: the stock ones are
+        // built for a run that has it.
+        let reads_nodes = rules.contains(&BuiltinRule::ShaderSdrCompliance);
         let mut context = ValidationContext::new(rules);
+        if let Some(nodes) = shader_nodes {
+            context = context.with_shader_nodes(nodes);
+        } else if reads_nodes {
+            context = context.with_shader_nodes(Arc::new(ShaderNodeRegistry::openusd()));
+        }
         // Package rules check the stage's files, so a prim or subtree run
         // runs none and reads nothing.
         if scope == ValidationScope::Stage && !packages.is_empty() {
@@ -253,7 +284,7 @@ impl Stage {
         let scene = self.scene();
         let store = self.document().store();
         let report = context
-            .validate(&scene, scope, &times)
+            .validate_with_resolver(&scene, scope, &times, &self.document().layer_locations())
             .map_err(|error| match error {
                 ValidationError::InvalidTimes => invalid_times(),
                 error => Error::new("prim.not_found", error.display(store).to_string()),
@@ -287,6 +318,7 @@ impl Stage {
                     },
                     Wire::Text(problem.display(store).to_string()),
                     Wire::List(fixers),
+                    shader_source_record(&problem.kind),
                 ])
             })
             .collect();
@@ -477,7 +509,7 @@ mod tests {
         // Until the host confirms the file absent, it may yet be supplied.
         stage.js_confirm_absent("missing.usda");
         let report = stage
-            .validate(&[], &["UsdUtilsValidators".into()], None, false, None)
+            .validate(&[], &["UsdUtilsValidators".into()], None, false, None, None)
             .unwrap();
         let [problem] = problems(&report) else {
             panic!("one problem: {}", show(&report))
@@ -501,7 +533,7 @@ mod tests {
     fn an_editor_validates_and_fixes_a_binding_without_its_api() {
         let mut stage = open(SHADED);
         let report = stage
-            .validate(&[BINDING.into()], &[], None, false, None)
+            .validate(&[BINDING.into()], &[], None, false, None, None)
             .unwrap();
         let [problem] = problems(&report) else {
             panic!("one problem: {}", show(&report))
@@ -517,7 +549,10 @@ mod tests {
             )),
             "{shown}"
         );
-        assert!(shown.ends_with(", [ApplyMaterialBindingAPI]]"), "{shown}");
+        assert!(
+            shown.ends_with(", [ApplyMaterialBindingAPI], null]"),
+            "{shown}"
+        );
         // The same through its keyword, and scoped to the prim.
         let keyword = stage
             .validate(
@@ -525,6 +560,7 @@ mod tests {
                 &["UsdShadeValidators".into()],
                 Some("/World/Lamp"),
                 false,
+                None,
                 None,
             )
             .unwrap();
@@ -540,7 +576,7 @@ mod tests {
         );
         stage.apply(root.0, &mut batch).unwrap();
         let after = stage
-            .validate(&[BINDING.into()], &[], None, false, None)
+            .validate(&[BINDING.into()], &[], None, false, None, None)
             .unwrap();
         assert_eq!(show(&after), "[true, [], []]");
         // The problem is gone, so fixing it again finds nothing.
@@ -589,7 +625,7 @@ mod tests {
              rel material:binding = </Look>\n            }\n        }\n    }\n}\n",
         );
         let report = stage
-            .validate(&[BINDING.into()], &[], None, false, None)
+            .validate(&[BINDING.into()], &[], None, false, None, None)
             .unwrap();
         let [problem] = problems(&report) else {
             panic!("one problem: {}", show(&report))
@@ -613,7 +649,7 @@ mod tests {
         assert_eq!(
             problems(
                 &stage
-                    .validate(&[BINDING.into()], &[], None, false, None)
+                    .validate(&[BINDING.into()], &[], None, false, None, None)
                     .unwrap()
             )
             .len(),
@@ -636,12 +672,19 @@ mod tests {
              {\n}\n",
         );
         let report = stage
-            .validate(&[BINDING.into()], &[], Some("/Instance/Bound"), false, None)
+            .validate(
+                &[BINDING.into()],
+                &[],
+                Some("/Instance/Bound"),
+                false,
+                None,
+                None,
+            )
             .unwrap();
         let [problem] = problems(&report) else {
             panic!("one problem: {}", show(&report))
         };
-        assert!(show(problem).ends_with(", [ApplyMaterialBindingAPI]]"));
+        assert!(show(problem).ends_with(", [ApplyMaterialBindingAPI], null]"));
         let root = root(&stage);
         assert_eq!(
             stage
@@ -675,9 +718,9 @@ mod tests {
     fn requests_name_what_they_cannot_run() {
         let stage = open(SHADED);
         let codes: Vec<String> = [
-            stage.validate(&["nothing:Here".into()], &[], None, false, None),
-            stage.validate(&[], &[], Some("/Nowhere"), false, None),
-            stage.validate(&[], &[], None, false, Some(&[f64::INFINITY])),
+            stage.validate(&["nothing:Here".into()], &[], None, false, None, None),
+            stage.validate(&[], &[], Some("/Nowhere"), false, None, None),
+            stage.validate(&[], &[], None, false, Some(&[f64::INFINITY]), None),
         ]
         .into_iter()
         .map(|result| result.unwrap_err().code.to_string())
@@ -714,7 +757,7 @@ mod tests {
         let before = stage.released_bytes();
         for path in [Some("/Root"), None] {
             let report = stage
-                .validate(&[], &["UsdUtilsValidators".into()], path, false, None)
+                .validate(&[], &["UsdUtilsValidators".into()], path, false, None, None)
                 .unwrap();
             assert_eq!(show(&report), "[true, [], []]");
         }
@@ -732,6 +775,7 @@ mod tests {
                 &[],
                 None,
                 false,
+                None,
                 None,
             )
             .unwrap();

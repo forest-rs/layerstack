@@ -673,8 +673,9 @@ exist, `subset.indices` for a face past the mesh, `coord_sys.no_binding`,
 
 `stage.validate()` runs OpenUSD's validators (`UsdValidation`) on the
 stage, as `usdchecker` does: the composition, stage metadata and
-attribute type checks of `usdValidation`, and those of `usdGeomValidators`
-and `usdShadeValidators` that Layerstack implements, besides a few checks
+attribute type checks of `usdValidation`, and those of `usdGeomValidators`,
+`usdShadeValidators`, `usdLuxValidators` and `usdSkelValidators` that
+Layerstack implements, besides a few checks
 of its own (`layerstack:MeshTopology`). `stage.validators()` lists them
 with OpenUSD's names, keywords, the schema types whose prims they check,
 and their fixers.
@@ -691,8 +692,9 @@ hold, at layer sites.
 | Call | Returns |
 |---|---|
 | `stage.validators()` | `ValidatorInfo[]`: `identifier`, `name`, `description`, `keywords`, `schemaTypes`, `domain`, `timeDomain`, `fixers` |
-| `stage.validate({ validators?, keywords?, prim?, subtree?, times? })` | `ValidationReport`: `valid` (no errors) and `problems`, each with `validator`, `code`, `identifier`, `severity`, `site`, `related`, `time`, `message`, `fixers` |
+| `stage.validate({ validators?, keywords?, prim?, subtree?, times?, shaderNodes? })` | `ValidationReport`: `valid` (no errors) and `problems`, each with `validator`, `code`, `identifier`, `severity`, `site`, `related`, `time`, `message`, `fixers`, `shaderSource` (the source an `UnregisteredShaderSource` names) |
 | `fixValidationProblem(problem, fixer)` | The `fixValidationProblem` edit for `stage.apply` |
+| `stage.shaderSourceRequests()` | `ShaderSourceRequest[]`: `shader`, `sourceType` and the anchored `request` for every source asset or source code the stage's shaders name |
 
 ```ts
 const report = stage.validate({ keywords: ["UsdShadeValidators"] });
@@ -712,6 +714,25 @@ an edit like any other: it authors through the `apply`'s edit target and
 its receipt undoes it; unlike OpenUSD's `ApplyFix`, it does not save the
 layer. It finds its problem on the stage as the `apply` begins, so fixes
 come before the `apply`'s other edits.
+
+`usdShadeValidators:ShaderSdrCompliance` checks shaders against a
+`ShaderNodeRegistry`: `shaderNodes`, read where it lives, or a stock
+OpenUSD install's nodes. The registry never parses, so a shader whose
+source asset or source code has no node registered is reported as
+`UnregisteredShaderSource`, its `shaderSource` the request, where OpenUSD
+would parse it. Register them all first:
+
+```ts
+using registry = layerstack.createShaderNodeRegistry();
+registry.registerOpenUsd();
+for (const { request } of stage.shaderSourceRequests()) {
+  if (request.kind === "sourceAsset" && request.anchoredIdentifier?.endsWith(".usda")) {
+    using definitions = layerstack.open({ identifier: request.anchoredIdentifier, bytes: await fetchBytes(request.anchoredIdentifier) });
+    registry.registerShaderDefinitionFor(request, definitions);
+  }
+}
+const report = stage.validate({ validators: ["usdShadeValidators:ShaderSdrCompliance"], shaderNodes: registry });
+```
 
 ## Error codes
 

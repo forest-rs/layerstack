@@ -21,13 +21,14 @@ import {
   readPort,
   readPorts,
 } from "./schemas.js";
-import { ShaderNodeRegistry, decodeMaterialXNodes, decodeShaderDefinitions, includeLists } from "./sdr.js";
+import { ShaderNodeRegistry, decodeMaterialXNodes, decodeShaderDefinitions, decodeSource, includeLists } from "./sdr.js";
 import type {
   MaterialXDocumentNodes,
   MaterialXReadOptions,
   NativeShaderNodeRegistry,
   ShaderDefinitionOptions,
   ShaderDefinitions,
+  ShaderSourceRequest,
 } from "./sdr.js";
 import { SkinningQuery } from "./skinning.js";
 import { decodeReport, decodeValidators } from "./validation.js";
@@ -255,6 +256,23 @@ export interface NativeStage extends Disposable {
     subtree: boolean,
     times: Float64Array | null | undefined,
   ): unknown;
+  /**
+   * `validate`, checking shaders against `shaderNodes` rather than a stock
+   * install's nodes. Both return `[valid, problems]`, each problem
+   * `[validator, code, identifier, severity, site, related, time, message,
+   * fixers, shaderSource]`, a site `[prim, property, layer, spec]` and
+   * `shaderSource` a source record (`decodeSource`) or `null`.
+   */
+  validateWithShaderNodes(
+    shaderNodes: NativeShaderNodeRegistry,
+    validators: string[],
+    keywords: string[],
+    path: string | null | undefined,
+    subtree: boolean,
+    times: Float64Array | null | undefined,
+  ): unknown;
+  /** `[[shader, sourceType, source], …]`, each source a source record (`decodeSource`), anchored. */
+  shaderSourceRequests(): unknown;
   coordSysBindings(path: string, inherited: boolean, mode?: string | null): unknown;
   skinning(path: string): unknown;
   skinningInfluences(path: string, time: number | null | undefined, interleaved: boolean): unknown;
@@ -1793,17 +1811,38 @@ export class Stage implements Disposable {
    * or a time that is not finite.
    */
   validate(options: ValidateOptions = {}): ValidationReport {
-    const record = this.native("validate", (native) =>
-      native.validate(
-        [...(options.validators ?? [])],
-        [...(options.keywords ?? [])],
-        options.prim,
-        options.subtree ?? false,
-        // The module reads NaN as the default time.
-        options.times === undefined ? undefined : Float64Array.from(options.times, (time) => time ?? Number.NaN),
-      ),
-    );
+    const validators = [...(options.validators ?? [])];
+    const keywords = [...(options.keywords ?? [])];
+    const subtree = options.subtree ?? false;
+    // The module reads NaN as the default time.
+    const times = options.times === undefined ? undefined : Float64Array.from(options.times, (time) => time ?? Number.NaN);
+    const shaderNodes = options.shaderNodes;
+    const record =
+      shaderNodes === undefined
+        ? this.native("validate", (native) => native.validate(validators, keywords, options.prim, subtree, times))
+        : shaderNodes.withStage("validate", this, (registry, native) =>
+            native.validateWithShaderNodes(registry, validators, keywords, options.prim, subtree, times),
+          );
     return decodeReport(record, (id) => this.#layer(id, "validate"));
+  }
+
+  /**
+   * Every source asset or source code the stage's `Shader` prims name,
+   * per shader and source type (`info:<type>:sourceAsset`,
+   * `info:<type>:sourceCode`), on the prims {@link validate} visits, each
+   * asset anchored as {@link ShaderNodeRegistry.nodeForShader} anchors it.
+   * The registry never parses: register a node for each
+   * ({@link ShaderNodeRegistry.registerShaderDefinitionFor},
+   * {@link ShaderNodeRegistry.registerMaterialXNodeFor},
+   * {@link ShaderNodeRegistry.registerSource}) and validate with that
+   * registry (`shaderNodes`), which otherwise reports each as
+   * `UnregisteredShaderSource`. Several shaders may name one source.
+   */
+  shaderSourceRequests(): ShaderSourceRequest[] {
+    const rows = this.#call("shaderSourceRequests", (native) => native.shaderSourceRequests()) as Row[];
+    return rows.map(([shader, sourceType, request]) =>
+      Object.freeze({ shader: shader as string, sourceType: sourceType as string, request: decodeSource(request as Row) }),
+    );
   }
 
   /**

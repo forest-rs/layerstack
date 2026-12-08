@@ -165,6 +165,20 @@ export type ShaderImplementation =
   | SourceCodeRequest;
 
 /**
+ * A source a `Shader` prim names for one of its source types
+ * ({@link Stage.shaderSourceRequests}): what a host parses and registers
+ * before it looks the shader up or validates it.
+ */
+export interface ShaderSourceRequest {
+  /** The `Shader` prim's path. */
+  readonly shader: string;
+  /** The source type it names the source for: the `<type>` of `info:<type>:sourceAsset` or `info:<type>:sourceCode`. */
+  readonly sourceType: string;
+  /** The source asset (anchored) or source code, which is the key to register its node under. */
+  readonly request: SourceAssetRequest | SourceCodeRequest;
+}
+
+/**
  * A shader node definition (`SdrShaderNode`): what a `Shader` prim that
  * names it may author, with types, defaults and UI metadata. An immutable
  * snapshot of the registry's node, read when it was returned.
@@ -911,6 +925,14 @@ export class ShaderNodeRegistry implements Disposable {
       throw new LayerstackError("argument.invalid", operation, "the stage belongs to another module instance");
     }
     return stage.native(operation, (nativeStage) => this.#call(operation, (native) => f(native, nativeStage)));
+  }
+
+  /**
+   * @internal Runs `f` with its native registry and `stage`'s native
+   * stage, so a stage call reads this registry's nodes.
+   */
+  withStage<T>(operation: string, stage: Stage, f: (native: NativeShaderNodeRegistry, stage: NativeStage) => T): T {
+    return this.#stage(operation, stage, f);
   }
 
   #define(operation: string, write: (args: Args, batch: NativeEditBatch) => void): unknown {

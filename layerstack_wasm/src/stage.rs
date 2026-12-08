@@ -3548,7 +3548,8 @@ impl Stage {
         crate::validation::validators_record().into()
     }
 
-    /// The record `validate` builds, as documented in `validation.rs`.
+    /// The record `validate` builds, as documented in `validation.rs`,
+    /// checking shaders against a stock OpenUSD install's nodes.
     #[wasm_bindgen(js_name = validate)]
     pub fn js_validate(
         &self,
@@ -3565,8 +3566,39 @@ impl Stage {
                 path.as_deref(),
                 subtree,
                 times.as_deref(),
+                None,
             )?
             .into())
+    }
+
+    /// [`Self::js_validate`], checking shaders against `shader_nodes`, the
+    /// caller's registry, shared, not copied.
+    #[wasm_bindgen(js_name = validateWithShaderNodes)]
+    pub fn js_validate_with_shader_nodes(
+        &self,
+        shader_nodes: &crate::sdr::ShaderNodeRegistry,
+        validators: Vec<String>,
+        keywords: Vec<String>,
+        path: Option<String>,
+        subtree: bool,
+        times: Option<Vec<f64>>,
+    ) -> Result<JsValue, JsValue> {
+        Ok(self
+            .validate(
+                &validators,
+                &keywords,
+                path.as_deref(),
+                subtree,
+                times.as_deref(),
+                Some(shader_nodes.shared()),
+            )?
+            .into())
+    }
+
+    /// The record `shader_source_requests` builds, as documented in `sdr.rs`.
+    #[wasm_bindgen(js_name = shaderSourceRequests)]
+    pub fn js_shader_source_requests(&self) -> JsValue {
+        self.shader_source_requests().into()
     }
 
     /// The record `validate_subset_family` builds, as documented in `schemas.rs`.

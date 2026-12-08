@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 import type { ArrayHandle } from "./arrays.js";
+import type { ShaderNodeRegistry, SourceAssetRequest, SourceCodeRequest } from "./sdr.js";
 import type { EditTarget, Layer } from "./stage.js";
 
 /** The arc that reaches an opinion: the scene description field's name, `local` for a local opinion. */
@@ -2609,6 +2610,13 @@ export interface ValidationProblem {
   readonly message: string;
   /** The fixers that apply to it now, by name: apply one with a {@link FixValidationProblemEdit}. */
   readonly fixers: readonly string[];
+  /**
+   * For `UnregisteredShaderSource`, the source no node is registered for,
+   * anchored as the run anchored it: register the node it parses to under
+   * it ({@link ShaderNodeRegistry.registerShaderDefinitionFor},
+   * {@link ShaderNodeRegistry.registerSource}). `null` for any other problem.
+   */
+  readonly shaderSource: SourceAssetRequest | SourceCodeRequest | null;
 }
 
 /**
@@ -2656,6 +2664,14 @@ export interface ValidateOptions {
    * is the default time, so `[null, 2]` reads both.
    */
   readonly times?: readonly (number | null)[];
+  /**
+   * Check shaders against these nodes (`usdShadeValidators:ShaderSdrCompliance`)
+   * instead of a stock OpenUSD install's: the registry itself, read where
+   * it lives, not copied. Register a node for each source the stage's
+   * shaders name first ({@link Stage.shaderSourceRequests}); one without
+   * is reported as `UnregisteredShaderSource`.
+   */
+  readonly shaderNodes?: ShaderNodeRegistry;
 }
 
 /** One violation of a subset family's contract, as OpenUSD's `UsdGeomSubset::ValidateFamily` reports it. */

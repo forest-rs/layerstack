@@ -42,6 +42,7 @@ STAGE_METADATA = "usdGeomValidators:StageMetadataChecker"
 DEFAULT_PRIM = "usdValidation:StageMetadataChecker"
 ENCAPSULATION = "usdGeomValidators:EncapsulationChecker"
 BINDING_API = "usdShadeValidators:MaterialBindingApiAppliedValidator"
+LIGHT_ENCAPSULATION = "usdLuxValidators:EncapsulationRulesValidator"
 MATERIAL_ENCAPSULATION = "usdShadeValidators:EncapsulationMaterialValidator"
 SHADE_ENCAPSULATION = "usdShadeValidators:EncapsulationRulesValidator"
 ATTRIBUTE_TYPES = "usdValidation:AttributeTypeMismatch"
@@ -306,6 +307,70 @@ def Xform "Instance" (
     references = </Prototype>
 )
 {
+}
+""",
+        None,
+        False,
+    ),
+    (
+        "light encapsulation",
+        [LIGHT_ENCAPSULATION],
+        """#usda 1.0
+def DomeLight "Dome"
+{
+    def PortalLight "Portal"
+    {
+    }
+    def LightFilter "DomeFilter"
+    {
+    }
+}
+def Material "Look"
+{
+    def SphereLight "InMaterial"
+    {
+    }
+    def LightFilter "FilterInMaterial"
+    {
+    }
+    def Scope "Group"
+    {
+        def RectLight "InScope"
+        {
+        }
+    }
+    def Shader "Surface"
+    {
+        def DiskLight "InShader"
+        {
+        }
+    }
+}
+def LightFilter "Filter"
+{
+    def LightFilter "Nested"
+    {
+    }
+    def CylinderLight "InFilter"
+    {
+    }
+}
+def Xform "Rig"
+{
+    def DistantLight "Sun"
+    {
+    }
+    def Xform "Mesh" (
+        prepend apiSchemas = ["MeshLightAPI"]
+    )
+    {
+    }
+}
+def NodeGraph "Graph"
+{
+    def SphereLight "InGraph"
+    {
+    }
 }
 """,
         None,

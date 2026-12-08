@@ -490,6 +490,112 @@
       ]
     },
     {
+      "case": "material binding collections",
+      "errors": [
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:MaterialBindingCollectionValidator.InvalidMaterialCollection",
+          "sites": [
+            "/Direct.material:binding:none"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:MaterialBindingCollectionValidator.InvalidMaterialCollection",
+          "sites": [
+            "/Direct.material:binding:three"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:MaterialBindingCollectionValidator.InvalidMaterialCollection",
+          "sites": [
+            "/Single.material:binding:collection"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:MaterialBindingCollectionValidator.InvalidResourcePath",
+          "sites": [
+            "/Direct.material:binding:full"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:MaterialBindingCollectionValidator.InvalidResourcePath",
+          "sites": [
+            "/Direct.material:binding:preview"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:MaterialBindingCollectionValidator.InvalidResourcePath",
+          "sites": [
+            "/Direct.material:binding:toProperty"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:MaterialBindingCollectionValidator.InvalidResourcePath",
+          "sites": [
+            "/Holder/Bound.material:binding:collection:missing"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:MaterialBindingCollectionValidator.InvalidResourcePath",
+          "sites": [
+            "/Holder/Bound.material:binding:collection:notMaterial"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:MaterialBindingCollectionValidator.InvalidResourcePath",
+          "sites": [
+            "/Holder/Bound.material:binding:collection:schemaProperty"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:MaterialBindingCollectionValidator.InvalidResourcePath",
+          "sites": [
+            "/Holder/Bound.material:binding:collection:schemaProperty"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:MaterialBindingCollectionValidator.InvalidResourcePath",
+          "sites": [
+            "/Holder/Bound.material:binding:collection:twoPrims"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:MaterialBindingCollectionValidator.InvalidResourcePath",
+          "sites": [
+            "/Holder/Bound.material:binding:collection:twoPrims"
+          ],
+          "type": "Error"
+        }
+      ],
+      "root": "#usda 1.0\ndef Material \"Look\"\n{\n}\ndef Xform \"NotMaterial\"\n{\n}\ndef \"Single\" (\n    prepend apiSchemas = [\"MaterialBindingAPI\"]\n)\n{\n    rel material:binding:collection = </Look>\n}\ndef \"Holder\" (\n    prepend apiSchemas = [\"CollectionAPI:set\"]\n)\n{\n    rel collection:set:includes = </Holder/Bound>\n    def \"Bound\" (\n        prepend apiSchemas = [\"MaterialBindingAPI\"]\n    )\n    {\n        rel material:binding:collection:good = [\n            </Holder.collection:set>,\n            </Look>,\n        ]\n        rel material:binding:collection:missing = [\n            </Holder.collection:other>,\n            </Look>,\n        ]\n        rel material:binding:collection:notMaterial = [\n            </NotMaterial>,\n            </Holder.collection:set>,\n        ]\n        rel material:binding:collection:twoPrims = [\n            </Look>,\n            </NotMaterial>,\n        ]\n        rel material:binding:collection:schemaProperty = [\n            </Holder.collection:set:includes>,\n            </Look>,\n        ]\n    }\n}\ndef \"Direct\" (\n    prepend apiSchemas = [\"MaterialBindingAPI\"]\n)\n{\n    rel material:binding = </Look>\n    rel material:binding:preview = </NotMaterial>\n    rel material:binding:full = </Nowhere>\n    rel material:binding:three = [</Look>, </Direct>, </NotMaterial>]\n    rel material:binding:none\n    rel material:binding:toProperty = </Look.outputs:surface>\n    custom float material:binding:attribute = 1\n}\ndef \"Unapplied\"\n{\n    rel material:binding = </NotMaterial>\n}\ndef \"Forwarding\" (\n    prepend apiSchemas = [\"MaterialBindingAPI\"]\n)\n{\n    rel material:binding = </Forwarding.forward>\n    rel forward = </Look>\n}\n",
+      "session": null,
+      "validators": [
+        "usdShadeValidators:MaterialBindingCollectionValidator"
+      ]
+    },
+    {
       "case": "rigid bodies",
       "errors": [
         {

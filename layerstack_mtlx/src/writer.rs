@@ -34,6 +34,7 @@ use alloc::{
 };
 use core::fmt::Write as _;
 use hashbrown::{HashMap, HashSet};
+use layerstack::sort;
 use layerstack_schemas::materialx::{standard_node_def, standard_node_defs};
 
 use layerstack::{
@@ -1124,7 +1125,7 @@ impl<'a> MtlxWriter<'a> {
                         self.tokens.resolve(var_tok).to_string(),
                     ));
                 }
-                variant_assigns.sort();
+                sort::sort(&mut variant_assigns);
             }
         }
 

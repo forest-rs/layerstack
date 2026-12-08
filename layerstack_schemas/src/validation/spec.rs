@@ -85,11 +85,25 @@ impl FixerSpec {
     }
 }
 
+/// What the host supplies a run besides the scene, for the checks that
+/// need it.
+#[derive(Clone, Copy)]
+#[allow(dead_code, reason = "no built-in rule reads them yet")]
+pub(super) struct RunInputs<'r> {
+    /// The shader nodes shaders are checked against.
+    #[cfg(feature = "usd-shade")]
+    pub(super) shader_nodes: &'r crate::sdr::ShaderNodeRegistry,
+    /// The resolver the scene was composed with, to anchor asset paths.
+    pub(super) resolver: Option<&'r dyn layerstack::AssetResolver>,
+}
+
 /// Where a built-in check writes its findings; the scheduler attaches the
 /// rule to each.
 pub(super) struct Findings<'r> {
     pub(super) rule: BuiltinRule,
     pub(super) report: &'r mut ValidationReport,
+    #[allow(dead_code, reason = "no built-in rule reads them yet")]
+    pub(super) inputs: RunInputs<'r>,
 }
 
 #[allow(

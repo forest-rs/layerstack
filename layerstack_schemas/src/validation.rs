@@ -908,20 +908,36 @@ impl core::fmt::Display for ValidationError {
     }
 }
 impl core::error::Error for ValidationError {}
-/// Explicit, reusable built-in selection and caller-owned custom validators.
-/// No hidden registry, dynamic loading or cache.
+/// Explicit, reusable built-in selection and caller-owned custom validators,
+/// with the inputs a host supplies to the rules that need them: the shader
+/// nodes shaders are checked against (`with_shader_nodes`, with the
+/// `usd-shade` feature) and,
+/// per run, the resolver the scene was composed with
+/// ([`Self::validate_with_resolver`]). No hidden registry, dynamic loading
+/// or cache.
 #[derive(Clone, Debug)]
 pub struct ValidationContext {
     rules: Vec<BuiltinRule>,
     custom: Vec<custom::RegisteredValidator>,
+    #[cfg(feature = "usd-shade")]
+    shader_nodes: Arc<crate::sdr::ShaderNodeRegistry>,
 }
 impl Default for ValidationContext {
+    /// Every built-in rule, checking shaders against the nodes a stock
+    /// OpenUSD install registers (`sdr::ShaderNodeRegistry::openusd`), as
+    /// `usdchecker` does there.
     fn default() -> Self {
-        Self::new(Self::builtins().iter().copied())
+        let context = Self::new(Self::builtins().iter().copied());
+        #[cfg(feature = "usd-shade")]
+        let context =
+            context.with_shader_nodes(Arc::new(crate::sdr::ShaderNodeRegistry::openusd()));
+        context
     }
 }
 impl ValidationContext {
-    /// Selects rules; duplicates are removed and declaration order is canonical.
+    /// Selects rules; duplicates are removed and declaration order is
+    /// canonical. Shaders are checked against an empty shader-node
+    /// registry until `with_shader_nodes` gives one.
     #[must_use]
     pub fn new(rules: impl IntoIterator<Item = BuiltinRule>) -> Self {
         let mut rules: Vec<_> = rules.into_iter().collect();
@@ -930,7 +946,26 @@ impl ValidationContext {
         Self {
             rules,
             custom: Vec::new(),
+            #[cfg(feature = "usd-shade")]
+            shader_nodes: Arc::new(crate::sdr::ShaderNodeRegistry::new()),
         }
+    }
+    /// With `registry` as the shader nodes the rules that look shaders up
+    /// check them against, as OpenUSD's validators ask its `SdrRegistry`:
+    /// the caller's registry, shared, not copied. A host registers in it
+    /// the nodes it parses for the sources its shaders name before it
+    /// validates.
+    #[cfg(feature = "usd-shade")]
+    #[must_use]
+    pub fn with_shader_nodes(mut self, registry: Arc<crate::sdr::ShaderNodeRegistry>) -> Self {
+        self.shader_nodes = registry;
+        self
+    }
+    /// The shader nodes the rules check shaders against.
+    #[cfg(feature = "usd-shade")]
+    #[must_use]
+    pub fn shader_nodes(&self) -> &Arc<crate::sdr::ShaderNodeRegistry> {
+        &self.shader_nodes
     }
     /// Every built-in rule available with the current feature set.
     #[must_use]
@@ -1010,6 +1045,35 @@ impl ValidationContext {
         scope: ValidationScope,
         times: &[Time],
     ) -> Result<ValidationReport, ValidationError> {
-        rules::validate(&self.rules, &self.custom, scene, scope, times)
+        self.run(scene, scope, times, None)
+    }
+    /// Runs as [`Self::validate`] does, with the asset paths the rules look
+    /// up anchored by `resolver`, the resolver the scene was composed with
+    /// (`StageDocument::layer_locations` in `layerstack_io`): a shader's
+    /// source asset is then looked up by the identifier it anchors to
+    /// (`sdr::ShaderImplementation::anchored_by`), the key a host that
+    /// anchors registers the node it parses under. Anchoring reads nothing.
+    pub fn validate_with_resolver(
+        &self,
+        scene: &Scene<'_>,
+        scope: ValidationScope,
+        times: &[Time],
+        resolver: &dyn layerstack::AssetResolver,
+    ) -> Result<ValidationReport, ValidationError> {
+        self.run(scene, scope, times, Some(resolver))
+    }
+    fn run(
+        &self,
+        scene: &Scene<'_>,
+        scope: ValidationScope,
+        times: &[Time],
+        resolver: Option<&dyn layerstack::AssetResolver>,
+    ) -> Result<ValidationReport, ValidationError> {
+        let inputs = spec::RunInputs {
+            #[cfg(feature = "usd-shade")]
+            shader_nodes: &self.shader_nodes,
+            resolver,
+        };
+        rules::validate(&self.rules, &self.custom, inputs, scene, scope, times)
     }
 }

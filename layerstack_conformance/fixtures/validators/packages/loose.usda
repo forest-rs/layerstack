@@ -1,0 +1,20 @@
+#usda 1.0
+def "Root" (
+    prepend references = [@part.usda@</Part>, @missing.usda@</Part>]
+    variants = {
+        string look = "plain"
+    }
+    prepend variantSets = "look"
+)
+{
+    asset texture = @missing.png@
+    asset found = @outside/image.png@
+    variantSet "look" = {
+        "plain" {
+        }
+        "unselected" (
+            prepend references = @gone.usda@</Part>
+        ) {
+        }
+    }
+}

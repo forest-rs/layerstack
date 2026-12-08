@@ -172,6 +172,8 @@ mod clips;
 mod package;
 mod timing;
 mod udim;
+#[cfg(feature = "validation")]
+pub mod validation;
 pub use asset_bytes::{AssetByteSource, AssetBytes, AssetReadLimits};
 pub use clips::{ClipLoadFailure, ClipQueryPreparation, UnavailableClipAsset};
 pub use package::{PackageInclusion, PackagePreparationLimits, PreparedPackage};

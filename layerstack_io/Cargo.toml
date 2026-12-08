@@ -13,7 +13,10 @@ categories = ["encoding", "parser-implementations", "no-std"]
 
 [features]
 default = ["std"]
-std = ["layerstack/std"]
+std = ["layerstack/std", "layerstack_schemas?/std"]
+# `validation`: OpenUSD's package validators (`usdUtilsValidators`) as
+# `layerstack_schemas` validators over a document's files.
+validation = ["dep:layerstack_schemas", "layerstack_schemas/usd"]
 # The format syntax layers (USDA `lexer`, `cst`, `parser`, `ast`, `lower`,
 # `emit`; USDC `header`, `toc`, `section`, `value_rep`, `value_type`,
 # `compression`, `assemble`, `writer`; USDZ `zip`, `crc32`) as public modules, for this
@@ -24,6 +27,9 @@ unstable-internals = []
 # Hash maps for internal indexes; `layerstack` already depends on it.
 hashbrown = { workspace = true }
 layerstack = { workspace = true }
+# The validation framework the `validation` feature's package validators
+# plug into; no schema domain is enabled.
+layerstack_schemas = { optional = true, workspace = true }
 # LZ4 block decompression and compression for USDC sections.
 lz4_flex = { workspace = true }
 # Array-edit instructions over the writers' own value types; `layerstack`

@@ -113,7 +113,15 @@ every time is `None`.
 
 USDA and USDC source layers can be saved in place. USDZ members are read-only;
 use `prepare_package` to inventory and localize a dependency closure, inspect its
-report, then `export_package` to write the candidate. Layer export writes
+report, then `export_package` to write the candidate. The `validation`
+feature adds OpenUSD's package validators (`usdUtilsValidators`):
+`StageDocument::package_checks` gathers what the rules it is given check (the
+root layer's dependency closure as `UsdUtilsComputeAllDependencies` walks it,
+and each package listed as OpenUSD lists it, `usdz::inspect_directory`),
+changing nothing, and `PackageChecks::validators` hands them to a
+`layerstack_schemas` `ValidationContext`. A document opened with
+`ImportPolicy::AllowRecovery` holds a package that breaks a USDZ constraint as
+OpenUSD does, so the validators report its members. Layer export writes
 a copy and preserves the original source binding and dirty state. Every mutating
 `Layer` method records its edit, so synchronization and saving see each one.
 Author with `StageDocument::apply(&transaction)`: it applies the edit and loads

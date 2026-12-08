@@ -335,6 +335,11 @@ impl PackageSnapshot {
     pub fn stats(&self) -> PackageStats {
         self.stats
     }
+    /// The package's bytes, as read.
+    #[cfg(feature = "validation")]
+    pub(crate) fn bytes(&self) -> &EncodedBytes {
+        &self.bytes
+    }
     /// First physical entry when it is a USD layer or nested package.
     pub fn root_member(&self) -> Option<&str> {
         self.root.as_deref()

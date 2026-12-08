@@ -1,0 +1,15 @@
+#usda 1.0
+def "Root" (
+    clips = {
+        dictionary default = {
+            double2[] active = [(0, 0)]
+            string primPath = "/Clip"
+            string templateAssetPath = "./clips/frame.#.usda"
+            double templateEndTime = 12
+            double templateStartTime = 1
+            double templateStride = 1
+        }
+    }
+)
+{
+}

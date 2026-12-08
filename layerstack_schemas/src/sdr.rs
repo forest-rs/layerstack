@@ -25,6 +25,13 @@
 //! `collections` and `pagesShownIf`, are given typed
 //! ([`ShaderNode::with_collections`], [`ShaderNode::with_pages_shown_if`]).
 //!
+//! Each node records where it comes from ([`NodeOrigin`]). A registry
+//! refuses a second node for an identifier and shading system
+//! ([`ShaderNodeRegistry::register`]); a provider, a definition file or
+//! document, owns what it registers, and reloading it reports what changed
+//! ([`ShaderNodeRegistry::reload`]); an override sits above the registered
+//! node until removed ([`ShaderNodeRegistry::replace`]).
+//!
 //! A definition is independent of any store: a default that is a token is
 //! held as [`Value::String`](layerstack::Value::String), and
 //! [`ShaderProperty::sdf_default_value`] interns it for authoring.
@@ -32,6 +39,7 @@
 mod metadata;
 mod node;
 mod property;
+mod registry;
 mod version;
 
 pub use metadata::SdrMetadata;
@@ -39,5 +47,8 @@ pub use node::{ImplementationAsset, NodeOrigin, ShaderNode, ShaderNodeHeader, ke
 pub use property::{
     SdfTypeIndicator, SdrOption, ShaderProperty, ShaderPropertyDef, ShaderPropertyType,
     keys as property_keys,
+};
+pub use registry::{
+    AssetIdentity, DuplicateNode, NodeKey, RegistryUpdate, ShaderNodeRegistry, SourceKey,
 };
 pub use version::{IdentifierParts, Version, VersionFilter};

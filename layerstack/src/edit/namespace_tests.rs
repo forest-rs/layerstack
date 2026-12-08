@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use super::*;
+use crate::sorted::SortedSet;
 use crate::{
     ArcKind, InMemoryStore, Layer, LayerId, ListOp, LiveStage, PrimSpec, PropertyPath,
     PropertySpec, PropertyType, Reference, ReferenceTarget, SpecPath, Stage, StageOptions,
@@ -1099,7 +1100,7 @@ fn relocated_expression_arcs_keep_root_local_values_and_refresh_source_values() 
         .push(SublayerEntry::new(WEAK));
     store.layer_mut(ROOT).unwrap().touch();
     let options = StageOptions {
-        muted_layers: alloc::collections::BTreeSet::from([WEAK]),
+        muted_layers: SortedSet::from([WEAK]),
         ..StageOptions::default()
     };
     let mut muted = LiveStage::compose(&mut store, ROOT, options);

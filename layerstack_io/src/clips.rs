@@ -92,7 +92,7 @@ impl<B: Storage> StageDocument<B> {
         max_demands: usize,
     ) -> ClipQueryPreparation {
         self.synchronize();
-        let mut attempted = BTreeSet::new();
+        let mut attempted = SortedSet::new();
         let mut failures = Vec::new();
         let mut unavailable = Vec::new();
         loop {

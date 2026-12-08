@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use super::*;
+use crate::sorted::SortedSet;
 use crate::{
     DeferredArraySource, DeferredValue, DeferredValueSource, FieldValue, InMemoryStore, Layer,
     PrimSpec, PropertySpec, PropertyType, Reference, StageOptions, SublayerEntry, TypedArray,
@@ -305,7 +306,7 @@ fn muted_layers_have_no_prospective_site() {
         &mut store,
         LayerId(1),
         StageOptions {
-            muted_layers: alloc::collections::BTreeSet::from([LayerId(2)]),
+            muted_layers: SortedSet::from([LayerId(2)]),
             ..StageOptions::default()
         },
     );

@@ -18,18 +18,15 @@
 //! [`slice::sort_unstable`] does. The shared routine allocates one `usize`
 //! per element (the unstable sorts here may allocate on WebAssembly).
 //!
-//! Collecting into a [`BTreeSet`] sorts too: the standard library's
-//! `FromIterator` sorts the items with a stable sort compiled for the
-//! element type and bulk-builds the tree from them. [`collect_set`] keeps
-//! that on native targets and, on WebAssembly, inserts the items one at a
-//! time through `insert`, which every set the library fills also compiles.
+//! The [`sorted`](crate::sorted) collections sort through [`sort_by`]
+//! when they collect, so collecting into one compiles no sort of its own
+//! on WebAssembly either.
 //!
 //! Library code in this workspace sorts through these functions. Tests use
 //! the standard library's directly, as does an unstable sort whose equal
 //! elements can differ, so their order on WebAssembly stays the standard
 //! library's.
 
-use alloc::collections::BTreeSet;
 use core::cmp::Ordering;
 
 /// Sorts `v` stably by [`Ord`], like [`slice::sort`].
@@ -83,20 +80,6 @@ where
     K: Ord,
 {
     sort_unstable_by(v, |a, b| f(a).cmp(&f(b)));
-}
-
-/// Collects `items` into a set, like [`Iterator::collect`].
-pub fn collect_set<T: Ord>(items: impl IntoIterator<Item = T>) -> BTreeSet<T> {
-    #[cfg(not(target_family = "wasm"))]
-    return items.into_iter().collect();
-    #[cfg(target_family = "wasm")]
-    {
-        let mut set = BTreeSet::new();
-        for item in items {
-            set.insert(item);
-        }
-        set
-    }
 }
 
 /// The one compiled sort behind every element type on WebAssembly.

@@ -27,6 +27,8 @@
 //! Spec: AOUSD Core §8 (namespace), §10.3.2.6 (relocates), §10.5
 //! (variants).
 
+use std::collections::BTreeMap;
+
 use layerstack::{
     Address, EditTarget, InMemoryStore, LayerId, LiveStage, NamespaceEdit, Path, PropertyPath,
     SpecPath, Stage, StageOptions, TargetPath, Transaction,
@@ -126,7 +128,7 @@ fn composed_record(store: &InMemoryStore, stage: &Stage) -> Json {
                 "properties": prim.property_names(),
                 "targets": targets,
                 "connections": connections,
-                "selections": prim.variant_selections(),
+                "selections": prim.variant_selections().into_iter().collect::<BTreeMap<_, _>>(),
             }),
         );
     }

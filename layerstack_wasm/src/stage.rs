@@ -4,13 +4,13 @@
 //! An open stage: loading, inspection, explanation and authoring.
 
 use alloc::{
-    collections::BTreeSet,
     format,
     string::{String, ToString},
     sync::Arc,
     vec,
     vec::Vec,
 };
+use layerstack::sorted::SortedSet;
 
 use layerstack::{
     ArcKind, AssetResolveError, ChangeCursor, Changes, CompositionLimits, Contribution, EditError,
@@ -114,7 +114,7 @@ pub struct Stage {
     cursor: ChangeCursor,
     /// The muted layers as the wrapper last heard them, to report the
     /// layers muted and unmuted since with the next changes.
-    heard_muted: BTreeSet<LayerId>,
+    heard_muted: SortedSet<LayerId>,
     /// What a receipt holds to name the stage that made it.
     identity: Arc<()>,
     /// The retained skinning evaluator and the changes it has heard.
@@ -322,7 +322,7 @@ impl Stage {
         Ok(Self {
             document,
             cursor,
-            heard_muted: BTreeSet::new(),
+            heard_muted: SortedSet::new(),
             identity: Arc::new(()),
             skel,
             geom,

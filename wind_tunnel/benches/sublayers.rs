@@ -18,6 +18,7 @@ use layerstack::{
     InMemoryStore, Layer, LayerId, PrimSpec, PropertySpec, PropertyType, Reference, Stage,
     StageOptions, SublayerEntry, Value,
 };
+use layerstack_io::{MemoryStorage, OpenOptions, StageDocument};
 
 /// Build a scene with `n_layers` sublayers, each providing opinions on
 /// `n_prims` prims, then compose.
@@ -242,10 +243,47 @@ fn bench_source_density(c: &mut Criterion) {
     group.finish();
 }
 
+/// Storage holding a root that lists `n` tiny sublayers, in descending
+/// name order.
+fn wide_stack(n: usize) -> MemoryStorage {
+    let mut storage = MemoryStorage::new();
+    let mut root = String::from("#usda 1.0\n(\n    subLayers = [\n");
+    for i in (0..n).rev() {
+        root.push_str(&alloc::format!("        @./s{i:06}.usda@,\n"));
+        let layer = alloc::format!("#usda 1.0\nover \"P{i}\" {{\n}}\n");
+        storage
+            .insert(&alloc::format!("s{i:06}.usda"), layer.into_bytes())
+            .expect("a sublayer");
+    }
+    root.push_str("    ]\n)\n");
+    storage
+        .insert("root.usda", root.into_bytes())
+        .expect("the root");
+    storage
+}
+
+/// Opening a root with many sublayers: the catalog records each layer it
+/// reads, so the cost should grow with the layers, not with their square.
+fn bench_wide_stack_open(c: &mut Criterion) {
+    let mut group = c.benchmark_group("open_wide_stack");
+    group.sample_size(10);
+    for n in [1_000, 4_000] {
+        let storage = wide_stack(n);
+        group.bench_function(BenchmarkId::from_parameter(n), |b| {
+            b.iter(|| {
+                StageDocument::open(storage.clone(), "root.usda", OpenOptions::default())
+                    .expect("the stack opens")
+            });
+        });
+    }
+    group.finish();
+}
+
 criterion_group!(
     benches,
     bench_sublayers,
     bench_local_opinions,
-    bench_source_density
+    bench_source_density,
+    bench_wide_stack_open
 );
 criterion_main!(benches);

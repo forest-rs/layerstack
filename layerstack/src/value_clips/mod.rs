@@ -15,6 +15,7 @@ mod instance_key;
 mod template;
 use crate::prim_index::{OpinionSource, PrimIndex, SourcedOpinion};
 use crate::sort;
+use crate::sorted::SortedMap;
 use crate::spec_path::{SpecComponent, VariantSelectionSite};
 use crate::spline::KnotInterp;
 use crate::{
@@ -22,7 +23,7 @@ use crate::{
     LayerStore, ListOp, NodeId, OpinionKey, OpinionValue, Path, PathId, PropertyPath, PropertySpec,
     PropertyType, SpecPath, TokenId, Value, Variability,
 };
-use alloc::{boxed::Box, collections::BTreeMap, sync::Arc, vec::Vec};
+use alloc::{boxed::Box, sync::Arc, vec::Vec};
 pub(crate) use demand::AuthoringClipSet;
 pub use demand::{ClipDemand, ClipDemandReason, ClipQueryPlan};
 pub use eval::ClipEvalError;
@@ -1580,20 +1581,23 @@ fn over(
     strong: &[(Arc<str>, FieldValue)],
     weak: &[(Arc<str>, FieldValue)],
 ) -> Vec<(Arc<str>, FieldValue)> {
-    // Inserted one by one: `collect` would sort the pairs first, a copy of
-    // the standard sort for this pair type alone in the WebAssembly module.
-    let mut result = BTreeMap::new();
-    result.extend(weak.iter().cloned());
-    for (name, value) in strong {
-        let value = match (value, result.get(name)) {
-            (
-                FieldValue::Value(Value::Dictionary(s)),
-                Some(FieldValue::Value(Value::Dictionary(w))),
-            ) => FieldValue::Value(Value::Dictionary(over(s, w))),
-            _ => value.clone(),
-        };
-        result.insert(name.clone(), value);
-    }
+    // Merged with one sort: inserting each stronger field would move the
+    // weaker fields after it.
+    let mut result: SortedMap<_, _> = weak.iter().cloned().collect();
+    let stronger: Vec<_> = strong
+        .iter()
+        .map(|(name, value)| {
+            let value = match (value, result.get(name)) {
+                (
+                    FieldValue::Value(Value::Dictionary(s)),
+                    Some(FieldValue::Value(Value::Dictionary(w))),
+                ) => FieldValue::Value(Value::Dictionary(over(s, w))),
+                _ => value.clone(),
+            };
+            (name.clone(), value)
+        })
+        .collect();
+    result.extend(stronger);
     result.into_iter().collect()
 }
 /// The value of the field `field` that the spec at `spec` in `layer`

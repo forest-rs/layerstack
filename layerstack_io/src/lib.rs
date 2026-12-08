@@ -137,6 +137,7 @@ use alloc::{
 };
 use hashbrown::{HashMap, HashSet};
 use layerstack::sort;
+use layerstack::sorted::{SortedMap, SortedSet};
 use layerstack::{
     AssetResolveError, AssetResolver, AssetUse, InMemoryStore, Layer, LayerId, LayerStore,
     LiveStage, PathId, PathInterner, ReadOnlyReason, ResolvedAsset, StageOptions, TokenInterner,
@@ -1346,7 +1347,7 @@ pub struct StageDocument<B> {
     /// storage could not supply yet ([`StageDocument::read_requested_assets`]),
     /// by anchor layer and authored asset path, with how the anchor uses
     /// each; their identifiers are in `unavailable`.
-    waiting: BTreeMap<(LayerId, String), AssetUse>,
+    waiting: SortedMap<(LayerId, String), AssetUse>,
     /// The stage's revision ([`LiveStage::revision`]) when `waiting` was
     /// last added to: a composition since, through any path, asks for
     /// what the layers read need itself, and `waiting` no longer counts.
@@ -1418,7 +1419,7 @@ impl<B: Storage> StageDocument<B> {
             ));
         }
         let mut catalog = Catalog {
-            reserved: sort::collect_set(store.layer_ids()),
+            reserved: store.layer_ids().into_iter().collect(),
             ..Default::default()
         };
         let root = catalog.allocate_for(&identifier)?;
@@ -1482,7 +1483,7 @@ impl<B: Storage> StageDocument<B> {
             clock: loading.clock,
             load_report: report,
             unavailable: Unavailable::new(),
-            waiting: BTreeMap::new(),
+            waiting: SortedMap::new(),
             waiting_revision: 0,
             uncomposed_reads: None,
         };
@@ -1575,7 +1576,7 @@ impl<B: Storage> StageDocument<B> {
         join_dynamic_formats(&mut options, &loading)?;
         let import_policy = loading.import_policy;
         let mut catalog = Catalog {
-            reserved: sort::collect_set(store.layer_ids()),
+            reserved: store.layer_ids().into_iter().collect(),
             ..Default::default()
         };
         let mut reader = Reader::new(
@@ -1621,7 +1622,7 @@ impl<B: Storage> StageDocument<B> {
             clock: loading.clock,
             load_report: report,
             unavailable: Unavailable::new(),
-            waiting: BTreeMap::new(),
+            waiting: SortedMap::new(),
             waiting_revision: 0,
             uncomposed_reads: None,
         };
@@ -1844,9 +1845,15 @@ impl<B: Storage> StageDocument<B> {
         let report = transaction.publish(batch, &mut self.store);
         for key in &settled {
             self.unavailable.remove(key);
-            self.waiting.remove(key);
+        }
+        // Removed and added in one pass each: a stage can wait on as many
+        // assets as it references.
+        if !settled.is_empty() {
+            let settled: HashSet<&(LayerId, String)> = settled.iter().collect();
+            self.waiting.retain(|key, _| !settled.contains(key));
         }
         self.waiting_revision = self.stage.revision();
+        let mut still_waiting = Vec::with_capacity(waiting.len());
         for (anchor, asset, identifier) in waiting {
             let used_by = self
                 .store
@@ -1861,8 +1868,9 @@ impl<B: Storage> StageDocument<B> {
                     kind: IoErrorKind::Unavailable,
                 },
             );
-            self.waiting.insert(key, used_by);
+            still_waiting.push((key, used_by));
         }
+        self.waiting.extend(still_waiting);
         Ok(Some(report))
     }
     /// Forgets the assets the layers read named once the stage composed
@@ -2065,7 +2073,7 @@ impl<B: Storage> StageDocument<B> {
         let waiting = if self.stage.revision() == self.waiting_revision {
             &self.waiting
         } else {
-            &BTreeMap::new()
+            &SortedMap::new()
         };
         for ((anchor, asset_path), &used_by) in waiting {
             let key = (*anchor, asset_path.clone());
@@ -2232,7 +2240,7 @@ impl<B: Storage> StageDocument<B> {
     pub fn save_layers(&mut self, layers: &[LayerId]) -> Result<SaveReport, SaveError> {
         let mut report = SaveReport::default();
         let mut failures = Vec::new();
-        for id in sort::collect_set(layers.iter().copied()) {
+        for id in layers.iter().copied().collect::<SortedSet<_>>() {
             if !self.store.contains_layer(id) {
                 failures.push(LayerFailure {
                     layer: id,
@@ -2447,8 +2455,10 @@ impl<B: Storage> StageDocument<B> {
     ///
     /// [`SublayerEntry::unresolved`]: layerstack::SublayerEntry::unresolved
     #[must_use]
-    pub fn session_layers(&self) -> BTreeSet<LayerId> {
-        let mut layers = BTreeSet::new();
+    pub fn session_layers(&self) -> SortedSet<LayerId> {
+        // Visited through a hash set and sorted once at the end: a session
+        // layer can have many sublayers.
+        let mut layers = HashSet::new();
         let mut queue: Vec<_> = self.stage.stage().session_layer().into_iter().collect();
         while let Some(id) = queue.pop() {
             if !layers.insert(id) {
@@ -2469,7 +2479,7 @@ impl<B: Storage> StageDocument<B> {
                 }
             }
         }
-        layers
+        layers.into_iter().collect()
     }
 }
 
@@ -2516,7 +2526,7 @@ struct Reader<'a, B> {
     /// The layers the document's stage mutes, which the operation does not
     /// read: an asset resolving to one it has not read binds to its id,
     /// so the arc composes muted ([`Reader::unread_muted`]).
-    muted: BTreeSet<LayerId>,
+    muted: SortedSet<LayerId>,
     /// The layers read so far, with their work and, with a clock, time.
     log: ReadLog,
     /// The assets the layers read name that storage could not supply yet
@@ -2554,7 +2564,7 @@ impl<'a, B: Storage> Reader<'a, B> {
             defers_payloads: false,
             formats: FileFormats::default(),
             threads: Threads::new(1),
-            muted: BTreeSet::new(),
+            muted: SortedSet::new(),
             log: ReadLog::default(),
             waiting: Vec::new(),
             unchanged: HashMap::new(),
@@ -2754,11 +2764,16 @@ impl ReadBatch {
     /// records them in `catalog` as read.
     fn commit(mut self, store: &mut InMemoryStore, catalog: &mut Catalog) -> LoadReport {
         let reservations_current = catalog.reservations_current(store);
-        let clean_anchors = sort::collect_set(self.bindings.keys().copied().filter(|id| {
-            store
-                .layer(*id)
-                .is_some_and(|l| catalog.is_clean(*id, l.generation()))
-        }));
+        let clean_anchors: SortedSet<_> = self
+            .bindings
+            .keys()
+            .copied()
+            .filter(|id| {
+                store
+                    .layer(*id)
+                    .is_some_and(|l| catalog.is_clean(*id, l.generation()))
+            })
+            .collect();
         // The first layer read for each id is committed; the report lists
         // them in id order.
         let mut added = HashSet::with_capacity(self.pending.len());

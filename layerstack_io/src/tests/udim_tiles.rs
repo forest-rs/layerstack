@@ -443,7 +443,7 @@ fn packaged_scene() -> Tree {
 fn values(
     plan: &usdz::localize::LocalizationPlan,
     store: &InMemoryStore,
-) -> BTreeSet<(String, String)> {
+) -> SortedSet<(String, String)> {
     plan.layers
         .iter()
         .flat_map(|layer| {

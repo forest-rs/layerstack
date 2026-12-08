@@ -142,11 +142,11 @@ impl<B: Storage> StageDocument<B> {
                 candidates.push((id, source.package));
             }
         }
-        let packages: BTreeSet<_> = candidates
+        let packages: SortedSet<_> = candidates
             .iter()
             .filter_map(|(_, package)| *package)
             .collect();
-        let mut kept_packages = BTreeSet::new();
+        let mut kept_packages = SortedSet::new();
         if !packages.is_empty() {
             // Only packages with release candidates need this check.
             for id in layer_ids {

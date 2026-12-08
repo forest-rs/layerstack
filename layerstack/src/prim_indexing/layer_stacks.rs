@@ -15,7 +15,8 @@
 //! (`pxr/usd/pcp/layerStack.cpp`).
 
 use crate::sort;
-use alloc::{boxed::Box, collections::BTreeSet, sync::Arc, vec::Vec};
+use crate::sorted::SortedSet;
+use alloc::{boxed::Box, sync::Arc, vec::Vec};
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use hashbrown::HashMap;
@@ -104,7 +105,7 @@ pub(crate) struct LayerStacks<'s> {
     by_key: ReadLock<HashMap<StackKey, StackId>>,
     /// The layers the stage mutes ([`crate::StageOptions::muted_layers`]):
     /// the store hides them, and they are not reported missing.
-    muted: Option<&'s BTreeSet<LayerId>>,
+    muted: Option<&'s SortedSet<LayerId>>,
 }
 
 /// Reads computed layer stacks by id, for a reader borrowing the stacks
@@ -122,7 +123,7 @@ impl Stacks for LayerStacks<'_> {
 
 impl<'s> LayerStacks<'s> {
     /// No stacks yet, for a stage that mutes `muted`.
-    pub(crate) fn muting(muted: &'s BTreeSet<LayerId>) -> Self {
+    pub(crate) fn muting(muted: &'s SortedSet<LayerId>) -> Self {
         Self {
             muted: Some(muted),
             ..Self::default()
@@ -218,7 +219,7 @@ fn compute<'s>(
     store: &'s dyn LayerStore,
     identifier: LayerStackIdentifier,
     chain: Arc<[LayerStackIdentifier]>,
-    muted: Option<&BTreeSet<LayerId>>,
+    muted: Option<&SortedSet<LayerId>>,
 ) -> Result<ComputedStack<'s>, Vec<LayerId>> {
     let mut full_chain: Vec<LayerStackIdentifier> = chain.to_vec();
     if full_chain.last() != Some(&identifier) {

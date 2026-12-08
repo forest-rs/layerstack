@@ -6,15 +6,13 @@
 //! AOUSD Core §10.3.2.7 (payloads), §11 (population); OpenUSD
 //! `UsdStageLoadRules`, `UsdStage::MuteAndUnmuteLayers`.
 
+use crate::sort;
+use crate::sorted::SortedSet;
 use crate::{
     AssetAvailability, Layer, LayerId, LayerStore, Path, PathId, PathInterner, TokenInterner,
     interner::TokenId,
 };
-use alloc::{
-    borrow::ToOwned,
-    collections::{BTreeMap, BTreeSet},
-    vec::Vec,
-};
+use alloc::{borrow::ToOwned, collections::BTreeMap, vec::Vec};
 use core::ops::Bound;
 use hashbrown::HashSet;
 
@@ -327,7 +325,7 @@ impl core::error::Error for LayerMuteError {}
 pub(crate) struct ControlledStore<'a> {
     pub(crate) inner: &'a mut dyn LayerStore,
     pub(crate) root: LayerId,
-    pub(crate) muted: &'a BTreeSet<LayerId>,
+    pub(crate) muted: &'a SortedSet<LayerId>,
 }
 impl LayerStore for ControlledStore<'_> {
     fn layer(&self, id: LayerId) -> Option<&Layer> {
@@ -380,12 +378,13 @@ impl super::Stage {
     /// resident clip sources. The host may retain many other unused layers.
     /// No dependency-recording option is required; this query performs no I/O.
     #[must_use]
-    pub fn used_layers(&self, include_clips: bool) -> BTreeSet<LayerId> {
-        let mut result = self.used_layers.clone();
-        if include_clips {
-            result.extend(self.clips.layers());
-        }
-        result
+    pub fn used_layers(&self, include_clips: bool) -> SortedSet<LayerId> {
+        let clips = include_clips.then(|| self.clips.layers());
+        self.used_layers
+            .iter()
+            .copied()
+            .chain(clips.into_iter().flatten())
+            .collect()
     }
 
     /// Whether this snapshot's local stack contains the layer.
@@ -460,7 +459,7 @@ impl super::Stage {
 
     /// The snapshot's muted layers. The root layer is never in this set.
     #[must_use]
-    pub fn muted_layers(&self) -> &BTreeSet<LayerId> {
+    pub fn muted_layers(&self) -> &SortedSet<LayerId> {
         &self.options.muted_layers
     }
 
@@ -560,18 +559,19 @@ impl super::Stage {
             }
             false
         };
-        let mut boundaries = BTreeMap::new();
+        // Gathered in a vector, its parents hashed to list each once, and
+        // sorted once: a resync can reach as many parents as roots.
+        let mut boundaries = Vec::new();
+        let mut listed = HashSet::new();
         for &root in roots {
             if let Some(parent) = store.paths().parent(root) {
                 // Sibling roots share their parent: list its children once.
-                if kept_boundary == Some(parent)
-                    || boundaries.contains_key(&parent)
-                    || within(parent)
-                {
+                if kept_boundary == Some(parent) || listed.contains(&parent) || within(parent) {
                     continue;
                 }
+                listed.insert(parent);
                 if partial.has_boundary_children(parent) {
-                    boundaries.insert(parent, Vec::new());
+                    boundaries.push((parent, Vec::new()));
                     continue;
                 }
                 let mut children = self
@@ -590,9 +590,10 @@ impl super::Stage {
                         .filter(|p| within(*p)),
                 );
                 store.paths().sort_paths(&mut children, store.tokens());
-                boundaries.insert(parent, children);
+                boundaries.push((parent, children));
             }
         }
+        sort::sort_by(&mut boundaries, |(a, _), (b, _)| a.cmp(b));
         if kept_boundary.is_some() {
             // The complete, unmasked old subtrees are in the hierarchy
             // delta, including inactive roots. Update those slots directly.
@@ -610,7 +611,7 @@ impl super::Stage {
             partial,
             affected,
             hierarchy,
-            boundaries.into_iter().collect(),
+            boundaries,
             roots,
             child_index,
         )
@@ -631,7 +632,7 @@ mod tests {
         let mut store = crate::InMemoryStore::default();
         let scene = LayerId(1);
         let shared = LayerId(2);
-        let mut unrelated = BTreeSet::from([scene]);
+        let mut unrelated = SortedSet::from([scene]);
         let source = store.path("/Asset");
         let child = store.path("/Asset/Child");
         let a = store.path("/A");

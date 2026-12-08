@@ -307,7 +307,7 @@ pub(super) fn include_property_resyncs(
 pub(super) fn participating_layers(
     store: &dyn LayerStore,
     root: LayerId,
-    muted: &BTreeSet<LayerId>,
+    muted: &SortedSet<LayerId>,
 ) -> HashSet<LayerId> {
     fn arc_layers(
         store: &dyn LayerStore,

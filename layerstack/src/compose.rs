@@ -54,7 +54,7 @@ pub(crate) fn compose_stage_with_paths(
     store: &mut dyn LayerStore,
     root: LayerId,
     options: StageOptions,
-    populated: Option<BTreeSet<PathId>>,
+    populated: Option<HashSet<PathId>>,
     boundaries: &Boundaries,
     child_index: &ChildIndex,
 ) -> Composed {
@@ -76,18 +76,17 @@ pub(crate) fn compose_stage_retained(
     store: &mut dyn LayerStore,
     root: LayerId,
     options: StageOptions,
-    populated: Option<BTreeSet<PathId>>,
+    populated: Option<HashSet<PathId>>,
     exact_mask: bool,
     boundaries: &Boundaries,
     child_index: &ChildIndex,
 ) -> Composed {
-    let listed: Option<HashSet<PathId>> = populated.map(|paths| paths.into_iter().collect());
     compose_indexed(
         store,
         root,
         options,
         exact_mask,
-        listed.as_ref(),
+        populated.as_ref(),
         boundaries,
         child_index,
     )
@@ -155,7 +154,7 @@ fn compose_indexed(
         .into_iter()
         .filter(|request| prims.contains_key(&request.prim))
         .collect();
-    let used_layers = crate::sort::collect_set(composed.used_layers);
+    let used_layers: BTreeSet<_> = composed.used_layers.into_iter().collect();
     let stage = Stage::from_parts(prims, composed.children, options.with_provenance, None)
         .with_loadable(composed.loadable)
         .with_layer_inventory(

@@ -39,8 +39,8 @@
 //!
 //! [`LayerStore::asset_availability`]: crate::LayerStore::asset_availability
 
+use crate::sorted::SortedSet;
 use alloc::{
-    collections::BTreeSet,
     string::{String, ToString},
     sync::Arc,
     vec::Vec,
@@ -166,9 +166,9 @@ impl From<FormatArgs> for DynamicArgs {
 /// OpenUSD: `PcpDynamicFileFormatContext`.
 pub struct DynamicFormatContext<'a> {
     walk: Walk<'a>,
-    fields: BTreeSet<Arc<str>>,
-    attributes: BTreeSet<Arc<str>>,
-    sites: BTreeSet<(LayerId, PathId)>,
+    fields: SortedSet<Arc<str>>,
+    attributes: SortedSet<Arc<str>>,
+    sites: SortedSet<(LayerId, PathId)>,
 }
 
 impl fmt::Debug for DynamicFormatContext<'_> {
@@ -210,9 +210,9 @@ impl<'a> DynamicFormatContext<'a> {
     pub(crate) fn new(walk: Walk<'a>) -> Self {
         Self {
             walk,
-            fields: BTreeSet::new(),
-            attributes: BTreeSet::new(),
-            sites: BTreeSet::new(),
+            fields: SortedSet::new(),
+            attributes: SortedSet::new(),
+            sites: SortedSet::new(),
         }
     }
 
@@ -310,7 +310,7 @@ impl<'a> DynamicFormatContext<'a> {
             fields: self.fields,
             attributes: self.attributes,
             sites: self.sites,
-            targets: BTreeSet::new(),
+            targets: SortedSet::new(),
         }
     }
 }
@@ -520,12 +520,12 @@ impl PartialEq for DynamicFormats {
 #[derive(Clone, Default)]
 pub struct DynamicDependency {
     contexts: Vec<(Arc<dyn DynamicFileFormat>, Value)>,
-    fields: BTreeSet<Arc<str>>,
-    attributes: BTreeSet<Arc<str>>,
+    fields: SortedSet<Arc<str>>,
+    attributes: SortedSet<Arc<str>>,
     /// The `(layer, prim path)` of every spec the contexts read from.
-    sites: BTreeSet<(LayerId, PathId)>,
+    sites: SortedSet<(LayerId, PathId)>,
     /// The layers the payloads target, as the store bound them.
-    pub(crate) targets: BTreeSet<LayerId>,
+    pub(crate) targets: SortedSet<LayerId>,
 }
 
 impl fmt::Debug for DynamicDependency {

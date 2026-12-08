@@ -8,7 +8,7 @@
 use super::*;
 use crate::prim_index::PrimIndexData;
 use crate::sort;
-use alloc::collections::BTreeSet;
+use crate::sorted::SortedSet;
 use core::hash::{BuildHasher, Hash, Hasher};
 
 /// A cheap sharing bucket, not an identity. Exact equality remains mandatory.
@@ -502,7 +502,7 @@ impl Stage {
             return 0;
         }
         // Visit overlapping groups in the same prototype order as a full compose.
-        let mut groups = BTreeSet::new();
+        let mut groups = Vec::new();
         for prim in changed {
             if !self.is_active(prim) {
                 continue;
@@ -515,12 +515,12 @@ impl Stage {
                         .resolve(prim)
                         .strip_prefix(paths.resolve(root))
                         .expect("ancestor");
-                    groups.insert((id.0, relative));
+                    groups.push((id.0, relative));
                 }
             }
         }
         let mut comparisons = 0;
-        for (id, relative) in groups {
+        for (id, relative) in groups.into_iter().collect::<SortedSet<_>>() {
             comparisons +=
                 self.prototypes.records[id].reshare(&mut self.prims.physical, paths, relative);
         }
@@ -960,8 +960,6 @@ mod tests {
 
     #[test]
     fn reordered_boundary_refreshes_prototype_order_and_representative() {
-        use alloc::collections::BTreeSet;
-
         let (mut store, instances, _, _) = scene();
         let root_layer = LayerId(1);
         let options = StageOptions::default();
@@ -1007,7 +1005,7 @@ mod tests {
             &mut store,
             root_layer,
             options,
-            BTreeSet::from([root]),
+            [root].into_iter().collect(),
             &boundaries,
             &child_index,
         );

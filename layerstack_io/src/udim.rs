@@ -112,7 +112,7 @@ pub struct UdimDiscovery {
     /// What each use, each directory's listing and each package found;
     /// looked up only, so hashed.
     uses: HashMap<(Option<LayerId>, String), Known>,
-    sets: BTreeMap<String, BTreeSet<UdimTile>>,
+    sets: SortedMap<String, SortedSet<UdimTile>>,
     /// Sorted listings by directory ([`directory`]).
     listings: HashMap<String, Arc<Listing>>,
     archives: HashMap<String, Arc<PackageSnapshot>>,
@@ -351,7 +351,7 @@ impl<'a, B: Storage> Discovery<'a, B> {
             self.work.sets_reused += 1;
             return Ok(resolved.found(pattern, resolved_pattern, tiles));
         }
-        let mut tiles = BTreeSet::new();
+        let mut tiles = SortedSet::new();
         tiles.insert(first_tile);
         let later = UdimTile::all().skip_while(|tile| *tile <= first_tile);
         match &found {
@@ -599,7 +599,7 @@ impl Spelled {
         &self,
         pattern: UdimPattern<'_>,
         resolved_pattern: String,
-        tiles: &BTreeSet<UdimTile>,
+        tiles: &SortedSet<UdimTile>,
     ) -> Known {
         Known {
             resolved_pattern: Some(resolved_pattern),

@@ -13,6 +13,7 @@
 
 use crate::entries;
 use crate::sort;
+use crate::sorted::SortedSet;
 use alloc::{boxed::Box, sync::Arc, vec::Vec};
 use hashbrown::HashMap;
 
@@ -1753,8 +1754,8 @@ fn reordered_sublayers(
             None => (None, entry.layer),
         }
     }
-    let after_names: alloc::collections::BTreeSet<_> = after.iter().map(name).collect();
-    let before_names: alloc::collections::BTreeSet<_> = before.iter().map(name).collect();
+    let after_names: SortedSet<_> = after.iter().map(name).collect();
+    let before_names: SortedSet<_> = before.iter().map(name).collect();
     if after_names != before_names {
         return Vec::new();
     }

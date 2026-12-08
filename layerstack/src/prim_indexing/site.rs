@@ -14,7 +14,8 @@
 
 use crate::entries;
 use crate::sort;
-use alloc::{collections::BTreeSet, sync::Arc, vec::Vec};
+use crate::sorted::SortedSet;
+use alloc::{sync::Arc, vec::Vec};
 
 use hashbrown::{HashMap, HashSet};
 
@@ -726,7 +727,7 @@ impl ChildIndex {
     }
 
     /// Forgets the entries of `layers`, keeping the work counted.
-    pub(crate) fn forget(&self, layers: &BTreeSet<LayerId>) {
+    pub(crate) fn forget(&self, layers: &SortedSet<LayerId>) {
         self.state
             .write(|state| state.layers.retain(|id, _| !layers.contains(id)));
     }

@@ -46,11 +46,11 @@ pub struct PreparedReload<'a, B> {
     /// Whether a reloaded layer is reported as read again even when its
     /// content is unchanged: its source changed or was forced, rather than
     /// read only to compare its bytes.
-    marked: BTreeSet<LayerId>,
+    marked: SortedSet<LayerId>,
     /// The layers read only so that their arcs resolve the assets
     /// [`Self::found`] lists, their sources unchanged: never reported as
     /// read again.
-    rebound_only: BTreeSet<LayerId>,
+    rebound_only: SortedSet<LayerId>,
     /// The assets recorded missing that now resolve: anchor, asset path,
     /// layer.
     found: Vec<(LayerId, Arc<str>, LayerId)>,
@@ -193,7 +193,7 @@ impl<B> PreparedReload<'_, B> {
             .iter()
             .filter_map(|layer| batch.bindings.remove_entry(&layer.id()))
             .collect();
-        let anchors: BTreeSet<LayerId> = rebound
+        let anchors: SortedSet<LayerId> = rebound
             .iter()
             .map(|(anchor, _)| *anchor)
             .chain(found.iter().map(|(anchor, _, _)| *anchor))
@@ -360,7 +360,7 @@ impl<B: Storage> StageDocument<B> {
         whole_stage: bool,
     ) -> Result<PreparedReload<'_, B>, IoError> {
         let root_closure = reading == Reading::Reachable;
-        let roots: BTreeSet<_> = layers
+        let roots: SortedSet<_> = layers
             .iter()
             .map(|id| {
                 self.catalog
@@ -374,7 +374,7 @@ impl<B: Storage> StageDocument<B> {
                     })
             })
             .collect::<Result<_, _>>()?;
-        let members = |catalog: &Catalog, roots: &BTreeSet<LayerId>| -> BTreeSet<LayerId> {
+        let members = |catalog: &Catalog, roots: &SortedSet<LayerId>| -> SortedSet<LayerId> {
             catalog
                 .sources()
                 .filter_map(|(id, s)| {
@@ -400,11 +400,11 @@ impl<B: Storage> StageDocument<B> {
         // (`SdfLayer::Reload` re-resolves the identifier first,
         // `pxr/usd/sdf/layer.cpp`). AOUSD Core §9.
         let mut moved = Vec::new();
-        let mut marked = BTreeSet::new();
-        let mut read: BTreeSet<LayerId> = BTreeSet::new();
+        let mut marked = SortedSet::new();
+        let mut read: SortedSet<LayerId> = SortedSet::new();
         let mut compare = HashMap::new();
         // The roots with a dirty layer: the layer, or a member of its package.
-        let dirty_roots: BTreeSet<LayerId> = selected
+        let dirty_roots: SortedSet<LayerId> = selected
             .iter()
             .filter(|id| self.is_dirty(**id))
             .map(|id| {
@@ -516,21 +516,21 @@ impl<B: Storage> StageDocument<B> {
                 .ids
                 .retain(|identifier, id| *id != *root || *identifier == outer);
         }
-        let dirty: BTreeSet<_> = if root_closure && policy == ReloadPolicy::PreserveDirty {
+        let dirty: SortedSet<_> = if root_closure && policy == ReloadPolicy::PreserveDirty {
             self.store
                 .layer_ids()
                 .into_iter()
                 .filter(|&id| self.is_dirty(id))
                 .collect()
         } else {
-            BTreeSet::new()
+            SortedSet::new()
         };
         // The assets recorded missing, retried as
         // `PcpCache::Reload` retries every invalid asset: one that now
         // resolves is bound, and the arcs naming it resync
         // (`PcpChanges::DidMaybeFixAsset`). AOUSD Core §9, §10.6.
         let used = self.stage.stage().used_layers(true);
-        let dirty_layers: BTreeSet<LayerId> = used
+        let dirty_layers: SortedSet<LayerId> = used
             .iter()
             .copied()
             .filter(|id| self.is_dirty(*id))
@@ -568,7 +568,7 @@ impl<B: Storage> StageDocument<B> {
         // reference or sublayer that failed holds no layer, which only
         // reading the layer again gives it.
         let mut found = Vec::new();
-        let mut again: BTreeSet<LayerId> = BTreeSet::new();
+        let mut again: SortedSet<LayerId> = SortedSet::new();
         let mut decoded = HashMap::new();
         let package_of = |catalog: &Catalog, id: LayerId| {
             catalog.source(id).map_or(id, |s| s.package.unwrap_or(id))
@@ -663,7 +663,7 @@ impl<B: Storage> StageDocument<B> {
             ));
         }
         let (mut batch, read_catalog) = reader.finish();
-        let failed_roots: BTreeSet<LayerId> = failed.iter().map(|(id, _, _)| *id).collect();
+        let failed_roots: SortedSet<LayerId> = failed.iter().map(|(id, _, _)| *id).collect();
         let failed_members = members(read_catalog, &failed_roots);
         batch
             .pending
@@ -714,7 +714,7 @@ impl<B: Storage> StageDocument<B> {
         }
         // A clean source read only to compare its bytes, unchanged, is not
         // published: its layer stays as it is, as an unchanged file would.
-        let unchanged: BTreeSet<LayerId> = batch
+        let unchanged: SortedSet<LayerId> = batch
             .pending
             .iter()
             .filter(|layer| {

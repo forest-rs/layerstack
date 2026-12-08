@@ -8,7 +8,7 @@
 mod dense_samples;
 pub use dense_samples::DenseNumericSamples;
 
-use alloc::collections::BTreeMap;
+use crate::sorted::SortedMap;
 
 use super::*;
 use crate::{DynamicDependency, FromValue, NameArg};
@@ -742,7 +742,7 @@ impl<'a> Prim<'a> {
     /// Spec: AOUSD Core §10.5 (variant selection).
     #[doc(alias = "UsdVariantSets::GetAllVariantSelections")]
     #[doc(alias = "GetAllVariantSelections")]
-    pub fn variant_selections(self) -> BTreeMap<&'a str, &'a str> {
+    pub fn variant_selections(self) -> SortedMap<&'a str, &'a str> {
         let tokens = self.store.tokens();
         self.stage
             .variant_selections(self.path, self.store)

@@ -5,6 +5,7 @@
 //! USD population includes possible variant branches (AOUSD Core §10–§11).
 use super::*;
 use crate::sort;
+use crate::sorted::SortedSet;
 
 #[derive(Debug, Default)]
 pub(super) struct LayerDiscovery {
@@ -130,7 +131,7 @@ impl LayerDiscovery {
     /// Forgets what was read of each layer of `released`, and the reads of
     /// every layer that reached one, which the next walk reads again from
     /// the store's current bindings.
-    pub(super) fn forget(&mut self, released: &BTreeSet<LayerId>) {
+    pub(super) fn forget(&mut self, released: &SortedSet<LayerId>) {
         self.layers.retain(|id, reads| {
             !released.contains(id) && !reads.reached().any(|layer| released.contains(&layer))
         });
@@ -179,7 +180,7 @@ impl LayerDiscovery {
         &mut self,
         store: &dyn LayerStore,
         root: LayerId,
-        muted: &BTreeSet<LayerId>,
+        muted: &SortedSet<LayerId>,
         threads: &crate::parallel::Threads,
     ) -> HashSet<LayerId> {
         if !self.layers.is_empty() || threads.limit() <= 1 {
@@ -219,7 +220,7 @@ impl LayerDiscovery {
         &mut self,
         store: &dyn LayerStore,
         root: LayerId,
-        muted: &BTreeSet<LayerId>,
+        muted: &SortedSet<LayerId>,
     ) -> HashSet<LayerId> {
         let mut seen = HashSet::new();
         let mut pending = alloc::vec![root];
@@ -270,7 +271,7 @@ impl LayerDiscovery {
     ) -> Option<Vec<(LayerId, PathId)>> {
         let mut layers = HashSet::new();
         for &root in roots {
-            layers.extend(self.participating(store, root, &BTreeSet::new()));
+            layers.extend(self.participating(store, root, &SortedSet::new()));
         }
         let mut arcs = Vec::new();
         for layer in layers {
@@ -323,7 +324,7 @@ mod tests {
             );
             store.insert_layer(layer);
         }
-        let muted = BTreeSet::from([LayerId(5)]);
+        let muted = SortedSet::from([LayerId(5)]);
         let mut one = LayerDiscovery::default();
         let found = one.participating(&store, LayerId(1), &muted);
         assert!(found.contains(&LayerId(64)) && !found.contains(&LayerId(5)));

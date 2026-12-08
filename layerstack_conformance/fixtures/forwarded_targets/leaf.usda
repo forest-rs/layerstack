@@ -1,0 +1,10 @@
+#usda 1.0
+
+def "Leaf"
+{
+    def "Child"
+    {
+        rel bad = [</Leaf/Child>, </Away>]
+        rel good = </Leaf/Child>
+    }
+}

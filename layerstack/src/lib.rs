@@ -329,15 +329,15 @@ pub use stage::{
     LoadOutcome, LoadPolicy, LoadRefusal, Object, OpinionRole, PayloadLoadRules, PayloadRule,
     PopulationMask, Prim, PrimPredicate, PrimRange, PrimSnapshot, PrimStatus, PrimVisit,
     PrimVisits, Property, PropertyDeclaration, Provenance, Relationship, RelationshipQuery,
-    RelationshipQueryWork, Resolved, ResolvedValue, SampleBracket, SampleUse, SourceComposability,
-    SourceStanding, SpanTimes, Stage, StageMetadataError, StageOptions, Traverse, UpAxis,
-    ValueExplanation, ValueSource,
+    RelationshipQueryWork, RelationshipTargets, Resolved, ResolvedValue, SampleBracket, SampleUse,
+    SourceComposability, SourceStanding, SpanTimes, Stage, StageMetadataError, StageOptions,
+    Traverse, UpAxis, ValueExplanation, ValueSource,
 };
 pub use stage::{
     AuthoredTarget, AuthoredTargets, DanglingByName, DanglingCounts, DanglingKind, DanglingTarget,
     DanglingTargetReport, DropReason, DroppedTarget, FromValue, LayerTargets, NameArg, PrimPathArg,
-    PropertyPathArg, StageView, TargetListPosition, TargetOpinion, TargetRead, TargetsExplanation,
-    UnreadReason, UnreadTargetSpec,
+    PropertyPathArg, StageView, TargetError, TargetListPosition, TargetOpinion, TargetRead,
+    TargetsExplanation, UnreadReason, UnreadTargetSpec,
 };
 pub use value_type::{UnknownValueType, ValueRole, ValueType};
 pub use variant_fallbacks::VariantFallbacks;

@@ -1,0 +1,52 @@
+#usda 1.0
+
+class "Cls"
+{
+    rel inherited = [</Outside>, </Cls/Kid>]
+
+    def "Kid"
+    {
+    }
+}
+
+def Xform "Source" (
+    inherits = </Cls>
+    variantSets = "v"
+    variants = {
+        string v = "a"
+    }
+)
+{
+    rel hop = [</Source/Inside>, </Outside>]
+    rel clean = [</Source/Inside>]
+    rel fwdHop = </Source.hop>
+    rel fwdOut = [</Source.clean>, </Outside.r>]
+    rel cycleA = </Source.cycleB>
+    rel cycleB = </Source.cycleA>
+    rel toEmpty = </Source.empty>
+    rel empty = []
+    rel toNone = </Source.none>
+    rel none
+    rel toNoneAndPrim = [</Source.none>, </Source/Inside>]
+    rel toAttr = </Source.attr>
+    double attr = 1
+    rel missingPrim = </Source/Nope>
+    delete rel delOut = </Outside>
+    prepend rel allOut = </Outside>
+    double conn.connect = </Outside.x>
+
+    def Xform "Inside"
+    {
+    }
+
+    variantSet "v" = {
+        "a" {
+            rel vr = [</Outside>, </Source/Inside>]
+        }
+    }
+}
+
+def Xform "Outside"
+{
+    rel r = </Outside>
+}

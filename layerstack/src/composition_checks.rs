@@ -85,6 +85,11 @@ impl Findings {
             .contains(&(prim, property, target))
     }
 
+    /// The errors recorded so far, in the order found.
+    pub(crate) fn errors(&self) -> &[CompositionError] {
+        &self.errors
+    }
+
     /// The recorded errors, in the order found.
     pub(crate) fn into_errors(self) -> Vec<CompositionError> {
         self.errors

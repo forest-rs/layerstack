@@ -33,7 +33,9 @@ pub use objects::{
     Attribute, AttributeQuery, AttributeQueryWork, DenseNumericSamples, Object, Prim, PrimSnapshot,
     Property, Relationship,
 };
-pub use relationships::{RelationshipQuery, RelationshipQueryWork};
+pub use relationships::{
+    RelationshipQuery, RelationshipQueryWork, RelationshipTargets, TargetError,
+};
 pub use targets::{DropReason, DroppedTarget, TargetOpinion, TargetsExplanation};
 pub use view::{FromValue, NameArg, PrimPathArg, PropertyPathArg, StageView};
 mod traversal;
@@ -606,6 +608,10 @@ pub struct Stage {
     with_provenance: bool,
     deps: Option<CompositionDeps>,
     errors: Vec<CompositionError>,
+    /// The properties [`Self::errors`] reports a target path error for
+    /// (`relationships::target_error_property`), so that reading a
+    /// relationship's targets scans the errors only when it has one.
+    target_error_properties: HashSet<PropertyPath>,
     asset_requests: Vec<crate::AssetRequest>,
     /// The prims not composed because their indexes read layers the store
     /// has not loaded yet.
@@ -2130,6 +2136,7 @@ impl Stage {
             with_provenance,
             deps,
             errors: Vec::new(),
+            target_error_properties: HashSet::new(),
             asset_requests: Vec::new(),
             pending_prims: Vec::new(),
             instances: HashSet::new(),
@@ -2222,8 +2229,15 @@ impl Stage {
     /// Puts the composition errors in the order
     /// [`composition_errors`](Self::composition_errors) reports them, by
     /// each prim's place in a traversal of every prim
-    /// ([`all_children_of`](Self::all_children_of)).
+    /// ([`all_children_of`](Self::all_children_of)), and indexes the
+    /// properties they report target path errors for. Every change to the
+    /// errors ends here.
     fn order_errors(&mut self, store: &dyn LayerStore) {
+        self.target_error_properties = self
+            .errors
+            .iter()
+            .filter_map(relationships::target_error_property)
+            .collect();
         if self.errors.len() < 2 {
             return;
         }

@@ -1,0 +1,7 @@
+#usda 1.0
+
+def "Root"
+{
+    custom double mixed = 2
+    custom double mixedPrepend = 2
+}

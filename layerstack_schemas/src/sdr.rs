@@ -62,7 +62,8 @@
 //! asset with [`parse_shader_definition_for`], a `MaterialX` document with
 //! `layerstack_mtlx::shader_node_for`) and registers the node
 //! under the request's key ([`ShaderNodeRegistry::register_source`]), and
-//! the next lookup finds it.
+//! the next lookup finds it. [`shader_source_requests`] lists every
+//! source a scene's shaders name, for a host to register them in one pass.
 //!
 //! Not here: the OSL, Args and glslfx parsers, and `SdrShaderNodeQuery`.
 //!
@@ -82,7 +83,10 @@ mod version;
 #[cfg(feature = "usd-lux")]
 pub use builtin::usd_lux;
 pub use builtin::{usd_hydra, usd_shaders};
-pub use lookup::{ShaderImplementation, ShaderNodeLookup, SourceAssetRequest, SourceCodeRequest};
+pub use lookup::{
+    ShaderImplementation, ShaderNodeLookup, ShaderSourceRequest, SourceAssetRequest,
+    SourceCodeRequest, shader_source_requests,
+};
 pub use metadata::SdrMetadata;
 pub use node::{ImplementationAsset, NodeOrigin, ShaderNode, ShaderNodeHeader, keys as node_keys};
 pub use property::{

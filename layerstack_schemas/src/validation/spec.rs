@@ -88,7 +88,6 @@ impl FixerSpec {
 /// What the host supplies a run besides the scene, for the checks that
 /// need it.
 #[derive(Clone, Copy)]
-#[allow(dead_code, reason = "no built-in rule reads them yet")]
 pub(super) struct RunInputs<'r> {
     /// The shader nodes shaders are checked against.
     #[cfg(feature = "usd-shade")]
@@ -102,7 +101,6 @@ pub(super) struct RunInputs<'r> {
 pub(super) struct Findings<'r> {
     pub(super) rule: BuiltinRule,
     pub(super) report: &'r mut ValidationReport,
-    #[allow(dead_code, reason = "no built-in rule reads them yet")]
     pub(super) inputs: RunInputs<'r>,
 }
 

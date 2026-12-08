@@ -229,6 +229,11 @@ pub enum BuiltinRule {
     /// 8-bit one, read raw and scaled to [-1, 1].
     #[cfg(feature = "usd-shade")]
     NormalMapTexture,
+    /// A shader's inputs have the types of the inputs of the shader node
+    /// it names in the context's registry
+    /// ([`ValidationContext::with_shader_nodes`]), which has that node.
+    #[cfg(feature = "usd-shade")]
+    ShaderSdrCompliance,
     /// A light is nested in no connectable prim but a light, a light
     /// filter in no material, and both only in connectable containers.
     #[cfg(feature = "usd-lux")]
@@ -372,6 +377,8 @@ impl BuiltinRule {
             Self::MaterialBindingCollections => &shade::MATERIAL_BINDING_COLLECTION,
             #[cfg(feature = "usd-shade")]
             Self::NormalMapTexture => &shade::NORMAL_MAP_TEXTURE,
+            #[cfg(feature = "usd-shade")]
+            Self::ShaderSdrCompliance => &shade::SHADER_SDR_COMPLIANCE,
             #[cfg(feature = "usd-lux")]
             Self::LightEncapsulation => &lux::ENCAPSULATION,
             #[cfg(feature = "usd-skel")]
@@ -605,6 +612,20 @@ pub enum ValidationProblemKind {
     /// A shading connection points at a prim rather than a property.
     #[cfg(feature = "usd-shade")]
     ShadingSourceNotProperty(layerstack::TargetPath),
+    /// A shader names a source asset or source code for a source type
+    /// that no node is registered for in the context's shader nodes
+    /// ([`ValidationContext::with_shader_nodes`]), so it was not checked
+    /// against one. OpenUSD parses the source on its first lookup; here the
+    /// host parses it and registers the node under the request's key
+    /// ([`ShaderImplementation::source_key`],
+    /// [`ShaderNodeRegistry::register_source`]) for the next run to find:
+    /// [`shader_source_requests`] lists every source to register.
+    ///
+    /// [`ShaderImplementation::source_key`]: crate::sdr::ShaderImplementation::source_key
+    /// [`ShaderNodeRegistry::register_source`]: crate::sdr::ShaderNodeRegistry::register_source
+    /// [`shader_source_requests`]: crate::sdr::shader_source_requests
+    #[cfg(feature = "usd-shade")]
+    UnregisteredShaderSource(alloc::boxed::Box<crate::sdr::ShaderImplementation>),
 }
 impl ValidationProblemKind {
     /// The problem's stable code: OpenUSD's error name for what it
@@ -642,6 +663,8 @@ impl ValidationProblemKind {
             Self::ShadingConnection(_) => "InvalidShadingConnection",
             #[cfg(feature = "usd-shade")]
             Self::ShadingSourceNotProperty(_) => "ShadingSourceNotProperty",
+            #[cfg(feature = "usd-shade")]
+            Self::UnregisteredShaderSource(_) => "UnregisteredShaderSource",
         }
     }
 }
@@ -841,6 +864,28 @@ impl ValidationProblem {
                     "the connection source {} is a prim, not a property",
                     source.display(paths, tokens)
                 ),
+                #[cfg(feature = "usd-shade")]
+                ValidationProblemKind::UnregisteredShaderSource(request) => {
+                    use crate::sdr::ShaderImplementation;
+                    match &**request {
+                        ShaderImplementation::SourceAsset(asset) => {
+                            write!(f, "the source asset @{}@", asset.asset.asset_path)?;
+                            if let Some(name) = &asset.sub_identifier {
+                                write!(f, " (`{name}`)")?;
+                            }
+                            write!(f, " it names for `{}`", asset.shading_system)?;
+                        }
+                        ShaderImplementation::SourceCode(code) => {
+                            write!(f, "the source code it names for `{}`", code.shading_system)?;
+                        }
+                        ShaderImplementation::Identifier(id) => write!(f, "`{id}`")?,
+                    }
+                    f.write_str(
+                        " has no node in the shader-node registry, so the shader was not \
+                         checked against it; parse the source and register its node under the \
+                         request's key (`ShaderNodeRegistry::register_source`)",
+                    )
+                }
             }
         })
     }
@@ -999,8 +1044,9 @@ impl ValidationContext {
     /// With `registry` as the shader nodes the rules that look shaders up
     /// check them against, as OpenUSD's validators ask its `SdrRegistry`:
     /// the caller's registry, shared, not copied. A host registers in it
-    /// the nodes it parses for the sources its shaders name before it
-    /// validates.
+    /// the nodes it parses for the sources its shaders name
+    /// ([`shader_source_requests`](crate::sdr::shader_source_requests))
+    /// before it validates.
     #[cfg(feature = "usd-shade")]
     #[must_use]
     pub fn with_shader_nodes(mut self, registry: Arc<crate::sdr::ShaderNodeRegistry>) -> Self {
@@ -1061,6 +1107,8 @@ impl ValidationContext {
             BuiltinRule::MaterialBindingCollections,
             #[cfg(feature = "usd-shade")]
             BuiltinRule::NormalMapTexture,
+            #[cfg(feature = "usd-shade")]
+            BuiltinRule::ShaderSdrCompliance,
             #[cfg(feature = "usd-lux")]
             BuiltinRule::LightEncapsulation,
             #[cfg(feature = "usd-skel")]

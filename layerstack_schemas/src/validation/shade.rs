@@ -8,6 +8,7 @@
 
 use super::*;
 use alloc::string::ToString;
+use alloc::vec;
 use layerstack::{PropertyPath, TargetPath};
 
 /// Whether the prim at `path` is connectable: OpenUSD's
@@ -559,6 +560,240 @@ fn normal_map_texture(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'
                 shown(bias)
             ),
         );
+    }
+}
+
+/// `usdShadeValidators:ShaderSdrCompliance`.
+pub(super) const SHADER_SDR_COMPLIANCE: RuleSpec = RuleSpec {
+    name: "ShaderSdrCompliance",
+    identifier: "usdShadeValidators:ShaderSdrCompliance",
+    description: "Shader prim's input types must be conforming to their appropriate sdf types in \
+                  the respective sdr shader.",
+    keywords: &["UsdShadeValidators"],
+    schema_types: &["Shader"],
+    time_domain: RuleTimeDomain::Structural,
+    check: Check::Prim(shader_sdr_compliance),
+    fixers: &[],
+};
+
+/// OpenUSD: `_ShaderPropertyTypeConformance`. A shader implemented by
+/// `info:id` is checked against the registry's node for the identifier,
+/// of any shading system (`GetShaderNodeByIdentifier`); one implemented by
+/// sources, against the nodes registered for the source it names for each
+/// of its source types, which must agree on the inputs they share
+/// (`SdrShaderNode::CheckPropertyCompliance`: the same USD type, and the
+/// same defaults of the same value types), the first node in property
+/// order giving an input's type. Each input the nodes define must have,
+/// composed, the USD type the node maps its input to: a schema's
+/// declaration wins over an authored one (`UsdAttribute::GetTypeName`).
+///
+/// The nodes are the context's ([`ValidationContext::with_shader_nodes`]),
+/// and a run with a resolver anchors source assets before it looks them up
+/// ([`ValidationContext::validate_with_resolver`]). OpenUSD parses a source
+/// on its first lookup and reports one it cannot parse as
+/// `MissingSourceTypeInRegistry`; layerstack never parses, so a source no
+/// node is registered for is reported as
+/// [`ValidationProblemKind::UnregisteredShaderSource`], naming the
+/// request. OpenUSD's `InvalidImplementationSrc` is never reported, by
+/// either: an unknown `info:implementationSource` reads as `id`.
+///
+/// Spec: AOUSD Core §12.4 (shaders and their inputs).
+fn shader_sdr_compliance(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'_>) {
+    use crate::sdr::{ShaderNodeLookup, ShaderProperty};
+    use crate::usd_shade::NodeDefApiImplementationSource;
+    let Some(shader) = crate::usd_shade::Shader::get(scene, prim) else {
+        return;
+    };
+    let node_def = shader.node_def_api();
+    let tokens = scene.store().tokens();
+    let registry = findings.inputs.shader_nodes;
+    let resolver = findings.inputs.resolver;
+    let source_types = node_def.source_types();
+    let by_id = node_def.effective_implementation_source() == NodeDefApiImplementationSource::Id;
+    if source_types.is_empty() && !by_id {
+        findings.error(
+            ValidationSite::prim(scene, prim),
+            "MissingSourceType",
+            alloc::format!("Shader <{}> has no sourceType.", path_text(scene, prim)),
+        );
+        return;
+    }
+    // The node inputs by name, the first node's where several define one.
+    let mut expected: Vec<(&str, &ShaderProperty)> = Vec::new();
+    if by_id {
+        if let Some(id) = node_def.shader_id() {
+            match registry.node_by_identifier(id, &[]) {
+                Some(node) => expected.extend(node.inputs().map(|input| (input.name(), input))),
+                None => {
+                    let site = tokens.lookup("info:id").map_or_else(
+                        || ValidationSite::prim(scene, prim),
+                        |name| ValidationSite::property(scene, prim, name),
+                    );
+                    findings.error(
+                        site,
+                        "MissingShaderIdInRegistry",
+                        alloc::format!(
+                            "shaderId '{id}' specified on shader prim <{}> not found in \
+                             sdrRegistry.",
+                            path_text(scene, prim)
+                        ),
+                    );
+                    return;
+                }
+            }
+        }
+    } else {
+        let mut nodes = Vec::new();
+        for source_type in source_types {
+            let lookup = match shader.implementation(source_type) {
+                Some(implementation) => registry.node_for_implementation(
+                    match resolver {
+                        Some(resolver) => implementation.anchored_by(resolver),
+                        None => implementation,
+                    },
+                    source_type,
+                ),
+                None => ShaderNodeLookup::NoImplementation,
+            };
+            // The source type's own properties, `info:<type>:...`.
+            let namespace = alloc::format!("info:{source_type}:");
+            let mut sites: Vec<ValidationSite> = scene
+                .prim(prim)
+                .map(|composed| {
+                    composed
+                        .properties()
+                        .into_iter()
+                        .filter(|property| property.name().starts_with(&namespace))
+                        .map(|property| {
+                            ValidationSite::property(scene, prim, property.path().property())
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            if sites.is_empty() {
+                sites.push(ValidationSite::prim(scene, prim));
+            }
+            let related = sites.split_off(1);
+            let site = sites.remove(0);
+            match lookup {
+                ShaderNodeLookup::Found(node) => {
+                    for input in node.inputs() {
+                        if !expected.iter().any(|(name, _)| *name == input.name()) {
+                            expected.push((input.name(), input));
+                        }
+                    }
+                    nodes.push(node);
+                }
+                ShaderNodeLookup::UnregisteredAsset(request) => {
+                    findings
+                        .push(
+                            Severity::Error,
+                            site,
+                            None,
+                            ValidationProblemKind::UnregisteredShaderSource(
+                                alloc::boxed::Box::new(
+                                    crate::sdr::ShaderImplementation::SourceAsset(request),
+                                ),
+                            ),
+                        )
+                        .related = related;
+                }
+                ShaderNodeLookup::UnregisteredCode(request) => {
+                    findings
+                        .push(
+                            Severity::Error,
+                            site,
+                            None,
+                            ValidationProblemKind::UnregisteredShaderSource(
+                                alloc::boxed::Box::new(
+                                    crate::sdr::ShaderImplementation::SourceCode(request),
+                                ),
+                            ),
+                        )
+                        .related = related;
+                }
+                _ => {
+                    findings
+                        .error(
+                            site,
+                            "MissingSourceTypeInRegistry",
+                            alloc::format!(
+                                "sourceType '{source_type}' specified on shader prim <{}> not \
+                                 found in sdrRegistry.",
+                                path_text(scene, prim)
+                            ),
+                        )
+                        .related = related;
+                }
+            }
+        }
+        // `CheckPropertyCompliance`: a later node whose input of a name an
+        // earlier node defines differs in type or default.
+        let mut seen: Vec<&ShaderProperty> = Vec::new();
+        let mut incompatible: Vec<(&str, Vec<&str>)> = Vec::new();
+        for node in &nodes {
+            for input in node.inputs() {
+                match seen.iter().find(|seen| seen.name() == input.name()) {
+                    None => seen.push(input),
+                    Some(first) => {
+                        if first.sdf_type() != input.sdf_type() || !first.same_defaults(input) {
+                            match incompatible
+                                .iter_mut()
+                                .find(|(name, _)| *name == input.name())
+                            {
+                                Some((_, names)) => names.push(node.identifier()),
+                                None => incompatible.push((input.name(), vec![node.identifier()])),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (property, names) in incompatible {
+            findings.warning(
+                ValidationSite::prim(scene, prim),
+                "IncompatShaderPropertyWarning",
+                alloc::format!(
+                    "Shader nodes '{}' have incompatible property '{property}'.",
+                    names.join(" ")
+                ),
+            );
+        }
+    }
+    let Some(composed) = scene.prim(prim) else {
+        return;
+    };
+    for property in composed.properties() {
+        let Some(base) = property.name().strip_prefix("inputs:") else {
+            continue;
+        };
+        let Some(attribute) = property.as_attribute() else {
+            continue;
+        };
+        let Some((_, input)) = expected.iter().find(|(name, _)| *name == base) else {
+            continue;
+        };
+        let indicator = input.sdf_type();
+        // The composed type: a schema's declaration before any opinion
+        // (`UsdAttribute::GetTypeName`).
+        let authored = attribute
+            .type_name()
+            .and_then(|name| layerstack::PropertyType::parse(name).ok());
+        if authored.as_ref() != Some(indicator.sdf_type()) {
+            let path = property.path();
+            findings.error(
+                ValidationSite::property(scene, prim, path.property()),
+                "MismatchedPropertyType",
+                alloc::format!(
+                    "Incorrect type for {}. Expected '{}'; got '{}'.",
+                    path.display(scene.store().paths(), tokens),
+                    indicator.sdf_type().type_name(),
+                    authored
+                        .as_ref()
+                        .map_or("", layerstack::PropertyType::type_name)
+                ),
+            );
+        }
     }
 }
 

@@ -593,6 +593,21 @@ impl ShaderProperty {
         self.default.as_ref()
     }
 
+    /// Whether `other` has the same defaults, as OpenUSD's
+    /// `SdrShaderNode::CheckPropertyCompliance` compares two nodes' inputs
+    /// of one name: the default as given (a token and a string of the same
+    /// text differ, as `VtValue`s of different types do) and the default
+    /// in the USD type, each of the same type and value.
+    pub(crate) fn same_defaults(&self, other: &Self) -> bool {
+        let same = |a: &Option<Value>, b: &Option<Value>| match (a, b) {
+            (Some(a), Some(b)) => a.same_representation(b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        same(&self.default, &other.default)
+            && (self.default.is_none() || self.token_default == other.token_default)
+            && same(&self.sdf_default, &other.sdf_default)
+    }
+
     /// The default value in the USD type [`Self::sdf_type`] names, ready to
     /// author: a `token` value (or `token[]`) is interned in `tokens`, the
     /// interner of the store it will be written to.

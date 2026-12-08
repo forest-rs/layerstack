@@ -12,9 +12,11 @@ use crate::{
         Imageable, Mesh, MeshSubdivisionScheme,
     },
 };
-use alloc::{collections::BTreeSet, format, string::String, sync::Arc, vec::Vec};
+use alloc::{format, string::String, sync::Arc, vec::Vec};
+use hashbrown::HashSet;
 use layerstack::Time;
 use layerstack::sort;
+use layerstack::sorted::SortedSet;
 use layerstack::{ArrayReadError, LayerStore, PathId, PropertyPath, TokenInterner, Value};
 
 /// The ownership contract authored for a geometry subset family.
@@ -560,7 +562,7 @@ fn valid_geom(geom: &Imageable<'_>, element: &SubsetElementType) -> bool {
 #[derive(Debug)]
 enum Elements {
     Scalar(usize),
-    Pairs(BTreeSet<[i32; 2]>),
+    Pairs(SortedSet<[i32; 2]>),
 }
 impl Elements {
     fn len(&self) -> usize {
@@ -617,7 +619,10 @@ fn elements(
                 .len();
             validate_mesh_topology(&indices, &counts, n)
                 .map_err(|_| SubsetError::InvalidTopology)?;
-            let mut pairs = BTreeSet::new();
+            // Each edge is gathered once, so the scratch space is bounded by
+            // the distinct edges, however many faces repeat them.
+            let mut pairs = Vec::new();
+            let mut seen = HashSet::new();
             let mut offset = 0;
             for count in counts {
                 let count = usize::try_from(count).map_err(|_| SubsetError::InvalidTopology)?;
@@ -625,12 +630,15 @@ fn elements(
                     for i in 0..count {
                         let a = indices[offset + i];
                         let b = indices[offset + (i + 1) % count];
-                        pairs.insert([a.min(b), a.max(b)]);
+                        let pair = [a.min(b), a.max(b)];
+                        if seen.insert(pair) {
+                            pairs.push(pair);
+                        }
                     }
                 }
                 offset += count;
             }
-            Ok(Elements::Pairs(pairs))
+            Ok(Elements::Pairs(pairs.into()))
         }
         SubsetElementType::Segment => {
             let counts = ints("curveVertexCounts")?;
@@ -642,7 +650,7 @@ fn elements(
             let curve_type = token("type")?;
             let basis = token("basis")?;
             let wrap = token("wrap")?;
-            let mut pairs = BTreeSet::new();
+            let mut pairs = Vec::new();
             for (i, n) in counts.into_iter().enumerate() {
                 if n < 0 {
                     return Err(SubsetError::InvalidTopology);
@@ -664,7 +672,7 @@ fn elements(
                 let i = i32::try_from(i).map_err(|_| SubsetError::InvalidTopology)?;
                 pairs.extend((0..segments).map(|j| [i, j]));
             }
-            Ok(Elements::Pairs(pairs))
+            Ok(Elements::Pairs(pairs.into()))
         }
         SubsetElementType::Other(_) => Err(SubsetError::InvalidGeometry),
     }
@@ -898,8 +906,12 @@ impl<'a> Imageable<'a> {
                 validation_elements(self, element, Time::held(f64::MIN))?
             };
             let count = topology.as_ref().map_or(0, Elements::len);
-            let mut indices = BTreeSet::new();
-            let mut pairs = BTreeSet::new();
+            // Hashed to find repeats in authored order; sorted once all are
+            // read, for the checks that report in element order.
+            let mut indices = Vec::new();
+            let mut seen_indices = HashSet::new();
+            let mut pairs = Vec::new();
+            let mut seen_pairs = HashSet::new();
             for subset in &subsets {
                 let data = read(subset, "indices", time, crate::value::read_int_array)?
                     .unwrap_or_default();
@@ -917,7 +929,9 @@ impl<'a> Imageable<'a> {
                         } else {
                             [pair[0], pair[1]]
                         };
-                        if !pairs.insert(pair) && restricted {
+                        if seen_pairs.insert(pair) {
+                            pairs.push(pair);
+                        } else if restricted {
                             result.push(
                                 subset.path(),
                                 time,
@@ -928,12 +942,16 @@ impl<'a> Imageable<'a> {
                     indices.extend(data);
                 } else {
                     for i in data {
-                        if !indices.insert(i) && restricted {
+                        if seen_indices.insert(i) {
+                            indices.push(i);
+                        } else if restricted {
                             result.push(subset.path(), time, SubsetProblemKind::DuplicateIndex(i));
                         }
                     }
                 }
             }
+            let indices: SortedSet<i32> = indices.into();
+            let pairs: SortedSet<[i32; 2]> = pairs.into();
             if !indices.is_empty() && count == 0 {
                 result.push(self.path(), time, SubsetProblemKind::InvalidTopology);
             }
@@ -991,7 +1009,7 @@ impl<'a> Imageable<'a> {
             .collect::<Result<_, _>>()?;
         match elements(self, element, time)? {
             Elements::Scalar(n) => {
-                let assigned: BTreeSet<_> = data.into_iter().flatten().collect();
+                let assigned: SortedSet<_> = data.into_iter().flatten().collect();
                 (0..n)
                     .filter_map(|i| match i32::try_from(i) {
                         Ok(i) if !assigned.contains(&i) => Some(Ok(i)),
@@ -1001,7 +1019,7 @@ impl<'a> Imageable<'a> {
                     .collect()
             }
             Elements::Pairs(possible) => {
-                let assigned: BTreeSet<_> = data
+                let assigned: SortedSet<_> = data
                     .iter()
                     .flat_map(|data| data.as_chunks::<2>().0.iter())
                     .map(|p| {

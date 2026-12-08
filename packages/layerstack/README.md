@@ -128,6 +128,15 @@ await stage.resolve(source);
   (`get`, `explain`, `children`, `attributeNames`, `relationshipNames`,
   `variantSets` with each set's variant names, `targets`, `metadata`)
   query the stage now.
+- **A relationship read says what it met.** `relationship.targets()` and
+  `forwardedTargets()` are the paths composition kept, read directly or
+  forwarded through the relationships they name, as OpenUSD's
+  `GetTargets` and `GetForwardedTargets` fill them. `resolveTargets()` and
+  `resolveForwardedTargets()` add whether they are `authored`, each
+  target path error met (`errors`: the `relationship` that met it, a
+  `code` such as `composition.invalid_external_target_path` for a path
+  outside a reference, and a `message`), and `ok`, the `bool` OpenUSD
+  returns: some schemas bind nothing from a read that is not `ok`.
 - **The stage describes itself.** `stage.metadata(key)` reads its
   metadata as `UsdStage::GetMetadata` does, the session layer over the
   root, else the field's fallback: `upAxis` (`Y`), `metersPerUnit`

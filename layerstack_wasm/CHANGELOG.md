@@ -8,7 +8,8 @@ Initial release.
   of its root layer, with the host supplying each asset the stage asks for.
 - Prim, attribute, relationship, metadata and value queries, value
   explanations, and composed numeric arrays viewed in place in the module's
-  memory.
+  memory. Relationship targets read directly or forwarded, with whether
+  they are authored and the target path errors met.
 - Layer muting, which is stage state and not an undoable edit, heard in the
   change records with the layers muted and unmuted: by layer or by
   identifier, before the stage reads a layer, and several layers in one

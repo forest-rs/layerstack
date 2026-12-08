@@ -10,6 +10,7 @@ import type { Layerstack, Stage } from "./stage.js";
 import type {
   ConnectionSourceInfo,
   CoordSysBinding,
+  CoordSysBindingForm,
   GeomSubset,
   MaterialBinding,
   MaterialSubsets,
@@ -288,9 +289,10 @@ export function decodeSubsets(layerstack: Layerstack, rows: unknown): GeomSubset
 
 /** Coordinate-system binding records. */
 export function decodeCoordSys(rows: unknown): CoordSysBinding[] {
-  return (rows as Row[]).map(([name, relationship, target]) => ({
+  return (rows as Row[]).map(([name, relationship, target, form]) => ({
     name: name as string,
     relationship: relationship as string,
     target: target as string,
+    form: form as CoordSysBindingForm,
   }));
 }

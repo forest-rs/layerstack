@@ -1211,8 +1211,12 @@ mod tests {
             "the id shows through too"
         );
         assert_eq!(
-            show(&stage.coord_sys_bindings("/World/Rock", false).unwrap()),
-            "[[decal, /World/Rock.coordSys:decal:binding, /World/Projector]]"
+            show(
+                &stage
+                    .coord_sys_bindings("/World/Rock", false, None)
+                    .unwrap()
+            ),
+            "[[decal, /World/Rock.coordSys:decal:binding, /World/Projector, multiApply]]"
         );
 
         let mut redo = stage.undo(&mut receipt).unwrap();
@@ -1398,8 +1402,8 @@ mod tests {
             "[false, []]"
         );
         assert_eq!(
-            show(&stage.coord_sys_bindings("/World/Rock", true).unwrap()),
-            "[[paint, /World.coordSys:paint:binding, /World/Projector]]"
+            show(&stage.coord_sys_bindings("/World/Rock", true, None).unwrap()),
+            "[[paint, /World.coordSys:paint:binding, /World/Projector, multiApply]]"
         );
         assert!(
             show(&stage.ports("/Looks/Stone/Surface", "input").unwrap()).starts_with(

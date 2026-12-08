@@ -3476,8 +3476,15 @@ impl Stage {
 
     /// The record `coord_sys_bindings` builds, as documented in `schemas.rs`.
     #[wasm_bindgen(js_name = coordSysBindings)]
-    pub fn js_coord_sys_bindings(&self, path: &str, inherited: bool) -> Result<JsValue, JsValue> {
-        Ok(self.coord_sys_bindings(path, inherited)?.into())
+    pub fn js_coord_sys_bindings(
+        &self,
+        path: &str,
+        inherited: bool,
+        mode: Option<String>,
+    ) -> Result<JsValue, JsValue> {
+        Ok(self
+            .coord_sys_bindings(path, inherited, mode.as_deref())?
+            .into())
     }
 
     /// The record `skinning_cache` builds, as documented in `skel.rs`.

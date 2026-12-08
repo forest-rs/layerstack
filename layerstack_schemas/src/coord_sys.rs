@@ -3,7 +3,7 @@
 
 //! Coordinate-system bindings with inheritance: the named spaces a prim and
 //! its ancestors bind through `CoordSysAPI`, as OpenUSD's
-//! `UsdShadeCoordSysAPI::FindBindingsWithInheritanceForPrim` resolves them.
+//! `UsdShadeCoordSysAPI::FindBindingsWithInheritance` resolves them.
 //!
 //! Shading reads a binding such as `worldSpace` or `modelSpace` to project
 //! textures or evaluate procedural patterns in that prim's space. A prim
@@ -11,6 +11,27 @@
 //! `coordSys:<name>:binding` relationship; descendants inherit the nearest
 //! ancestor's binding of each name. [`CoordSysCache`] shares each ancestor's
 //! resolved list across the prims below it.
+//!
+//! # Non-applied bindings
+//!
+//! Before `CoordSysAPI` became a multiple-apply schema, a prim bound a
+//! name with a plain `coordSys:<name>` relationship and no applied schema.
+//! OpenUSD still reads that form through its deprecated
+//! `UsdShadeCoordSysAPI` members (`FindBindingsWithInheritance`,
+//! `GetLocalBindings`, `HasLocalBindings`), as its process-wide
+//! `USD_SHADE_COORD_SYS_IS_MULTI_APPLY` setting chooses; by default it falls
+//! back to the non-applied form when no multi-apply binding is found, and
+//! prints a warning. Here the setting is a [`CoordSysMode`] each query is
+//! given, defaulting to the same fallback, and each binding says which form
+//! bound it ([`CoordSysBinding::form`]), so a caller can tell the bindings
+//! OpenUSD warns about.
+//!
+//! An inherited read's fallback is all or nothing: one multi-apply binding
+//! on the prim or any ancestor hides every non-applied binding of the prim
+//! and its ancestors, whatever their names. A local read falls back when
+//! the prim itself has no multi-apply binding. Edits here author only the
+//! multi-apply form ([`CoordSysApiEdit::bind`]), so an asset moving off the
+//! old form should rebind every name it binds, not just one.
 
 use alloc::{format, string::String, sync::Arc, vec::Vec};
 
@@ -33,33 +54,141 @@ fn binding_relationship(instance: &str) -> String {
     format!("{COORD_SYS}:{instance}:binding")
 }
 
-/// One bound coordinate system: its name, the relationship that binds it and
-/// the prim (or property) it targets.
+/// Which forms of coordinate-system binding a query reads.
 ///
-/// OpenUSD: `UsdShadeCoordSysAPI::Binding`, whose `name` is the
-/// relationship's base name (`worldSpace:binding`); here it is the instance
-/// name alone (`worldSpace`).
+/// OpenUSD reads the choice from its process-wide
+/// `USD_SHADE_COORD_SYS_IS_MULTI_APPLY` environment setting, once per
+/// process, for its deprecated non-applied `UsdShadeCoordSysAPI` members;
+/// here it is a value given to each query, so one process may read both
+/// ways. Its static `...ForPrim` functions always read the multi-apply form
+/// alone, as [`Self::MultiApply`] does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum CoordSysMode {
+    /// Only multi-apply bindings: applied `CoordSysAPI:<name>` instances and
+    /// their `coordSys:<name>:binding` relationships.
+    ///
+    /// OpenUSD: `USD_SHADE_COORD_SYS_IS_MULTI_APPLY=True`, and the static
+    /// `FindBindingsWithInheritanceForPrim`, `GetLocalBindingsForPrim` and
+    /// `HasLocalBindingsForPrim`.
+    MultiApply,
+    /// Multi-apply bindings; when they bind nothing, the non-applied ones.
+    /// A query that inherits falls back only when neither the prim nor any
+    /// ancestor has a multi-apply binding.
+    ///
+    /// OpenUSD: `USD_SHADE_COORD_SYS_IS_MULTI_APPLY=Warn`, its default,
+    /// which also warns when it falls back.
+    #[default]
+    Fallback,
+    /// Only non-applied bindings: every authored `coordSys:` relationship,
+    /// whatever the prim applies, named by its last namespace component. A
+    /// multi-apply `coordSys:<name>:binding` relationship binds the name
+    /// `binding`.
+    ///
+    /// OpenUSD: `USD_SHADE_COORD_SYS_IS_MULTI_APPLY=False`.
+    NonApplied,
+}
+
+impl CoordSysMode {
+    /// Whether the mode reads multi-apply bindings.
+    fn reads_multi_apply(self) -> bool {
+        self != Self::NonApplied
+    }
+
+    /// Whether the mode reads non-applied bindings.
+    fn reads_non_applied(self) -> bool {
+        self != Self::MultiApply
+    }
+}
+
+/// The form of a coordinate-system binding: which relationship binds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CoordSysBindingForm {
+    /// An applied `CoordSysAPI:<name>` instance's `coordSys:<name>:binding`
+    /// relationship.
+    MultiApply,
+    /// A plain `coordSys:<name>` relationship, the form OpenUSD read before
+    /// `CoordSysAPI` became a multiple-apply schema, and still reads
+    /// through its deprecated members (see [`CoordSysMode`]).
+    NonApplied,
+}
+
+impl CoordSysBindingForm {
+    /// The relationship that binds the coordinate system `name` in this
+    /// form: `coordSys:<name>:binding` or `coordSys:<name>`.
+    ///
+    /// OpenUSD: the deprecated `UsdShadeCoordSysAPI::GetCoordSysRelationshipName`
+    /// gives the non-applied name; the multi-apply one is `GetBindingRel`'s.
+    #[doc(alias = "UsdShadeCoordSysAPI::GetCoordSysRelationshipName")]
+    #[doc(alias = "GetCoordSysRelationshipName")]
+    #[must_use]
+    pub fn relationship_name(self, name: &str) -> String {
+        match self {
+            Self::MultiApply => binding_relationship(name),
+            Self::NonApplied => format!("{COORD_SYS}:{name}"),
+        }
+    }
+}
+
+/// One bound coordinate system: its name, the relationship that binds it,
+/// the prim (or property) it targets, and the binding's form.
+///
+/// OpenUSD: `UsdShadeCoordSysAPI::Binding`. For a multi-apply binding its
+/// `name` is the relationship's base name (`worldSpace:binding`); here it is
+/// the instance name alone (`worldSpace`), and [`Self::base_name`] gives
+/// OpenUSD's. For a non-applied binding both are the relationship's last
+/// namespace component (`coordSys:worldSpace` names `worldSpace`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CoordSysBinding {
-    /// The `CoordSysAPI` instance name (`worldSpace`).
+    /// The coordinate system's name (`worldSpace`): the `CoordSysAPI`
+    /// instance name, or the last namespace component of a non-applied
+    /// relationship.
     pub name: Arc<str>,
-    /// The `coordSys:<name>:binding` relationship that binds it.
+    /// The relationship that binds it: `coordSys:<name>:binding`, or a
+    /// non-applied `coordSys:...:<name>`.
     pub relationship: PropertyPath,
     /// The relationship's first forwarded target: the space's prim.
     pub target: TargetPath,
+    /// Which form binds it. A [`CoordSysBindingForm::NonApplied`] binding
+    /// is one OpenUSD reads through deprecated members only, and warns
+    /// about.
+    pub form: CoordSysBindingForm,
 }
 
 impl CoordSysBinding {
-    /// The name OpenUSD gives the binding: its relationship's name without
-    /// the `coordSys:` namespace (`worldSpace:binding`).
+    /// The name OpenUSD gives the binding: for a multi-apply binding its
+    /// relationship's name without the `coordSys:` namespace
+    /// (`worldSpace:binding`), for a non-applied one [`Self::name`].
     ///
     /// OpenUSD: `UsdShadeCoordSysAPI::Binding::name`, from
-    /// `GetBindingBaseName`.
+    /// `GetBindingBaseName` or `UsdProperty::GetBaseName`.
     #[doc(alias = "GetBindingBaseName")]
     #[must_use]
     pub fn base_name(&self) -> String {
-        format!("{}:binding", self.name)
+        match self.form {
+            CoordSysBindingForm::MultiApply => format!("{}:binding", self.name),
+            CoordSysBindingForm::NonApplied => String::from(&*self.name),
+        }
     }
+}
+
+/// The `CoordSysAPI` instance the property `name` names as a schema path
+/// (`coordSys:worldSpace` names `worldSpace`, `coordSys:a:b` names `a:b`),
+/// if it is one: it is a well-formed property name (each `:`-separated
+/// component an identifier), in the `coordSys:` namespace, and its last
+/// component is not `binding`, the schema's own property. The binding
+/// relationship `coordSys:worldSpace:binding` names none, and neither does
+/// a name no property path could carry (`coordSys:a::b`, `coordSys:9x`).
+///
+/// OpenUSD: `UsdShadeCoordSysAPI::IsCoordSysAPIPath`, given the path's
+/// property name.
+#[doc(alias = "UsdShadeCoordSysAPI::IsCoordSysAPIPath")]
+#[doc(alias = "IsCoordSysAPIPath")]
+#[must_use]
+pub fn coord_sys_api_instance_name(name: &str) -> Option<&str> {
+    let instance = name.strip_prefix(COORD_SYS)?.strip_prefix(':')?;
+    let base = name.rsplit(':').next().unwrap_or(name);
+    let well_formed = instance.split(':').all(layerstack::ident::is_identifier);
+    (well_formed && base != "binding").then_some(instance)
 }
 
 /// `name` without its leading `coordSys:` namespace, or `name` itself when
@@ -89,15 +218,27 @@ pub fn can_contain_coord_sys_property_name(name: &str) -> bool {
     name.starts_with(COORD_SYS)
 }
 
-/// Whether the prim at `path` binds coordinate systems itself: whether it
-/// has any `CoordSysAPI` instance applied, bound or not.
+/// Whether the prim at `path` binds coordinate systems itself, as `mode`
+/// reads them: under [`CoordSysMode::MultiApply`] whether it has any
+/// `CoordSysAPI` instance applied, bound or not; under
+/// [`CoordSysMode::NonApplied`] whether it authors any `coordSys:`
+/// relationship, with targets or not; under [`CoordSysMode::Fallback`]
+/// either.
 ///
-/// OpenUSD: `UsdShadeCoordSysAPI::HasLocalBindingsForPrim`.
+/// OpenUSD: `UsdShadeCoordSysAPI::HasLocalBindingsForPrim`
+/// ([`CoordSysMode::MultiApply`]) and the deprecated `HasLocalBindings`.
 #[doc(alias = "UsdShadeCoordSysAPI::HasLocalBindingsForPrim")]
 #[doc(alias = "HasLocalBindingsForPrim")]
+#[doc(alias = "HasLocalBindings")]
 #[must_use]
-pub fn has_local_coord_sys_bindings(scene: &Scene<'_>, path: PathId) -> bool {
-    !scene.instances(path, COORD_SYS_API).is_empty()
+pub fn has_local_coord_sys_bindings(scene: &Scene<'_>, path: PathId, mode: CoordSysMode) -> bool {
+    (mode.reads_multi_apply() && !scene.instances(path, COORD_SYS_API).is_empty())
+        || (mode.reads_non_applied()
+            && scene.prim(path).is_some_and(|prim| {
+                prim.authored_properties_in_namespace(COORD_SYS)
+                    .iter()
+                    .any(|property| property.kind() == PropertyKind::Relationship)
+            }))
 }
 
 /// The binding the prim at `path` authors for the instance `name`, applied
@@ -110,23 +251,79 @@ fn instance_binding(scene: &Scene<'_>, path: PathId, name: &str) -> Option<Coord
         name: Arc::from(name),
         relationship,
         target,
+        form: CoordSysBindingForm::MultiApply,
     })
 }
 
-/// The coordinate systems the prim at `path` binds itself, in the order its
-/// `CoordSysAPI` instances are applied. An instance whose relationship has
-/// no target (a blocked binding) binds nothing; a `coordSys:*:binding`
-/// relationship without the applied instance is not a binding.
-///
-/// OpenUSD: `UsdShadeCoordSysAPI::GetLocalBindingsForPrim`.
-#[must_use]
-#[doc(alias = "GetLocalBindingsForPrim")]
-pub fn local_coord_sys_bindings(scene: &Scene<'_>, path: PathId) -> Vec<CoordSysBinding> {
+/// The multi-apply bindings of the prim at `path`, in applied order.
+fn multi_apply_bindings(scene: &Scene<'_>, path: PathId) -> Vec<CoordSysBinding> {
     scene
         .instances(path, COORD_SYS_API)
         .into_iter()
         .filter_map(|name| instance_binding(scene, path, name))
         .collect()
+}
+
+/// The non-applied bindings of the prim at `path`: each authored
+/// `coordSys:` relationship with a forwarded target, in property order,
+/// named by its last namespace component. Names may repeat
+/// (`coordSys:paint`, `coordSys:a:paint`).
+///
+/// OpenUSD: the loop over `GetAuthoredPropertiesInNamespace("coordSys")` in
+/// the deprecated `UsdShadeCoordSysAPI::GetLocalBindings`.
+fn non_applied_bindings(scene: &Scene<'_>, path: PathId) -> Vec<CoordSysBinding> {
+    let Some(prim) = scene.prim(path) else {
+        return Vec::new();
+    };
+    prim.authored_properties_in_namespace(COORD_SYS)
+        .into_iter()
+        .filter(|property| property.kind() == PropertyKind::Relationship)
+        .filter_map(|property| {
+            let relationship = property.path();
+            let target = *forwarded_targets(scene, relationship).first()?;
+            let name = property.name().rsplit(':').next().unwrap_or_default();
+            Some(CoordSysBinding {
+                name: Arc::from(name),
+                relationship,
+                target,
+                form: CoordSysBindingForm::NonApplied,
+            })
+        })
+        .collect()
+}
+
+/// The coordinate systems the prim at `path` binds itself, as `mode` reads
+/// them. Multi-apply bindings come in the order the prim's `CoordSysAPI`
+/// instances are applied; an instance whose relationship has no target (a
+/// blocked binding) binds nothing, and a `coordSys:*:binding` relationship
+/// without the applied instance is not a multi-apply binding. Non-applied
+/// bindings come in property order, one for each `coordSys:` relationship
+/// with a target, so a name may repeat. Under [`CoordSysMode::Fallback`]
+/// the non-applied ones are read only when the prim has no multi-apply
+/// binding.
+///
+/// OpenUSD: `UsdShadeCoordSysAPI::GetLocalBindingsForPrim`
+/// ([`CoordSysMode::MultiApply`]) and the deprecated `GetLocalBindings`.
+#[must_use]
+#[doc(alias = "GetLocalBindingsForPrim")]
+#[doc(alias = "GetLocalBindings")]
+pub fn local_coord_sys_bindings(
+    scene: &Scene<'_>,
+    path: PathId,
+    mode: CoordSysMode,
+) -> Vec<CoordSysBinding> {
+    match mode {
+        CoordSysMode::MultiApply => multi_apply_bindings(scene, path),
+        CoordSysMode::NonApplied => non_applied_bindings(scene, path),
+        CoordSysMode::Fallback => {
+            let bindings = multi_apply_bindings(scene, path);
+            if bindings.is_empty() {
+                non_applied_bindings(scene, path)
+            } else {
+                bindings
+            }
+        }
+    }
 }
 
 impl CoordSysApi<'_> {
@@ -211,6 +408,16 @@ impl CoordSysApiEdit {
     /// is applied; apply it ([`CoordSysApi::apply`]) for the binding to
     /// count.
     ///
+    /// Only this multi-apply form is authored. OpenUSD's deprecated
+    /// `Bind(name, path)` chooses by `USD_SHADE_COORD_SYS_IS_MULTI_APPLY`:
+    /// under `True` it applies the instance and authors this form alone;
+    /// under `Warn` and `False` it authors a non-applied `custom rel
+    /// coordSys:<name>`, and under `Warn` this form too when the instance
+    /// is already applied. Every [`CoordSysMode`] but
+    /// [`CoordSysMode::NonApplied`] reads this form, the one OpenUSD keeps.
+    /// Under the default mode an inherited query at the prim or below then
+    /// ignores every non-applied binding (see [`CoordSysMode::Fallback`]).
+    ///
     /// OpenUSD: `UsdShadeCoordSysAPI::Bind(const SdfPath &)`.
     #[doc(alias = "UsdShadeCoordSysAPI::Bind")]
     #[doc(alias = "Bind")]
@@ -284,34 +491,97 @@ pub struct CoordSysCacheStats {
 /// Inherited coordinate-system bindings of many prims, sharing each
 /// ancestor's resolved list.
 ///
-/// The caller owns it; nothing is global. It holds results for the
+/// The caller owns it; nothing is global. It reads bindings as its
+/// [`CoordSysMode`] says, [`CoordSysMode::Fallback`] (OpenUSD's default)
+/// unless made with [`Self::with_mode`]. It holds results for the
 /// [`Scene`] it is queried with; after an edit, [`Self::invalidate`] drops a
 /// prim's results and its descendants', and [`Self::clear`] everything.
 #[derive(Clone, Debug, Default)]
 pub struct CoordSysCache {
-    inherited: HashMap<PathId, Arc<[CoordSysBinding]>>,
+    mode: CoordSysMode,
+    inherited: HashMap<PathId, Inherited>,
     stats: CoordSysCacheStats,
 }
 
+/// The bindings a prim inherits, in each form its cache's mode reads.
+///
+/// A prim with a multi-apply binding passes it to every descendant, so once
+/// `multi_apply` is non-empty the fallback never reads `non_applied` again
+/// below; it is left empty there.
+#[derive(Clone, Debug, Default)]
+struct Inherited {
+    multi_apply: Arc<[CoordSysBinding]>,
+    non_applied: Arc<[CoordSysBinding]>,
+}
+
+/// `own` followed by the bindings of `above` whose names `own` does not
+/// bind; within `own` the first binding of a name wins. `above` when `own`
+/// is empty.
+///
+/// OpenUSD: the `nameIsAlreadyBound` checks of
+/// `UsdShadeCoordSysAPI::FindBindingsWithInheritance[ForPrim]`.
+fn inherit(own: Vec<CoordSysBinding>, above: &Arc<[CoordSysBinding]>) -> Arc<[CoordSysBinding]> {
+    if own.is_empty() {
+        return above.clone();
+    }
+    let mut bindings: Vec<CoordSysBinding> = Vec::with_capacity(own.len() + above.len());
+    for binding in own.into_iter().chain(above.iter().cloned()) {
+        if !bindings.iter().any(|bound| bound.name == binding.name) {
+            bindings.push(binding);
+        }
+    }
+    Arc::from(bindings)
+}
+
 impl CoordSysCache {
-    /// An empty cache.
+    /// An empty cache reading bindings as OpenUSD does by default
+    /// ([`CoordSysMode::Fallback`]).
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// An empty cache reading bindings as `mode` says.
+    #[must_use]
+    pub fn with_mode(mode: CoordSysMode) -> Self {
+        Self {
+            mode,
+            ..Self::default()
+        }
+    }
+
+    /// The forms of binding it reads.
+    #[must_use]
+    pub fn mode(&self) -> CoordSysMode {
+        self.mode
+    }
+
     /// The coordinate systems bound at the prim at `path`: its own bindings
-    /// first, in applied order, then each ancestor's (nearest first) for the
-    /// names not yet bound. A blocked binding binds nothing, so the name is
-    /// inherited from further up.
+    /// first, then each ancestor's (nearest first) for the names not yet
+    /// bound. A blocked binding binds nothing, so the name is inherited from
+    /// further up.
     ///
-    /// OpenUSD: `UsdShadeCoordSysAPI::FindBindingsWithInheritanceForPrim`.
+    /// Multi-apply bindings come in applied order. Under
+    /// [`CoordSysMode::Fallback`], when neither the prim nor any ancestor
+    /// has one, the non-applied bindings come instead, each prim's in
+    /// property order, the first of a repeated name winning.
+    ///
+    /// A path that names no prim binds nothing, as OpenUSD has no prim to
+    /// ask; its ancestors' bindings are not its own.
+    ///
+    /// OpenUSD: `UsdShadeCoordSysAPI::FindBindingsWithInheritanceForPrim`
+    /// ([`CoordSysMode::MultiApply`]) and the deprecated
+    /// `FindBindingsWithInheritance`.
     #[doc(alias = "FindBindingsWithInheritanceForPrim")]
+    #[doc(alias = "FindBindingsWithInheritance")]
     pub fn bindings(&mut self, scene: &Scene<'_>, path: PathId) -> Arc<[CoordSysBinding]> {
+        if scene.prim(path).is_none() {
+            return Arc::from([]);
+        }
         // Walk up to the nearest held (or root) result, then resolve down.
         let mut pending = Vec::new();
         let mut at = Some(path);
-        let mut above: Arc<[CoordSysBinding]> = Arc::from([]);
+        let mut above = Inherited::default();
         while let Some(prim) = at {
             if let Some(held) = self.inherited.get(&prim) {
                 self.stats.hits += 1;
@@ -323,28 +593,38 @@ impl CoordSysCache {
         }
         for prim in pending.into_iter().rev() {
             self.stats.prims_read += 1;
-            let mut bindings = local_coord_sys_bindings(scene, prim);
-            if bindings.is_empty() {
-                self.inherited.insert(prim, above.clone());
-                continue;
-            }
-            bindings.extend(
-                above
-                    .iter()
-                    .filter(|inherited| !bindings.iter().any(|own| own.name == inherited.name))
-                    .cloned()
-                    .collect::<Vec<_>>(),
-            );
-            above = Arc::from(bindings);
+            let multi_apply = if self.mode.reads_multi_apply() {
+                inherit(multi_apply_bindings(scene, prim), &above.multi_apply)
+            } else {
+                Arc::from([])
+            };
+            let non_applied = if self.mode.reads_non_applied()
+                && (self.mode == CoordSysMode::NonApplied || multi_apply.is_empty())
+            {
+                inherit(non_applied_bindings(scene, prim), &above.non_applied)
+            } else {
+                Arc::from([])
+            };
+            above = Inherited {
+                multi_apply,
+                non_applied,
+            };
             self.inherited.insert(prim, above.clone());
         }
-        above
+        match self.mode {
+            CoordSysMode::MultiApply => above.multi_apply,
+            CoordSysMode::NonApplied => above.non_applied,
+            CoordSysMode::Fallback if above.multi_apply.is_empty() => above.non_applied,
+            CoordSysMode::Fallback => above.multi_apply,
+        }
     }
 
     /// The binding of the coordinate system `name` at the prim at `path`:
-    /// the nearest one among the prim and its ancestors with a target.
+    /// the one [`Self::bindings`] lists for that name.
     ///
-    /// OpenUSD: `UsdShadeCoordSysAPI::FindBindingWithInheritance`.
+    /// OpenUSD: `UsdShadeCoordSysAPI::FindBindingWithInheritance`, which
+    /// reads only the multi-apply form, as [`CoordSysMode::MultiApply`]
+    /// does; OpenUSD has no lookup by name for the non-applied form.
     #[doc(alias = "FindBindingWithInheritance")]
     pub fn binding(
         &mut self,
@@ -359,10 +639,15 @@ impl CoordSysCache {
     }
 
     /// Drops the results held for the prim at `path` and every prim below
-    /// it. Call it after an edit to the prim's applied `CoordSysAPI`
-    /// instances or its `coordSys:*:binding` relationships. After an edit to
-    /// a relationship elsewhere that a binding forwards through, call
-    /// [`Self::clear`].
+    /// it. Call it for each composed prim an edit changes the applied
+    /// `CoordSysAPI` instances, any `coordSys:` relationship (multi-apply or
+    /// non-applied) or the `reorder properties` of, which orders the
+    /// non-applied bindings. An edit to a spec that references, payloads,
+    /// inherits or instancing bring in changes every prim composing it,
+    /// instance proxies included: invalidate each prim
+    /// [`layerstack::Changes`] names, not only the edited spec's path.
+    /// After an edit to a relationship elsewhere that a binding forwards
+    /// through, call [`Self::clear`].
     pub fn invalidate(&mut self, scene: &Scene<'_>, path: PathId) {
         let paths = scene.store().paths();
         let changed = paths.resolve(path);
@@ -370,7 +655,7 @@ impl CoordSysCache {
             .retain(|held, _| !changed.is_prefix_of(paths.resolve(*held)));
     }
 
-    /// Drops everything held, and the statistics.
+    /// Drops everything held, and the statistics; the mode stays.
     pub fn clear(&mut self) {
         self.inherited.clear();
         self.stats = CoordSysCacheStats::default();

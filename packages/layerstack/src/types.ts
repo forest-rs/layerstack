@@ -2546,14 +2546,37 @@ export interface MeshTopology {
   readonly problem: { readonly code: MeshTopologyProblemCode; readonly reason: string } | null;
 }
 
+/**
+ * The forms of coordinate-system binding a query reads, as OpenUSD's
+ * `USD_SHADE_COORD_SYS_IS_MULTI_APPLY` setting chooses them:
+ * `multiApply` (`True`) reads applied `CoordSysAPI` instances only;
+ * `fallback` (`Warn`, the default) reads them and, when they bind nothing
+ * (on the prim itself, or with `inherited` on neither the prim nor an
+ * ancestor), the non-applied `coordSys:<name>` relationships instead;
+ * `nonApplied` (`False`) reads every `coordSys:` relationship as
+ * non-applied.
+ */
+export type CoordSysMode = "multiApply" | "fallback" | "nonApplied";
+
+/**
+ * Which relationship binds a coordinate system: an applied `CoordSysAPI`
+ * instance's `coordSys:<name>:binding` (`multiApply`), or a plain
+ * `coordSys:<name>` from before `CoordSysAPI` was a multiple-apply schema
+ * (`nonApplied`), which OpenUSD reads only through deprecated members and
+ * warns about.
+ */
+export type CoordSysBindingForm = "multiApply" | "nonApplied";
+
 /** A bound coordinate system, as OpenUSD's `UsdShadeCoordSysAPI::Binding` describes it. */
 export interface CoordSysBinding {
-  /** The `CoordSysAPI` instance name (`paint`). */
+  /** Its name (`paint`): the `CoordSysAPI` instance, or a non-applied relationship's last namespace component. */
   readonly name: string;
-  /** The `coordSys:<name>:binding` relationship that binds it. */
+  /** The relationship that binds it: `coordSys:<name>:binding`, or a non-applied `coordSys:<name>`. */
   readonly relationship: string;
   /** The prim (or property) whose space it names. */
   readonly target: string;
+  /** Which form binds it. */
+  readonly form: CoordSysBindingForm;
 }
 
 /** A material output terminal. */

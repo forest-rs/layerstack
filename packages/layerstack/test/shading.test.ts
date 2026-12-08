@@ -194,9 +194,41 @@ describe("a renderer resolving materials", () => {
     assert.equal(rock.validateSubsetFamily("materialBind", "face", { time: 0 })[0]?.kind, "incompletePartition");
     assert.equal(failure(() => rock.geomSubsets({ elementType: "corner" as "face" })).code, "argument.invalid");
     assert.deepEqual(rock.coordSysBindings(), [
-      { name: "paint", relationship: "/World.coordSys:paint:binding", target: "/World/Projector" },
+      { name: "paint", relationship: "/World.coordSys:paint:binding", target: "/World/Projector", form: "multiApply" },
     ]);
     assert.deepEqual(rock.coordSysBindings({ inherited: false }), []);
+  });
+
+  it("reads coordinate systems older assets bind without CoordSysAPI", () => {
+    using stage = openShaded(`#usda 1.0
+def Xform "World" {
+    rel coordSys:paint = </World/Projector>
+    def Xform "Projector" {
+    }
+    def Mesh "Rock" {
+    }
+    def Xform "Both" (
+        prepend apiSchemas = ["CoordSysAPI:paint"]
+    ) {
+        rel coordSys:other = </World>
+        rel coordSys:paint:binding = </World/Projector>
+    }
+}
+`);
+    const rock = stage.prim("/World/Rock")!;
+    assert.deepEqual(rock.coordSysBindings(), [
+      { name: "paint", relationship: "/World.coordSys:paint", target: "/World/Projector", form: "nonApplied" },
+    ]);
+    assert.deepEqual(rock.coordSysBindings({ mode: "multiApply" }), []);
+    const both = stage.prim("/World/Both")!;
+    assert.deepEqual(both.coordSysBindings({ inherited: false }), [
+      { name: "paint", relationship: "/World/Both.coordSys:paint:binding", target: "/World/Projector", form: "multiApply" },
+    ]);
+    assert.deepEqual(both.coordSysBindings({ inherited: false, mode: "nonApplied" }), [
+      { name: "other", relationship: "/World/Both.coordSys:other", target: "/World", form: "nonApplied" },
+      { name: "binding", relationship: "/World/Both.coordSys:paint:binding", target: "/World/Projector", form: "nonApplied" },
+    ]);
+    assert.equal(failure(() => rock.coordSysBindings({ mode: "warn" as "fallback" })).code, "argument.invalid");
   });
 });
 

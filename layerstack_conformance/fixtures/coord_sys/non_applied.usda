@@ -1,0 +1,169 @@
+#usda 1.0
+
+def Xform "Spaces"
+{
+    def Xform "A"
+    {
+        float size = 1
+    }
+
+    def Xform "B"
+    {
+    }
+
+    def Xform "C"
+    {
+    }
+}
+
+def Xform "Plain"
+{
+    rel coordSys:paint = </Spaces/A>
+
+    def Xform "Child"
+    {
+    }
+}
+
+def Xform "Both" (
+    prepend apiSchemas = ["CoordSysAPI:paint"]
+)
+{
+    rel coordSys:other = </Spaces/C>
+    rel coordSys:paint = </Spaces/B>
+    rel coordSys:paint:binding = </Spaces/A>
+
+    def Xform "Child"
+    {
+    }
+}
+
+def Xform "AppliedAbove" (
+    prepend apiSchemas = ["CoordSysAPI:paint"]
+)
+{
+    rel coordSys:paint:binding = </Spaces/A>
+
+    def Xform "PlainBelow"
+    {
+        rel coordSys:other = </Spaces/B>
+    }
+}
+
+def Xform "PlainAbove"
+{
+    rel coordSys:other = </Spaces/B>
+
+    def Xform "AppliedBelow" (
+        prepend apiSchemas = ["CoordSysAPI:paint"]
+    )
+    {
+        rel coordSys:paint:binding = </Spaces/A>
+
+        def Xform "Leaf"
+        {
+        }
+    }
+}
+
+def Xform "AppliedBlocked" (
+    prepend apiSchemas = ["CoordSysAPI:paint"]
+)
+{
+    rel coordSys:other = </Spaces/B>
+    rel coordSys:paint:binding = None
+}
+
+def Xform "AppliedUnbound" (
+    prepend apiSchemas = ["CoordSysAPI:paint"]
+)
+{
+    rel coordSys:other = </Spaces/B>
+}
+
+def Xform "Unapplied"
+{
+    rel coordSys:paint:binding = </Spaces/A>
+
+    def Xform "Child"
+    {
+        rel coordSys:other = </Spaces/B>
+    }
+}
+
+def Xform "Repeated"
+{
+    rel coordSys:a:paint = </Spaces/A>
+    rel coordSys:paint = </Spaces/B>
+    rel coordSys:zz:paint = </Spaces/C>
+
+    def Xform "Child"
+    {
+        rel coordSys:paint = </Spaces/C>
+    }
+}
+
+def Xform "Blocked"
+{
+    rel coordSys:other = </Spaces/B>
+    rel coordSys:paint = </Spaces/A>
+
+    def Xform "Child"
+    {
+        rel coordSys:other
+        rel coordSys:paint = None
+        rel coordSys:third = []
+    }
+}
+
+def Xform "Targets"
+{
+    float coordSys:attr = 1
+    rel coordSys:forward = </Targets.hop>
+    rel coordSys:many = [</Spaces/B>, </Spaces/A>]
+    rel coordSys:property = </Spaces/A.size>
+    rel hop = </Spaces/A>
+}
+
+def Xform "Ordered"
+{
+    reorder properties = ["coordSys:b", "coordSys:a10"]
+    rel coordSys:a10 = </Spaces/A>
+    rel coordSys:a9 = </Spaces/A>
+    rel coordSys:b = </Spaces/B>
+    rel coordSys:C = </Spaces/B>
+}
+
+def Xform "Prototype"
+{
+    rel coordSys:inner = </Prototype/Space>
+
+    def Xform "Space"
+    {
+    }
+
+    def Xform "Child"
+    {
+        rel coordSys:child = </Prototype/Space>
+    }
+}
+
+def Xform "Instance" (
+    instanceable = true
+    references = </Prototype>
+)
+{
+    rel coordSys:outer = </Spaces/A>
+}
+
+def Xform "Holder"
+{
+    rel coordSys:top = </Spaces/A>
+
+    def Xform "Instance" (
+        instanceable = true
+        references = </Prototype>
+    )
+    {
+    }
+}

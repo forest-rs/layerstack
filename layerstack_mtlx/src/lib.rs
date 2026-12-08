@@ -56,6 +56,13 @@
 //! - `<xi:include>` and `filename` texture paths reported explicitly in
 //!   [`ExternalDependencies`].
 //!
+//! [`standard_shader_nodes`], [`shader_nodes`] and [`shader_node_for`]
+//! describe the standard library's and a document's `<nodedef>`s as shader
+//! nodes
+//! ([`layerstack_schemas::sdr::ShaderNode`]: types, defaults, labels,
+//! pages, hints, options), as OpenUSD's `usdMtlx` Sdr plugins do
+//! ([`sdr`]).
+//!
 //! With the default `io` feature enabled, [`MtlxFileFormat`] implements
 //! [`layerstack_io::FileFormat`] (both `read` and `write`) so `StageDocument`
 //! can open and export `.mtlx` files directly or compose `.mtlx` layers
@@ -104,6 +111,7 @@ pub mod error;
 pub mod format;
 pub mod model;
 mod nodedef;
+pub mod sdr;
 pub mod translate;
 pub mod types;
 pub mod writer;
@@ -115,8 +123,9 @@ pub use format::MtlxFileFormat;
 pub use model::{
     Collection, Implementation, ImplementationSource, IncludeDirective, Look, MaterialAssign,
     MtlxDocument, MtlxProperty, NodeDef, NodeGraph, PortInput, PortOutput, PropertySet, ShaderNode,
-    Variant, VariantAssign, VariantSet,
+    TypeDef, UiRange, Variant, VariantAssign, VariantSet,
 };
+pub use sdr::{shader_node_for, shader_nodes, standard_shader_nodes};
 pub use translate::translate_document;
 pub use types::{MtlxType, apply_file_prefix, parse_mtlx_value, sanitize_usd_identifier};
 pub use writer::{MtlxWriteOptions, write_mtlx, write_mtlx_with_options};

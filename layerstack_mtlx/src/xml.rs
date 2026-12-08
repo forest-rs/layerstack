@@ -21,7 +21,7 @@ use crate::{
     model::{
         Collection, Implementation, ImplementationSource, IncludeDirective, Look, MaterialAssign,
         MtlxDocument, MtlxProperty, NodeDef, NodeGraph, PortInput, PortOutput, PropertySet,
-        ShaderNode, Variant, VariantAssign, VariantSet,
+        ShaderNode, TypeDef, UiRange, Variant, VariantAssign, VariantSet,
     },
 };
 
@@ -119,7 +119,9 @@ pub fn parse_mtlx_with_options(
 ///
 /// Included elements come first, in include order, then the document's
 /// own, as `MaterialX`'s `documentFromXml` imports them. Each directive
-/// the loader supplies is marked [`IncludeDirective::merged`].
+/// the loader supplies is marked [`IncludeDirective::merged`], and keeps
+/// the included document's own directives
+/// ([`IncludeDirective::includes`]).
 ///
 /// Detects include cycles using the normalized `href` key and enforces
 /// `options.max_include_depth`. Each included document's
@@ -200,6 +202,7 @@ where
         resolve_includes_inner(&mut child, options, depth + 1, active, loaded, load)?;
         active.remove(&href);
         doc.includes[index].merged = child.includes.iter().all(|include| include.merged);
+        doc.includes[index].includes = core::mem::take(&mut child.includes);
         loaded.insert(href);
         children.push(child);
     }
@@ -290,6 +293,7 @@ impl<'a, 'input> XmlParser<'a, 'input> {
                 out.includes.push(IncludeDirective {
                     href,
                     merged: false,
+                    includes: Vec::new(),
                 });
                 continue;
             }
@@ -321,11 +325,16 @@ impl<'a, 'input> XmlParser<'a, 'input> {
                     .variant_sets
                     .push(self.parse_variantset(child, &ctx, 1)?),
                 // Non-structural library declarations that do not emit USD prims:
-                // typedef, geompropdef, targetdef, unitdef, unittypedef,
+                // geompropdef, targetdef, unitdef, unittypedef,
                 // tokendef, attributedef, geominfo, lookgroup, backdrop,
                 // comment.
-                "typedef" | "geompropdef" | "targetdef" | "unitdef" | "unittypedef"
-                | "tokendef" | "attributedef" | "geominfo" | "lookgroup" | "backdrop" => {}
+                "typedef" => out.type_defs.push(TypeDef {
+                    name: self.require_attr(child, "name")?,
+                    semantic: attr(child, "semantic").map(ToString::to_string),
+                    context: attr(child, "context").map(ToString::to_string),
+                }),
+                "geompropdef" | "targetdef" | "unitdef" | "unittypedef" | "tokendef"
+                | "attributedef" | "geominfo" | "lookgroup" | "backdrop" => {}
                 // Everything else at document root is a shader or material node
                 // (e.g. `<surfacematerial>`, `<volumematerial>`,
                 // `<standard_surface>`, `<open_pbr_surface>`, `<UsdPreviewSurface>`,
@@ -367,6 +376,8 @@ impl<'a, 'input> XmlParser<'a, 'input> {
             is_default_version: attr(node, "isdefaultversion") == Some("true"),
             target: attr(node, "target").map(ToString::to_string),
             doc: attr(node, "doc").map(ToString::to_string),
+            color_space: ctx.color_space,
+            internal_geom_props: attr(node, "internalgeomprops").map(ToString::to_string),
             inputs,
             outputs,
             source_uri: None,
@@ -489,6 +500,17 @@ impl<'a, 'input> XmlParser<'a, 'input> {
             uniform: matches!(attr(node, "uniform"), Some("true" | "1")),
             ui_name: attr(node, "uiname").map(ToString::to_string),
             doc: attr(node, "doc").map(ToString::to_string),
+            ui_folder: attr(node, "uifolder").map(ToString::to_string),
+            ui_range: UiRange {
+                min: attr(node, "uimin").map(ToString::to_string),
+                max: attr(node, "uimax").map(ToString::to_string),
+                soft_min: attr(node, "uisoftmin").map(ToString::to_string),
+                soft_max: attr(node, "uisoftmax").map(ToString::to_string),
+                step: attr(node, "uistep").map(ToString::to_string),
+            },
+            enum_names: attr(node, "enum").map(ToString::to_string),
+            enum_values: attr(node, "enumvalues").map(ToString::to_string),
+            target: attr(node, "target").map(ToString::to_string),
         })
     }
 
@@ -505,6 +527,7 @@ impl<'a, 'input> XmlParser<'a, 'input> {
             interface_name: attr(node, "interfacename").map(ToString::to_string),
             output: attr(node, "output").map(ToString::to_string),
             channels: attr(node, "channels").map(ToString::to_string),
+            explicit_color_space: attr(node, "colorspace").map(ToString::to_string),
         })
     }
 

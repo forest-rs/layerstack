@@ -202,8 +202,9 @@ impl Shader<'_> {
 /// source asset or source code with a parser plugin on first use.
 /// [`ShaderNodeRegistry`] never parses: for a source no node is registered
 /// for, it returns the request, which a host parses (a USD asset with
-/// [`parse_shader_definition_for`](super::parse_shader_definition_for))
-/// and registers under its key ([`SourceAssetRequest::key`],
+/// [`parse_shader_definition_for`](super::parse_shader_definition_for), a
+/// `MaterialX` document with `layerstack_mtlx::shader_node_for`) and
+/// registers under its key ([`SourceAssetRequest::key`],
 /// [`ShaderNodeRegistry::register_source`]) for the next lookup to find.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]

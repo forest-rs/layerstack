@@ -32,6 +32,14 @@ Pure-Rust, `no_std + alloc`, zero-`unsafe` MaterialX (`.mtlx`) reader and
   without an `info:id`, with an `out` of the node's type, and reported.
 - Extracts explicit external dependencies (`<xi:include>` documents and
   `filename` texture assets) for host packaging, reload, and USDZ workflows.
+- Describes the standard library's and a document's `<nodedef>`s as shader
+  nodes (`standard_shader_nodes`, `shader_nodes`), as OpenUSD's `usdMtlx`
+  Sdr plugins do, and the node a `Shader` prim's `mtlx` source asset names
+  (`shader_node_for`), for a host to register under the request's key.
+  `sdr::ShaderNodeOptions` names the primary UV set (`st` by default, as
+  OpenUSD's `USDMTLX_PRIMARY_UV_NAME` setting does). A document's result
+  lists the includes it has not merged and the inherited definitions it
+  cannot see.
 - Provides `MtlxFileFormat` (under the default `io` feature) implementing
   `layerstack_io::FileFormat`, so `StageDocument` can open `.mtlx` files
   directly or compose `.mtlx` layers referenced from `.usda`, `.usdc`, or

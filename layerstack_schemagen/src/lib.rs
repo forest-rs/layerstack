@@ -542,6 +542,7 @@ fn render_library(
     let model = model::Model {
         nodes,
         definitions: Vec::new(),
+        hydra_definitions: Vec::new(),
         version: "custom".into(),
         files: Vec::new(),
         domains: Vec::new(),

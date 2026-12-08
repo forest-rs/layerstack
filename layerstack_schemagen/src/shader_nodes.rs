@@ -665,6 +665,7 @@ mod tests {
             domains: Vec::new(),
             store: InMemoryStore::default(),
             definitions: Vec::new(),
+            hydra_definitions: Vec::new(),
             nodes: vec![Node {
                 id: "Text".into(),
                 ports: vec![NodePort {
@@ -688,6 +689,7 @@ mod tests {
                 domains: Vec::new(),
                 store: InMemoryStore::default(),
                 definitions: Vec::new(),
+                hydra_definitions: Vec::new(),
                 nodes: vec![Node {
                     id: "Text".into(),
                     ports: vec![NodePort {

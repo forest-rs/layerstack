@@ -1,8 +1,9 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! The shader nodes OpenUSD's `usdShaders` plugin registers, as its
-//! shader-definition parser reads them from `shaderDefs.usda`.
+//! The shader nodes OpenUSD's `usdShaders` and `usdHydra` plugins
+//! register, as its shader-definition parser reads them from each
+//! plugin's `shaderDefs.usda`.
 //!
 //! The definitions are composed (primvar readers inherit `varname`), and
 //! each root `Shader` implemented by `sourceAsset` is written as a table
@@ -45,10 +46,13 @@ struct Port {
     allowed_tokens: Vec<String>,
 }
 
-/// Reads the definitions of `shaderDefs.usda` under `pxr`. Token defaults
-/// are kept as text, as a definition holds them.
-pub(crate) fn read(pxr: &Path) -> Result<Vec<Definition>, String> {
-    let path = pxr.join("pluginfo/usdShaders/resources/shaders/shaderDefs.usda");
+/// Reads the definitions of the `shaderDefs.usda` of `plugin`
+/// (`usdShaders`, `usdHydra`) under `pxr`. Token defaults are kept as
+/// text, as a definition holds them.
+pub(crate) fn read(pxr: &Path, plugin: &str) -> Result<Vec<Definition>, String> {
+    let path = pxr.join(format!(
+        "pluginfo/{plugin}/resources/shaders/shaderDefs.usda"
+    ));
     let mut store = InMemoryStore::default();
     let root = crate::library::load(&path, &mut store)?;
     let stage = Stage::compose(&mut store, root, StageOptions::default());
@@ -63,6 +67,9 @@ pub(crate) fn read(pxr: &Path) -> Result<Vec<Definition>, String> {
     let text = |value: &Value| match value {
         Value::String(text) => Ok(text.to_string()),
         Value::Token(token) => Ok(tokens.resolve(*token).to_owned()),
+        // `TfStringify` writes a bool as a number (`usdHydra`'s
+        // `bool primvarProperty = 1`).
+        Value::Bool(value) => Ok(u8::from(*value).to_string()),
         other => Err(format!("sdrMetadata value {other:?} is not text")),
     };
     let dictionary = |resolved: Option<layerstack::Resolved<ResolvedValue>>| match resolved
@@ -212,15 +219,31 @@ fn default_data(value: &Value) -> Result<String, String> {
 
 /// The generated `shader_defs.rs`.
 pub(crate) fn files(model: &Model) -> Result<Vec<(String, String)>, String> {
-    let definitions = &model.definitions;
     let mut out = crate::emit::header(model);
     out.push_str(
-        "\n//! OpenUSD's `usdShaders` shader definitions (`shaderDefs.usda`): each\n\
-         //! node's `sdrMetadata`, source assets and ports, composed, for\n\
-         //! [`crate::sdr::usd_shaders`].\n\n\
+        "\n//! OpenUSD's shader definitions (`shaderDefs.usda`) of `usdShaders`\n\
+         //! and `usdHydra`: each node's `sdrMetadata`, source assets and ports,\n\
+         //! composed, for [`crate::sdr::usd_shaders`] and\n\
+         //! [`crate::sdr::usd_hydra`].\n\n\
          #![allow(clippy::unreadable_literal, reason = \"values as OpenUSD writes them\")]\n\n\
-         @IMPORTS@\n\
-         pub(crate) static USD_SHADERS: &[Definition] = &[\n",
+         use crate::sdr::builtin::{DefaultData, Definition, DefinitionPort};\n",
+    );
+    table(&mut out, "usdShaders", "USD_SHADERS", &model.definitions)?;
+    table(&mut out, "usdHydra", "USD_HYDRA", &model.hydra_definitions)?;
+    Ok(vec![("shader_defs.rs".into(), out)])
+}
+
+/// Writes `definitions`, those of `plugin`, as the table `name`.
+fn table(
+    out: &mut String,
+    plugin: &str,
+    name: &str,
+    definitions: &[Definition],
+) -> Result<(), String> {
+    let _ = write!(
+        out,
+        "\n/// The definitions of `{plugin}`'s `shaderDefs.usda`.\n\
+         pub(crate) static {name}: &[Definition] = &[\n"
     );
     let pairs = |pairs: &[(String, String)]| -> String {
         let items: Vec<String> = pairs
@@ -264,9 +287,5 @@ pub(crate) fn files(model: &Model) -> Result<Vec<(String, String)>, String> {
         out.push_str("        ],\n    },\n");
     }
     out.push_str("];\n");
-    let imports = "use crate::sdr::builtin::{DefaultData, Definition, DefinitionPort};\n\n";
-    Ok(vec![(
-        "shader_defs.rs".into(),
-        out.replace("@IMPORTS@\n", imports),
-    )])
+    Ok(())
 }

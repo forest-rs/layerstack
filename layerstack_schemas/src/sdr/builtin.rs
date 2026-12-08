@@ -119,8 +119,31 @@ fn text_pairs(pairs: &[(&str, &str)]) -> Vec<(Arc<str>, Arc<str>)> {
 /// `UsdShadeShaderDefParserPlugin`.
 #[must_use]
 pub fn usd_shaders() -> Vec<ShaderNode> {
+    definition_nodes(crate::generated::shader_defs::USD_SHADERS, "usdShaders")
+}
+
+/// The nodes OpenUSD's deprecated `usdHydra` plugin registers from its
+/// `shaderDefs.usda`: `HwUvTexture_1`, `HwPtexTexture_1`, `HwPrimvar_1`
+/// and the `HwFieldReader_*` family, each for the `glslfx` shading system
+/// (an empty `empty.glslfx` stands in for their source), in definition
+/// order. A stock install registers them, so a scene that still names
+/// one is checked against it, as `usdchecker` does.
+///
+/// Their URIs and origin are as [`usd_shaders`]' are, in the bundled
+/// `usdHydra`.
+///
+/// OpenUSD: `UsdShadersDiscoveryPlugin` (`usd/plugin/usdShaders`) finds
+/// them too, through `usdHydra`'s `plugInfo.json`.
+#[must_use]
+pub fn usd_hydra() -> Vec<ShaderNode> {
+    definition_nodes(crate::generated::shader_defs::USD_HYDRA, "usdHydra")
+}
+
+/// The nodes `definitions`, read from the `shaderDefs.usda` of the
+/// bundled `library`, define: one per definition and source asset.
+fn definition_nodes(definitions: &[Definition], library: &str) -> Vec<ShaderNode> {
     let mut nodes = Vec::new();
-    for definition in crate::generated::shader_defs::USD_SHADERS {
+    for definition in definitions {
         let Some(parts) = IdentifierParts::split(definition.name) else {
             continue;
         };
@@ -131,7 +154,7 @@ pub fn usd_shaders() -> Vec<ShaderNode> {
             header.version = parts.version.as_default();
             header.definition_uri = Arc::from("shaderDefs.usda");
             header.implementation_uri = Arc::from(asset);
-            header.origin = bundled("usdShaders", "resources/shaders/shaderDefs.usda");
+            header.origin = bundled(library, "resources/shaders/shaderDefs.usda");
             header.implementation_asset = Some(ImplementationAsset {
                 asset_path: Arc::from(asset),
                 authoring_layer: None,

@@ -950,11 +950,11 @@ export class ShaderNodeRegistry implements Disposable {
   }
 
   /**
-   * Registers the nodes a stock OpenUSD 26.11 install registers that a
-   * scene is likely to name (`ShaderNodeRegistry::openusd`): the
-   * `usdShaders` preview surface family (`UsdPreviewSurface`,
-   * `UsdUVTexture`, …, for `glslfx`) and a node per light type
-   * (`SphereLight`, …, for `USD`).
+   * Registers the nodes a stock OpenUSD 26.11 install registers
+   * (`ShaderNodeRegistry::openusd`): the `usdShaders` preview surface
+   * family (`UsdPreviewSurface`, `UsdUVTexture`, …, for `glslfx`), the
+   * deprecated `usdHydra` nodes (`HwUvTexture_1`, …, for `glslfx`) and a
+   * node per light type (`SphereLight`, …, for `USD`).
    */
   registerOpenUsd(): RegistryUpdate {
     return decodeUpdate(this.layerstack, this.#call("registerOpenUsd", (native) => native.registerOpenUsd()));

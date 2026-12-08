@@ -37,8 +37,8 @@
 //! - [`parse_shader_definitions`]: a scene's shader-definition prims, as
 //!   `UsdShadeShaderDefParserPlugin` reads them (a custom schema's
 //!   `shaderDefs.usda`).
-//! - [`usd_shaders`] and [`usd_lux`]: the nodes OpenUSD's `usdShaders` and
-//!   `usdLux` plugins register, gathered in
+//! - [`usd_shaders`], [`usd_hydra`] and [`usd_lux`]: the nodes OpenUSD's
+//!   `usdShaders`, `usdHydra` and `usdLux` plugins register, gathered in
 //!   [`ShaderNodeRegistry::openusd`].
 //! - [`ShaderNode::new`]: any other node a caller describes.
 //!
@@ -64,8 +64,7 @@
 //! under the request's key ([`ShaderNodeRegistry::register_source`]), and
 //! the next lookup finds it.
 //!
-//! Not here: the OSL, Args and glslfx parsers; the deprecated `usdHydra`
-//! nodes; and `SdrShaderNodeQuery`.
+//! Not here: the OSL, Args and glslfx parsers, and `SdrShaderNodeQuery`.
 //!
 //! A definition is independent of any store: a default that is a token is
 //! held as [`Value::String`](layerstack::Value::String), and
@@ -82,7 +81,7 @@ mod version;
 
 #[cfg(feature = "usd-lux")]
 pub use builtin::usd_lux;
-pub use builtin::usd_shaders;
+pub use builtin::{usd_hydra, usd_shaders};
 pub use lookup::{ShaderImplementation, ShaderNodeLookup, SourceAssetRequest, SourceCodeRequest};
 pub use metadata::SdrMetadata;
 pub use node::{ImplementationAsset, NodeOrigin, ShaderNode, ShaderNodeHeader, keys as node_keys};

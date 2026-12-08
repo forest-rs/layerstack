@@ -79,6 +79,9 @@ await stage.resolve(source);
   properties. `prim.isA("Mesh")` (`UsdPrim::IsA`) is how a reader asks
   what a prim is, rather than comparing `prim.typeName`;
   `prim.hasAPI("ShapingAPI")` (`UsdPrim::HasAPI`) which API schemas it has.
+  `prim.schemaTypeName` names the schema it is typed by, which differs
+  from its `typeName` when the stage's `fallbackPrimTypes` maps a type
+  this registry does not know to one it does.
 - **Opening is synchronous and complete.** `open` composes the root layer
   alone. Every dependency it cannot read yet is *unavailable*: it may still
   arrive. One confirmed absent, or whose read failed, is *unresolved*: its

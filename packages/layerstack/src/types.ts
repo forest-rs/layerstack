@@ -1488,6 +1488,35 @@ export interface ClearConnectionsEdit {
 }
 
 /**
+ * `UsdValidationFixer::ApplyFix`: applies the fixer `fixer` to the problem
+ * the validator `validator` reports with `code` at `path` and `spec`,
+ * authoring through the apply's edit target; {@link fixValidationProblem}
+ * builds it from a {@link ValidationProblem}. The problem is found again
+ * by validating its prim on the stage as the apply begins, so a fix comes
+ * before the apply's other edits: `validation.fix_after_edit` for one
+ * after them. Refused with `validation.no_problem` when the validator no
+ * longer reports it there (another variant authoring it now, say),
+ * `validation.unknown_validator`, `validation.unknown_fixer` for a fixer
+ * the validator does not offer for it, `validation.fix_not_applicable`
+ * when the fix does not apply there, or what the fix's own edit refuses
+ * (`schema.cannot_edit` beneath an instance). OpenUSD's `ApplyFix` also
+ * saves the layer; here saving stays the caller's ({@link Stage.save}).
+ */
+export interface FixValidationProblemEdit {
+  readonly type: "fixValidationProblem";
+  /** The problem's site: its property, else its prim, else `/` (the stage, or a spec site). */
+  readonly path: string;
+  /** The spec its site names, variant selections included (`/World{model=a}Bound`); omitted or `null` to match any. */
+  readonly spec?: string | null;
+  /** The validator that reports it ({@link ValidationProblem.validator}). */
+  readonly validator: string;
+  /** Its error name ({@link ValidationProblem.code}). */
+  readonly code: string;
+  /** The fixer, one of {@link ValidationProblem.fixers}. */
+  readonly fixer: string;
+}
+
+/**
  * `UsdPrim::ApplyAPI`: adds the applied API schema `schema` (with
  * `instance` for a multiple-apply schema, such as `CollectionAPI` and
  * `"lights"`) to the prim's `apiSchemas` in the target layer, unless the
@@ -1956,6 +1985,7 @@ export type Edit =
   | SetSublayersEdit
   | SetRelocatesEdit
   | ApplyAPIEdit
+  | FixValidationProblemEdit
   | RemoveAPIEdit
   | BindMaterialEdit
   | UnbindMaterialEdit
@@ -2504,6 +2534,107 @@ export type SubsetProblemKind =
   | "invalidPair"
   | "incompletePartition"
   | "other";
+
+/** How serious a {@link ValidationProblem} is: OpenUSD's `UsdValidationErrorType`. Only errors make a report invalid. */
+export type ValidationSeverity = "error" | "warning" | "info";
+
+/** A fix a validator offers, as OpenUSD's `UsdValidationFixer` declares it. */
+export interface ValidatorFixer {
+  /** Unique among its validator's fixers (`ApplyMaterialBindingAPI`). */
+  readonly name: string;
+  /** What the fix does, in a sentence. */
+  readonly description: string;
+  /** The problem code it fixes; `null` for every problem of its validator. */
+  readonly code: string | null;
+  /** Its keywords. */
+  readonly keywords: readonly string[];
+}
+
+/** A validator a stage can run ({@link Stage.validators}), as OpenUSD's `UsdValidationValidatorMetadata` describes it. */
+export interface ValidatorInfo {
+  /**
+   * Its identifier: OpenUSD's validator name
+   * (`usdGeomValidators:StageMetadataChecker`), or `layerstack:<name>`
+   * for a check of Layerstack's own.
+   */
+  readonly identifier: string;
+  /** Its short name in Layerstack (`GeometryStageMetadata`). */
+  readonly name: string;
+  /** What it checks, in a sentence. */
+  readonly description: string;
+  /** Keywords to select it by, its plugin's first (`UsdGeomValidators`). */
+  readonly keywords: readonly string[];
+  /** The schemas whose prims it checks (`Boundable`, `MaterialBindingAPI`); empty for every prim. */
+  readonly schemaTypes: readonly string[];
+  /** What it runs on: the stage once, each prim, or each layer the stage uses. */
+  readonly domain: "stage" | "prim" | "layer";
+  /** Which times it reads: none, the requested ones, or every authored sample of a subset family. */
+  readonly timeDomain: "structural" | "requestedTimes" | "allSubsetSamples" | "authoredTimes";
+  /** The fixes it offers. */
+  readonly fixers: readonly ValidatorFixer[];
+}
+
+/** Where a {@link ValidationProblem} is: OpenUSD's `UsdValidationErrorSite`. */
+export interface ValidationSite {
+  /**
+   * The prim; `null` for the stage, a layer, or a spec alone (OpenUSD's
+   * `AttributeTypeMismatch` names the spec, not the composed property).
+   */
+  readonly prim: string | null;
+  /** The property's path, when the site is a property. */
+  readonly property: string | null;
+  /** The layer that authors what is wrong, when known. */
+  readonly layer: Layer | null;
+  /** The spec in that layer, variant selections included, when known. */
+  readonly spec: string | null;
+}
+
+/** One finding of a validator: OpenUSD's `UsdValidationError`. */
+export interface ValidationProblem {
+  /** The validator's identifier ({@link ValidatorInfo.identifier}). */
+  readonly validator: string;
+  /** Its stable code within the validator: OpenUSD's error name (`MissingMaterialBindingAPI`). */
+  readonly code: string;
+  /** The validator and the code joined by a dot, as OpenUSD's `GetIdentifier` writes them. */
+  readonly identifier: string;
+  /** How serious it is. */
+  readonly severity: ValidationSeverity;
+  /** Where it is. */
+  readonly site: ValidationSite;
+  /** Further sites it involves, in OpenUSD's order; usually none. */
+  readonly related: readonly ValidationSite[];
+  /** The stage time it occurs at; `null` for a structural problem or the default time. */
+  readonly time: number | null;
+  /** The problem in words. */
+  readonly message: string;
+  /** The fixers that apply to it now, by name: apply one with a {@link FixValidationProblemEdit}. */
+  readonly fixers: readonly string[];
+}
+
+/** What {@link Stage.validate} found. */
+export interface ValidationReport {
+  /** Whether no problem is an error; warnings and remarks leave a stage valid. */
+  readonly valid: boolean;
+  /** The problems, by validator, then namespace order, then time. */
+  readonly problems: readonly ValidationProblem[];
+}
+
+/** What {@link Stage.validate} runs, and where. */
+export interface ValidateOptions {
+  /** Validators to run, by identifier or name ({@link Stage.validators}). */
+  readonly validators?: readonly string[];
+  /** Run every validator with one of these keywords too. With neither, every validator runs. */
+  readonly keywords?: readonly string[];
+  /** Validate this prim only (its prim validators) instead of the whole stage. */
+  readonly prim?: string;
+  /** With `prim`, validate the prims beneath it too. */
+  readonly subtree?: boolean;
+  /**
+   * Read values at these stage times instead of the default time; `null`
+   * is the default time, so `[null, 2]` reads both.
+   */
+  readonly times?: readonly (number | null)[];
+}
 
 /** One violation of a subset family's contract, as OpenUSD's `UsdGeomSubset::ValidateFamily` reports it. */
 export interface SubsetProblem {

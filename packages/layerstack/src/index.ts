@@ -80,6 +80,7 @@ export type {
 } from "./sdr.js";
 export { Primvar, Xformable } from "./geometry.js";
 export { SkinningQuery } from "./skinning.js";
+export { fixValidationProblem } from "./validation.js";
 export type { ErrorCode, ErrorDetails, HostErrorCode } from "./errors.js";
 export {
   ABI,

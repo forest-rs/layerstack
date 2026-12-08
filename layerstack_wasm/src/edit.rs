@@ -230,6 +230,18 @@ pub(crate) enum EditInput {
     SetLayerMetadata { key: String, value: u32 },
     /// `Transaction::clear_layer_metadata` of the target's layer.
     ClearLayerMetadata { key: String },
+    /// `UsdValidationFixer::ApplyFix` of the fixer `fixer` for the
+    /// problem `validator` reports with `code` at `path` (and at the spec
+    /// `spec`, when given), found again by validating its prim
+    /// ([`crate::validation::prepare_fix`]) on the stage as the apply
+    /// begins: so it must come before the apply's other edits.
+    FixValidationProblem {
+        path: String,
+        spec: Option<String>,
+        validator: String,
+        code: String,
+        fixer: String,
+    },
     /// A schema-shaped edit, lowered through `layerstack_schemas`' edit
     /// handles ([`crate::schema_edit`]).
     Schema(SchemaInput),
@@ -271,7 +283,8 @@ impl EditInput {
             | Self::SetInstanceable { path, .. }
             | Self::SetKind { path, .. }
             | Self::SetMetadata { path, .. }
-            | Self::ClearMetadata { path, .. } => path,
+            | Self::ClearMetadata { path, .. }
+            | Self::FixValidationProblem { path, .. } => path,
             // Layer metadata and sublayers are the pseudo-root spec's.
             Self::SetLayerMetadata { .. }
             | Self::ClearLayerMetadata { .. }
@@ -828,6 +841,26 @@ impl EditBatch {
         });
     }
 
+    /// Pushes a `fixValidationProblem` edit: `spec` is the problem's
+    /// site's spec path, when it has one.
+    #[wasm_bindgen(js_name = fixValidationProblem)]
+    pub fn fix_validation_problem(
+        &mut self,
+        path: String,
+        spec: Option<String>,
+        validator: String,
+        code: String,
+        fixer: String,
+    ) {
+        self.edits.push(EditInput::FixValidationProblem {
+            path,
+            spec,
+            validator,
+            code,
+            fixer,
+        });
+    }
+
     /// Pushes a `removeAPI` edit.
     #[wasm_bindgen(js_name = removeApi)]
     pub fn remove_api(&mut self, path: String, schema: String, instance: Option<String>) {
@@ -986,6 +1019,8 @@ enum Step {
     Define(PathId, Specifier, Option<String>),
     /// A schema-shaped edit.
     Schema(schema_edit::Prepared),
+    /// A validation fixer, its problem found again.
+    Fix(crate::validation::PreparedFix),
 }
 
 /// What a generic edit needs collected through the batch's schema edit
@@ -1077,7 +1112,9 @@ pub(crate) fn lower(
             values: &batch.values,
         };
         let mut pending = Pending::default();
+        let mut edited = false;
         for (index, edit) in batch.edits.iter().enumerate() {
+            let fix = matches!(edit, EditInput::FixValidationProblem { .. });
             let step = match edit {
                 EditInput::DefinePrim {
                     path,
@@ -1091,6 +1128,37 @@ pub(crate) fn lower(
                 EditInput::Schema(input) => Step::Schema(
                     schema_edit::prepare(input, &inputs).map_err(|error| fail(index, error))?,
                 ),
+                // A fix finds its problem on the stage as the apply
+                // begins; after another edit, that is no longer the stage
+                // it would change.
+                EditInput::FixValidationProblem { .. } if edited => {
+                    return Err(fail(
+                        index,
+                        Error::new(
+                            "validation.fix_after_edit",
+                            "a fix follows another edit of this apply, which may have changed \
+                             its problem; apply the fixes first, or on their own",
+                        ),
+                    ));
+                }
+                EditInput::FixValidationProblem {
+                    path,
+                    spec,
+                    validator,
+                    code,
+                    fixer,
+                } => Step::Fix(
+                    crate::validation::prepare_fix(
+                        &layerstack_schemas::Scene::new(stage, &*store),
+                        store,
+                        path,
+                        spec.as_deref(),
+                        validator,
+                        code,
+                        fixer,
+                    )
+                    .map_err(|error| fail(index, error))?,
+                ),
                 _ => {
                     let mut txn = Transaction::new();
                     let need = lower_one(edit, batch, &scope, &mut txn, &mut pending)
@@ -1099,6 +1167,7 @@ pub(crate) fn lower(
                 }
             };
             steps.push(step);
+            edited |= !fix;
         }
     }
     let mut origins = Vec::new();
@@ -1116,6 +1185,9 @@ pub(crate) fn lower(
                     define(&mut edit, path, specifier, type_name.as_deref())
                 }
                 Step::Schema(prepared) => schema_edit::author(&mut edit, prepared),
+                Step::Fix(fix) => {
+                    crate::validation::author_fix(&mut edit, &fix).map_err(Refusal::Fix)
+                }
             };
             if let Err(refusal) = result {
                 refused = Some((index, refusal));
@@ -1662,7 +1734,7 @@ fn lower_one(
             txn.clear_layer_metadata(at.layer(), key);
         }
         // Prepared and collected by `lower` itself.
-        EditInput::Schema(_) => {}
+        EditInput::Schema(_) | EditInput::FixValidationProblem { .. } => {}
     }
     Ok(need)
 }

@@ -665,6 +665,8 @@ pub(crate) enum Refusal {
     /// A connection edit of a property nothing declares, before the batch
     /// or in it.
     UndeclaredType(PropertyPath),
+    /// A validation fixer that collected nothing.
+    Fix(layerstack_schemas::validation::FixError),
 }
 
 impl From<CannotEdit> for Refusal {
@@ -786,6 +788,7 @@ impl Refusal {
             Self::UndeclaredType(property) => {
                 crate::edit::undeclared_type(property.display(store.paths(), store.tokens()))
             }
+            Self::Fix(error) => crate::validation::fix_error(error, store),
             Self::Metadata(error) => {
                 let code = match &error {
                     MetadataError::NoSuchPrim => "prim.not_found",

@@ -309,7 +309,8 @@ await stage.resolve(source);
   `setSublayers` and its `setRelocates`, and the schema-shaped `applyAPI`, `removeAPI`, `bindMaterial`, `unbindMaterial`, `setShaderInput`,
   `connectToSource`, `disconnectSource`, `setBaseMaterial`,
   `createGeomSubset`, `createMaterialSubset`, `setSubsetFamilyType`,
-  `bindCoordSys`, `blockCoordSys`, `clearCoordSys`, `setSdrMetadata`)
+  `bindCoordSys`, `blockCoordSys`, `clearCoordSys`, `setSdrMetadata`,
+  and `fixValidationProblem`, which applies a validator's fixer)
   through one edit target atomically: all of them or none. Each is named after the
   OpenUSD call whose semantics it has (`UsdStage::DefinePrim`,
   `UsdAttribute::Set`, `UsdShadeMaterialBindingAPI::Bind`, ...). A failure
@@ -668,6 +669,41 @@ is not a `Material`), `shading.no_port` for connecting an input that does not
 exist, `subset.indices` for a face past the mesh, `coord_sys.no_binding`,
 `schema.cannot_edit` beneath an instance.
 
+## Validation
+
+`stage.validate()` runs OpenUSD's validators (`UsdValidation`) on the
+stage, as `usdchecker` does: the composition, stage metadata and
+attribute type checks of `usdValidation`, and those of `usdGeomValidators`
+and `usdShadeValidators` that Layerstack implements, besides a few checks
+of its own (`layerstack:MeshTopology`). `stage.validators()` lists them
+with OpenUSD's names, keywords, the schema types whose prims they check,
+and their fixers.
+
+| Call | Returns |
+|---|---|
+| `stage.validators()` | `ValidatorInfo[]`: `identifier`, `name`, `description`, `keywords`, `schemaTypes`, `domain`, `timeDomain`, `fixers` |
+| `stage.validate({ validators?, keywords?, prim?, subtree?, times? })` | `ValidationReport`: `valid` (no errors) and `problems`, each with `validator`, `code`, `identifier`, `severity`, `site`, `related`, `time`, `message`, `fixers` |
+| `fixValidationProblem(problem, fixer)` | The `fixValidationProblem` edit for `stage.apply` |
+
+```ts
+const report = stage.validate({ keywords: ["UsdShadeValidators"] });
+for (const problem of report.problems) {
+  // usdShadeValidators:MaterialBindingApiAppliedValidator.MissingMaterialBindingAPI at /World/Lamp
+  console.log(problem.identifier, problem.site.prim, problem.message);
+}
+stage.apply(report.problems.flatMap((p) => p.fixers.map((f) => fixValidationProblem(p, f))));
+```
+
+A run visits the prims OpenUSD's does: active, loaded, defined,
+non-abstract prims and instance proxies; `times: [null, 2]` reads the
+default time and frame 2. A problem's `site` names its prim or property
+and the layer and spec that author it, for an editor to select (a spec
+alone where OpenUSD names one, as `AttributeTypeMismatch` does). A fix is
+an edit like any other: it authors through the `apply`'s edit target and
+its receipt undoes it; unlike OpenUSD's `ApplyFix`, it does not save the
+layer. It finds its problem on the stage as the `apply` begins, so fixes
+come before the `apply`'s other edits.
+
 ## Error codes
 
 | Code | When |
@@ -728,6 +764,7 @@ exist, `subset.indices` for a face past the mesh, `coord_sys.no_binding`,
 | `schema.cannot_edit` | A schema edit (or `definePrim`) of a prim beneath an instance or in a prototype, which OpenUSD refuses. `schema.cannot_apply`: an API schema the prim may not have. |
 | `prim.not_class` | `definePrim` with specifier `class` of a defined prim that is not a class, which OpenUSD's `CreateClassPrim` refuses. |
 | `coord_sys.no_binding` | `clearCoordSys` of a binding that does not exist. |
+| `validation.*` | `validation.unknown_validator`: a name `stage.validators()` does not list. A refused `fixValidationProblem`: `validation.no_problem` (the validator no longer reports the problem there), `validation.fix_after_edit` (the fix follows another edit of its `apply`), `validation.unknown_fixer`, `validation.fix_not_applicable` (OpenUSD's `CanApplyFix` is false), `validation.fix_failed`. |
 | `xform.*` | A refused common transform edit, as `UsdGeomXformCommonAPI` refuses it: `xform.incompatible_ops` (the ops are not a common stack), `xform.rotation_order` (an existing rotation op has another order), `xform.op_listed`, `xform.attribute_type`, `xform.not_xformable`. |
 | `metadata.*` | `metadata.key_path` (an `sdrMetadata` key with an empty part), `metadata.field`. |
 | `skel.*` | A skinning read or computation that cannot be made: `skel.unbound` (nothing skins the prim), `skel.influences` (influences not shaped as their element size and interpolation need, read or passed in), `skel.deformation_length` (offsets or normals that do not fit the points), `skel.deformation_index` (a joint or point index out of range), `skel.non_finite`, `skel.transform_cache_time`, `skel.input`, `skel.array_length`, `skel.target`, `skel.topology`, `skel.primvar`, `skel.method`, `skel.singular`; `skel.invalid` for a case the package does not know yet. |

@@ -40,6 +40,7 @@ export interface NativeEditBatch extends Disposable {
   setSublayerOffset(index: number, offset: number, scale: number): void;
   setSublayers(assets: string[], offsets: Float64Array, scales: Float64Array): void;
   applyApi(path: string, schema: string, instance: string | null): void;
+  fixValidationProblem(path: string, spec: string | null | undefined, validator: string, code: string, fixer: string): void;
   removeApi(path: string, schema: string, instance: string | null): void;
   addArc(
     payload: boolean,
@@ -279,6 +280,15 @@ function lowerEdit(batch: NativeEditBatch, edit: Edit, host: ArrayHost): void {
       return;
     case "applyAPI":
       batch.applyApi(path, text(edit.schema, "schema"), optionalText(edit.instance, "instance"));
+      return;
+    case "fixValidationProblem":
+      batch.fixValidationProblem(
+        path,
+        optionalText(edit.spec, "spec"),
+        text(edit.validator, "validator"),
+        text(edit.code, "code"),
+        text(edit.fixer, "fixer"),
+      );
       return;
     case "removeAPI":
       batch.removeApi(path, text(edit.schema, "schema"), optionalText(edit.instance, "instance"));

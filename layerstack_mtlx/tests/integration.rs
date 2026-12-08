@@ -15,9 +15,9 @@ use layerstack_io::{FileFormat, FileFormats, MemoryStorage, OpenOptions, StageDo
 #[cfg(feature = "io")]
 use layerstack_mtlx::MtlxFileFormat;
 use layerstack_mtlx::{
-    MtlxDocument, MtlxError, MtlxErrorKind, MtlxOptions, MtlxReadResult, MtlxType, parse_mtlx,
-    parse_mtlx_value, read_mtlx, resolve_includes_with, sanitize_usd_identifier,
-    translate_document, write_mtlx,
+    ImplementationSource, MtlxDocument, MtlxError, MtlxErrorKind, MtlxOptions, MtlxReadResult,
+    MtlxType, parse_mtlx, parse_mtlx_value, read_mtlx, resolve_includes_with,
+    sanitize_usd_identifier, translate_document, write_mtlx,
 };
 
 /// [`read_mtlx`], checking that every translated layer saves as USDA: the
@@ -1833,7 +1833,7 @@ fn node_graphs_implementing_a_definition_drop_unmatched_nodes() {
     // matches only while building a graph with a `<nodedef>` interface,
     // which `_Context::AddNodeGraphWithDef` sets when `NodeGraph::getNodeDef`
     // finds the definition the graph names; a graph naming none is
-    // translated like any other.
+    // translated like any other, named after itself (`AddNodeGraph`).
     let xml = r#"<materialx version="1.39">
   <nodedef name="ND_glow" node="glow"><output name="out" type="float"/></nodedef>
   <nodegraph name="NG_glow" nodedef="ND_glow">
@@ -1854,13 +1854,107 @@ fn node_graphs_implementing_a_definition_drop_unmatched_nodes() {
         "{usda}"
     );
     assert!(
-        view.prim("/MaterialX/NodeGraphs/ND_missing/u").is_some(),
+        view.prim("/MaterialX/NodeGraphs/NG_dangling/u").is_some(),
         "{usda}"
     );
+    assert!(view.prim("/MaterialX/NodeGraphs/ND_missing").is_none());
     assert_eq!(
-        info_id(&store, &view, "/MaterialX/NodeGraphs/ND_missing/u"),
+        info_id(&store, &view, "/MaterialX/NodeGraphs/NG_dangling/u"),
         None
     );
+}
+
+#[test]
+fn implementation_elements_link_definitions_to_node_graphs() {
+    // `MaterialX`'s `NodeDef::getImplementation` is the first
+    // `<implementation>` or `<nodegraph>` naming the definition, an
+    // `<implementation nodegraph>` read as its graph, and
+    // `NodeGraph::getNodeDef` falls back to the `<implementation>` naming
+    // the graph. OpenUSD's reader asks both (`_IsLocalCustomNode`,
+    // `_Context::AddNodeGraphWithDef`).
+    let xml = r#"<materialx version="1.39">
+  <nodedef name="ND_tint" node="tint">
+    <input name="gain" type="float" value="1" />
+    <output name="out" type="color3" />
+  </nodedef>
+  <implementation name="IM_tint" nodedef="ND_tint" nodegraph="NG_tint" />
+  <nodegraph name="NG_tint">
+    <constant name="c" type="color3"><input name="value" type="color3" value="1,0,0" /></constant>
+    <output name="out" type="color3" nodename="c" />
+  </nodegraph>
+  <nodedef name="ND_coded" node="coded"><output name="out" type="color3" /></nodedef>
+  <implementation name="IM_coded_genglsl" nodedef="ND_coded" file="coded.glsl" function="coded" target="genglsl" />
+  <nodegraph name="NG_coded" nodedef="ND_coded">
+    <constant name="c" type="color3"><input name="value" type="color3" value="0,1,0" /></constant>
+    <output name="out" type="color3" nodename="c" />
+  </nodegraph>
+  <nodegraph name="wrapper">
+    <tint name="t" type="color3" />
+    <coded name="k" type="color3" />
+    <output name="color" type="color3" nodename="t" />
+  </nodegraph>
+</materialx>"#;
+    let document = parse_mtlx(xml).expect("parse");
+    let names: Vec<&str> = document
+        .implementations
+        .iter()
+        .map(|implementation| implementation.name.as_str())
+        .collect();
+    assert_eq!(names, ["IM_tint", "IM_coded_genglsl", "NG_coded"]);
+    assert_eq!(
+        document
+            .node_def_graph("ND_tint")
+            .map(|graph| graph.name.as_str()),
+        Some("NG_tint")
+    );
+    // Source code comes first, whatever its target: no graph.
+    assert_eq!(
+        document
+            .node_def_implementation("ND_coded")
+            .map(|implementation| &implementation.source),
+        Some(&ImplementationSource::Code {
+            file: Some(String::from("coded.glsl")),
+            function: Some(String::from("coded")),
+        })
+    );
+    assert!(document.node_def_graph("ND_coded").is_none());
+    let graph = |name: &str| {
+        let graph = document.node_graphs.iter().find(|graph| graph.name == name);
+        let def = graph.and_then(|graph| document.node_graph_definition(graph));
+        def.map(|def| def.name.as_str())
+    };
+    assert_eq!(graph("NG_tint"), Some("ND_tint"));
+    assert_eq!(graph("NG_coded"), Some("ND_coded"));
+    assert_eq!(graph("wrapper"), None);
+
+    let (mut store, result, usda) = translate_and_save(xml, &MtlxOptions::default());
+    store.insert_layer(result.layer);
+    let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
+    let view = stage.view(&store);
+    // The linked graph implements `ND_tint`: named after it, with its
+    // interface, and the node names the document as its source.
+    assert!(
+        view.attribute("/MaterialX/NodeGraphs/ND_tint.inputs:gain")
+            .is_some(),
+        "{usda}"
+    );
+    assert!(
+        view.prim("/MaterialX/NodeGraphs/NG_tint").is_none(),
+        "{usda}"
+    );
+    assert!(
+        usda.contains(r#"uniform token info:mtlx:sourceAsset:subIdentifier = "ND_tint""#),
+        "{usda}"
+    );
+    // `ND_coded`'s implementation is source code, so its node is no local
+    // custom node, though `NG_coded` names it.
+    assert!(
+        view.prim("/MaterialX/NodeGraphs/ND_coded").is_some(),
+        "{usda}"
+    );
+    assert!(!usda.contains(r#"subIdentifier = "ND_coded""#), "{usda}");
+    assert_eq!(result.diagnostics.len(), 1, "{:?}", result.diagnostics);
+    assert_eq!(result.diagnostics[0].element.as_deref(), Some("k"));
 }
 
 #[test]

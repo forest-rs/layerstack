@@ -17,3 +17,11 @@
   standard definition with `nodedef` where its node has several of its type.
   `IncludeDirective::merged` records what `resolve_includes_with` merged,
   which now keeps included documents in include order.
+- `<implementation>` elements are modelled (`MtlxDocument::implementations`,
+  `Implementation`), and a definition's implementation and a graph's
+  definition are found as `MaterialX`'s `NodeDef::getImplementation` and
+  `NodeGraph::getNodeDef` find them, `<implementation nodegraph>` links
+  included. Translation uses both: a graph linked to its definition is
+  translated as one with a `nodedef`, a definition implemented first by
+  source code is no local custom node, and a graph naming a definition the
+  document does not declare is named after itself.

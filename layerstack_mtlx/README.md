@@ -21,7 +21,8 @@ Pure-Rust, `no_std + alloc`, zero-`unsafe` MaterialX (`.mtlx`) reader and
   node's category, type, input types and version. A node no definition
   matches gets no `info:id` and no outputs (a material's shader is not
   translated) and is reported as a diagnostic. Local custom nodes, defined
-  and implemented by a `<nodegraph>` in the document, name the document as
+  and implemented by a `<nodegraph>` in the document (its `nodedef`, or an
+  `<implementation nodegraph>` linking the two), name the document as
   their `info:mtlx:sourceAsset`.
 - Documents are read as written: there is no 1.38 to 1.39 upgrade pass, and
   `MtlxFileFormat` composes `<xi:include>`d files as sublayers, so a node

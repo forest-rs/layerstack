@@ -39,6 +39,12 @@ pub struct MtlxDocument {
     pub node_defs: Vec<NodeDef>,
     /// Top-level `<nodegraph>` elements in document order.
     pub node_graphs: Vec<NodeGraph>,
+    /// What implements the document's node definitions, in document order:
+    /// each `<implementation>` element, and each `<nodegraph>` with a
+    /// `nodedef` attribute. `MaterialX` gathers the same elements, in the
+    /// same order, for `NodeDef::getImplementation`
+    /// ([`Self::node_def_implementation`]).
+    pub implementations: Vec<Implementation>,
     /// Top-level shader and material nodes (such as `<standard_surface>`,
     /// `<open_pbr_surface>`, `<surfacematerial>`, `<volumematerial>`).
     pub nodes: Vec<ShaderNode>,
@@ -73,6 +79,9 @@ impl MtlxDocument {
         included.node_graphs.append(&mut self.node_graphs);
         self.node_graphs = included.node_graphs;
 
+        included.implementations.append(&mut self.implementations);
+        self.implementations = included.implementations;
+
         included.nodes.append(&mut self.nodes);
         self.nodes = included.nodes;
 
@@ -87,6 +96,64 @@ impl MtlxDocument {
 
         included.variant_sets.append(&mut self.variant_sets);
         self.variant_sets = included.variant_sets;
+    }
+
+    /// What implements the `<nodedef>` named `node_def`, as `MaterialX`'s
+    /// `NodeDef::getImplementation()` (no target) finds it: the first of
+    /// [`Self::implementations`] naming it, whatever its target. Unlike a
+    /// renderer's lookup, it does not prefer a target's implementation.
+    ///
+    /// `MaterialX` 1.39.5: `source/MaterialXCore/Definition.cpp`
+    /// (`NodeDef::getImplementation`) and `Document.cpp`
+    /// (`Document::getMatchingImplementations`).
+    #[must_use]
+    pub fn node_def_implementation(&self, node_def: &str) -> Option<&Implementation> {
+        self.implementations
+            .iter()
+            .find(|implementation| implementation.node_def.as_deref() == Some(node_def))
+    }
+
+    /// The node graph that implements the `<nodedef>` named `node_def`:
+    /// its implementation ([`Self::node_def_implementation`]) when that is
+    /// a `<nodegraph>`, or an `<implementation nodegraph="...">` naming a
+    /// graph of the document, which `NodeDef::getImplementation` resolves
+    /// to the graph. `None` when it is implemented by source code, or not
+    /// at all.
+    #[must_use]
+    pub fn node_def_graph(&self, node_def: &str) -> Option<&NodeGraph> {
+        let graph = match &self.node_def_implementation(node_def)?.source {
+            ImplementationSource::NodeGraph(name) | ImplementationSource::LinkedNodeGraph(name) => {
+                name
+            }
+            ImplementationSource::Code { .. } => return None,
+        };
+        self.node_graphs.iter().find(|other| other.name == *graph)
+    }
+
+    /// The `<nodedef>` the node graph `graph` implements, as `MaterialX`'s
+    /// `NodeGraph::getNodeDef` finds it: the definition its `nodedef`
+    /// attribute names, when the document declares it; else the one the
+    /// last `<implementation nodegraph="...">` naming the graph names.
+    /// `None` when neither names a definition of the document.
+    ///
+    /// `MaterialX` 1.39.5: `source/MaterialXCore/Node.cpp`
+    /// (`NodeGraph::getNodeDef`).
+    #[must_use]
+    pub fn node_graph_definition(&self, graph: &NodeGraph) -> Option<&NodeDef> {
+        let find = |name: &str| self.node_defs.iter().find(|def| def.name == name);
+        if let Some(def) = graph.node_def.as_deref().and_then(find) {
+            return Some(def);
+        }
+        self.implementations
+            .iter()
+            .rfind(|implementation| {
+                matches!(
+                    &implementation.source,
+                    ImplementationSource::LinkedNodeGraph(name) if *name == graph.name
+                )
+            })
+            .and_then(|implementation| implementation.node_def.as_deref())
+            .and_then(find)
     }
 }
 
@@ -139,6 +206,41 @@ pub struct NodeDef {
     /// ([`MtlxDocument::merge_include`]); `None` for a definition of the
     /// document itself.
     pub source_uri: Option<String>,
+}
+
+/// An element that implements a `<nodedef>`
+/// ([`MtlxDocument::implementations`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Implementation {
+    /// The element's name: the `<implementation>`'s, or the `<nodegraph>`'s.
+    pub name: String,
+    /// The `<nodedef>` it implements (`nodedef="..."`); `None` for an
+    /// `<implementation>` without one.
+    pub node_def: Option<String>,
+    /// Optional `target="..."`: the renderer the implementation is for;
+    /// `None` for all.
+    pub target: Option<String>,
+    /// What the implementation is.
+    pub source: ImplementationSource,
+}
+
+/// What an [`Implementation`] is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ImplementationSource {
+    /// A `<nodegraph nodedef="...">`, this graph of
+    /// [`MtlxDocument::node_graphs`].
+    NodeGraph(String),
+    /// An `<implementation nodegraph="...">`, which names the graph that
+    /// implements the definition.
+    LinkedNodeGraph(String),
+    /// An `<implementation>` naming source code: the `file` it is in and
+    /// the `function` it calls, as authored.
+    Code {
+        /// Optional `file="..."`.
+        file: Option<String>,
+        /// Optional `function="..."`.
+        function: Option<String>,
+    },
 }
 
 /// A `<nodegraph>` element grouping shader nodes with explicit interface inputs

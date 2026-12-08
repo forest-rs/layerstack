@@ -36,7 +36,8 @@
 //!   definition a `<nodegraph>` of the document implements names the
 //!   document as its `info:mtlx:sourceAsset`
 //!   ([`MtlxDocument::source_uri`]).
-//! - `<nodegraph>` (including functional `<nodegraph nodedef="...">`) →
+//! - `<nodegraph>` (including functional `<nodegraph nodedef="...">`, or a
+//!   graph an `<implementation nodegraph="...">` links to its definition) →
 //!   `NodeGraph` prims under `/MaterialX/NodeGraphs` with interface inputs,
 //!   internal shader nodes, channel swizzle lowering (`channels="..."` →
 //!   `ND_extract_*`, `ND_convert_float_*`, `ND_swizzle_*_*`), optional
@@ -112,8 +113,9 @@ pub use error::{DiagnosticSeverity, MtlxDiagnostic, MtlxError, MtlxErrorKind};
 #[cfg(feature = "io")]
 pub use format::MtlxFileFormat;
 pub use model::{
-    Collection, IncludeDirective, Look, MaterialAssign, MtlxDocument, MtlxProperty, NodeDef,
-    NodeGraph, PortInput, PortOutput, PropertySet, ShaderNode, Variant, VariantAssign, VariantSet,
+    Collection, Implementation, ImplementationSource, IncludeDirective, Look, MaterialAssign,
+    MtlxDocument, MtlxProperty, NodeDef, NodeGraph, PortInput, PortOutput, PropertySet, ShaderNode,
+    Variant, VariantAssign, VariantSet,
 };
 pub use translate::translate_document;
 pub use types::{MtlxType, apply_file_prefix, parse_mtlx_value, sanitize_usd_identifier};

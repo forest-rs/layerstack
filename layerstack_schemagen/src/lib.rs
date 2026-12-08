@@ -71,6 +71,7 @@ mod materialx;
 pub mod metadata;
 mod model;
 mod output;
+mod shader_defs;
 mod shader_nodes;
 mod views;
 
@@ -332,6 +333,7 @@ fn generate(args: impl Iterator<Item = String>) -> Result<String, String> {
         .chain(views::files(&model)?)
         .chain(metadata::files(&model)?)
         .chain(shader_nodes::files(&model)?)
+        .chain(shader_defs::files(&model)?)
     {
         let path = if name == "shader_node_test_table" {
             "layerstack_conformance/tests/generated/shader_nodes.rs".to_string()
@@ -511,6 +513,7 @@ fn render_library(
 ) -> Result<String, String> {
     let model = model::Model {
         nodes,
+        definitions: Vec::new(),
         version: "custom".into(),
         files: Vec::new(),
         domains: Vec::new(),

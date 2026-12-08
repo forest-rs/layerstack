@@ -7,7 +7,9 @@
 //! parser makes of `fixtures/sdr/shaderDefs.usda`, every property with
 //! its types, defaults and metadata. The test parses the same file with
 //! `parse_shader_definitions` and compares node by node, property by
-//! property.
+//! property. The oracle also records the nodes a stock install registers
+//! from `usdShaders` and `usdLux`, which `sdr::usd_shaders` and
+//! `sdr::usd_lux` must match the same way.
 
 use crate::support::schema_scene as support;
 
@@ -16,7 +18,7 @@ use layerstack_io::{Filesystem, OpenOptions, StageDocument};
 use layerstack_schemas::Scene;
 use layerstack_schemas::sdr::{
     NodeOrigin, ShaderDefinitionIssue, ShaderDefinitionOptions, ShaderNode,
-    parse_shader_definitions,
+    parse_shader_definitions, usd_lux, usd_shaders,
 };
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
@@ -29,6 +31,7 @@ const SHADER_DEFS: &str = include_str!("../../fixtures/sdr/shaderDefs.usda");
 #[derive(Deserialize)]
 struct Oracle {
     openusd_version: String,
+    builtins: Vec<Json>,
     shader_defs: ShaderDefs,
 }
 
@@ -485,4 +488,22 @@ fn shader_definitions_parse_as_openusd_parses_them() {
         )),
         "{issues:#?}"
     );
+}
+
+#[test]
+fn builtin_nodes_match_a_stock_openusd_install() {
+    let oracle: Oracle = serde_json::from_str(ORACLE).unwrap();
+    let tokens = TokenInterner::default();
+    let mut nodes: Vec<ShaderNode> = usd_shaders().into_iter().chain(usd_lux()).collect();
+    nodes.sort_by(|a, b| a.identifier().cmp(b.identifier()));
+    let identifiers: Vec<&str> = nodes.iter().map(ShaderNode::identifier).collect();
+    let expected: Vec<&str> = oracle
+        .builtins
+        .iter()
+        .map(|node| node["identifier"].as_str().unwrap())
+        .collect();
+    assert_eq!(identifiers, expected);
+    for (node, expected) in nodes.iter().zip(&oracle.builtins) {
+        assert_node(&record(node, &tokens), expected);
+    }
 }

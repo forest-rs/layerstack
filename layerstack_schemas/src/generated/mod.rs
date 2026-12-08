@@ -200,6 +200,8 @@ use crate::table::{SchemaTables, ValueType};
 
 mod metadata;
 #[cfg(feature = "usd-shade")]
+pub(crate) mod shader_defs;
+#[cfg(feature = "usd-shade")]
 pub(crate) mod shader_nodes;
 pub(crate) mod views;
 

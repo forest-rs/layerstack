@@ -263,6 +263,27 @@ impl ShaderNodeRegistry {
         Self::default()
     }
 
+    /// The nodes a stock OpenUSD 26.11 install registers that a scene is
+    /// likely to name: [`usd_shaders`](super::usd_shaders) (the preview
+    /// surface family) and, with the `usd-lux` feature,
+    /// [`usd_lux`](super::usd_lux) (a node per light type).
+    ///
+    /// Left out: the deprecated `usdHydra` nodes (`HwUvTexture_1`, …), and
+    /// nodes whose parsers are not part of this crate (OSL, Args and other
+    /// renderers' formats).
+    #[must_use]
+    pub fn openusd() -> Self {
+        let mut registry = Self::new();
+        let update = registry.register_all(super::usd_shaders());
+        debug_assert!(update.conflicts.is_empty(), "{:?}", update.conflicts);
+        #[cfg(feature = "usd-lux")]
+        {
+            let update = registry.register_all(super::usd_lux());
+            debug_assert!(update.conflicts.is_empty(), "{:?}", update.conflicts);
+        }
+        registry
+    }
+
     /// Registers `node`, unless a node is registered under its identifier
     /// and shading system, which is kept: the error holds both. A key with
     /// only an override ([`Self::replace`]) takes `node` underneath it.

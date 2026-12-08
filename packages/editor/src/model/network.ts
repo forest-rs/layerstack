@@ -66,7 +66,11 @@ export interface NetworkNode {
   readonly name: string;
   /** A shader, or one side of a container's boundary. */
   readonly role: "shader" | "inputs" | "outputs";
-  /** A shader's `info:id`; for a boundary, its prim's type. */
+  /**
+   * A shader's `info:id`; for a boundary, the schema its prim is typed by
+   * (`Material` for a type the stage's `fallbackPrimTypes` maps to it),
+   * else its type name.
+   */
   readonly detail: string | null;
   readonly ports: readonly NetworkPort[];
 }
@@ -167,7 +171,7 @@ export function readNetwork(stage: Stage, root: string): ShadingNetwork {
     const material = stage.material(path);
     const inputs = (material?.inputs() ?? portsOf(stage, path, "input")).map(port);
     const outputs = (material?.outputs() ?? portsOf(stage, path, "output")).map(port);
-    const detail = prim.typeName;
+    const detail = prim.schemaTypeName ?? prim.typeName;
     if (inputs.length > 0) nodes.push({ key: `${path}#inputs`, path, name, role: "inputs", detail, ports: inputs });
     if (outputs.length > 0) nodes.push({ key: `${path}#outputs`, path, name, role: "outputs", detail, ports: outputs });
   };

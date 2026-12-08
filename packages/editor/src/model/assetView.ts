@@ -111,7 +111,7 @@ export function assetFocus(stage: Stage, selection: string | null, property: str
   const material = enclosingMaterial(stage, selection);
   if (material !== null) return { kind: "material", material };
   const prim = stage.prim(selection)!;
-  if (prim.typeName === "GeomSubset") {
+  if (prim.isA("GeomSubset")) {
     const mesh = parentPath(selection);
     if (mesh !== null) return { kind: "geometry", root: mesh, subset: selection };
   }

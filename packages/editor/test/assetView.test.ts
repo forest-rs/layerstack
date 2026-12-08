@@ -54,6 +54,30 @@ test("the asset view draws geometry alone, and shows textures and materials apar
   }
 });
 
+test("a subset typed through fallbackPrimTypes focuses its mesh", () => {
+  const stage = layerstack.open({
+    identifier: "future.usda",
+    bytes: new TextEncoder().encode(`#usda 1.0
+(
+    fallbackPrimTypes = {
+        token[] FutureSubset = ["GeomSubset"]
+    }
+)
+def Mesh "Tile" {
+    def FutureSubset "Left" {
+        uniform token elementType = "face"
+        int[] indices = [0]
+    }
+}
+`),
+  });
+  try {
+    assert.deepEqual(assetFocus(stage, "/Tile/Left", null, undefined), { kind: "geometry", root: "/Tile", subset: "/Tile/Left" });
+  } finally {
+    stage.free();
+  }
+});
+
 test("each draw scope choice asks the draw list for its scope", () => {
   const geometry = { kind: "geometry", root: "/World/Tile", subset: "/World/Tile/Left" } as const;
   assert.deepEqual(scopeFor("scene", geometry), { roots: ["/"] });

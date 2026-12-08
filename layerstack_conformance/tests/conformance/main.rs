@@ -184,6 +184,7 @@ mod schema_compiler;
 mod schema_metadata;
 mod schema_views;
 mod schemas;
+mod sdr;
 mod session_layers;
 mod shade_connections;
 mod shade_node_def;

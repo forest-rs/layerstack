@@ -1,0 +1,151 @@
+#usda 1.0
+(
+    doc = "Shader definitions read as OpenUSD's shader-definition parser reads them."
+)
+
+def Shader "Ramp" (
+    sdrMetadata = {
+        string category = "pattern"
+        string departments = "look|light"
+        string help = "Blends colors along a position."
+        string label = "Color Ramp"
+        string openPages = "Basic"
+        string primvars = "st|N"
+        token role = "texture"
+    }
+)
+{
+    uniform token info:implementationSource = "sourceAsset"
+    uniform asset info:glslfx:sourceAsset = @impl/ramp.glslfx@
+    uniform asset info:osl:sourceAsset = @impl/ramp.osl@
+
+    float inputs:position = 0.5 (
+        sdrMetadata = {
+            string help = "Where along the ramp to read."
+            string label = "Position"
+            string page = "Basic"
+            string widget = "slider"
+        }
+    )
+    color3f inputs:start = (0, 0, 0) (
+        connectability = "interfaceOnly"
+        sdrMetadata = {
+            string page = "Basic"
+        }
+    )
+    color3f[] inputs:stops = [(1, 0, 0), (0, 1, 0)]
+    color4f inputs:tint = (1, 1, 1, 1)
+    bool inputs:enabled = 1 (
+        sdrMetadata = {
+            string defaultInput = "1"
+        }
+    )
+    bool[] inputs:flags = [1, 0]
+    int inputs:count = 3
+    int2 inputs:size = (2, 3)
+    float2 inputs:offset = (0.5, 0.25)
+    float3 inputs:axis = (0, 1, 0)
+    float[] inputs:weights = [1, 2, 3]
+    float[] inputs:pair = [1, 2]
+    token inputs:mode = "linear" (
+        allowedTokens = ["linear", "smooth"]
+    )
+    token inputs:wrap = "repeat" (
+        allowedTokens = ["ignored"]
+        sdrMetadata = {
+            string options = "repeat|clamp:c|mirror"
+        }
+    )
+    token[] inputs:modes = ["a", "b"]
+    asset inputs:file = @tex.png@ (
+        sdrMetadata = {
+            string page = "Files"
+        }
+    )
+    asset[] inputs:files = [@a.png@, @b.png@]
+    string inputs:varname = "st" (
+        sdrMetadata = {
+            string primvarProperty = "1"
+        }
+    )
+    float inputs:gain = 1 (
+        sdrMetadata = {
+            string primvarProperty = "1"
+        }
+    )
+    double inputs:scale = 2
+    matrix4d inputs:xf = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
+    normal3f inputs:n
+    point3f inputs:p = (1, 2, 3)
+    vector3f inputs:v = (0, 0, 1)
+    float inputs:renamed = 2 (
+        sdrMetadata = {
+            string implementationName = "renamedInImpl"
+        }
+    )
+    float inputs:nested:part = 4
+    string inputs:list = "" (
+        sdrMetadata = {
+            string isDynamicArray = "1"
+            string tupleSize = "2"
+            string validConnectionTypes = "float|color"
+        }
+    )
+    color3f outputs:rgb
+    token outputs:surface (
+        sdrMetadata = {
+            string renderType = "terminal surface"
+        }
+    )
+    float outputs:alpha (
+        sdrMetadata = {
+            string implementationName = "alphaOut"
+        }
+    )
+}
+
+def Shader "Ramp_2_1"
+{
+    uniform token info:implementationSource = "sourceAsset"
+    uniform asset info:glslfx:sourceAsset = @impl/ramp2.glslfx@
+    float inputs:position = 0.25
+    color3f outputs:rgb
+}
+
+def Shader "Noise_3"
+{
+    uniform token info:implementationSource = "sourceAsset"
+    uniform asset info:glslfx:sourceAsset = @impl/noise.glslfx@
+    float inputs:frequency = 2
+    float outputs:out
+}
+
+def Shader "Legacy" (
+    sdrMetadata = {
+        string sdrUsdEncodingVersion = "0"
+    }
+)
+{
+    uniform token info:implementationSource = "sourceAsset"
+    uniform asset info:glslfx:sourceAsset = @impl/legacy.glslfx@
+    asset inputs:file = @tex.png@
+    float inputs:amount = 1
+    float outputs:out
+}
+
+def Shader "Bad_1_x"
+{
+    uniform token info:implementationSource = "sourceAsset"
+    uniform asset info:glslfx:sourceAsset = @impl/ramp.glslfx@
+    float outputs:out
+}
+
+def Shader "ById"
+{
+    uniform token info:id = "Ramp"
+    float outputs:out
+}
+
+def Scope "NotAShader"
+{
+}

@@ -1,0 +1,2870 @@
+{
+ "openusd_version": "26.11",
+ "shader_defs": {
+  "nodes": [
+   {
+    "additionalPrimvarProperties": [
+     "varname"
+    ],
+    "assetIdentifierInputNames": [
+     "file",
+     "files"
+    ],
+    "category": "pattern",
+    "context": "usda",
+    "defaultInput": "enabled",
+    "definitionUri": "shaderDefs.usda",
+    "departments": [
+     "look",
+     "light"
+    ],
+    "domain": "rendering",
+    "errors": [
+     "'Shader property has unsupported type 'double''"
+    ],
+    "function": "Ramp",
+    "help": "Blends colors along a position.",
+    "identifier": "Ramp",
+    "implementationName": "Ramp",
+    "implementationUri": "ramp.glslfx",
+    "label": "Color Ramp",
+    "metadata": {
+     "category": "pattern",
+     "context": "usda",
+     "departments": "look|light",
+     "domain": "rendering",
+     "help": "Blends colors along a position.",
+     "label": "Color Ramp",
+     "openPages": "Basic",
+     "primvars": "st|N|$gain|$varname",
+     "role": "texture",
+     "sdrUsdEncodingVersion": "-1"
+    },
+    "name": "Ramp",
+    "openPages": [
+     "Basic"
+    ],
+    "pages": [
+     "",
+     "Files",
+     "Basic"
+    ],
+    "primvars": [
+     "st",
+     "N"
+    ],
+    "properties": [
+     {
+      "arraySize": 3,
+      "connectable": true,
+      "default": {
+       "Vec3f": [
+        0.0,
+        1.0,
+        0.0
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "axis",
+      "isArray": true,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "float3"
+      },
+      "name": "axis",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "Vec3f": [
+        0.0,
+        1.0,
+        0.0
+       ]
+      },
+      "sdfType": "float3",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "int": 3
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "count",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "int"
+      },
+      "name": "count",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "int": 3
+      },
+      "sdfType": "int",
+      "tupleSize": 0,
+      "type": "int",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "int": 1
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "enabled",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": true,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "__SDR__defaultinput": "1",
+       "connectable": "1",
+       "sdrUsdDefinitionType": "bool"
+      },
+      "name": "enabled",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "bool": true
+      },
+      "sdfType": "bool",
+      "tupleSize": 0,
+      "type": "int",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "asset": "tex.png"
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "file",
+      "isArray": false,
+      "isAssetIdentifier": true,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "__SDR__isAssetIdentifier": "1",
+       "connectable": "1",
+       "page": "Files",
+       "sdrUsdDefinitionType": "asset"
+      },
+      "name": "file",
+      "options": [],
+      "output": false,
+      "page": "Files",
+      "sdfDefault": {
+       "asset": "tex.png"
+      },
+      "sdfType": "asset",
+      "tupleSize": 0,
+      "type": "string",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 2,
+      "connectable": true,
+      "default": {
+       "AssetPathArray": [
+        {
+         "asset": "a.png"
+        },
+        {
+         "asset": "b.png"
+        }
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "files",
+      "isArray": true,
+      "isAssetIdentifier": true,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "__SDR__isAssetIdentifier": "1",
+       "connectable": "1",
+       "sdrUsdDefinitionType": "asset[]"
+      },
+      "name": "files",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "AssetPathArray": [
+        {
+         "asset": "a.png"
+        },
+        {
+         "asset": "b.png"
+        }
+       ]
+      },
+      "sdfType": "asset[]",
+      "tupleSize": 0,
+      "type": "string",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 2,
+      "connectable": true,
+      "default": {
+       "IntArray": [
+        {
+         "int": 1
+        },
+        {
+         "int": 0
+        }
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "flags",
+      "isArray": true,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "bool[]"
+      },
+      "name": "flags",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "Vec2i": [
+        1,
+        0
+       ]
+      },
+      "sdfType": "bool[]",
+      "tupleSize": 0,
+      "type": "int",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "float": 1.0
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "gain",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "primvarProperty": "1",
+       "sdrUsdDefinitionType": "float"
+      },
+      "name": "gain",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "float": 1.0
+      },
+      "sdfType": "float",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "string": ""
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "list",
+      "isArray": true,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": true,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "isDynamicArray": "1",
+       "sdrUsdDefinitionType": "string",
+       "tupleSize": "2",
+       "validConnectionTypes": "float|color"
+      },
+      "name": "list",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "string": ""
+      },
+      "sdfType": "string",
+      "tupleSize": 2,
+      "type": "string",
+      "validConnectionTypes": [
+       "float",
+       "color"
+      ],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "string": "linear"
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "mode",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "token"
+      },
+      "name": "mode",
+      "options": [
+       [
+        "linear",
+        ""
+       ],
+       [
+        "smooth",
+        ""
+       ]
+      ],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "string": "linear"
+      },
+      "sdfType": "token",
+      "tupleSize": 0,
+      "type": "string",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 2,
+      "connectable": true,
+      "default": {
+       "TextArray": [
+        {
+         "string": "a"
+        },
+        {
+         "string": "b"
+        }
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "modes",
+      "isArray": true,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "token[]"
+      },
+      "name": "modes",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "TextArray": []
+      },
+      "sdfType": "token[]",
+      "tupleSize": 0,
+      "type": "string",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": null,
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "n",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "normal3f"
+      },
+      "name": "n",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": null,
+      "sdfType": "normal3f",
+      "tupleSize": 0,
+      "type": "normal",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "float": 4.0
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "nested:part",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "float"
+      },
+      "name": "nested:part",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "float": 4.0
+      },
+      "sdfType": "float",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 2,
+      "connectable": true,
+      "default": {
+       "Vec2f": [
+        0.5,
+        0.25
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "offset",
+      "isArray": true,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "float2"
+      },
+      "name": "offset",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "Vec2f": [
+        0.5,
+        0.25
+       ]
+      },
+      "sdfType": "float2",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "Vec3f": [
+        1.0,
+        2.0,
+        3.0
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "p",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "point3f"
+      },
+      "name": "p",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "Vec3f": [
+        1.0,
+        2.0,
+        3.0
+       ]
+      },
+      "sdfType": "point3f",
+      "tupleSize": 0,
+      "type": "point",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 2,
+      "connectable": true,
+      "default": {
+       "Vec2f": [
+        1.0,
+        2.0
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "pair",
+      "isArray": true,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "float[]"
+      },
+      "name": "pair",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "FloatArray": [
+        {
+         "float": 1.0
+        },
+        {
+         "float": 2.0
+        }
+       ]
+      },
+      "sdfType": "float[]",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "float": 0.5
+      },
+      "hasSdfType": true,
+      "help": "Where along the ramp to read.",
+      "hints": {},
+      "implementationName": "position",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "Position",
+      "metadata": {
+       "connectable": "1",
+       "help": "Where along the ramp to read.",
+       "label": "Position",
+       "page": "Basic",
+       "sdrUsdDefinitionType": "float",
+       "widget": "slider"
+      },
+      "name": "position",
+      "options": [],
+      "output": false,
+      "page": "Basic",
+      "sdfDefault": {
+       "float": 0.5
+      },
+      "sdfType": "float",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "slider"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "float": 2.0
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "renamedInImpl",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "__SDR__implementationName": "renamedInImpl",
+       "connectable": "1",
+       "sdrUsdDefinitionType": "float"
+      },
+      "name": "renamed",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "float": 2.0
+      },
+      "sdfType": "float",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "float": 2.0
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "scale",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "double"
+      },
+      "name": "scale",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "float": 2.0
+      },
+      "sdfType": "double",
+      "tupleSize": 0,
+      "type": "unknown",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 2,
+      "connectable": true,
+      "default": {
+       "Vec2i": [
+        2,
+        3
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "size",
+      "isArray": true,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "int2"
+      },
+      "name": "size",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "Vec2i": [
+        2,
+        3
+       ]
+      },
+      "sdfType": "int2",
+      "tupleSize": 0,
+      "type": "int",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": false,
+      "default": {
+       "Vec3f": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "start",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "0",
+       "page": "Basic",
+       "sdrUsdDefinitionType": "color3f"
+      },
+      "name": "start",
+      "options": [],
+      "output": false,
+      "page": "Basic",
+      "sdfDefault": {
+       "Vec3f": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "sdfType": "color3f",
+      "tupleSize": 0,
+      "type": "color",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 2,
+      "connectable": true,
+      "default": {
+       "Vec3fArray": [
+        {
+         "Vec3f": [
+          1.0,
+          0.0,
+          0.0
+         ]
+        },
+        {
+         "Vec3f": [
+          0.0,
+          1.0,
+          0.0
+         ]
+        }
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "stops",
+      "isArray": true,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "color3f[]"
+      },
+      "name": "stops",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "Vec3fArray": [
+        {
+         "Vec3f": [
+          1.0,
+          0.0,
+          0.0
+         ]
+        },
+        {
+         "Vec3f": [
+          0.0,
+          1.0,
+          0.0
+         ]
+        }
+       ]
+      },
+      "sdfType": "color3f[]",
+      "tupleSize": 0,
+      "type": "color",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "Vec4f": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "tint",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "color4f"
+      },
+      "name": "tint",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "Vec4f": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+       ]
+      },
+      "sdfType": "color4f",
+      "tupleSize": 0,
+      "type": "color4",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "Vec3f": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "v",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "vector3f"
+      },
+      "name": "v",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "Vec3f": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      },
+      "sdfType": "vector3f",
+      "tupleSize": 0,
+      "type": "vector",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "string": "st"
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "varname",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "primvarProperty": "1",
+       "sdrUsdDefinitionType": "string"
+      },
+      "name": "varname",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "string": "st"
+      },
+      "sdfType": "string",
+      "tupleSize": 0,
+      "type": "string",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 3,
+      "connectable": true,
+      "default": {
+       "Vec3f": [
+        1.0,
+        2.0,
+        3.0
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "weights",
+      "isArray": true,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "float[]"
+      },
+      "name": "weights",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "FloatArray": [
+        {
+         "float": 1.0
+        },
+        {
+         "float": 2.0
+        },
+        {
+         "float": 3.0
+        }
+       ]
+      },
+      "sdfType": "float[]",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "string": "repeat"
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "wrap",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "options": "repeat|clamp:c|mirror",
+       "sdrUsdDefinitionType": "token"
+      },
+      "name": "wrap",
+      "options": [
+       [
+        "repeat",
+        ""
+       ],
+       [
+        "clamp",
+        "c"
+       ],
+       [
+        "mirror",
+        ""
+       ]
+      ],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "string": "repeat"
+      },
+      "sdfType": "token",
+      "tupleSize": 0,
+      "type": "string",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "Matrix4d": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "xf",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "matrix4d"
+      },
+      "name": "xf",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "Matrix4d": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ]
+      },
+      "sdfType": "matrix4d",
+      "tupleSize": 0,
+      "type": "matrix",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": null,
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "alphaOut",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "__SDR__implementationName": "alphaOut",
+       "sdrUsdDefinitionType": "float"
+      },
+      "name": "alpha",
+      "options": [],
+      "output": true,
+      "page": "",
+      "sdfDefault": null,
+      "sdfType": "float",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": null,
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "rgb",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "sdrUsdDefinitionType": "color3f"
+      },
+      "name": "rgb",
+      "options": [],
+      "output": true,
+      "page": "",
+      "sdfDefault": null,
+      "sdfType": "color3f",
+      "tupleSize": 0,
+      "type": "color",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": null,
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "surface",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "renderType": "terminal surface",
+       "sdrUsdDefinitionType": "token"
+      },
+      "name": "surface",
+      "options": [],
+      "output": true,
+      "page": "",
+      "sdfDefault": null,
+      "sdfType": "token",
+      "tupleSize": 0,
+      "type": "terminal",
+      "validConnectionTypes": [],
+      "widget": "default"
+     }
+    ],
+    "role": "texture",
+    "shadingSystem": "glslfx",
+    "subdomain": "",
+    "version": null,
+    "versionIsDefault": true,
+    "vstructNames": []
+   },
+   {
+    "additionalPrimvarProperties": [
+     "varname"
+    ],
+    "assetIdentifierInputNames": [
+     "file",
+     "files"
+    ],
+    "category": "pattern",
+    "context": "usda",
+    "defaultInput": "enabled",
+    "definitionUri": "shaderDefs.usda",
+    "departments": [
+     "look",
+     "light"
+    ],
+    "domain": "rendering",
+    "errors": [
+     "'Shader property has unsupported type 'double''"
+    ],
+    "function": "Ramp",
+    "help": "Blends colors along a position.",
+    "identifier": "Ramp",
+    "implementationName": "Ramp",
+    "implementationUri": "ramp.osl",
+    "label": "Color Ramp",
+    "metadata": {
+     "category": "pattern",
+     "context": "usda",
+     "departments": "look|light",
+     "domain": "rendering",
+     "help": "Blends colors along a position.",
+     "label": "Color Ramp",
+     "openPages": "Basic",
+     "primvars": "st|N|$gain|$varname",
+     "role": "texture",
+     "sdrUsdEncodingVersion": "-1"
+    },
+    "name": "Ramp",
+    "openPages": [
+     "Basic"
+    ],
+    "pages": [
+     "",
+     "Files",
+     "Basic"
+    ],
+    "primvars": [
+     "st",
+     "N"
+    ],
+    "properties": [
+     {
+      "arraySize": 3,
+      "connectable": true,
+      "default": {
+       "Vec3f": [
+        0.0,
+        1.0,
+        0.0
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "axis",
+      "isArray": true,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "float3"
+      },
+      "name": "axis",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "Vec3f": [
+        0.0,
+        1.0,
+        0.0
+       ]
+      },
+      "sdfType": "float3",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "int": 3
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "count",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "int"
+      },
+      "name": "count",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "int": 3
+      },
+      "sdfType": "int",
+      "tupleSize": 0,
+      "type": "int",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "int": 1
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "enabled",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": true,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "__SDR__defaultinput": "1",
+       "connectable": "1",
+       "sdrUsdDefinitionType": "bool"
+      },
+      "name": "enabled",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "bool": true
+      },
+      "sdfType": "bool",
+      "tupleSize": 0,
+      "type": "int",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "asset": "tex.png"
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "file",
+      "isArray": false,
+      "isAssetIdentifier": true,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "__SDR__isAssetIdentifier": "1",
+       "connectable": "1",
+       "page": "Files",
+       "sdrUsdDefinitionType": "asset"
+      },
+      "name": "file",
+      "options": [],
+      "output": false,
+      "page": "Files",
+      "sdfDefault": {
+       "asset": "tex.png"
+      },
+      "sdfType": "asset",
+      "tupleSize": 0,
+      "type": "string",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 2,
+      "connectable": true,
+      "default": {
+       "AssetPathArray": [
+        {
+         "asset": "a.png"
+        },
+        {
+         "asset": "b.png"
+        }
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "files",
+      "isArray": true,
+      "isAssetIdentifier": true,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "__SDR__isAssetIdentifier": "1",
+       "connectable": "1",
+       "sdrUsdDefinitionType": "asset[]"
+      },
+      "name": "files",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "AssetPathArray": [
+        {
+         "asset": "a.png"
+        },
+        {
+         "asset": "b.png"
+        }
+       ]
+      },
+      "sdfType": "asset[]",
+      "tupleSize": 0,
+      "type": "string",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 2,
+      "connectable": true,
+      "default": {
+       "IntArray": [
+        {
+         "int": 1
+        },
+        {
+         "int": 0
+        }
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "flags",
+      "isArray": true,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "bool[]"
+      },
+      "name": "flags",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "Vec2i": [
+        1,
+        0
+       ]
+      },
+      "sdfType": "bool[]",
+      "tupleSize": 0,
+      "type": "int",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "float": 1.0
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "gain",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "primvarProperty": "1",
+       "sdrUsdDefinitionType": "float"
+      },
+      "name": "gain",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "float": 1.0
+      },
+      "sdfType": "float",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "string": ""
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "list",
+      "isArray": true,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": true,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "isDynamicArray": "1",
+       "sdrUsdDefinitionType": "string",
+       "tupleSize": "2",
+       "validConnectionTypes": "float|color"
+      },
+      "name": "list",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "string": ""
+      },
+      "sdfType": "string",
+      "tupleSize": 2,
+      "type": "string",
+      "validConnectionTypes": [
+       "float",
+       "color"
+      ],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "string": "linear"
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "mode",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "token"
+      },
+      "name": "mode",
+      "options": [
+       [
+        "linear",
+        ""
+       ],
+       [
+        "smooth",
+        ""
+       ]
+      ],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "string": "linear"
+      },
+      "sdfType": "token",
+      "tupleSize": 0,
+      "type": "string",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 2,
+      "connectable": true,
+      "default": {
+       "TextArray": [
+        {
+         "string": "a"
+        },
+        {
+         "string": "b"
+        }
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "modes",
+      "isArray": true,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "token[]"
+      },
+      "name": "modes",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "TextArray": []
+      },
+      "sdfType": "token[]",
+      "tupleSize": 0,
+      "type": "string",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": null,
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "n",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "normal3f"
+      },
+      "name": "n",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": null,
+      "sdfType": "normal3f",
+      "tupleSize": 0,
+      "type": "normal",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "float": 4.0
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "nested:part",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "float"
+      },
+      "name": "nested:part",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "float": 4.0
+      },
+      "sdfType": "float",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 2,
+      "connectable": true,
+      "default": {
+       "Vec2f": [
+        0.5,
+        0.25
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "offset",
+      "isArray": true,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "float2"
+      },
+      "name": "offset",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "Vec2f": [
+        0.5,
+        0.25
+       ]
+      },
+      "sdfType": "float2",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "Vec3f": [
+        1.0,
+        2.0,
+        3.0
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "p",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "point3f"
+      },
+      "name": "p",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "Vec3f": [
+        1.0,
+        2.0,
+        3.0
+       ]
+      },
+      "sdfType": "point3f",
+      "tupleSize": 0,
+      "type": "point",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 2,
+      "connectable": true,
+      "default": {
+       "Vec2f": [
+        1.0,
+        2.0
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "pair",
+      "isArray": true,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "float[]"
+      },
+      "name": "pair",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "FloatArray": [
+        {
+         "float": 1.0
+        },
+        {
+         "float": 2.0
+        }
+       ]
+      },
+      "sdfType": "float[]",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "float": 0.5
+      },
+      "hasSdfType": true,
+      "help": "Where along the ramp to read.",
+      "hints": {},
+      "implementationName": "position",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "Position",
+      "metadata": {
+       "connectable": "1",
+       "help": "Where along the ramp to read.",
+       "label": "Position",
+       "page": "Basic",
+       "sdrUsdDefinitionType": "float",
+       "widget": "slider"
+      },
+      "name": "position",
+      "options": [],
+      "output": false,
+      "page": "Basic",
+      "sdfDefault": {
+       "float": 0.5
+      },
+      "sdfType": "float",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "slider"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "float": 2.0
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "renamedInImpl",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "__SDR__implementationName": "renamedInImpl",
+       "connectable": "1",
+       "sdrUsdDefinitionType": "float"
+      },
+      "name": "renamed",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "float": 2.0
+      },
+      "sdfType": "float",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "float": 2.0
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "scale",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "double"
+      },
+      "name": "scale",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "float": 2.0
+      },
+      "sdfType": "double",
+      "tupleSize": 0,
+      "type": "unknown",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 2,
+      "connectable": true,
+      "default": {
+       "Vec2i": [
+        2,
+        3
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "size",
+      "isArray": true,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "int2"
+      },
+      "name": "size",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "Vec2i": [
+        2,
+        3
+       ]
+      },
+      "sdfType": "int2",
+      "tupleSize": 0,
+      "type": "int",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": false,
+      "default": {
+       "Vec3f": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "start",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "0",
+       "page": "Basic",
+       "sdrUsdDefinitionType": "color3f"
+      },
+      "name": "start",
+      "options": [],
+      "output": false,
+      "page": "Basic",
+      "sdfDefault": {
+       "Vec3f": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      "sdfType": "color3f",
+      "tupleSize": 0,
+      "type": "color",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 2,
+      "connectable": true,
+      "default": {
+       "Vec3fArray": [
+        {
+         "Vec3f": [
+          1.0,
+          0.0,
+          0.0
+         ]
+        },
+        {
+         "Vec3f": [
+          0.0,
+          1.0,
+          0.0
+         ]
+        }
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "stops",
+      "isArray": true,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "color3f[]"
+      },
+      "name": "stops",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "Vec3fArray": [
+        {
+         "Vec3f": [
+          1.0,
+          0.0,
+          0.0
+         ]
+        },
+        {
+         "Vec3f": [
+          0.0,
+          1.0,
+          0.0
+         ]
+        }
+       ]
+      },
+      "sdfType": "color3f[]",
+      "tupleSize": 0,
+      "type": "color",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "Vec4f": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "tint",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "color4f"
+      },
+      "name": "tint",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "Vec4f": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+       ]
+      },
+      "sdfType": "color4f",
+      "tupleSize": 0,
+      "type": "color4",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "Vec3f": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "v",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "vector3f"
+      },
+      "name": "v",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "Vec3f": [
+        0.0,
+        0.0,
+        1.0
+       ]
+      },
+      "sdfType": "vector3f",
+      "tupleSize": 0,
+      "type": "vector",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "string": "st"
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "varname",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "primvarProperty": "1",
+       "sdrUsdDefinitionType": "string"
+      },
+      "name": "varname",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "string": "st"
+      },
+      "sdfType": "string",
+      "tupleSize": 0,
+      "type": "string",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 3,
+      "connectable": true,
+      "default": {
+       "Vec3f": [
+        1.0,
+        2.0,
+        3.0
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "weights",
+      "isArray": true,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "float[]"
+      },
+      "name": "weights",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "FloatArray": [
+        {
+         "float": 1.0
+        },
+        {
+         "float": 2.0
+        },
+        {
+         "float": 3.0
+        }
+       ]
+      },
+      "sdfType": "float[]",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "string": "repeat"
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "wrap",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "options": "repeat|clamp:c|mirror",
+       "sdrUsdDefinitionType": "token"
+      },
+      "name": "wrap",
+      "options": [
+       [
+        "repeat",
+        ""
+       ],
+       [
+        "clamp",
+        "c"
+       ],
+       [
+        "mirror",
+        ""
+       ]
+      ],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "string": "repeat"
+      },
+      "sdfType": "token",
+      "tupleSize": 0,
+      "type": "string",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "Matrix4d": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ]
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "xf",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "matrix4d"
+      },
+      "name": "xf",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "Matrix4d": [
+        [
+         1.0,
+         0.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.0,
+         0.0,
+         1.0
+        ]
+       ]
+      },
+      "sdfType": "matrix4d",
+      "tupleSize": 0,
+      "type": "matrix",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": null,
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "alphaOut",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "__SDR__implementationName": "alphaOut",
+       "sdrUsdDefinitionType": "float"
+      },
+      "name": "alpha",
+      "options": [],
+      "output": true,
+      "page": "",
+      "sdfDefault": null,
+      "sdfType": "float",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": null,
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "rgb",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "sdrUsdDefinitionType": "color3f"
+      },
+      "name": "rgb",
+      "options": [],
+      "output": true,
+      "page": "",
+      "sdfDefault": null,
+      "sdfType": "color3f",
+      "tupleSize": 0,
+      "type": "color",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": null,
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "surface",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "renderType": "terminal surface",
+       "sdrUsdDefinitionType": "token"
+      },
+      "name": "surface",
+      "options": [],
+      "output": true,
+      "page": "",
+      "sdfDefault": null,
+      "sdfType": "token",
+      "tupleSize": 0,
+      "type": "terminal",
+      "validConnectionTypes": [],
+      "widget": "default"
+     }
+    ],
+    "role": "texture",
+    "shadingSystem": "osl",
+    "subdomain": "",
+    "version": null,
+    "versionIsDefault": true,
+    "vstructNames": []
+   },
+   {
+    "additionalPrimvarProperties": [],
+    "assetIdentifierInputNames": [],
+    "category": "",
+    "context": "usda",
+    "defaultInput": null,
+    "definitionUri": "shaderDefs.usda",
+    "departments": [],
+    "domain": "rendering",
+    "errors": [],
+    "function": "Ramp",
+    "help": "",
+    "identifier": "Ramp_2_1",
+    "implementationName": "Ramp",
+    "implementationUri": "ramp2.glslfx",
+    "label": "",
+    "metadata": {
+     "context": "usda",
+     "domain": "rendering",
+     "sdrUsdEncodingVersion": "-1"
+    },
+    "name": "Ramp",
+    "openPages": [],
+    "pages": [
+     ""
+    ],
+    "primvars": [],
+    "properties": [
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "float": 0.25
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "position",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "float"
+      },
+      "name": "position",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "float": 0.25
+      },
+      "sdfType": "float",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": null,
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "rgb",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "sdrUsdDefinitionType": "color3f"
+      },
+      "name": "rgb",
+      "options": [],
+      "output": true,
+      "page": "",
+      "sdfDefault": null,
+      "sdfType": "color3f",
+      "tupleSize": 0,
+      "type": "color",
+      "validConnectionTypes": [],
+      "widget": "default"
+     }
+    ],
+    "role": "Ramp",
+    "shadingSystem": "glslfx",
+    "subdomain": "",
+    "version": [
+     2,
+     1
+    ],
+    "versionIsDefault": true,
+    "vstructNames": []
+   },
+   {
+    "additionalPrimvarProperties": [],
+    "assetIdentifierInputNames": [],
+    "category": "",
+    "context": "usda",
+    "defaultInput": null,
+    "definitionUri": "shaderDefs.usda",
+    "departments": [],
+    "domain": "rendering",
+    "errors": [],
+    "function": "Noise",
+    "help": "",
+    "identifier": "Noise_3",
+    "implementationName": "Noise",
+    "implementationUri": "noise.glslfx",
+    "label": "",
+    "metadata": {
+     "context": "usda",
+     "domain": "rendering",
+     "sdrUsdEncodingVersion": "-1"
+    },
+    "name": "Noise",
+    "openPages": [],
+    "pages": [
+     ""
+    ],
+    "primvars": [],
+    "properties": [
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "float": 2.0
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "frequency",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "float"
+      },
+      "name": "frequency",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "float": 2.0
+      },
+      "sdfType": "float",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": null,
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "out",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "sdrUsdDefinitionType": "float"
+      },
+      "name": "out",
+      "options": [],
+      "output": true,
+      "page": "",
+      "sdfDefault": null,
+      "sdfType": "float",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     }
+    ],
+    "role": "Noise",
+    "shadingSystem": "glslfx",
+    "subdomain": "",
+    "version": [
+     3,
+     0
+    ],
+    "versionIsDefault": true,
+    "vstructNames": []
+   },
+   {
+    "additionalPrimvarProperties": [],
+    "assetIdentifierInputNames": [
+     "file"
+    ],
+    "category": "",
+    "context": "usda",
+    "defaultInput": null,
+    "definitionUri": "shaderDefs.usda",
+    "departments": [],
+    "domain": "rendering",
+    "errors": [],
+    "function": "Legacy",
+    "help": "",
+    "identifier": "Legacy",
+    "implementationName": "Legacy",
+    "implementationUri": "legacy.glslfx",
+    "label": "",
+    "metadata": {
+     "context": "usda",
+     "domain": "rendering",
+     "sdrUsdEncodingVersion": "0"
+    },
+    "name": "Legacy",
+    "openPages": [],
+    "pages": [
+     ""
+    ],
+    "primvars": [],
+    "properties": [
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "float": 1.0
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "amount",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "float"
+      },
+      "name": "amount",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "float": 1.0
+      },
+      "sdfType": "float",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "asset": "tex.png"
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "file",
+      "isArray": false,
+      "isAssetIdentifier": true,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "__SDR__isAssetIdentifier": "1",
+       "connectable": "1",
+       "sdrUsdDefinitionType": "asset"
+      },
+      "name": "file",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "asset": ""
+      },
+      "sdfType": "string",
+      "tupleSize": 0,
+      "type": "string",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": null,
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "out",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "sdrUsdDefinitionType": "float"
+      },
+      "name": "out",
+      "options": [],
+      "output": true,
+      "page": "",
+      "sdfDefault": null,
+      "sdfType": "float",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     }
+    ],
+    "role": "Legacy",
+    "shadingSystem": "glslfx",
+    "subdomain": "",
+    "version": null,
+    "versionIsDefault": true,
+    "vstructNames": []
+   }
+  ],
+  "without_nodes": [
+   "Bad_1_x",
+   "ById"
+  ]
+ }
+}

@@ -14,12 +14,17 @@
 //! as well as the root layer but the default prim from the root layer
 //! alone, and `ApplyMaterialBindingAPI` collected through a `SchemaEdit`.
 //!
+//! A case with files beside its root layer is opened as a document over
+//! them and validated with the document's resolver
+//! (`validate_with_resolver`), so a rule that asks whether an asset is
+//! there is answered as OpenUSD's resolver answers.
+//!
 //! A validator author adds cases to the script, regenerates the oracle and
 //! lists any deliberate difference here, with its reason.
 
 use crate::support::schema_scene as support;
 
-use layerstack::{EditTarget, FieldValue, LayerId, StageOptions, Time};
+use layerstack::{AssetResolver, EditTarget, FieldValue, LayerId, StageOptions, Time};
 use layerstack_io::validation::PackageRule;
 use layerstack_io::{
     Filesystem, ImportPolicy, IoError, IoErrorKind, LoadOptions, MemoryStorage, OpenOptions,
@@ -36,6 +41,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 const ORACLE: &str = include_str!("../../fixtures/validators/oracle.json");
+
+/// What layerstack reports in `case`: what OpenUSD reports.
+fn expected(case: &Case) -> Vec<Error> {
+    let mut expected = case.errors.clone();
+    expected.sort();
+    expected
+}
 
 #[derive(Deserialize)]
 struct Oracle {
@@ -59,6 +71,9 @@ struct Case {
     fixed: Option<BTreeMap<String, Fixed>>,
     #[serde(default)]
     after_fixes: Option<Vec<Error>>,
+    /// Files beside the root layer, `root.usda`, by name.
+    #[serde(default)]
+    files: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -100,10 +115,19 @@ fn site(scene: &Scene<'_>, site: &ValidationSite) -> String {
     }
 }
 
-fn errors(context: &ValidationContext, scene: &Scene<'_>) -> (Vec<Error>, Vec<ValidationProblem>) {
-    let report = context
-        .validate(scene, ValidationScope::Stage, &[Time::Default])
-        .unwrap();
+fn errors(
+    context: &ValidationContext,
+    scene: &Scene<'_>,
+    resolver: Option<&dyn AssetResolver>,
+) -> (Vec<Error>, Vec<ValidationProblem>) {
+    let times = [Time::Default];
+    let report = match resolver {
+        Some(resolver) => {
+            context.validate_with_resolver(scene, ValidationScope::Stage, &times, resolver)
+        }
+        None => context.validate(scene, ValidationScope::Stage, &times),
+    }
+    .unwrap();
     assert!(report.is_complete(), "{:?}", report.failures);
     let mut errors: Vec<Error> = report
         .problems
@@ -140,18 +164,41 @@ fn message(problem: &ValidationProblem) -> String {
     }
 }
 
+/// `case`'s root layer and the files beside it, opened as a document.
+fn document(case: &Case) -> StageDocument<MemoryStorage> {
+    let mut storage = MemoryStorage::new();
+    storage.insert("root.usda", case.root.as_bytes()).unwrap();
+    for (name, text) in &case.files {
+        storage.insert(name, text.as_bytes()).unwrap();
+    }
+    let options = OpenOptions::default().with_schemas(layerstack_schemas::openusd);
+    StageDocument::open(storage, "root.usda", options).unwrap()
+}
+
 #[test]
 fn validators_report_what_openusd_reports() {
     let oracle: Oracle = serde_json::from_str(ORACLE).unwrap();
     assert_eq!(oracle.openusd_version, layerstack_schemas::OPENUSD_VERSION);
     for case in &oracle.cases {
-        let (mut store, mut live) = support::session_scene(&case.root, case.session.as_deref());
         let context = ValidationContext::new(case.validators.iter().map(|name| {
             ValidationContext::builtin(name).unwrap_or_else(|| panic!("no built-in {name}"))
         }));
+        if !case.files.is_empty() {
+            assert!(
+                case.session.is_none() && case.fixed.is_none(),
+                "{}",
+                case.case
+            );
+            let document = document(case);
+            let scene = Scene::new(document.stage().stage(), document.store());
+            let (found, _) = errors(&context, &scene, Some(&document.layer_locations()));
+            assert_eq!(found, expected(case), "{}", case.case);
+            continue;
+        }
+        let (mut store, mut live) = support::session_scene(&case.root, case.session.as_deref());
         let scene = Scene::new(live.stage(), &store);
-        let (found, problems) = errors(&context, &scene);
-        assert_eq!(found, case.errors, "{}", case.case);
+        let (found, problems) = errors(&context, &scene, None);
+        assert_eq!(found, expected(case), "{}", case.case);
         if let Some(messages) = &case.messages {
             let mut found: Vec<String> = problems.iter().map(message).collect();
             found.sort();
@@ -192,7 +239,7 @@ fn validators_report_what_openusd_reports() {
             };
             assert_eq!(authored, fixed.api_schemas, "{}: {path}", case.case);
         }
-        let (after, _) = errors(&context, &scene);
+        let (after, _) = errors(&context, &scene, None);
         assert_eq!(Some(&after), case.after_fixes.as_ref(), "{}", case.case);
     }
 }

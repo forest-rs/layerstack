@@ -8,7 +8,7 @@
 
 use super::*;
 use alloc::string::ToString;
-use layerstack::TargetPath;
+use layerstack::{PropertyPath, TargetPath};
 
 /// Whether the prim at `path` is connectable: OpenUSD's
 /// `UsdShadeConnectableAPI(prim)` holds a behavior for it.
@@ -318,5 +318,259 @@ fn material_binding_collections(scene: &Scene<'_>, prim: PathId, findings: &mut 
                 );
             }
         }
+    }
+}
+
+/// `usdShadeValidators:NormalMapTextureValidator`.
+pub(super) const NORMAL_MAP_TEXTURE: RuleSpec = RuleSpec {
+    name: "NormalMapTexture",
+    identifier: "usdShadeValidators:NormalMapTextureValidator",
+    description: "UsdUVTexture nodes that feed the _inputs:normals_ of a UsdPreviewSurface must \
+                  ensure that the data is encoded and scaled properly. Specifically, since \
+                  normals are expected to be in the range [(-1,-1,-1), (1,1,1)], the Texture \
+                  node must transform 8-bit textures from their [0..1] range by setting its \
+                  _inputs:scale_ to (2, 2, 2, 1) and _inputs:bias_ to (-1, -1, -1, 0). Normal map \
+                  data is commonly expected to be linearly encoded.  However, many image-writing \
+                  tools automatically set the profile of three-channel, 8-bit images to SRGB.  To \
+                  prevent an unwanted transformation, the UsdUVTexture's _inputs:sourceColorSpace_ \
+                  must be set to raw.",
+    keywords: &["UsdShadeValidators"],
+    schema_types: &["Shader"],
+    time_domain: RuleTimeDomain::Structural,
+    check: Check::Prim(normal_map_texture),
+    fixers: &[],
+};
+
+/// The texture extensions OpenUSD takes for 8-bit images.
+const EIGHT_BIT_EXTENSIONS: [&str; 6] = ["bmp", "tga", "png", "jpg", "jpeg", "tif"];
+
+/// The lowercase extension of the image `asset_path` names: of the
+/// innermost packaged path of a package-relative path (`a.usdz[b.png]`),
+/// as `ArResolver::GetExtension` reads it.
+fn image_extension(asset_path: &str) -> String {
+    let mut path = asset_path;
+    while let Some(inner) = path.strip_suffix(']') {
+        path = inner.rsplit_once('[').map_or(inner, |(_, inner)| inner);
+    }
+    let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    file.rsplit_once('.')
+        .map_or_else(String::new, |(_, extension)| extension.to_lowercase())
+}
+
+/// The attribute that produces the texture input `name` of the shader at
+/// `texture`, when one input does (its authored value, or an interface
+/// input it connects to), with its value at the earliest time; as
+/// OpenUSD's `_GetInputValue` reads it.
+fn texture_input(
+    scene: &Scene<'_>,
+    texture: PathId,
+    name: &str,
+) -> Option<(PropertyPath, layerstack::Value)> {
+    let tokens = scene.store().tokens();
+    let input = PropertyPath::new(texture, tokens.lookup(&alloc::format!("inputs:{name}"))?);
+    scene.attribute(input)?;
+    let sources = scene.value_sources(input).sources;
+    let [source] = sources.as_slice() else {
+        return None;
+    };
+    if !tokens
+        .resolve(source.attribute.property())
+        .starts_with("inputs:")
+    {
+        return None;
+    }
+    let value = scene.attribute(source.attribute)?.get(EARLIEST)?.value;
+    Some((source.attribute, value))
+}
+
+/// OpenUSD's `UsdTimeCode::EarliestTime`.
+const EARLIEST: Time = Time::At {
+    code: f64::MIN,
+    interpolation: layerstack::InterpolationType::Linear,
+};
+
+/// OpenUSD: `_NormalMapTextureValidator`. A `UsdPreviewSurface` whose
+/// `inputs:normal` is produced by a `UsdUVTexture` must read a file; an
+/// 8-bit one (by its extension) must read it raw, with `inputs:scale`
+/// (2, 2, 2, 1) and `inputs:bias` (-1, -1, -1, 0).
+///
+/// OpenUSD reports a file whose asset path does not resolve as
+/// `InvalidFile`, and checks nothing else of it. Here an asset path that
+/// is empty or absent is `InvalidFile`, and so is one the run's resolver
+/// ([`ValidationContext::validate_with_resolver`]) finds nothing at
+/// ([`AssetResolver::asset_exists`]); one it cannot tell about, or any
+/// in a run without a resolver, is taken to resolve. The extension is
+/// read from the path as authored, which names the resolved file's.
+///
+/// [`AssetResolver::asset_exists`]: layerstack::AssetResolver::asset_exists
+///
+/// Spec: `UsdPreviewSurface` specification (`normal`, `UsdUVTexture`
+/// `scale`, `bias`, `sourceColorSpace`).
+fn normal_map_texture(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'_>) {
+    let shader_id = |path: PathId| {
+        crate::usd_shade::Shader::get(scene, path)
+            .and_then(|shader| shader.node_def_api().shader_id())
+    };
+    if shader_id(prim) != Some("UsdPreviewSurface") {
+        return;
+    }
+    let tokens = scene.store().tokens();
+    let Some(normal) = tokens
+        .lookup("inputs:normal")
+        .map(|name| PropertyPath::new(prim, name))
+        .filter(|&normal| scene.attribute(normal).is_some())
+    else {
+        return;
+    };
+    let Some(first) = scene.value_sources(normal).sources.into_iter().next() else {
+        return;
+    };
+    let texture = first.attribute.prim_path();
+    if texture == prim {
+        return;
+    }
+    if !scene.is_a(texture, "Shader") {
+        if !connectable(scene, texture) {
+            findings.error(
+                ValidationSite::prim(scene, prim),
+                "NonShaderConnection",
+                alloc::format!(
+                    "UsdPreviewSurface.normal on prim <{}> is connected to a non-Shader prim.",
+                    path_text(scene, prim)
+                ),
+            );
+        }
+        return;
+    }
+    if shader_id(texture) != Some("UsdUVTexture") {
+        return;
+    }
+    let (prim_text, texture_text) = (path_text(scene, prim), path_text(scene, texture));
+    let resolver = findings.inputs.resolver;
+    let mut report = |code: &str, severity: Severity, message: String| {
+        findings
+            .finding(severity, ValidationSite::prim(scene, prim), code, message)
+            .related
+            .push(ValidationSite::prim(scene, texture));
+    };
+    let asset = texture_input(scene, texture, "file")
+        .filter(|(_, value)| matches!(value, layerstack::Value::Asset(_)))
+        .and_then(|(source, _)| {
+            crate::assets::AssetReference::read(scene, source, EARLIEST)
+                .ok()
+                .flatten()
+        });
+    let (shown, missing) = match &asset {
+        None => ("", true),
+        Some(asset) => {
+            // `None` from the resolver: it cannot tell, so it resolves.
+            let found = resolver
+                .zip(asset.source.as_ref())
+                .and_then(|(resolver, source)| {
+                    resolver.asset_exists(&asset.asset_path, source.layer)
+                });
+            (
+                asset.asset_path.as_str(),
+                asset.asset_path.is_empty() || found == Some(false),
+            )
+        }
+    };
+    if missing {
+        report(
+            "InvalidFile",
+            Severity::Error,
+            alloc::format!(
+                "UsdUVTexture prim <{texture_text}> (connected through validating prim \
+                 <{prim_text}>) has invalid or unresolvable inputs:file of @{shown}@"
+            ),
+        );
+        return;
+    }
+    let asset = asset.map(|asset| asset.asset_path).unwrap_or_default();
+    if !EIGHT_BIT_EXTENSIONS.contains(&image_extension(&asset).as_str()) {
+        return;
+    }
+    let raw =
+        texture_input(scene, texture, "sourceColorSpace").and_then(|(_, value)| match value {
+            layerstack::Value::Token(token) => Some(tokens.resolve(token) == "raw"),
+            _ => None,
+        });
+    if raw != Some(true) {
+        report(
+            "InvalidSourceColorSpace",
+            Severity::Error,
+            alloc::format!(
+                "UsdUVTexture prim <{texture_text}> (connected through validating prim \
+                 <{prim_text}>) that reads Normal Map @{asset}@ should set \
+                 inputs:sourceColorSpace to 'raw'."
+            ),
+        );
+    }
+    let float4 = |name: &str| match texture_input(scene, texture, name) {
+        Some((_, layerstack::Value::Vec4f(vector))) => Some(vector),
+        _ => None,
+    };
+    let (bias, scale) = (float4("bias"), float4("scale"));
+    let (Some(bias), Some(scale)) = (bias, scale) else {
+        report(
+            "NonCompliantBiasAndScale",
+            Severity::Error,
+            alloc::format!(
+                "UsdUVTexture prim <{texture_text}> (connected through validating prim \
+                 <{prim_text}>) reads 8 bit Normal Map @{asset}@, which requires that \
+                 inputs:scale be set to (2, 2, 2, 1) and inputs:bias be set to (-1, -1, -1, 0) \
+                 for proper interpretation as per the UsdPreviewSurface and UsdUVTexture docs."
+            ),
+        );
+        return;
+    };
+    // `%.6g`, as OpenUSD's messages write the components.
+    let shown = |v: [f32; 4]| {
+        let [x, y, z, w] = v.map(|c| crate::shading::stringify::general(f64::from(c)));
+        alloc::format!("({x}, {y}, {z}, {w})")
+    };
+    #[allow(clippy::float_cmp, reason = "OpenUSD compares the components exactly")]
+    let standard_scale = scale[..3] == [2.0; 3];
+    #[allow(clippy::float_cmp, reason = "OpenUSD compares the components exactly")]
+    let standard_bias = bias[..3] == [-1.0; 3];
+    if !standard_scale {
+        report(
+            "NonCompliantScaleValues",
+            Severity::Warning,
+            alloc::format!(
+                "UsdUVTexture prim <{texture_text}> (connected through validating prim \
+                 <{prim_text}>) reads an 8 bit Normal Map, but has non-standard inputs:scale \
+                 value of {}. inputs:scale must be set to (2, 2, 2, 1) so as fulfill the \
+                 requirements of the normals to be in tangent space of [(-1,-1,-1), (1,1,1)] as \
+                 documented in the UsdPreviewSurface and UsdUVTexture docs.",
+                shown(scale)
+            ),
+        );
+    } else if !standard_bias {
+        report(
+            "NonCompliantBiasValues",
+            Severity::Warning,
+            alloc::format!(
+                "UsdUVTexture prim <{texture_text}> (connected through validating prim \
+                 <{prim_text}>) reads an 8 bit Normal Map, but has non-standard inputs:bias \
+                 value of {}. inputs:bias must be set to [-1,-1,-1,0] so as to fulfill the \
+                 requirements of the normals to be in tangent space of [(-1,-1,-1), (1,1,1)] as \
+                 documented in the UsdPreviewSurface and UsdUVTexture docs.",
+                shown(bias)
+            ),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::image_extension;
+
+    #[test]
+    fn an_image_extension_is_its_innermost_packaged_path_s() {
+        assert_eq!(image_extension("textures/normal.PNG"), "png");
+        assert_eq!(image_extension("model.usdz[textures/normal.jpg]"), "jpg");
+        assert_eq!(image_extension("a.usdz[b.usdz[c.tga]]"), "tga");
+        assert_eq!(image_extension("dir.d/normal"), "");
     }
 }

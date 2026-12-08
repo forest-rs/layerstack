@@ -216,7 +216,7 @@ fn positional(out: &mut String, digits: &str, exponent: i32) {
 /// `value` with C's `%g`: six significant digits, trailing zeros dropped,
 /// in exponent form (`1.23457e+06`, `1e-05`) when the decimal exponent of
 /// the rounded value is below -4 or at least 6.
-fn general(value: f64) -> String {
+pub(crate) fn general(value: f64) -> String {
     if let Some(text) = special(value) {
         return String::from(text);
     }

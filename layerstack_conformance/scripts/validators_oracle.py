@@ -44,6 +44,7 @@ ENCAPSULATION = "usdGeomValidators:EncapsulationChecker"
 BINDING_API = "usdShadeValidators:MaterialBindingApiAppliedValidator"
 LIGHT_ENCAPSULATION = "usdLuxValidators:EncapsulationRulesValidator"
 BINDING_COLLECTION = "usdShadeValidators:MaterialBindingCollectionValidator"
+NORMAL_MAP = "usdShadeValidators:NormalMapTextureValidator"
 SKEL_BINDING_APPLIED = "usdSkelValidators:SkelBindingApiAppliedValidator"
 SKEL_BINDING = "usdSkelValidators:SkelBindingApiValidator"
 MATERIAL_ENCAPSULATION = "usdShadeValidators:EncapsulationMaterialValidator"
@@ -53,7 +54,8 @@ SUBSET_FAMILIES = "usdGeomValidators:SubsetFamilies"
 MATERIAL_BIND_FAMILY = "usdShadeValidators:SubsetsMaterialBindFamily"
 
 # Each case: label, validator names, root layer text, session layer text
-# (or None), and whether to apply the fixers.
+# (or None), whether to apply the fixers, and optionally the files, by
+# name and text, written beside the root layer.
 CASES = [
     (
         "stage metadata on the root layer",
@@ -510,6 +512,249 @@ def "Forwarding" (
         None,
         False,
     ),
+    (
+        "normal map textures",
+        [NORMAL_MAP],
+        """#usda 1.0
+def Scope "Looks"
+{
+    def Material "Good"
+    {
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            normal3f inputs:normal.connect = </Looks/Good/Texture.outputs:rgb>
+        }
+        def Shader "Texture"
+        {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @normal.png@
+            token inputs:sourceColorSpace = "raw"
+            float4 inputs:scale = (2, 2, 2, 1)
+            float4 inputs:bias = (-1, -1, -1, 0)
+            float3 outputs:rgb
+        }
+    }
+    def Material "Srgb"
+    {
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            normal3f inputs:normal.connect = </Looks/Srgb/Texture.outputs:rgb>
+        }
+        def Shader "Texture"
+        {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @normal.png@
+            token inputs:sourceColorSpace = "sRGB"
+            float4 inputs:scale = (2, 2, 2, 1)
+            float4 inputs:bias = (-1, -1, -1, 0)
+            float3 outputs:rgb
+        }
+    }
+    def Material "NoScale"
+    {
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            normal3f inputs:normal.connect = </Looks/NoScale/Texture.outputs:rgb>
+        }
+        def Shader "Texture"
+        {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @normal.png@
+            token inputs:sourceColorSpace = "raw"
+            float4 inputs:bias = (-1, -1, -1, 0)
+            float3 outputs:rgb
+        }
+    }
+    def Material "DoubleScale"
+    {
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            normal3f inputs:normal.connect = </Looks/DoubleScale/Texture.outputs:rgb>
+        }
+        def Shader "Texture"
+        {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @normal.png@
+            token inputs:sourceColorSpace = "raw"
+            double4 inputs:scale = (2, 2, 2, 1)
+            float4 inputs:bias = (-1, -1, -1, 0)
+            float3 outputs:rgb
+        }
+    }
+    def Material "HalfScale"
+    {
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            normal3f inputs:normal.connect = </Looks/HalfScale/Texture.outputs:rgb>
+        }
+        def Shader "Texture"
+        {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @normal.png@
+            token inputs:sourceColorSpace = "raw"
+            float4 inputs:scale = (1, 1, 1, 1)
+            float4 inputs:bias = (0, 0, 0, 0)
+            float3 outputs:rgb
+        }
+    }
+    def Material "Unbiased"
+    {
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            normal3f inputs:normal.connect = </Looks/Unbiased/Texture.outputs:rgb>
+        }
+        def Shader "Texture"
+        {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @normal.png@
+            token inputs:sourceColorSpace = "raw"
+            float4 inputs:scale = (2, 2, 2, 1)
+            float4 inputs:bias = (0, 0, 0, 0)
+            float3 outputs:rgb
+        }
+    }
+    def Material "Float"
+    {
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            normal3f inputs:normal.connect = </Looks/Float/Texture.outputs:rgb>
+        }
+        def Shader "Texture"
+        {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @normal.exr@
+            float3 outputs:rgb
+        }
+    }
+    def Material "Upper"
+    {
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            normal3f inputs:normal.connect = </Looks/Upper/Texture.outputs:rgb>
+        }
+        def Shader "Texture"
+        {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @UPPER.JPG@
+            token inputs:sourceColorSpace = "auto"
+            float4 inputs:scale = (2, 2, 2, 1)
+            float4 inputs:bias = (-1, -1, -1, 0)
+            float3 outputs:rgb
+        }
+    }
+    def Material "NoFile"
+    {
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            normal3f inputs:normal.connect = </Looks/NoFile/Texture.outputs:rgb>
+        }
+        def Shader "Texture"
+        {
+            uniform token info:id = "UsdUVTexture"
+            token inputs:sourceColorSpace = "raw"
+            float3 outputs:rgb
+        }
+    }
+    def Material "EmptyFile"
+    {
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            normal3f inputs:normal.connect = </Looks/EmptyFile/Texture.outputs:rgb>
+        }
+        def Shader "Texture"
+        {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @@
+            float3 outputs:rgb
+        }
+    }
+    def Material "Unresolved"
+    {
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            normal3f inputs:normal.connect = </Looks/Unresolved/Texture.outputs:rgb>
+        }
+        def Shader "Texture"
+        {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @./missing.png@
+            token inputs:sourceColorSpace = "sRGB"
+            float3 outputs:rgb
+        }
+    }
+    def Material "Transform"
+    {
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            normal3f inputs:normal.connect = </Looks/Transform/Texture.outputs:rgb>
+        }
+        def Shader "Texture"
+        {
+            uniform token info:id = "UsdTransform2d"
+            asset inputs:file = @normal.png@
+            token inputs:sourceColorSpace = "raw"
+            float4 inputs:scale = (2, 2, 2, 1)
+            float4 inputs:bias = (-1, -1, -1, 0)
+            float3 outputs:rgb
+        }
+    }
+    def Material "Interface"
+    {
+        asset inputs:file = @normal.png@
+        token inputs:colorSpace = "sRGB"
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            normal3f inputs:normal.connect = </Looks/Interface/Texture.outputs:rgb>
+        }
+        def Shader "Texture"
+        {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file.connect = </Looks/Interface.inputs:file>
+            token inputs:sourceColorSpace.connect = </Looks/Interface.inputs:colorSpace>
+            float4 inputs:scale = (2, 2, 2, 1)
+            float4 inputs:bias = (-1, -1, -1, 0)
+            float3 outputs:rgb
+        }
+    }
+    def Material "Authored"
+    {
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            normal3f inputs:normal = (0, 0, 1)
+        }
+    }
+    def Material "NotShader"
+    {
+        def Shader "Surface"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            normal3f inputs:normal.connect = </Looks/NotShader/Group.outputs:rgb>
+        }
+        def Scope "Group"
+        {
+            float3 outputs:rgb = (0, 0, 1)
+        }
+    }
+}
+""",
+        None,
+        False,
+        {"normal.png": "", "normal.exr": "", "UPPER.JPG": ""},
+    ),
 ]
 
 
@@ -546,11 +791,13 @@ def report(stage, validators):
     return errors
 
 
-def run(label, names, root, session, fix):
+def run(label, names, root, session, fix, files=None):
     registry = UsdValidation.ValidationRegistry()
     validators = [registry.GetOrLoadValidatorByName(name) for name in names]
     # `ApplyFix` saves the edit target's layer, so the root is a file.
     scratch = tempfile.TemporaryDirectory()
+    for name, text in (files or {}).items():
+        (pathlib.Path(scratch.name) / name).write_text(text)
     root_layer = Sdf.Layer.CreateNew(str(pathlib.Path(scratch.name) / "root.usda"))
     root_layer.ImportFromString(root)
     session_layer = Sdf.Layer.CreateAnonymous(".usda")
@@ -571,6 +818,8 @@ def run(label, names, root, session, fix):
             error.GetMessage()
             for error in UsdValidation.ValidationContext(validators).Validate(stage)
         )
+    if files:
+        case["files"] = files
     if fix:
         target = Usd.EditTarget(stage.GetRootLayer())
         fixed = {}

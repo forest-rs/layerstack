@@ -26,7 +26,7 @@ mod node_def;
 pub use node_def::NodeDefError;
 mod ports;
 mod sdr_metadata;
-mod stringify;
+pub(crate) mod stringify;
 pub use ports::{
     ConnectionModification, ConnectionSource, ConnectionSourceInfo, InputConnectability, Port,
     PortEdit, PortError, PortKind,

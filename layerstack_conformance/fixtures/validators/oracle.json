@@ -709,6 +709,150 @@
       ]
     },
     {
+      "case": "shaders against their shader nodes",
+      "errors": [
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:ShaderSdrCompliance.IncompatShaderPropertyWarning",
+          "sites": [
+            "/Look/Reordered"
+          ],
+          "type": "Warn"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:ShaderSdrCompliance.IncompatShaderPropertyWarning",
+          "sites": [
+            "/Look/Two"
+          ],
+          "type": "Warn"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:ShaderSdrCompliance.MismatchedPropertyType",
+          "sites": [
+            "/Look/Defined.inputs:b"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:ShaderSdrCompliance.MismatchedPropertyType",
+          "sites": [
+            "/Look/Hydra.inputs:fallback"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:ShaderSdrCompliance.MismatchedPropertyType",
+          "sites": [
+            "/Look/Preview.inputs:diffuseColor"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:ShaderSdrCompliance.MismatchedPropertyType",
+          "sites": [
+            "/Look/Texture.inputs:wrapS"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:ShaderSdrCompliance.MismatchedPropertyType",
+          "sites": [
+            "/Look/Two.inputs:b"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:ShaderSdrCompliance.MismatchedPropertyType",
+          "sites": [
+            "/Look/UnknownSource.inputs:diffuseColor"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:ShaderSdrCompliance.MissingShaderIdInRegistry",
+          "sites": [
+            "/Look/Unknown.info:id"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:ShaderSdrCompliance.MissingSourceType",
+          "sites": [
+            "/Look/Universal"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:ShaderSdrCompliance.MissingSourceTypeInRegistry",
+          "sites": [
+            "/Look/Code.info:osl:sourceCode"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:ShaderSdrCompliance.MissingSourceTypeInRegistry",
+          "sites": [
+            "/Look/NoValue.info:glslfx:sourceAsset"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:ShaderSdrCompliance.MissingSourceTypeInRegistry",
+          "sites": [
+            "/Look/Related.info:osl:sourceCode"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:ShaderSdrCompliance.MissingSourceTypeInRegistry",
+          "sites": [
+            "/Look/Suffixed.info:osl:altsourceCode"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:ShaderSdrCompliance.MissingSourceTypeInRegistry",
+          "sites": [
+            "/Look/TokenCode.info:osl:sourceCode"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdShadeValidators:ShaderSdrCompliance.MissingSourceTypeInRegistry",
+          "sites": [
+            "/Look/Unparsed.info:glslfx:sourceAsset"
+          ],
+          "type": "Error"
+        }
+      ],
+      "files": {
+        "defs.usda": "#usda 1.0\ndef Shader \"Thing\"\n{\n    uniform token info:implementationSource = \"sourceAsset\"\n    uniform asset info:glslfx:sourceAsset = @./thing.glslfx@\n    float inputs:a = 1\n    color3f inputs:b = (1, 1, 1)\n    token outputs:out\n}\ndef Shader \"Other\"\n{\n    uniform token info:implementationSource = \"sourceAsset\"\n    uniform asset info:osl:sourceAsset = @./thing.osl@\n    float3 inputs:a = (1, 1, 1)\n    color3f inputs:b = (1, 1, 1)\n}\n",
+        "texture.png": "",
+        "thing.glslfx": "-- glslfx version 0.1\n",
+        "thing.osl": "shader x() {}\n"
+      },
+      "root": "#usda 1.0\ndef Material \"Look\"\n{\n    def Shader \"Preview\"\n    {\n        uniform token info:id = \"UsdPreviewSurface\"\n        float3 inputs:diffuseColor = (1, 1, 1)\n        color3f inputs:emissiveColor = (0, 0, 0)\n        float inputs:roughness = 0.5\n        int inputs:useSpecularWorkflow = 0\n        normal3f inputs:normal = (0, 0, 1)\n        float inputs:notOnTheNode = 1\n        token outputs:surface\n    }\n    def Shader \"Texture\"\n    {\n        uniform token info:id = \"UsdUVTexture\"\n        float4 inputs:scale = (1, 1, 1, 1)\n        asset inputs:file = @texture.png@\n        token inputs:sourceColorSpace = \"raw\"\n        string inputs:wrapS = \"repeat\"\n    }\n    def Shader \"Unknown\"\n    {\n        uniform token info:id = \"NoSuchNode\"\n        float inputs:a = 1\n    }\n    def Shader \"NoId\"\n    {\n        float inputs:a = 1\n    }\n    def Shader \"UnknownSource\"\n    {\n        uniform token info:implementationSource = \"bogus\"\n        uniform token info:id = \"UsdPreviewSurface\"\n        float inputs:diffuseColor = 1\n    }\n    def Shader \"Universal\"\n    {\n        uniform token info:implementationSource = \"sourceAsset\"\n        uniform asset info:sourceAsset = @defs.usda@\n    }\n    def Shader \"Unparsed\"\n    {\n        uniform token info:implementationSource = \"sourceAsset\"\n        uniform asset info:glslfx:sourceAsset = @thing.glslfx@\n    }\n    def Shader \"Defined\"\n    {\n        uniform token info:implementationSource = \"sourceAsset\"\n        uniform asset info:glslfx:sourceAsset = @defs.usda@\n        uniform token info:glslfx:sourceAsset:subIdentifier = \"Thing\"\n        float3 inputs:b = (1, 1, 1)\n        float inputs:a = 2\n    }\n    def Shader \"Two\"\n    {\n        uniform token info:implementationSource = \"sourceAsset\"\n        uniform asset info:glslfx:sourceAsset = @defs.usda@\n        uniform token info:glslfx:sourceAsset:subIdentifier = \"Thing\"\n        uniform asset info:osl:sourceAsset = @defs.usda@\n        uniform token info:osl:sourceAsset:subIdentifier = \"Other\"\n        float3 inputs:b = (1, 1, 1)\n    }\n    def Shader \"Code\"\n    {\n        uniform token info:implementationSource = \"sourceCode\"\n        uniform string info:osl:sourceCode = \"shader x() {}\"\n    }\n    def Shader \"TokenCode\"\n    {\n        uniform token info:implementationSource = \"sourceCode\"\n        uniform token info:osl:sourceCode = \"shader x() {}\"\n    }\n    def Shader \"NoValue\"\n    {\n        uniform token info:implementationSource = \"sourceAsset\"\n        uniform asset info:glslfx:sourceAsset\n    }\n    def Shader \"Reordered\"\n    {\n        reorder properties = [\"info:osl:sourceAsset\", \"info:glslfx:sourceAsset\"]\n        uniform token info:implementationSource = \"sourceAsset\"\n        uniform asset info:glslfx:sourceAsset = @defs.usda@\n        uniform token info:glslfx:sourceAsset:subIdentifier = \"Thing\"\n        uniform asset info:osl:sourceAsset = @defs.usda@\n        uniform token info:osl:sourceAsset:subIdentifier = \"Other\"\n        float3 inputs:a = (1, 1, 1)\n    }\n    def Shader \"Related\"\n    {\n        uniform token info:implementationSource = \"sourceCode\"\n        rel info:osl:sourceCode\n    }\n    def Shader \"Suffixed\"\n    {\n        uniform token info:implementationSource = \"sourceCode\"\n        custom string info:osl:altsourceCode = \"shader x() {}\"\n    }\n    def Shader \"Light\" (\n        prepend apiSchemas = [\"LightAPI\"]\n    )\n    {\n        uniform token info:id = \"SphereLight\"\n        float3 inputs:color = (1, 1, 1)\n        float inputs:radius = 1\n    }\n    def Shader \"Hydra\"\n    {\n        uniform token info:id = \"HwUvTexture_1\"\n        float2 inputs:uv = (0, 0)\n        float3 inputs:fallback = (0, 0, 0)\n    }\n}\n",
+      "session": null,
+      "validators": [
+        "usdShadeValidators:ShaderSdrCompliance"
+      ]
+    },
+    {
       "case": "rigid bodies",
       "errors": [
         {

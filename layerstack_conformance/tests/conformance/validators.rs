@@ -30,6 +30,10 @@ use layerstack_io::{
     Filesystem, ImportPolicy, IoError, IoErrorKind, LoadOptions, MemoryStorage, OpenOptions,
     StageDocument, Storage,
 };
+use layerstack_schemas::sdr::{
+    ShaderDefinitionOptions, ShaderImplementation, ShaderNodeRegistry, parse_shader_definition_for,
+    shader_source_requests,
+};
 use layerstack_schemas::validation::{
     CustomValidationProblem, ExecutionFailure, Severity, ValidationContext, ValidationProblem,
     ValidationProblemKind, ValidationScope, ValidationSite, Validator, ValidatorDomain,
@@ -42,11 +46,115 @@ use std::sync::Arc;
 
 const ORACLE: &str = include_str!("../../fixtures/validators/oracle.json");
 
-/// What layerstack reports in `case`: what OpenUSD reports.
+/// A deliberate difference from OpenUSD, in the case labelled `case`:
+/// OpenUSD reports `openusd` and layerstack `layerstack` in its place (an
+/// identifier and its sites), for `reason`.
+struct Difference {
+    case: &'static str,
+    openusd: Option<(&'static str, &'static [&'static str])>,
+    layerstack: Option<(&'static str, &'static [&'static str])>,
+    #[allow(dead_code, reason = "documents the difference")]
+    reason: &'static str,
+}
+
+/// Why layerstack reports a source no node is registered for.
+const UNREGISTERED: &str = "OpenUSD parses a shader's source on its first lookup and reports \
+    one it cannot parse; layerstack never parses, and reports that no node is registered for \
+    the source, naming the request for the host to parse and register";
+
+const DIFFERENCES: &[Difference] = &[
+    Difference {
+        case: "shaders against their shader nodes",
+        openusd: Some((
+            "usdShadeValidators:ShaderSdrCompliance.MissingSourceTypeInRegistry",
+            &["/Look/Unparsed.info:glslfx:sourceAsset"],
+        )),
+        layerstack: Some((
+            "usdShadeValidators:ShaderSdrCompliance.UnregisteredShaderSource",
+            &["/Look/Unparsed.info:glslfx:sourceAsset"],
+        )),
+        reason: UNREGISTERED,
+    },
+    Difference {
+        case: "shaders against their shader nodes",
+        openusd: Some((
+            "usdShadeValidators:ShaderSdrCompliance.MissingSourceTypeInRegistry",
+            &["/Look/Code.info:osl:sourceCode"],
+        )),
+        layerstack: Some((
+            "usdShadeValidators:ShaderSdrCompliance.UnregisteredShaderSource",
+            &["/Look/Code.info:osl:sourceCode"],
+        )),
+        reason: UNREGISTERED,
+    },
+];
+
+/// What layerstack reports in `case`: what OpenUSD reports, with the
+/// [`DIFFERENCES`].
 fn expected(case: &Case) -> Vec<Error> {
-    let mut expected = case.errors.clone();
+    let differences = || DIFFERENCES.iter().filter(|d| d.case == case.case);
+    let mut expected: Vec<Error> = case
+        .errors
+        .iter()
+        .filter(|error| {
+            !differences().any(|d| {
+                d.openusd
+                    .is_some_and(|(id, sites)| id == error.identifier && sites == error.sites)
+            })
+        })
+        .cloned()
+        .collect();
+    expected.extend(
+        differences()
+            .filter_map(|d| d.layerstack)
+            .map(|(id, sites)| Error {
+                identifier: id.into(),
+                severity: "Error".into(),
+                sites: sites.iter().map(|&site| site.into()).collect(),
+                fixers: Vec::new(),
+            }),
+    );
     expected.sort();
     expected
+}
+
+/// The shader nodes a case's shaders are checked against: those OpenUSD
+/// installs, and the node each source asset the case's files define
+/// parses to, registered under its request's key, anchored by `resolver`
+/// as the run anchors it.
+fn shader_nodes(
+    case: &Case,
+    scene: &Scene<'_>,
+    resolver: Option<&dyn AssetResolver>,
+) -> Arc<ShaderNodeRegistry> {
+    let mut registry = ShaderNodeRegistry::openusd();
+    for request in shader_source_requests(scene) {
+        let ShaderImplementation::SourceAsset(asset) = &request.implementation else {
+            continue;
+        };
+        let name = asset.asset.asset_path.trim_start_matches("./");
+        let Some(text) = case.files.get(name).filter(|_| name.ends_with(".usda")) else {
+            continue;
+        };
+        let (store, live) = support::session_scene(text, None);
+        let definitions = Scene::new(live.stage(), &store);
+        let options = ShaderDefinitionOptions::new().with_definition_uri(name);
+        let Some(node) = parse_shader_definition_for(&definitions, asset, &options)
+            .nodes
+            .pop()
+        else {
+            continue;
+        };
+        let key = match resolver {
+            Some(resolver) => request.implementation.clone().anchored_by(resolver),
+            None => request.implementation.clone(),
+        };
+        let ShaderImplementation::SourceAsset(key) = key else {
+            continue;
+        };
+        registry.register_source(key.key(), node);
+    }
+    Arc::new(registry)
 }
 
 #[derive(Deserialize)]
@@ -180,9 +288,12 @@ fn validators_report_what_openusd_reports() {
     let oracle: Oracle = serde_json::from_str(ORACLE).unwrap();
     assert_eq!(oracle.openusd_version, layerstack_schemas::OPENUSD_VERSION);
     for case in &oracle.cases {
-        let context = ValidationContext::new(case.validators.iter().map(|name| {
-            ValidationContext::builtin(name).unwrap_or_else(|| panic!("no built-in {name}"))
-        }));
+        let context = |scene: &Scene<'_>, resolver: Option<&dyn AssetResolver>| {
+            ValidationContext::new(case.validators.iter().map(|name| {
+                ValidationContext::builtin(name).unwrap_or_else(|| panic!("no built-in {name}"))
+            }))
+            .with_shader_nodes(shader_nodes(case, scene, resolver))
+        };
         if !case.files.is_empty() {
             assert!(
                 case.session.is_none() && case.fixed.is_none(),
@@ -191,12 +302,15 @@ fn validators_report_what_openusd_reports() {
             );
             let document = document(case);
             let scene = Scene::new(document.stage().stage(), document.store());
-            let (found, _) = errors(&context, &scene, Some(&document.layer_locations()));
+            let locations = document.layer_locations();
+            let context = context(&scene, Some(&locations));
+            let (found, _) = errors(&context, &scene, Some(&locations));
             assert_eq!(found, expected(case), "{}", case.case);
             continue;
         }
         let (mut store, mut live) = support::session_scene(&case.root, case.session.as_deref());
         let scene = Scene::new(live.stage(), &store);
+        let context = context(&scene, None);
         let (found, problems) = errors(&context, &scene, None);
         assert_eq!(found, expected(case), "{}", case.case);
         if let Some(messages) = &case.messages {
@@ -577,4 +691,168 @@ fn package_checks_fail_rather_than_guess() {
         &failure.failure,
         ExecutionFailure::Validator(failure) if &*failure.code == "ForeignStage"
     )));
+}
+
+/// A host lists the sources its shaders name, parses each, registers its
+/// node under the request's key and validates: anchored by the document's
+/// resolver, the request keys the node as the run with that resolver
+/// looks it up, while a run without one reports the source as
+/// unregistered, naming it.
+#[test]
+fn a_host_registers_the_sources_its_shaders_name_before_validating() {
+    const DEFS: &str = "#usda 1.0\ndef Shader \"Thing\"\n{\n    uniform token \
+                        info:implementationSource = \"sourceAsset\"\n    uniform asset \
+                        info:glslfx:sourceAsset = @./thing.glslfx@\n    color3f inputs:b = (1, 1, \
+                        1)\n}\n";
+    let open = |files: &[(&str, &str)], root: &str| {
+        let mut storage = MemoryStorage::new();
+        for (identifier, text) in files {
+            storage.insert(identifier, text.as_bytes()).unwrap();
+        }
+        let options = OpenOptions::default().with_schemas(layerstack_schemas::openusd);
+        StageDocument::open(storage, root, options).unwrap()
+    };
+    let document = open(
+        &[
+            (
+                "looks/root.usda",
+                "#usda 1.0\ndef Shader \"Defined\"\n{\n    uniform token \
+                 info:implementationSource = \"sourceAsset\"\n    uniform asset \
+                 info:glslfx:sourceAsset = @./defs.usda@\n    uniform token \
+                 info:glslfx:sourceAsset:subIdentifier = \"Thing\"\n    float3 inputs:b = (1, \
+                 1, 1)\n}\n",
+            ),
+            ("looks/defs.usda", DEFS),
+        ],
+        "looks/root.usda",
+    );
+    let definitions = open(&[("looks/defs.usda", DEFS)], "looks/defs.usda");
+    let scene = Scene::new(document.stage().stage(), document.store());
+    let locations = document.layer_locations();
+
+    let requests = shader_source_requests(&scene);
+    let [request] = requests.as_slice() else {
+        panic!("one request: {requests:?}")
+    };
+    assert_eq!(
+        scene
+            .store()
+            .paths()
+            .display(request.shader, scene.store().tokens()),
+        "/Defined"
+    );
+    assert_eq!(&*request.source_type, "glslfx");
+    let ShaderImplementation::SourceAsset(asset) =
+        request.implementation.clone().anchored_by(&locations)
+    else {
+        panic!("a source asset: {request:?}")
+    };
+    assert_eq!(
+        asset.anchored_identifier.as_deref(),
+        Some("./looks/defs.usda")
+    );
+    let node = parse_shader_definition_for(
+        &Scene::new(definitions.stage().stage(), definitions.store()),
+        &asset,
+        &ShaderDefinitionOptions::new(),
+    )
+    .nodes
+    .pop()
+    .expect("a node for Thing");
+    let mut registry = ShaderNodeRegistry::new();
+    registry.register_source(asset.key(), node);
+    let context = ValidationContext::new([ValidationContext::builtin(
+        "usdShadeValidators:ShaderSdrCompliance",
+    )
+    .unwrap()])
+    .with_shader_nodes(Arc::new(registry));
+
+    let codes = |report: layerstack_schemas::validation::ValidationReport| -> Vec<String> {
+        report
+            .problems
+            .iter()
+            .map(|p| p.code().to_owned())
+            .collect()
+    };
+    let unanchored = context
+        .validate(&scene, ValidationScope::Stage, &[Time::Default])
+        .unwrap();
+    let shown = unanchored.problems[0].display(document.store()).to_string();
+    assert!(
+        shown.contains("@./defs.usda@ (`Thing`) it names for `glslfx`"),
+        "{shown}"
+    );
+    assert_eq!(codes(unanchored), ["UnregisteredShaderSource"]);
+    let anchored = context
+        .validate_with_resolver(&scene, ValidationScope::Stage, &[Time::Default], &locations)
+        .unwrap();
+    assert_eq!(codes(anchored), ["MismatchedPropertyType"]);
+}
+
+/// Two source nodes whose input of one name has a token default and a
+/// string default of the same text are incompatible, as OpenUSD's
+/// `CheckPropertyCompliance` compares their defaults as `VtValue`s of
+/// different types, though both conform to the same token.
+#[test]
+fn a_token_default_and_a_string_default_are_incompatible() {
+    use layerstack_schemas::sdr::{
+        DefaultValue, SdrMetadata, ShaderNode, ShaderNodeHeader, ShaderPropertyDef,
+        ShaderPropertyType, property_keys,
+    };
+    let (store, live) = support::session_scene(
+        "#usda 1.0\ndef Shader \"Coded\"\n{\n    uniform token info:implementationSource = \
+         \"sourceCode\"\n    uniform string info:osl:sourceCode = \"a\"\n    uniform string \
+         info:glslfx:sourceCode = \"b\"\n}\n",
+        None,
+    );
+    let scene = Scene::new(live.stage(), &store);
+    let node = |identifier: &str, system: &str, default: DefaultValue| {
+        let metadata: SdrMetadata = [(property_keys::SDR_USD_DEFINITION_TYPE, "token")]
+            .into_iter()
+            .collect();
+        ShaderNode::new(
+            ShaderNodeHeader::new(identifier, system),
+            vec![
+                ShaderPropertyDef::input("mode", ShaderPropertyType::String)
+                    .with_default(default)
+                    .with_metadata(metadata),
+            ],
+            SdrMetadata::new(),
+        )
+    };
+    let run = |second: DefaultValue| {
+        let mut registry = ShaderNodeRegistry::new();
+        for request in shader_source_requests(&scene) {
+            let ShaderImplementation::SourceCode(code) = &request.implementation else {
+                panic!("source code: {request:?}");
+            };
+            let default = if &*request.source_type == "osl" {
+                DefaultValue::Token("x".into())
+            } else {
+                second.clone()
+            };
+            registry.register_source(
+                code.key(),
+                node(&request.source_type, &request.source_type, default),
+            );
+        }
+        let context = ValidationContext::new([ValidationContext::builtin(
+            "usdShadeValidators:ShaderSdrCompliance",
+        )
+        .unwrap()])
+        .with_shader_nodes(Arc::new(registry));
+        let report = context
+            .validate(&scene, ValidationScope::Stage, &[Time::Default])
+            .unwrap();
+        report
+            .problems
+            .iter()
+            .map(|p| p.code().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(run(DefaultValue::Token("x".into())), Vec::<String>::new());
+    assert_eq!(
+        run(DefaultValue::Value(layerstack::Value::String("x".into()))),
+        ["IncompatShaderPropertyWarning"]
+    );
 }

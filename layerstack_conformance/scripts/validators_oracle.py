@@ -45,6 +45,7 @@ BINDING_API = "usdShadeValidators:MaterialBindingApiAppliedValidator"
 LIGHT_ENCAPSULATION = "usdLuxValidators:EncapsulationRulesValidator"
 BINDING_COLLECTION = "usdShadeValidators:MaterialBindingCollectionValidator"
 NORMAL_MAP = "usdShadeValidators:NormalMapTextureValidator"
+SDR_COMPLIANCE = "usdShadeValidators:ShaderSdrCompliance"
 SKEL_BINDING_APPLIED = "usdSkelValidators:SkelBindingApiAppliedValidator"
 SKEL_BINDING = "usdSkelValidators:SkelBindingApiValidator"
 MATERIAL_ENCAPSULATION = "usdShadeValidators:EncapsulationMaterialValidator"
@@ -754,6 +755,149 @@ def Scope "Looks"
         None,
         False,
         {"normal.png": "", "normal.exr": "", "UPPER.JPG": ""},
+    ),
+    (
+        "shaders against their shader nodes",
+        [SDR_COMPLIANCE],
+        """#usda 1.0
+def Material "Look"
+{
+    def Shader "Preview"
+    {
+        uniform token info:id = "UsdPreviewSurface"
+        float3 inputs:diffuseColor = (1, 1, 1)
+        color3f inputs:emissiveColor = (0, 0, 0)
+        float inputs:roughness = 0.5
+        int inputs:useSpecularWorkflow = 0
+        normal3f inputs:normal = (0, 0, 1)
+        float inputs:notOnTheNode = 1
+        token outputs:surface
+    }
+    def Shader "Texture"
+    {
+        uniform token info:id = "UsdUVTexture"
+        float4 inputs:scale = (1, 1, 1, 1)
+        asset inputs:file = @texture.png@
+        token inputs:sourceColorSpace = "raw"
+        string inputs:wrapS = "repeat"
+    }
+    def Shader "Unknown"
+    {
+        uniform token info:id = "NoSuchNode"
+        float inputs:a = 1
+    }
+    def Shader "NoId"
+    {
+        float inputs:a = 1
+    }
+    def Shader "UnknownSource"
+    {
+        uniform token info:implementationSource = "bogus"
+        uniform token info:id = "UsdPreviewSurface"
+        float inputs:diffuseColor = 1
+    }
+    def Shader "Universal"
+    {
+        uniform token info:implementationSource = "sourceAsset"
+        uniform asset info:sourceAsset = @defs.usda@
+    }
+    def Shader "Unparsed"
+    {
+        uniform token info:implementationSource = "sourceAsset"
+        uniform asset info:glslfx:sourceAsset = @thing.glslfx@
+    }
+    def Shader "Defined"
+    {
+        uniform token info:implementationSource = "sourceAsset"
+        uniform asset info:glslfx:sourceAsset = @defs.usda@
+        uniform token info:glslfx:sourceAsset:subIdentifier = "Thing"
+        float3 inputs:b = (1, 1, 1)
+        float inputs:a = 2
+    }
+    def Shader "Two"
+    {
+        uniform token info:implementationSource = "sourceAsset"
+        uniform asset info:glslfx:sourceAsset = @defs.usda@
+        uniform token info:glslfx:sourceAsset:subIdentifier = "Thing"
+        uniform asset info:osl:sourceAsset = @defs.usda@
+        uniform token info:osl:sourceAsset:subIdentifier = "Other"
+        float3 inputs:b = (1, 1, 1)
+    }
+    def Shader "Code"
+    {
+        uniform token info:implementationSource = "sourceCode"
+        uniform string info:osl:sourceCode = "shader x() {}"
+    }
+    def Shader "TokenCode"
+    {
+        uniform token info:implementationSource = "sourceCode"
+        uniform token info:osl:sourceCode = "shader x() {}"
+    }
+    def Shader "NoValue"
+    {
+        uniform token info:implementationSource = "sourceAsset"
+        uniform asset info:glslfx:sourceAsset
+    }
+    def Shader "Reordered"
+    {
+        reorder properties = ["info:osl:sourceAsset", "info:glslfx:sourceAsset"]
+        uniform token info:implementationSource = "sourceAsset"
+        uniform asset info:glslfx:sourceAsset = @defs.usda@
+        uniform token info:glslfx:sourceAsset:subIdentifier = "Thing"
+        uniform asset info:osl:sourceAsset = @defs.usda@
+        uniform token info:osl:sourceAsset:subIdentifier = "Other"
+        float3 inputs:a = (1, 1, 1)
+    }
+    def Shader "Related"
+    {
+        uniform token info:implementationSource = "sourceCode"
+        rel info:osl:sourceCode
+    }
+    def Shader "Suffixed"
+    {
+        uniform token info:implementationSource = "sourceCode"
+        custom string info:osl:altsourceCode = "shader x() {}"
+    }
+    def Shader "Light" (
+        prepend apiSchemas = ["LightAPI"]
+    )
+    {
+        uniform token info:id = "SphereLight"
+        float3 inputs:color = (1, 1, 1)
+        float inputs:radius = 1
+    }
+    def Shader "Hydra"
+    {
+        uniform token info:id = "HwUvTexture_1"
+        float2 inputs:uv = (0, 0)
+        float3 inputs:fallback = (0, 0, 0)
+    }
+}
+""",
+        None,
+        False,
+        {
+            "defs.usda": """#usda 1.0
+def Shader "Thing"
+{
+    uniform token info:implementationSource = "sourceAsset"
+    uniform asset info:glslfx:sourceAsset = @./thing.glslfx@
+    float inputs:a = 1
+    color3f inputs:b = (1, 1, 1)
+    token outputs:out
+}
+def Shader "Other"
+{
+    uniform token info:implementationSource = "sourceAsset"
+    uniform asset info:osl:sourceAsset = @./thing.osl@
+    float3 inputs:a = (1, 1, 1)
+    color3f inputs:b = (1, 1, 1)
+}
+""",
+            "thing.glslfx": "-- glslfx version 0.1\n",
+            "thing.osl": "shader x() {}\n",
+            "texture.png": "",
+        },
     ),
 ]
 

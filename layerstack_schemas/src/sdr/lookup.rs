@@ -10,10 +10,11 @@ use super::metadata::SdrMetadata;
 use super::node::ShaderNode;
 use super::registry::{AssetIdentity, ShaderNodeRegistry, SourceKey};
 use super::usd::authoring_layer;
+use crate::Scene;
 use crate::assets::AssetReference;
 use crate::usd_shade::{NodeDefApiImplementationSource, Shader};
 use alloc::{sync::Arc, vec::Vec};
-use layerstack::AssetResolver;
+use layerstack::{AssetResolver, PathId, PrimPredicate};
 
 /// What a `Shader` prim's implementation names for a shading system
 /// ([`Shader::implementation`]): an identifier to look up, or a source
@@ -327,4 +328,73 @@ impl ShaderNodeRegistry {
             }
         }
     }
+}
+
+/// A source a `Shader` prim names for one of its source types: what a host
+/// parses and registers ([`ShaderNodeRegistry::register_source`]) before
+/// it looks the shader up or validates it ([`shader_source_requests`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ShaderSourceRequest {
+    /// The `Shader` prim.
+    pub shader: PathId,
+    /// The source type (shading system) it names the source for: the
+    /// `<type>` of its `info:<type>:sourceAsset` or `info:<type>:sourceCode`.
+    pub source_type: Arc<str>,
+    /// The source asset or source code, for that source type
+    /// ([`Shader::implementation`]): its asset not anchored. A host with a
+    /// resolver anchors it ([`ShaderImplementation::anchored_by`]) and
+    /// registers the node under the anchored key, which
+    /// `ValidationContext::validate_with_resolver` looks up. The anchored
+    /// key is what the resolver finds when it anchors: a search path
+    /// (`defs.usda`) anchors beside its layer only once an asset there is
+    /// known, as OpenUSD's resolved path changes when the file appears,
+    /// so a host anchors after it has given the document what it has.
+    pub implementation: ShaderImplementation,
+}
+
+/// Every source the `Shader` prims of `scene` name, per shader and source
+/// type ([`NodeDefApi::source_types`](crate::usd_shade::NodeDefApi::source_types)),
+/// in namespace order: a host registers a node for each before it
+/// validates shaders against its registry (`ShaderSdrCompliance`), so
+/// that one pass parses every source. The prims are those a validation
+/// run visits: the default predicate's, and instance proxies. Shaders
+/// implemented by `info:id` name none; a source type whose attribute
+/// holds no value is left out. Several shaders may name one source: the
+/// request's key ([`ShaderImplementation::source_key`]) tells.
+///
+/// OpenUSD parses each source on its first lookup
+/// (`SdrRegistry::GetShaderNodeFromAsset`,
+/// `GetShaderNodeFromSourceCode`); layerstack's registry never parses.
+///
+/// Spec: AOUSD Core §11.3 (traversal predicates).
+#[must_use]
+pub fn shader_source_requests(scene: &Scene<'_>) -> Vec<ShaderSourceRequest> {
+    const PRIMS: PrimPredicate = PrimPredicate {
+        traverse_instance_proxies: true,
+        ..PrimPredicate::DEFAULT
+    };
+    let Some(root) = scene.root() else {
+        return Vec::new();
+    };
+    let mut requests = Vec::new();
+    for prim in scene.stage().prim_range(root, scene.store(), PRIMS) {
+        let Some(shader) = Shader::get(scene, prim) else {
+            continue;
+        };
+        for source_type in shader.node_def_api().source_types() {
+            if let Some(
+                implementation @ (ShaderImplementation::SourceAsset(_)
+                | ShaderImplementation::SourceCode(_)),
+            ) = shader.implementation(source_type)
+            {
+                requests.push(ShaderSourceRequest {
+                    shader: prim,
+                    source_type: Arc::from(source_type),
+                    implementation,
+                });
+            }
+        }
+    }
+    requests
 }

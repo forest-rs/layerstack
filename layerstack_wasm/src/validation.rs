@@ -7,7 +7,11 @@
 //!
 //! Validators are the built-in rules, named by OpenUSD's validator name
 //! (`usdGeomValidators:StageMetadataChecker`) or layerstack's own
-//! (`layerstack:MeshTopology`); a run selects them by name and keyword. A
+//! (`layerstack:MeshTopology`), then OpenUSD's package validators
+//! (`usdUtilsValidators:MissingReferenceValidator`,
+//! `layerstack_io::validation`), which check the stage's files; a run
+//! selects them by name and keyword, and a whole-stage run that selects
+//! a package validator reads the files through the host's storage. A
 //! fix finds its problem again by validating the problem's prim, so the
 //! wrapper names a problem by its site, validator and code rather than
 //! holding a native object.
@@ -22,9 +26,11 @@ use alloc::{
 };
 
 use layerstack::{InMemoryStore, Time};
+use layerstack_io::validation::PackageRule;
 use layerstack_schemas::validation::{
-    BuiltinRule, FixError, FixerMetadata, RuleTimeDomain, Severity, ValidationContext,
-    ValidationError, ValidationProblem, ValidationScope, ValidationSite, ValidatorDomain,
+    BuiltinRule, ExecutionFailure, FixError, FixerMetadata, RuleTimeDomain, Severity,
+    ValidationContext, ValidationError, ValidationProblem, ValidationScope, ValidationSite,
+    ValidatorDomain,
 };
 use layerstack_schemas::{Scene, SchemaEdit};
 
@@ -57,6 +63,18 @@ fn fixer_record(fixer: &FixerMetadata) -> Wire {
 /// `requestedTimes`, `allSubsetSamples` or `authoredTimes`; `fixers` as
 /// [`fixer_record`] writes them.
 pub(crate) fn validators_record() -> Wire {
+    let packages = PackageRule::ALL.into_iter().map(|rule| {
+        Wire::List(vec![
+            Wire::text(rule.identifier()),
+            Wire::text(rule.name()),
+            Wire::text(rule.description()),
+            texts(rule.keywords().iter().copied()),
+            Wire::List(Vec::new()),
+            Wire::text("stage"),
+            Wire::text("structural"),
+            Wire::List(Vec::new()),
+        ])
+    });
     Wire::List(
         ValidationContext::builtins()
             .iter()
@@ -78,6 +96,7 @@ pub(crate) fn validators_record() -> Wire {
                     Wire::List(metadata.fixers.iter().map(fixer_record).collect()),
                 ])
             })
+            .chain(packages)
             .collect(),
     )
 }
@@ -131,24 +150,33 @@ fn severity_name(severity: Severity) -> &'static str {
 }
 
 impl Stage {
-    /// Runs the built-in rules named in `validators`, and those with any of
-    /// `keywords` (every rule when both are empty), on the stage, at the
-    /// default time or at `times` (NaN for the default time): the whole
-    /// stage, or the prim at `path`
-    /// (with `subtree`, the prims beneath it too). `[valid, problems]`:
-    /// whether no problem is an error, then per problem `[validator, code,
-    /// identifier, severity, site, related, time, message, fixers]`, sites
-    /// as [`site_record`] writes them, `time` `null` for a structural
-    /// finding or the default time, `message` the problem in words and
-    /// `fixers` the names of the fixers that apply to it.
+    /// Runs the validators named in `validators` (by identifier or
+    /// name), and those with any of `keywords` (every one when both are
+    /// empty), on the stage, at the default time or at `times` (NaN for
+    /// the default time): the whole stage, or the prim at `path` (with
+    /// `subtree`, the prims beneath it too). `[valid, problems,
+    /// failures]`: whether every validator completed and no problem is an
+    /// error; per problem `[validator, code, identifier, severity, site,
+    /// related, time, message, fixers]`, sites as [`site_record`] writes
+    /// them, `time` `null` for a structural finding or the default time,
+    /// `message` the problem in words and `fixers` the names of the fixers
+    /// that apply to it; per validator that could not complete
+    /// `[validator, code, message]`, such as a package validator's
+    /// `DependencyUnavailable` while the host has not supplied a file. A
+    /// whole-stage run with package validators first gathers what they
+    /// check from the document's files
+    /// ([`StageDocument::package_checks`]), changing nothing; a prim run
+    /// runs none of them.
     ///
     /// OpenUSD: `UsdValidationContext::Validate`.
     ///
     /// # Errors
     ///
-    /// `validation.unknown_validator` for a name no rule has,
-    /// `argument.invalid` for a time that is not finite, `path.invalid`
-    /// and `prim.not_found` for `path`.
+    /// `validation.unknown_validator` for a name no validator has,
+    /// `argument.invalid` for times that are empty or not finite, and
+    /// `path.invalid` and `prim.not_found` for `path`.
+    ///
+    /// [`StageDocument::package_checks`]: layerstack_io::StageDocument::package_checks
     pub(crate) fn validate(
         &self,
         validators: &[String],
@@ -157,10 +185,20 @@ impl Stage {
         subtree: bool,
         times: Option<&[f64]>,
     ) -> Result<Wire, Error> {
-        let mut rules = validators
-            .iter()
-            .map(|name| rule(name))
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut rules = Vec::new();
+        let mut packages = Vec::new();
+        for name in validators {
+            match PackageRule::named(name) {
+                Some(rule) => packages.push(rule),
+                None => rules.push(rule(name)?),
+            }
+        }
+        packages.extend(PackageRule::ALL.into_iter().filter(|rule| {
+            (validators.is_empty() && keywords.is_empty())
+                || keywords
+                    .iter()
+                    .any(|keyword| rule.keywords().contains(&&**keyword))
+        }));
         rules.extend(
             ValidationContext::builtins()
                 .iter()
@@ -170,7 +208,6 @@ impl Stage {
                         || keywords.iter().any(|keyword| rule.has_keyword(keyword))
                 }),
         );
-        let context = ValidationContext::new(rules);
         let scope = match path {
             None => ValidationScope::Stage,
             Some(path) => {
@@ -196,15 +233,29 @@ impl Stage {
                 })
                 .collect(),
         };
+        if times.is_empty()
+            || times
+                .iter()
+                .any(|time| matches!(time, Time::At { code, .. } if !code.is_finite()))
+        {
+            return Err(invalid_times());
+        }
+        let mut context = ValidationContext::new(rules);
+        // Package rules check the stage's files, so a prim or subtree run
+        // runs none and reads nothing.
+        if scope == ValidationScope::Stage && !packages.is_empty() {
+            for validator in self.document().package_checks(&packages).validators() {
+                context
+                    .add_validator(validator)
+                    .expect("package rules have distinct identifiers no built-in rule has");
+            }
+        }
         let scene = self.scene();
         let store = self.document().store();
         let report = context
             .validate(&scene, scope, &times)
             .map_err(|error| match error {
-                ValidationError::InvalidTimes => Error::new(
-                    "argument.invalid",
-                    "the times are empty or one is not finite",
-                ),
+                ValidationError::InvalidTimes => invalid_times(),
                 error => Error::new("prim.not_found", error.display(store).to_string()),
             })?;
         let problems = report
@@ -239,11 +290,42 @@ impl Stage {
                 ])
             })
             .collect();
+        let failures = report
+            .failures
+            .iter()
+            .map(|failure| {
+                let (code, message) = match &failure.failure {
+                    ExecutionFailure::Validator(found) => (&*found.code, &*found.message),
+                    ExecutionFailure::NonFiniteTime => (
+                        "NonFiniteTime",
+                        "a finding was reported at a time that is not finite",
+                    ),
+                    ExecutionFailure::UnknownSchemaType(_) => (
+                        "UnknownSchemaType",
+                        "the validator's schema type names no schema the stage knows",
+                    ),
+                    _ => ("Failed", "the validator did not complete"),
+                };
+                Wire::List(vec![
+                    Wire::text(failure.rule.identifier()),
+                    Wire::text(code),
+                    Wire::text(message),
+                ])
+            })
+            .collect();
         Ok(Wire::List(vec![
             Wire::Bool(report.is_valid()),
             Wire::List(problems),
+            Wire::List(failures),
         ]))
     }
+}
+
+fn invalid_times() -> Error {
+    Error::new(
+        "argument.invalid",
+        "the times are empty or one is not finite",
+    )
 }
 
 /// A `fixValidationProblem` edit, prepared: the context with the
@@ -383,6 +465,36 @@ mod tests {
              MissingMaterialBindingAPI, []]]"
         ));
         assert!(record.contains("[UsdGeomValidators, UsdGeomSubset], [GeomSubset], prim"));
+        assert!(record.contains(
+            "[usdUtilsValidators:MissingReferenceValidator, MissingReferenceValidator, "
+        ));
+    }
+
+    #[test]
+    fn an_editor_finds_the_files_a_stage_is_missing() {
+        let mut stage =
+            open("#usda 1.0\ndef \"Root\" (\n    references = @missing.usda@\n)\n{\n}\n");
+        // Until the host confirms the file absent, it may yet be supplied.
+        stage.js_confirm_absent("missing.usda");
+        let report = stage
+            .validate(&[], &["UsdUtilsValidators".into()], None, false, None)
+            .unwrap();
+        let [problem] = problems(&report) else {
+            panic!("one problem: {}", show(&report))
+        };
+        let shown = show(problem);
+        assert!(
+            shown.starts_with(
+                "[usdUtilsValidators:MissingReferenceValidator, UnresolvableDependency, \
+                 usdUtilsValidators:MissingReferenceValidator.UnresolvableDependency, error, \
+                 [null, null, "
+            ),
+            "{shown}"
+        );
+        assert!(
+            shown.contains("Found unresolvable external dependency 'missing.usda'."),
+            "{shown}"
+        );
     }
 
     #[test]
@@ -430,7 +542,7 @@ mod tests {
         let after = stage
             .validate(&[BINDING.into()], &[], None, false, None)
             .unwrap();
-        assert_eq!(show(&after), "[true, []]");
+        assert_eq!(show(&after), "[true, [], []]");
         // The problem is gone, so fixing it again finds nothing.
         let mut batch = EditBatch::new();
         batch.fix_validation_problem(
@@ -577,6 +689,59 @@ mod tests {
                 "prim.not_found",
                 "argument.invalid"
             ]
+        );
+    }
+
+    /// Package validators run on the whole stage alone, and read the
+    /// host's files without releasing them: the payload the stage has not
+    /// loaded stays supplied.
+    #[test]
+    fn package_validators_leave_the_hosts_files_supplied() {
+        use crate::stage::SessionLayer;
+        use layerstack::{CompositionLimits, PayloadRule};
+        let mut stage = Stage::open_with_provenance(
+            "scene.usda",
+            b"#usda 1.0\ndef \"Root\" (\n    payload = @part.usda@</Part>\n)\n{\n}\n".to_vec(),
+            false,
+            SessionLayer::None,
+            CompositionLimits::default(),
+            false,
+            &[],
+            &[("/".into(), PayloadRule::None)],
+        )
+        .unwrap();
+        stage.js_supply("part.usda", b"#usda 1.0\ndef \"Part\"\n{\n}\n".to_vec());
+        let before = stage.released_bytes();
+        for path in [Some("/Root"), None] {
+            let report = stage
+                .validate(&[], &["UsdUtilsValidators".into()], path, false, None)
+                .unwrap();
+            assert_eq!(show(&report), "[true, [], []]");
+        }
+        assert_eq!(stage.released_bytes(), before);
+    }
+
+    /// A package validator named without its plugin runs; one whose file
+    /// the host has not supplied reports that it could not complete.
+    #[test]
+    fn package_validators_say_what_they_wait_for() {
+        let stage = open("#usda 1.0\ndef \"Root\" (\n    references = @part.usda@\n)\n{\n}\n");
+        let report = stage
+            .validate(
+                &["MissingReferenceValidator".into()],
+                &[],
+                None,
+                false,
+                None,
+            )
+            .unwrap();
+        let shown = show(&report);
+        assert!(
+            shown.starts_with(
+                "[false, [], [[usdUtilsValidators:MissingReferenceValidator, \
+                 DependencyUnavailable, "
+            ),
+            "{shown}"
         );
     }
 }

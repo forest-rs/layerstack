@@ -1765,8 +1765,10 @@ export class Stage implements Disposable {
    * The validators the stage can run, in the order a run executes them:
    * OpenUSD's validators by their names
    * (`usdGeomValidators:StageMetadataChecker`), with their keywords,
-   * schema types and fixers, and Layerstack's own checks
-   * (`layerstack:MeshTopology`). OpenUSD: `UsdValidationRegistry`.
+   * schema types and fixers, Layerstack's own checks
+   * (`layerstack:MeshTopology`), then OpenUSD's package validators
+   * (`usdUtilsValidators:MissingReferenceValidator`), which check the
+   * stage's files. OpenUSD: `UsdValidationRegistry`.
    */
   validators(): ValidatorInfo[] {
     return decodeValidators(this.native("validators", (native) => native.validators()));
@@ -1778,7 +1780,13 @@ export class Stage implements Disposable {
    * keywords (every validator with neither), on active, loaded, defined,
    * non-abstract prims and instance proxies, or only on `options.prim`
    * (and beneath it, with `subtree`). A run edits nothing: apply a fixer
-   * with {@link fixValidationProblem}.
+   * with {@link fixValidationProblem}. A whole-stage run that selects a
+   * package validator first reads the stage's dependencies in every
+   * variant, and the directory of each package among them, through the
+   * host's storage, releasing nothing; its problems are at layer sites. A
+   * file the host has neither supplied nor confirmed absent leaves the
+   * validators that need it in `failures`, not reporting it missing. A
+   * prim run runs no package validator.
    *
    * Throws `validation.unknown_validator` for a name no validator has,
    * `prim.not_found` for `options.prim`, `argument.invalid` for no times

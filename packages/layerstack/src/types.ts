@@ -2611,12 +2611,34 @@ export interface ValidationProblem {
   readonly fixers: readonly string[];
 }
 
+/**
+ * A validator that could not complete its check: its findings are left
+ * out of the report until it can.
+ */
+export interface ValidationFailure {
+  /** The validator's identifier ({@link ValidatorInfo.identifier}). */
+  readonly validator: string;
+  /**
+   * Why: the validator's own code, such as a package validator's
+   * `DependencyUnavailable` while the host has not supplied, or confirmed
+   * absent, a file it needs.
+   */
+  readonly code: string;
+  /** Why, in words. */
+  readonly message: string;
+}
+
 /** What {@link Stage.validate} found. */
 export interface ValidationReport {
-  /** Whether no problem is an error; warnings and remarks leave a stage valid. */
+  /**
+   * Whether every validator completed and no problem is an error;
+   * warnings and remarks leave a stage valid.
+   */
   readonly valid: boolean;
   /** The problems, by validator, then namespace order, then time. */
   readonly problems: readonly ValidationProblem[];
+  /** The validators that could not complete, so that `problems` may be missing some. */
+  readonly failures: readonly ValidationFailure[];
 }
 
 /** What {@link Stage.validate} runs, and where. */

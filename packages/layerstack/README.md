@@ -679,6 +679,15 @@ of its own (`layerstack:MeshTopology`). `stage.validators()` lists them
 with OpenUSD's names, keywords, the schema types whose prims they check,
 and their fixers.
 
+The physics (`usdPhysicsValidators`) and authorship records
+(`usdMediaValidators`) checks run on prims like the others. The package
+checks of `usdUtilsValidators` look at the stage's files instead: a run
+that selects one reads the stage's dependencies in every variant, and the
+ZIP directory of each package among them, through the host's storage, and
+reports missing files, files outside the root's package, and package
+members that are compressed, misaligned or of a type a package may not
+hold, at layer sites.
+
 | Call | Returns |
 |---|---|
 | `stage.validators()` | `ValidatorInfo[]`: `identifier`, `name`, `description`, `keywords`, `schemaTypes`, `domain`, `timeDomain`, `fixers` |

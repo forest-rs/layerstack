@@ -443,8 +443,13 @@ fn default_prim(scene: &Scene<'_>, findings: &mut Findings<'_>) {
         );
     }
 }
-/// `usdGeomValidators:StageMetadataChecker`: the root layer authors
-/// `upAxis` and `metersPerUnit`; schema fallbacks do not count.
+/// `usdGeomValidators:StageMetadataChecker`: the stage authors `upAxis`
+/// and `metersPerUnit`, on its session layer or its root layer, as
+/// `UsdStage::HasAuthoredMetadata` finds them; schema fallbacks do not
+/// count.
+///
+/// Spec: AOUSD Core §12.2 (stage metadata resolves from the session layer,
+/// then the root layer).
 #[cfg(feature = "usd-geom")]
 pub(super) const GEOMETRY_STAGE_METADATA: RuleSpec = RuleSpec {
     name: "GeometryStageMetadata",
@@ -458,17 +463,20 @@ pub(super) const GEOMETRY_STAGE_METADATA: RuleSpec = RuleSpec {
 };
 #[cfg(feature = "usd-geom")]
 fn geometry_stage_metadata(scene: &Scene<'_>, findings: &mut Findings<'_>) {
+    let stage = scene.stage();
     let tokens = scene.store().tokens();
+    // A muted session layer contributes no opinions.
+    let session = stage
+        .session_layer()
+        .filter(|layer| !stage.options().muted_layers.contains(layer));
     for name in ["metersPerUnit", "upAxis"] {
-        let authored = scene
-            .stage()
-            .root_layer()
-            .and_then(|id| scene.store().layer(id))
-            .is_some_and(|layer| {
+        let authored = session.into_iter().chain(stage.root_layer()).any(|id| {
+            scene.store().layer(id).is_some_and(|layer| {
                 tokens
                     .lookup(name)
                     .is_some_and(|key| layer.metadata_fields().iter().any(|f| f.name == key))
-            });
+            })
+        });
         if !authored {
             findings.push(
                 Severity::Error,

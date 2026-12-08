@@ -58,6 +58,20 @@ CASES = [
     ),
     ("stage metadata missing", [STAGE_METADATA], "#usda 1.0\n", None, False),
     (
+        "stage metadata on the session layer",
+        [STAGE_METADATA],
+        "#usda 1.0\n",
+        '#usda 1.0\n(\n    metersPerUnit = 1\n    upAxis = "Y"\n)\n',
+        False,
+    ),
+    (
+        "stage metadata split between session and root",
+        [STAGE_METADATA],
+        "#usda 1.0\n(\n    metersPerUnit = 1\n)\n",
+        '#usda 1.0\n(\n    upAxis = "Z"\n)\n',
+        False,
+    ),
+    (
         "default prim on the session layer only",
         [DEFAULT_PRIM],
         '#usda 1.0\ndef Xform "World"\n{\n}\n',

@@ -10,8 +10,9 @@
 //! layer and validates again. The test runs the same built-in rules,
 //! chosen by identifier, through `ValidationContext` and compares all of
 //! it: the prims a run visits (no classes, overs or inactive prims;
-//! instance proxies), the default prim read from the root layer alone, and
-//! `ApplyMaterialBindingAPI` collected through a `SchemaEdit`.
+//! instance proxies), `upAxis` and `metersPerUnit` from the session layer
+//! as well as the root layer but the default prim from the root layer
+//! alone, and `ApplyMaterialBindingAPI` collected through a `SchemaEdit`.
 //!
 //! A validator author adds cases to the script, regenerates the oracle and
 //! lists any deliberate difference here, with its reason.

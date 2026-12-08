@@ -350,8 +350,16 @@ impl<'a> Translator<'a> {
             for ng in &self.doc.node_graphs {
                 // OpenUSD `LocalCustomNodes.usda:7,89`: a functional
                 // `<nodegraph nodedef="ND_foo">` is named after its `nodedef`
-                // under `/MaterialX/NodeGraphs/ND_foo`.
-                let usd_ng_name = ng.node_def.as_deref().unwrap_or(ng.name.as_str());
+                // under `/MaterialX/NodeGraphs/ND_foo`. That is the graph's
+                // `NodeGraph::getNodeDef`, which an `<implementation
+                // nodegraph>` may name instead (`_Context::AddNodeGraphWithDef`
+                // in `pxr/usd/usdMtlx/reader.cpp`); a graph with none is named
+                // after itself (`AddNodeGraph`).
+                let definition = self
+                    .doc
+                    .node_graph_definition(ng)
+                    .map(|def| def.name.as_str());
+                let usd_ng_name = definition.unwrap_or(ng.name.as_str());
                 if !seen_ng.insert(usd_ng_name) && self.options.strict {
                     return Err(MtlxError::new(
                         MtlxErrorKind::DuplicateName,
@@ -361,14 +369,14 @@ impl<'a> Translator<'a> {
                 }
                 let ng_path = self.intern_child(ng_scope, usd_ng_name);
                 self.nodegraph_paths.insert(ng.name.clone(), ng_path);
-                if let Some(nd) = &ng.node_def {
-                    self.nodegraph_paths.insert(nd.clone(), ng_path);
+                if let Some(nd) = definition {
+                    self.nodegraph_paths.insert(String::from(nd), ng_path);
                 }
                 let outputs = self.compute_nodegraph_outputs(ng);
                 self.nodegraph_outputs
                     .insert(ng.name.clone(), outputs.clone());
-                if let Some(nd) = &ng.node_def {
-                    self.nodegraph_outputs.insert(nd.clone(), outputs);
+                if let Some(nd) = definition {
+                    self.nodegraph_outputs.insert(String::from(nd), outputs);
                 }
             }
 
@@ -609,9 +617,7 @@ impl<'a> Translator<'a> {
         // interface inputs declared on the matching `<nodedef>` (unless already
         // explicitly authored on the `<nodegraph>`).
         let mut interface_inputs: Vec<PortInput> = ng.inputs.clone();
-        if let Some(nd_name) = &ng.node_def
-            && let Some(def) = self.doc.node_defs.iter().find(|d| d.name == *nd_name)
-        {
+        if let Some(def) = self.doc.node_graph_definition(ng) {
             for def_in in &def.inputs {
                 if !interface_inputs.iter().any(|p| p.name == def_in.name) {
                     interface_inputs.push(def_in.clone());
@@ -667,10 +673,7 @@ impl<'a> Translator<'a> {
         // a `<nodedef>` only when the document declares the one it names
         // (`NodeGraph::getNodeDef`, as `_Context::AddNodeGraphWithDef` in
         // `pxr/usd/usdMtlx/reader.cpp` asks it).
-        let implements_node_def = ng
-            .node_def
-            .as_deref()
-            .is_some_and(|name| self.doc.node_defs.iter().any(|def| def.name == name));
+        let implements_node_def = self.doc.node_graph_definition(ng).is_some();
         for node in &ng.nodes {
             let node_path = internal_paths[&node.name];
             self.emit_shader_node_with_ifaces(
@@ -1198,7 +1201,8 @@ impl<'a> Translator<'a> {
 
     /// The source of `node` when its definition `found` is a local custom
     /// node: a `<nodedef>` of the translated document implemented by one of
-    /// its `<nodegraph>`s. A standard library definition never is.
+    /// its `<nodegraph>`s ([`MtlxDocument::node_def_graph`]). A standard
+    /// library definition never is.
     ///
     /// OpenUSD: `_IsLocalCustomNode` in `pxr/usd/usdMtlx/reader.cpp`. A
     /// document definition without a node graph implementation is not
@@ -1214,15 +1218,14 @@ impl<'a> Translator<'a> {
         let node_def = found.name;
         let doc = self.doc;
         let def = doc.node_defs.iter().find(|def| def.name == node_def)?;
-        if !doc
-            .node_graphs
-            .iter()
-            .any(|graph| graph.node_def.as_deref() == Some(node_def))
-        {
+        // `NodeDef::getImplementation` must be a node graph: the first
+        // implementation naming the definition, an `<implementation
+        // nodegraph>` read as its graph.
+        if doc.node_def_graph(node_def).is_none() {
             self.diagnostics.push(MtlxDiagnostic::warning(
                 Some(node.name.clone()),
                 format!(
-                    "`<nodedef name=\"{node_def}\">` has no `<nodegraph>` implementation; \
+                    "`<nodedef name=\"{node_def}\">` is not implemented by a `<nodegraph>`; \
                      local custom nodes without one are not supported"
                 ),
             ));

@@ -19,9 +19,9 @@ use crate::{
     MtlxOptions,
     error::{MtlxError, MtlxErrorKind},
     model::{
-        Collection, IncludeDirective, Look, MaterialAssign, MtlxDocument, MtlxProperty, NodeDef,
-        NodeGraph, PortInput, PortOutput, PropertySet, ShaderNode, Variant, VariantAssign,
-        VariantSet,
+        Collection, Implementation, ImplementationSource, IncludeDirective, Look, MaterialAssign,
+        MtlxDocument, MtlxProperty, NodeDef, NodeGraph, PortInput, PortOutput, PropertySet,
+        ShaderNode, Variant, VariantAssign, VariantSet,
     },
 };
 
@@ -296,7 +296,24 @@ impl<'a, 'input> XmlParser<'a, 'input> {
 
             match tag.name() {
                 "nodedef" => out.node_defs.push(self.parse_nodedef(child, &ctx, 1)?),
-                "nodegraph" => out.node_graphs.push(self.parse_nodegraph(child, &ctx, 1)?),
+                "nodegraph" => {
+                    let graph = self.parse_nodegraph(child, &ctx, 1)?;
+                    // `MaterialX` maps a non-empty `nodedef` only.
+                    if graph
+                        .node_def
+                        .as_deref()
+                        .is_some_and(|name| !name.is_empty())
+                    {
+                        out.implementations.push(Implementation {
+                            name: graph.name.clone(),
+                            node_def: graph.node_def.clone(),
+                            target: attr(child, "target").map(ToString::to_string),
+                            source: ImplementationSource::NodeGraph(graph.name.clone()),
+                        });
+                    }
+                    out.node_graphs.push(graph);
+                }
+                "implementation" => out.implementations.push(self.parse_implementation(child)?),
                 "look" => out.looks.push(self.parse_look(child, 1)?),
                 "collection" => out.collections.push(self.parse_collection(child)?),
                 "propertyset" => out.property_sets.push(self.parse_propertyset(child, 1)?),
@@ -304,12 +321,11 @@ impl<'a, 'input> XmlParser<'a, 'input> {
                     .variant_sets
                     .push(self.parse_variantset(child, &ctx, 1)?),
                 // Non-structural library declarations that do not emit USD prims:
-                // implementation, typedef, geompropdef, targetdef, unitdef,
-                // unittypedef, tokendef, attributedef, geominfo, lookgroup,
-                // backdrop, comment.
-                "implementation" | "typedef" | "geompropdef" | "targetdef" | "unitdef"
-                | "unittypedef" | "tokendef" | "attributedef" | "geominfo" | "lookgroup"
-                | "backdrop" => {}
+                // typedef, geompropdef, targetdef, unitdef, unittypedef,
+                // tokendef, attributedef, geominfo, lookgroup, backdrop,
+                // comment.
+                "typedef" | "geompropdef" | "targetdef" | "unitdef" | "unittypedef"
+                | "tokendef" | "attributedef" | "geominfo" | "lookgroup" | "backdrop" => {}
                 // Everything else at document root is a shader or material node
                 // (e.g. `<surfacematerial>`, `<volumematerial>`,
                 // `<standard_surface>`, `<open_pbr_surface>`, `<UsdPreviewSurface>`,
@@ -388,6 +404,27 @@ impl<'a, 'input> XmlParser<'a, 'input> {
             inputs,
             nodes,
             outputs,
+        })
+    }
+
+    fn parse_implementation(&self, node: Node<'a, 'input>) -> Result<Implementation, MtlxError> {
+        let name = self.require_attr(node, "name")?;
+        // `NodeDef::getImplementation` reads an `<implementation>` naming
+        // a node graph as that graph (`Implementation::hasNodeGraph`).
+        let source = match attr(node, "nodegraph").filter(|graph| !graph.is_empty()) {
+            Some(graph) => ImplementationSource::LinkedNodeGraph(graph.to_string()),
+            None => ImplementationSource::Code {
+                file: attr(node, "file").map(ToString::to_string),
+                function: attr(node, "function").map(ToString::to_string),
+            },
+        };
+        Ok(Implementation {
+            name,
+            node_def: attr(node, "nodedef")
+                .filter(|name| !name.is_empty())
+                .map(ToString::to_string),
+            target: attr(node, "target").map(ToString::to_string),
+            source,
         })
     }
 

@@ -1073,10 +1073,11 @@ impl<'s> SchemaEdit<'s> {
             return false;
         };
         match self.pending.prim(path).type_name {
-            Some(defined) => self
-                .stage
-                .schemas()
-                .is_some_and(|registry| registry.is_a(defined, schema)),
+            Some(_) => self.typed_as(path).is_some_and(|ty| {
+                self.stage
+                    .schemas()
+                    .is_some_and(|registry| registry.is_a(ty, schema))
+            }),
             None => self
                 .stage_prim(path)
                 .and_then(layerstack::Prim::definition)
@@ -1092,13 +1093,36 @@ impl<'s> SchemaEdit<'s> {
         })
     }
 
+    /// The concrete typed schema the prim is typed by as this edit leaves
+    /// it: its type when that names one, else the stage's
+    /// `fallbackPrimTypes` substitute for it (an untyped prim's included),
+    /// read from the layers as they are now, as composition maps it.
+    /// `None` for a typeless prim, which includes one of an abstract or
+    /// unknown type no fallback maps.
+    ///
+    /// Spec: AOUSD Core §13.2.1.1 (`fallbackPrimTypes`), §13.3.1 (typed
+    /// schemas).
+    fn typed_as(&self, path: PathId) -> Option<TokenId> {
+        let registry = self.stage.schemas()?;
+        let type_name = self.type_name(path);
+        self.stage
+            .fallback_prim_type(type_name.unwrap_or(TokenId::EMPTY), &*self.store)
+            .or_else(|| {
+                type_name.filter(|&ty| {
+                    registry
+                        .schema(ty)
+                        .is_some_and(|schema| schema.kind == SchemaKind::ConcreteTyped)
+                })
+            })
+    }
+
     /// The definition the prim's schemas, as this edit leaves them, give
     /// its property `name`.
     ///
     /// Spec: AOUSD Core §13.3.2.3 (the prim definition).
     fn definition(&self, path: PathId, name: TokenId) -> Option<PropertyDefinition> {
         let registry = self.stage.schemas()?;
-        let type_name = self.type_name(path);
+        let type_name = self.typed_as(path);
         let applied = self.applied_names(path);
         registry.property_definition(type_name, &applied, name, self.store.tokens())
     }
@@ -2406,7 +2430,7 @@ impl<'s> SchemaEdit<'s> {
             .stage
             .schemas()
             .ok_or(CannotApply::NotAnAppliedSchema)?;
-        let type_name = self.type_name(path);
+        let type_name = self.typed_as(path);
         let tokens = self.store.tokens();
         let schema_token = tokens.intern(schema);
         check_api_application(

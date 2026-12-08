@@ -143,10 +143,18 @@ impl PrimDefinition {
         base.as_ref().clone()
     }
 
-    /// The prim's typed schema; `None` when the prim is typeless: it has no
-    /// type name, or one that names an abstract or unknown schema.
+    /// The typed schema the definition is built from. For a composed
+    /// prim's definition, the concrete schema the prim is typed by: its
+    /// type when that is a concrete schema, else the one the stage's
+    /// `fallbackPrimTypes` puts in its place
+    /// ([`Prim::schema_type_name`](crate::Prim::schema_type_name)), and
+    /// `None` when the prim is typeless: it has no type name, or one that
+    /// names an abstract or unknown schema no fallback maps. A registry's
+    /// definition of an abstract schema
+    /// ([`SchemaRegistry::schema_definition`](crate::SchemaRegistry::schema_definition))
+    /// names that schema.
     ///
-    /// Spec: AOUSD Core §13.3.1.
+    /// Spec: AOUSD Core §13.2.1.1 (`fallbackPrimTypes`), §13.3.1.
     #[must_use]
     pub fn type_name(&self) -> Option<TokenId> {
         self.type_name

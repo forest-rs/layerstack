@@ -77,6 +77,7 @@ mod explain_consistency;
 mod export_interop;
 mod expression_variables;
 mod extents_hint;
+mod fallback_prim_types;
 mod flatten;
 mod flatten_anchoring;
 mod frustum;

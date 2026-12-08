@@ -1069,6 +1069,7 @@ impl Stage {
                 _ => HashMap::new(),
             };
         let any_type = store.tokens().lookup("__AnyType__");
+        let pseudo_root = store.paths().lookup(&Path::root());
         // The info of the prim before: prims of one type often come
         // together, and their identity is then compared, not hashed.
         let mut last: Option<Arc<PrimTypeInfo>> = None;
@@ -1076,9 +1077,18 @@ impl Stage {
             let type_name = index
                 .type_name
                 .unwrap_or_else(|| Self::source_type_name(index, store, any_type));
+            // An untyped prim is mapped by the empty key, as OpenUSD looks
+            // its empty type name up; the pseudo-root has no type info.
+            let mapped_type_name = if Some(path) == pseudo_root {
+                None
+            } else {
+                fallback_types
+                    .get(&type_name.unwrap_or(TokenId::EMPTY))
+                    .copied()
+            };
             let identity = SchemaIdentity {
                 type_name,
-                mapped_type_name: type_name.and_then(|name| fallback_types.get(&name).copied()),
+                mapped_type_name,
                 applied: applied.remove(&path).unwrap_or_default(),
             };
             if let Some(info) = last.as_ref().filter(|info| info.identity == identity) {
@@ -1114,45 +1124,94 @@ impl Stage {
         }
     }
 
-    // AOUSD Core §13.3.2.3; OpenUSD
-    // Usd_PrimTypeInfoCache::ComputeInvalidPrimTypeToFallbackMap.
-    // Candidates are direct substitutions, never recursively chased.
+    /// The concrete typed schema the stage's `fallbackPrimTypes` puts in
+    /// place of `type_name`, for a prim whose type names no concrete
+    /// schema: the first candidate the dictionary lists for it that is a
+    /// concrete typed schema of the stage's registry. `None` when
+    /// `type_name` is a concrete schema itself, when the stage has no
+    /// schemas, or when no entry maps it. An untyped prim's type name is
+    /// [`TokenId::EMPTY`], which the entry `""` maps.
+    ///
+    /// The dictionary is the stage metadata field, the session layer's
+    /// entries over the root layer's ([`Self::layer_metadata`]); sublayers
+    /// and the layers arcs reach contribute nothing. An entry whose value
+    /// is not a token array is ignored, as is every candidate that names
+    /// an unknown, abstract or applied schema, and a candidate is never
+    /// itself looked up again. A prim's own answer is
+    /// [`Prim::fallback_type_name`]; this reads the layers as `store`
+    /// holds them now, as an edit planning a prim's type needs.
+    ///
+    /// Every composition reads the dictionary before it types any prim, so
+    /// instance proxies and prototype descendants are typed as their
+    /// non-instanced sources are. OpenUSD 26.11 differs there: it composes
+    /// prototypes in the same parallel batch as the pseudo-root, which
+    /// rebuilds the mapping while they read it. With one worker thread
+    /// they read the previous composition's mapping (none when the stage
+    /// opens); with more, the answer depends on scheduling. It also keeps
+    /// its mapping when muting or unmuting the session layer changes it.
+    /// None of this is reproduced: here a live stage's prims are typed as
+    /// a fresh composition types them.
+    ///
+    /// Spec: AOUSD Core §13.2.1.1 (`fallbackPrimTypes`), §13.3.1 (typed
+    /// schemas). OpenUSD: `Usd_PrimTypeInfoCache::ComputeInvalidPrimTypeToFallbackMap`
+    /// (`pxr/usd/usd/primTypeInfoCache.cpp`), read by `UsdStage` when it
+    /// composes the pseudo-root (`pxr/usd/usd/stage.cpp`).
+    ///
+    /// # Panics
+    ///
+    /// When `store` is not the store the stage was composed from, as
+    /// [`Stage::view`] does.
+    #[must_use]
+    pub fn fallback_prim_type(
+        &self,
+        type_name: TokenId,
+        store: &dyn LayerStore,
+    ) -> Option<TokenId> {
+        self.assert_store(store, "Stage::fallback_prim_type");
+        let schemas = self.schemas()?;
+        if is_concrete(schemas, type_name) {
+            return None;
+        }
+        self.fallback_prim_types(store)?
+            .iter()
+            .filter(|(key, _)| store.tokens().lookup(key) == Some(type_name))
+            .find_map(|(_, candidates)| first_concrete(schemas, candidates.as_value()?))
+    }
+
+    /// Every type name the stage's `fallbackPrimTypes` maps, to its
+    /// fallback ([`Self::fallback_prim_type`]). Keys are tokens: of two
+    /// entries naming one token, the first that maps it wins, as
+    /// OpenUSD's map keeps its first insertion.
     pub(crate) fn fallback_type_map(&self, store: &dyn LayerStore) -> HashMap<TokenId, TokenId> {
-        let Some(schemas) = self.schemas() else {
-            return HashMap::new();
+        let mut map = HashMap::new();
+        let (Some(schemas), Some(entries)) = (self.schemas(), self.fallback_prim_types(store))
+        else {
+            return map;
         };
-        let concrete = |name| {
-            schemas
-                .schema(name)
-                .is_some_and(|s| s.kind == crate::SchemaKind::ConcreteTyped)
-        };
-        let Some(key) = store.tokens().lookup("fallbackPrimTypes") else {
-            return HashMap::new();
-        };
-        let Some(Value::Dictionary(entries)) = self.layer_metadata(key, store) else {
-            return HashMap::new();
-        };
-        entries
-            .into_iter()
-            .filter_map(|(name, candidates)| {
-                let name = store.tokens().lookup(&name)?;
-                if concrete(name) {
-                    return None;
-                }
-                let candidates = candidates.as_value()?.array_ref()?;
-                // Sdf's field is a token array, not a string array.
-                if candidates
-                    .iter()
-                    .any(|v| !matches!(v.as_ref(), Value::Token(_)))
-                {
-                    return None;
-                }
-                candidates.iter().find_map(|value| match value.as_ref() {
-                    Value::Token(candidate) if concrete(*candidate) => Some((name, *candidate)),
-                    _ => None,
-                })
-            })
-            .collect()
+        for (name, candidates) in &entries {
+            let Some(name) = store.tokens().lookup(name) else {
+                continue;
+            };
+            if is_concrete(schemas, name) || map.contains_key(&name) {
+                continue;
+            }
+            if let Some(fallback) = candidates
+                .as_value()
+                .and_then(|candidates| first_concrete(schemas, candidates))
+            {
+                map.insert(name, fallback);
+            }
+        }
+        map
+    }
+
+    /// The composed `fallbackPrimTypes` dictionary's entries.
+    fn fallback_prim_types(&self, store: &dyn LayerStore) -> Option<Vec<(Arc<str>, FieldValue)>> {
+        let key = store.tokens().lookup("fallbackPrimTypes")?;
+        match self.layer_metadata(key, store)? {
+            Value::Dictionary(entries) => Some(entries),
+            _ => None,
+        }
     }
 
     // Retire only identities whose last prim was removed. A sweep of every
@@ -5154,6 +5213,35 @@ enum Strongest {
 /// Spec: AOUSD Core §12.3.2 (effective stage-time samples).
 fn shows_weaker_samples(value: &Value) -> bool {
     value.array_edit_ref().is_some() || matches!(value, Value::PathExpression(_))
+}
+
+/// Whether `name` is a concrete typed schema of `schemas`, which a prim
+/// of that type is typed by.
+///
+/// Spec: AOUSD Core §13.3.1. OpenUSD:
+/// `UsdSchemaRegistry::GetConcreteTypeFromSchemaTypeName`.
+fn is_concrete(schemas: &SchemaRegistry, name: TokenId) -> bool {
+    schemas
+        .schema(name)
+        .is_some_and(|schema| schema.kind == crate::SchemaKind::ConcreteTyped)
+}
+
+/// The first concrete typed schema in a `fallbackPrimTypes` entry's
+/// candidates. A value that is not a token array has none: OpenUSD
+/// ignores, with a warning, every entry that does not hold a
+/// `VtTokenArray`, string arrays and single tokens included.
+fn first_concrete(schemas: &SchemaRegistry, candidates: &Value) -> Option<TokenId> {
+    let candidates = candidates.array_ref()?;
+    let mut tokens = Vec::with_capacity(candidates.len());
+    for candidate in candidates.iter() {
+        match candidate.as_ref() {
+            Value::Token(token) => tokens.push(*token),
+            _ => return None,
+        }
+    }
+    tokens
+        .into_iter()
+        .find(|&token| is_concrete(schemas, token))
 }
 
 #[cfg(test)]

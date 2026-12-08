@@ -383,3 +383,29 @@ fn shared_forwarding_subgraphs_have_bounded_capture_and_cycle_diagnostics() {
         );
     }
 }
+/// A light whose type the stage's `fallbackPrimTypes` maps is captured as
+/// the schema it is typed by, its type name the mapped schema's, as its
+/// kind and shader are.
+#[test]
+fn fallback_typed_lights_capture_their_schema() {
+    let (store, live) = support::scene(
+        r#"#usda 1.0
+(
+    fallbackPrimTypes = {
+        token[] FutureSphereLight = ["SphereLight"]
+    }
+)
+def FutureSphereLight "Light" {}
+"#,
+    );
+    let capture = LightInputs::read(
+        &Scene::new(live.stage(), &store),
+        store.path("/Light"),
+        Time::Default,
+        &[],
+    )
+    .unwrap();
+    assert_eq!(capture.kind, LightKind::Sphere);
+    assert_eq!(capture.type_name, "SphereLight");
+    assert_eq!(capture.shader.id, "SphereLight");
+}

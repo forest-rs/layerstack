@@ -253,7 +253,9 @@ impl Scene<'_> {
     /// ([`ConnectableBehavior::from_plug_info`]), as a custom schema's
     /// `plugInfo.json` does with `providesUsdShadeConnectableAPIBehavior`.
     /// Only single-apply schemas impart one. A prim typed with an abstract
-    /// schema is typeless here, so only its applied schemas are consulted.
+    /// schema is typeless here, unless the stage's `fallbackPrimTypes` maps
+    /// its type, so only its applied schemas are consulted; the prim's
+    /// type is always the schema its definition is built from.
     ///
     /// Spec: AOUSD Core §12.4 (shading connections), §13.3 (schema types and
     /// applied schemas). OpenUSD: `_BehaviorRegistry::_GetBehaviorForPrimTypeId`

@@ -428,6 +428,7 @@ impl GeneratedMesh {
     /// An explicit target-local type is authoritative, so an unselected `Mesh`
     /// branch can be updated while a different type is selected. Untyped existing
     /// sites require a composed `Mesh`; explicit non-mesh targets are rejected.
+    /// A type the stage's `fallbackPrimTypes` maps to `Mesh` is a `Mesh` here.
     /// A layer-generation guard rejects application after intervening target edits.
     /// Planning allocates small property/transaction records; buffers are not copied.
     /// A new two-point extent buffer is derived from the points on each preparation
@@ -476,12 +477,17 @@ impl GeneratedMesh {
         let exists = layer.has_spec_at(&mapped);
         // AOUSD Core §8 (spec paths) and §10.5 (variant selection): the
         // mapped authored branch can differ from the selected composed branch.
+        // A type, the target's own or else the composed prim's, is read
+        // as the schema it types the prim by, a `fallbackPrimTypes`
+        // substitute included (AOUSD Core §13.2.1.1); a stage without
+        // schemas has only the type name.
         let local = layer.prim_at(&mapped);
-        let type_name = local.and_then(|spec| spec.type_name).or_else(|| {
-            stage
+        let type_name = match local.and_then(|spec| spec.type_name) {
+            Some(local) => Some(stage.fallback_prim_type(local, &*store).unwrap_or(local)),
+            None => stage
                 .prim(path, &*store)
-                .and_then(layerstack::Prim::type_name_token)
-        });
+                .and_then(|prim| prim.schema_type_name_token().or(prim.type_name_token())),
+        };
         if (local.is_some() || stage.prim(path, &*store).is_some())
             && type_name.map(|name| store.tokens().resolve(name)) != Some("Mesh")
         {

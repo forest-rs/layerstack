@@ -91,6 +91,28 @@ impl StageBefore for Remembered<'_> {
 }
 
 impl LiveStage {
+    /// Whether the session layer is muted or unmuted while it authors
+    /// `fallbackPrimTypes`: the stage's mapping then changes, which may
+    /// type any prim anew, so carrying the prims' type info across the
+    /// change would keep the old mapping.
+    ///
+    /// Spec: AOUSD Core §13.2.1.1 (`fallbackPrimTypes`).
+    fn retypes_by_muting(&self, store: &dyn LayerStore) -> bool {
+        let Some(session) = self.options.session_layer else {
+            return false;
+        };
+        self.stage.options().muted_layers.contains(&session)
+            != self.options.muted_layers.contains(&session)
+            && store
+                .tokens()
+                .lookup("fallbackPrimTypes")
+                .is_some_and(|key| {
+                    store
+                        .layer(session)
+                        .is_some_and(|layer| layer.metadata(key).is_some())
+                })
+    }
+
     /// Recomposes after changes of the layer stacks alone, pending with
     /// nothing else ([`Self::layer_stack_diff`]), carrying the prims they
     /// do not change across them, and returns the prims recomposed; `None`
@@ -122,6 +144,7 @@ impl LiveStage {
             || self
                 .stage
                 .restack_unsupported(store, previous.muted_layers != self.options.muted_layers)
+            || self.retypes_by_muting(store)
         {
             return None;
         }

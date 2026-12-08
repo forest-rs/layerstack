@@ -1,0 +1,141 @@
+#usda 1.0
+(
+    fallbackPrimTypes = {
+        token[] AbstractFirst = ["Gprim", "Cube"]
+        token[] ApiFirst = ["MaterialBindingAPI", "Sphere"]
+        token[] ChainA = ["ChainB"]
+        token[] ChainB = ["Mesh"]
+        token[] Empty = []
+        token[] FutureField = ["ParticleField"]
+        token[] FutureMesh = ["NotAType", "Mesh"]
+        token[] FutureSphere = ["Sphere"]
+        token[] Gprim = ["Mesh"]
+        token[] Mesh = ["Sphere"]
+        token[] Nothing = ["NotAType"]
+        token[] Overridden = ["Cube"]
+        token Single = "Mesh"
+        string[] Strings = ["Mesh"]
+    }
+    subLayers = [
+        @sub.usda@
+    ]
+)
+
+def Mesh "Mesh"
+{
+}
+
+def FutureMesh "Future"
+{
+}
+
+def FutureMesh "FutureApplied" (
+    prepend apiSchemas = ["MaterialBindingAPI", "CollectionAPI:parts"]
+)
+{
+}
+
+def ApiFirst "ApiFirst"
+{
+}
+
+def AbstractFirst "AbstractFirst"
+{
+}
+
+def ChainA "ChainA"
+{
+}
+
+def ChainB "ChainB"
+{
+}
+
+def Gprim "Gprim"
+{
+}
+
+def Imageable "Imageable"
+{
+}
+
+def Strings "Strings"
+{
+}
+
+def Single "Single"
+{
+}
+
+def Empty "Empty"
+{
+}
+
+def Nothing "Nothing"
+{
+}
+
+def Unmapped "Unmapped"
+{
+}
+
+def "Typeless"
+{
+}
+
+def Overridden "Overridden"
+{
+}
+
+def SessionOnly "SessionOnly"
+{
+}
+
+def SubOnly "SubOnly"
+{
+}
+
+def "Referenced" (
+    prepend references = @asset.usda@</Asset>
+)
+{
+}
+
+def FutureField "Field"
+{
+}
+
+def FutureSphere "Ball"
+{
+    double radius = 2
+}
+
+def "Prototype"
+{
+    def FutureMesh "Part"
+    {
+    }
+}
+
+def "First" (
+    instanceable = true
+    prepend references = </Prototype>
+)
+{
+}
+
+def "Second" (
+    instanceable = true
+    prepend references = </Prototype>
+)
+{
+}
+
+def "Sets" (
+    prepend apiSchemas = ["CollectionAPI:meshes", "CollectionAPI:exact", "CollectionAPI:spheres"]
+)
+{
+    uniform pathExpression collection:exact:membershipExpression = "//{isa(Mesh, strict=true)}"
+    uniform pathExpression collection:meshes:membershipExpression = "//{isa(Mesh)}"
+    uniform pathExpression collection:spheres:membershipExpression = "//{isa(Sphere)}"
+}

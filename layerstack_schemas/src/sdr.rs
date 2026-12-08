@@ -42,6 +42,12 @@
 //!   [`ShaderNodeRegistry::openusd`].
 //! - [`ShaderNode::new`]: any other node a caller describes.
 //!
+//! `MaterialX` nodes, the standard library's and a document's, come from
+//! `layerstack_mtlx` (`standard_shader_nodes`, `shader_nodes`, and
+//! `shader_node_for` for an `mtlx` source asset), which follows OpenUSD's
+//! `usdMtlx` parser: a host adds them to its registry, as OpenUSD's
+//! `usdMtlx` plugin does; [`ShaderNodeRegistry::openusd`] has none.
+//!
 //! # From a `Shader` prim to its node
 //!
 //! [`Shader::implementation`](crate::usd_shade::Shader::implementation)
@@ -53,14 +59,13 @@
 //! [`ShaderNodeRegistry::node_for_implementation`]), which keys it as
 //! OpenUSD's resolved path does. A source is never
 //! parsed here: the lookup returns the request, the host parses it (a USD
-//! asset with [`parse_shader_definition_for`]) and registers the node
+//! asset with [`parse_shader_definition_for`], a `MaterialX` document with
+//! `layerstack_mtlx::shader_node_for`) and registers the node
 //! under the request's key ([`ShaderNodeRegistry::register_source`]), and
 //! the next lookup finds it.
 //!
-//! Not here yet: nodes for the `MaterialX` standard library and documents
-//! (`usdMtlx`'s parser, whose signatures alone are in
-//! [`crate::materialx`]); the OSL, Args and glslfx parsers; the
-//! deprecated `usdHydra` nodes; and `SdrShaderNodeQuery`.
+//! Not here: the OSL, Args and glslfx parsers; the deprecated `usdHydra`
+//! nodes; and `SdrShaderNodeQuery`.
 //!
 //! A definition is independent of any store: a default that is a token is
 //! held as [`Value::String`](layerstack::Value::String), and

@@ -14,11 +14,14 @@ use layerstack_io::usda::save::save_usda;
 use layerstack_io::{FileFormat, FileFormats, MemoryStorage, OpenOptions, StageDocument};
 #[cfg(feature = "io")]
 use layerstack_mtlx::MtlxFileFormat;
+use layerstack_mtlx::sdr::ShaderNodeOptions;
 use layerstack_mtlx::{
     ImplementationSource, MtlxDocument, MtlxError, MtlxErrorKind, MtlxOptions, MtlxReadResult,
     MtlxType, parse_mtlx, parse_mtlx_value, read_mtlx, resolve_includes_with,
-    sanitize_usd_identifier, translate_document, write_mtlx,
+    sanitize_usd_identifier, shader_node_for, translate_document, write_mtlx,
 };
+use layerstack_schemas::sdr::{ShaderNodeLookup, ShaderNodeRegistry};
+use layerstack_schemas::usd_shade::Shader;
 
 /// [`read_mtlx`], checking that every translated layer saves as USDA: the
 /// writer refuses fields and metadata keys a layer cannot carry, which a
@@ -915,7 +918,7 @@ fn interoperates_with_layerstack_schemas_usd_shade_views_and_mtlx_config() {
         "/MaterialX/Materials/M_ceramic/SR_ceramic"
     );
 
-    let shader = layerstack_schemas::usd_shade::Shader::get(&scene, shader_path).expect("Shader");
+    let shader = Shader::get(&scene, shader_path).expect("Shader");
     assert_eq!(
         shader.node_def_api().shader_id(),
         Some("ND_open_pbr_surface_surfaceshader")
@@ -1587,6 +1590,50 @@ fn local_custom_nodes_author_their_source_asset() {
         usda.contains("info:mtlx:sourceAsset = @/library/materials/nodes.mtlx@"),
         "{usda}"
     );
+}
+
+#[test]
+fn a_custom_node_source_asset_finds_its_node_once_registered() {
+    // The shader a local custom node translates to names the document and
+    // its `<nodedef>` as its `mtlx` source; a host parses the document for
+    // that request (`shader_node_for`, as OpenUSD's
+    // `SdrRegistry::GetShaderNodeFromAsset` would) and registers the node
+    // under the request's key for the next lookup.
+    let mut document = parse_mtlx(LOCAL_CUSTOM_NODES).expect("parse");
+    document.source_uri = Some(String::from("/library/materials/nodes.mtlx"));
+    let mut store = InMemoryStore::default();
+    let schemas = Arc::new(layerstack_schemas::openusd(store.tokens()));
+    let result = translate_saved(
+        &document,
+        LayerId(1),
+        store.tokens(),
+        store.paths(),
+        &MtlxOptions::default(),
+    )
+    .expect("translate");
+    store.insert_layer(result.layer);
+    let options = StageOptions {
+        schemas: Some(schemas),
+        ..StageOptions::default()
+    };
+    let stage = Stage::compose(&mut store, LayerId(1), options);
+    let scene = layerstack_schemas::Scene::new(&stage, &store);
+    let shader = Shader::get(&scene, "/MaterialX/Materials/M_plain/SR_plain").expect("a shader");
+
+    let mut registry = ShaderNodeRegistry::new();
+    let ShaderNodeLookup::UnregisteredAsset(request) = registry.node_for_shader(&shader, "mtlx")
+    else {
+        panic!("an unregistered source asset");
+    };
+    assert_eq!(request.sub_identifier.as_deref(), Some("ND_plain"));
+    let read = shader_node_for(&document, &request, &ShaderNodeOptions::default());
+    assert!(read.issues.is_empty(), "{:?}", read.issues);
+    let node = read.nodes.into_iter().next().expect("a node");
+    assert_eq!(node.name(), "nodes.mtlx");
+    assert_eq!(node.context(), "surface");
+    registry.register_source(request.key(), node);
+    let found = registry.node_for_shader(&shader, "mtlx");
+    assert_eq!(found.node().map(|node| node.identifier()), Some("ND_plain"));
 }
 
 #[test]

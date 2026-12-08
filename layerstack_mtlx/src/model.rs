@@ -35,6 +35,8 @@ pub struct MtlxDocument {
     pub namespace: Option<String>,
     /// `<xi:include href="..." />` directives encountered in document order.
     pub includes: Vec<IncludeDirective>,
+    /// `<typedef>` declarations in document order.
+    pub type_defs: Vec<TypeDef>,
     /// `<nodedef>` declarations in document order.
     pub node_defs: Vec<NodeDef>,
     /// Top-level `<nodegraph>` elements in document order.
@@ -61,7 +63,8 @@ pub struct MtlxDocument {
 impl MtlxDocument {
     /// Merges elements from an included `MaterialX` document into `self`.
     ///
-    /// Included `<nodedef>`, `<nodegraph>`, node, `<look>`, `<collection>`,
+    /// Included `<typedef>`, `<nodedef>`, `<nodegraph>`, `<implementation>`,
+    /// node, `<look>`, `<collection>`,
     /// `<propertyset>`, and `<variantset>` entries are prepended so that
     /// definitions in the including document take precedence on lookup.
     /// Included `<nodedef>`s without a [`NodeDef::source_uri`] take the
@@ -73,6 +76,9 @@ impl MtlxDocument {
                 def.source_uri.get_or_insert_with(|| uri.clone());
             }
         }
+        included.type_defs.append(&mut self.type_defs);
+        self.type_defs = included.type_defs;
+
         included.node_defs.append(&mut self.node_defs);
         self.node_defs = included.node_defs;
 
@@ -167,6 +173,22 @@ pub struct IncludeDirective {
     /// this one. Translation keeps a node no known `<nodedef>` matches while
     /// any include is unmerged, since that include may define it.
     pub merged: bool,
+    /// The included document's own `<xi:include>`s, once
+    /// [`resolve_includes_with`](crate::resolve_includes_with) read it;
+    /// empty before, or when the loader did not supply it.
+    pub includes: Vec<Self>,
+}
+
+/// A `<typedef>` element declaring a `MaterialX` data type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypeDef {
+    /// The type's name (for example `"surfaceshader"`).
+    pub name: String,
+    /// Optional `semantic="..."` (for example `"shader"` or `"color"`).
+    pub semantic: Option<String>,
+    /// Optional `context="..."`: the shading context of a type with
+    /// `semantic="shader"` (for example `"surface"`).
+    pub context: Option<String>,
 }
 
 /// A `<nodedef>` element declaring a `MaterialX` node interface.
@@ -197,6 +219,12 @@ pub struct NodeDef {
     pub target: Option<String>,
     /// Optional documentation string (`doc="..."`).
     pub doc: Option<String>,
+    /// The active color space: its own non-empty `colorspace`, else its
+    /// document's (`Element::getActiveColorSpace`).
+    pub color_space: Option<String>,
+    /// Optional `internalgeomprops="..."`: the geometric properties (comma
+    /// separated) its implementation reads without an input naming them.
+    pub internal_geom_props: Option<String>,
     /// Declared input ports.
     pub inputs: Vec<PortInput>,
     /// Declared output ports.
@@ -343,6 +371,32 @@ pub struct PortInput {
     pub ui_name: Option<String>,
     /// Optional documentation string (`doc="..."`).
     pub doc: Option<String>,
+    /// Optional UI folder (`uifolder="..."`), `/` separating nested folders.
+    pub ui_folder: Option<String>,
+    /// Optional UI range and step (`uimin`, `uimax`, `uisoftmin`,
+    /// `uisoftmax`, `uistep`), as authored.
+    pub ui_range: UiRange,
+    /// Optional enumeration labels (`enum="..."`, comma separated).
+    pub enum_names: Option<String>,
+    /// Optional values of the enumeration labels (`enumvalues="..."`).
+    pub enum_values: Option<String>,
+    /// Optional `target="..."`: the renderers the input applies to.
+    pub target: Option<String>,
+}
+
+/// The UI range of an input, each bound as authored (`"0.0"`, `"0,0,0"`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UiRange {
+    /// `uimin="..."`.
+    pub min: Option<String>,
+    /// `uimax="..."`.
+    pub max: Option<String>,
+    /// `uisoftmin="..."`.
+    pub soft_min: Option<String>,
+    /// `uisoftmax="..."`.
+    pub soft_max: Option<String>,
+    /// `uistep="..."`.
+    pub step: Option<String>,
 }
 
 /// An `<output>` element on a `<nodedef>`, `<nodegraph>`, or multi-output node.
@@ -368,6 +422,9 @@ pub struct PortOutput {
     pub output: Option<String>,
     /// Channel swizzle specifier (`channels="..."`), if present.
     pub channels: Option<String>,
+    /// The `colorspace` authored on this output element, as
+    /// `Element::getColorSpace` reads it.
+    pub explicit_color_space: Option<String>,
 }
 
 /// A `<look>` element assigning materials and properties to geometry.

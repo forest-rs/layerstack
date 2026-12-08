@@ -1,0 +1,212 @@
+// Copyright 2026 the LayerStack Authors
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+
+//! Optimize composed meshes and verify the resulting on-disk edits.
+
+#![cfg(not(target_family = "wasm"))]
+
+use layerstack::{InMemoryStore, StageOptions, Time, TypedArray, Value};
+use layerstack_io::{Filesystem, OpenOptions, StageDocument};
+use layerstack_schemas::{Scene, primvar::Primvar};
+use std::{
+    fs,
+    path::PathBuf,
+    process::{Command, Output},
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+const FOLD: &str = r#"#usda 1.0
+def Mesh "Source"
+{
+    uniform token subdivisionScheme = "none"
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)]
+    int[] faceVertexCounts = [3, 3]
+    int[] faceVertexIndices = [0, 1, 2, 1, 0, 3]
+    normal3f[] primvars:normals = [(1, 0, 0)] (
+        interpolation = "vertex"
+    )
+    int[] primvars:normals:indices = [0, 0, 0, 0]
+}
+"#;
+
+struct Fixture(PathBuf);
+
+impl Fixture {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "layerstack-optimize-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed),
+        ));
+        fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn write(&self, file: &str, text: &str) {
+        fs::write(self.0.join(file), text).unwrap();
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_layerstack"))
+            .args(["optimize", "normals", "--json"])
+            .args(args)
+            .current_dir(&self.0)
+            .output()
+            .unwrap()
+    }
+
+    fn normals(&self, root: &str, session: Option<&str>, path: &str) -> Vec<[f32; 3]> {
+        let store = InMemoryStore::default();
+        let registry = layerstack_schemas::openusd(store.tokens());
+        let fs = Filesystem::new(&self.0, []).unwrap();
+        let open = OpenOptions {
+            stage: StageOptions {
+                schemas: Some(registry.into()),
+                ..StageOptions::default()
+            },
+            store: Some(store),
+            session_layer: session.map(str::to_owned),
+            ..OpenOptions::default()
+        };
+        let doc = StageDocument::open(fs, root, open).unwrap();
+        let scene = Scene::new(doc.stage().stage(), doc.store());
+        let id = doc.store().path(path);
+        let normals = Primvar::new(&scene, id, "normals").unwrap();
+        assert_eq!(
+            normals.interpolation(),
+            "faceVarying",
+            "normals must be per corner"
+        );
+        assert_eq!(normals.element_size(), 1, "one vector per face corner");
+        assert!(
+            !normals.is_indexed(),
+            "the stronger layer blocks the original indices"
+        );
+        let Some(Value::TypedArray(TypedArray::Vec3f(got))) = normals.value(Time::Default).unwrap()
+        else {
+            panic!("expected a normal array");
+        };
+        got.as_ref().clone()
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn writes_and_verifies_overlay_in_stage_namespace() {
+    let fixture = Fixture::new();
+    fixture.write("source.usda", FOLD);
+    let root = "#usda 1.0\ndef \"Fold\" ( references = @./source.usda@</Source> ) {}\n";
+    fixture.write("stage.usda", root);
+    let result = fixture.run(&[
+        "stage.usda",
+        "--prim",
+        "/Fold",
+        "--out",
+        "normals.usdc",
+        "--sharp-angle",
+        "120",
+    ]);
+    assert!(result.status.success(), "{result:?}");
+    let report = String::from_utf8(result.stdout).unwrap();
+    for piece in [
+        r#""path":"/Fold""#,
+        r#""corners":"6""#,
+        r#""mode":"overlay""#,
+        r#""verify_ns":"#,
+    ] {
+        assert!(report.contains(piece), "{report}");
+    }
+    let normals = fixture.normals("stage.usda", Some("normals.usdc"), "/Fold");
+    assert_eq!(normals.len(), 6);
+    assert!((normals[0][1] - core::f32::consts::FRAC_1_SQRT_2).abs() < 1e-6);
+    assert_eq!(normals[2], [0., 0., 1.]);
+    assert_eq!(normals[5], [0., 1., 0.]);
+    assert_eq!(
+        fs::read_to_string(fixture.0.join("stage.usda")).unwrap(),
+        root
+    );
+    assert_eq!(
+        fs::read_to_string(fixture.0.join("source.usda")).unwrap(),
+        FOLD
+    );
+}
+
+#[test]
+fn dry_run_is_read_only_and_in_place_respects_winding_and_hard_edges() {
+    let fixture = Fixture::new();
+    let left = FOLD.replace(
+        "uniform token subdivisionScheme",
+        "uniform token orientation = \"leftHanded\"\n    uniform token subdivisionScheme",
+    );
+    fixture.write("fold.usda", &left);
+    let dry_run = fixture.run(&["--dry-run", "--prim", "/Source", "fold.usda"]);
+    assert!(dry_run.status.success(), "{dry_run:?}");
+    assert_eq!(
+        fs::read_to_string(fixture.0.join("fold.usda")).unwrap(),
+        left
+    );
+    let result = fixture.run(&["--in-place", "--prim", "/Source", "fold.usda"]);
+    assert!(result.status.success(), "{result:?}");
+    let normals = fixture.normals("fold.usda", None, "/Source");
+    assert_eq!(normals[..3], [[0., 0., -1.]; 3]);
+    assert_eq!(normals[3..], [[0., -1., 0.]; 3]);
+}
+
+#[test]
+fn preserves_crease_and_hole_boundaries() {
+    let fixture = Fixture::new();
+    let mut mesh = FOLD.replace(
+        "int[] faceVertexIndices",
+        "int[] creaseIndices = [0, 1]\n    int[] creaseLengths = [2]\n    float[] creaseSharpnesses = [1]\n    int[] faceVertexIndices",
+    );
+    for mode in ["crease", "hole"] {
+        fixture.write("fold.usda", &mesh);
+        let result = fixture.run(&[
+            "--out",
+            "normals.usda",
+            "--sharp-angle",
+            "120",
+            "--prim",
+            "/Source",
+            "fold.usda",
+        ]);
+        assert!(result.status.success(), "{mode}: {result:?}");
+        let normals = fixture.normals("fold.usda", Some("normals.usda"), "/Source");
+        assert_eq!(normals[..3], [[0., 0., 1.]; 3]);
+        assert_eq!(normals[3..], [[0., 1., 0.]; 3]);
+        mesh = FOLD.replace(
+            "int[] faceVertexIndices",
+            "int[] holeIndices = [0]\n    int[] faceVertexIndices",
+        );
+    }
+}
+
+#[test]
+fn refuses_unsafe_output_and_unsupported_inputs_before_io() {
+    let fixture = Fixture::new();
+    fixture.write("fold.usda", FOLD);
+    let cases = [
+        (FOLD.to_owned(), "fold.usda", "output_is_source"),
+        (FOLD.replace("    int[] faceVertexCounts", "    point3f[] points.timeSamples = { 1: [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)] }\n    int[] faceVertexCounts"), "normals.usda", "animated_mesh"),
+        (FOLD.replace("\"none\"", "\"catmullClark\""), "normals.usda", "unsupported_mesh"),
+        (FOLD.replace("[3, 3]", "[3, 3, 3]").replace("[0, 1, 2, 1, 0, 3]", "[0, 1, 2, 1, 0, 3, 0, 1, 3]"), "normals.usda", "normal_generation"),
+    ];
+    for (scene, output, code) in cases {
+        fixture.write("fold.usda", &scene);
+        let result = fixture.run(&["--out", output, "--prim", "/Source", "fold.usda"]);
+        assert_eq!(result.status.code(), Some(2), "{result:?}");
+        let report = String::from_utf8(result.stdout).unwrap();
+        assert!(report.contains(&format!(r#""code":"{code}""#)), "{report}");
+        assert!(!fixture.0.join("normals.usda").exists());
+        assert_eq!(
+            fs::read_to_string(fixture.0.join("fold.usda")).unwrap(),
+            scene
+        );
+    }
+}

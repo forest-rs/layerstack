@@ -1,0 +1,19 @@
+[package]
+name = "layerstack_optimize"
+description = "Prepare geometry optimization edits for composed USD stages."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["usd", "mesh", "normals", "no-std"]
+categories = ["graphics"]
+
+[dependencies]
+exedra_mesh = { default-features = false, features = ["libm"], version = "0.1.0" }
+layerstack = { workspace = true }
+layerstack_schemas = { features = ["usd-geom"], workspace = true }
+
+[lints]
+workspace = true

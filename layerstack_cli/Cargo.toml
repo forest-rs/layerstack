@@ -14,6 +14,7 @@ categories = ["command-line-utilities", "encoding"]
 layerstack = { workspace = true }
 layerstack_io = { features = ["std", "validation"], workspace = true }
 layerstack_mtlx = { features = ["io", "materialx-attributes", "std"], workspace = true }
+layerstack_optimize = { workspace = true }
 layerstack_schemas = { features = ["usd-geom", "usd-lux", "usd-media", "usd-physics", "usd-shade", "usd-skel"], workspace = true }
 
 [[bin]]

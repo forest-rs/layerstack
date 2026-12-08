@@ -18,6 +18,12 @@ A default is written as its type and value. Python reads tokens as
 strings, so a token and a string are both `string`, and token and string
 arrays both `TextArray`. URIs are written as their last path segment.
 
+`from_asset`: the nodes `SdrRegistry::GetShaderNodeFromAsset` parses from
+`fixtures/sdr/layered/defs.usda` for a few requests (a sub-identifier,
+`sdrMetadata` and a shading system), as a `Shader` naming the file would
+have it look them up; `null` where it makes no node. Implementation URIs
+are written with the fixture directory as `<dir>`.
+
 `builtins`: the nodes a stock install registers from the `usdShaders`
 plugin (`shaderDefs.usda`) and the `usdLux` plugin, in identifier order.
 The deprecated `usdHydra` nodes (`HwUvTexture_1`, …) are left out.
@@ -27,6 +33,7 @@ The deprecated `usdHydra` nodes (`HwUvTexture_1`, …) are left out.
 import argparse
 import json
 import pathlib
+import re
 
 from pxr import Sdf, Sdr, Tf, Usd, UsdShade
 
@@ -169,6 +176,44 @@ def shader_defs():
     return {"nodes": nodes, "without_nodes": without}
 
 
+# Requests `SdrRegistry::GetShaderNodeFromAsset` parses from
+# `layered/defs.usda`: [sub-identifier, sdrMetadata, shading system].
+REQUESTS = [
+    ["Glow", {"help": "From the request.", "extra": "x"}, "glslfx"],
+    ["Glow", {}, "osl"],
+    ["ById", {}, "glslfx"],
+    ["Missing", {}, "glslfx"],
+    ["", {}, "glslfx"],
+]
+
+
+def asset_record(node):
+    """`node_record` with the identifier's hash, of the absolute asset
+    path, replaced: the oracle reads the same from any checkout."""
+    record = node_record(node)
+    record["identifier"] = re.sub(r"^[0-9]+", "<hash>", record["identifier"])
+    return record
+
+
+def from_asset():
+    path = HERE / "layered" / "defs.usda"
+    registry = Sdr.Registry()
+    cases = []
+    for sub_identifier, metadata, system in REQUESTS:
+        node = registry.GetShaderNodeFromAsset(
+            Sdf.AssetPath(str(path)), metadata, sub_identifier, system)
+        valid = node is not None and node.IsValid()
+        cases.append({
+            "sub_identifier": sub_identifier,
+            "metadata": metadata,
+            "shading_system": system,
+            "node": asset_record(node) if valid else None,
+            "implementation": node.GetResolvedImplementationURI().replace(
+                str(HERE) + "/", "<dir>/") if valid else None,
+        })
+    return cases
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
@@ -177,6 +222,7 @@ def main():
         "openusd_version": ".".join(map(str, Usd.GetVersion()[1:])),
         "builtins": builtins(),
         "shader_defs": shader_defs(),
+        "from_asset": from_asset(),
     }
     text = json.dumps(result, indent=1, sort_keys=True) + "\n"
     output = HERE / "oracle.json"

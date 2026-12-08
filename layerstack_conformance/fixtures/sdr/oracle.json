@@ -11250,6 +11250,317 @@
    "vstructNames": []
   }
  ],
+ "from_asset": [
+  {
+   "implementation": "<dir>/layered/sub/impl/glow.glslfx",
+   "metadata": {
+    "extra": "x",
+    "help": "From the request."
+   },
+   "node": {
+    "additionalPrimvarProperties": [
+     "varname"
+    ],
+    "assetIdentifierInputNames": [],
+    "category": "",
+    "context": "usda",
+    "defaultInput": null,
+    "definitionUri": "defs.usda",
+    "departments": [],
+    "domain": "rendering",
+    "function": "",
+    "help": "From the request.",
+    "identifier": "<hash><Glow><glslfx>",
+    "implementationName": "defs.usda",
+    "implementationUri": "glow.glslfx",
+    "label": "Glow",
+    "metadata": {
+     "context": "usda",
+     "domain": "rendering",
+     "extra": "x",
+     "help": "From the request.",
+     "label": "Glow",
+     "primvars": "$varname",
+     "role": "texture",
+     "sdrUsdEncodingVersion": "-1"
+    },
+    "name": "defs.usda",
+    "openPages": [],
+    "pages": [
+     ""
+    ],
+    "primvars": [],
+    "properties": [
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "float": 1.0
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "gain",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "float"
+      },
+      "name": "gain",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "float": 1.0
+      },
+      "sdfType": "float",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "string": "st"
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "varname",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "primvarProperty": "1",
+       "sdrUsdDefinitionType": "token"
+      },
+      "name": "varname",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "string": "st"
+      },
+      "sdfType": "token",
+      "tupleSize": 0,
+      "type": "string",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": null,
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "out",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "sdrUsdDefinitionType": "color3f"
+      },
+      "name": "out",
+      "options": [],
+      "output": true,
+      "page": "",
+      "sdfDefault": null,
+      "sdfType": "color3f",
+      "tupleSize": 0,
+      "type": "color",
+      "validConnectionTypes": [],
+      "widget": "default"
+     }
+    ],
+    "role": "texture",
+    "shadingSystem": "glslfx",
+    "subdomain": "",
+    "version": null,
+    "versionIsDefault": false,
+    "vstructNames": []
+   },
+   "shading_system": "glslfx",
+   "sub_identifier": "Glow"
+  },
+  {
+   "implementation": "<dir>/layered/sub/impl/glow.osl",
+   "metadata": {},
+   "node": {
+    "additionalPrimvarProperties": [
+     "varname"
+    ],
+    "assetIdentifierInputNames": [],
+    "category": "",
+    "context": "usda",
+    "defaultInput": null,
+    "definitionUri": "defs.usda",
+    "departments": [],
+    "domain": "rendering",
+    "function": "",
+    "help": "From the definition.",
+    "identifier": "<hash><Glow><osl>",
+    "implementationName": "defs.usda",
+    "implementationUri": "glow.osl",
+    "label": "Glow",
+    "metadata": {
+     "context": "usda",
+     "domain": "rendering",
+     "help": "From the definition.",
+     "label": "Glow",
+     "primvars": "$varname",
+     "role": "texture",
+     "sdrUsdEncodingVersion": "-1"
+    },
+    "name": "defs.usda",
+    "openPages": [],
+    "pages": [
+     ""
+    ],
+    "primvars": [],
+    "properties": [
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "float": 1.0
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "gain",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "sdrUsdDefinitionType": "float"
+      },
+      "name": "gain",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "float": 1.0
+      },
+      "sdfType": "float",
+      "tupleSize": 0,
+      "type": "float",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": {
+       "string": "st"
+      },
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "varname",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "connectable": "1",
+       "primvarProperty": "1",
+       "sdrUsdDefinitionType": "token"
+      },
+      "name": "varname",
+      "options": [],
+      "output": false,
+      "page": "",
+      "sdfDefault": {
+       "string": "st"
+      },
+      "sdfType": "token",
+      "tupleSize": 0,
+      "type": "string",
+      "validConnectionTypes": [],
+      "widget": "default"
+     },
+     {
+      "arraySize": 0,
+      "connectable": true,
+      "default": null,
+      "hasSdfType": true,
+      "help": "",
+      "hints": {},
+      "implementationName": "out",
+      "isArray": false,
+      "isAssetIdentifier": false,
+      "isDefaultInput": false,
+      "isDynamicArray": false,
+      "isVStruct": false,
+      "label": "",
+      "metadata": {
+       "sdrUsdDefinitionType": "color3f"
+      },
+      "name": "out",
+      "options": [],
+      "output": true,
+      "page": "",
+      "sdfDefault": null,
+      "sdfType": "color3f",
+      "tupleSize": 0,
+      "type": "color",
+      "validConnectionTypes": [],
+      "widget": "default"
+     }
+    ],
+    "role": "texture",
+    "shadingSystem": "osl",
+    "subdomain": "",
+    "version": null,
+    "versionIsDefault": false,
+    "vstructNames": []
+   },
+   "shading_system": "osl",
+   "sub_identifier": "Glow"
+  },
+  {
+   "implementation": null,
+   "metadata": {},
+   "node": null,
+   "shading_system": "glslfx",
+   "sub_identifier": "ById"
+  },
+  {
+   "implementation": null,
+   "metadata": {},
+   "node": null,
+   "shading_system": "glslfx",
+   "sub_identifier": "Missing"
+  },
+  {
+   "implementation": null,
+   "metadata": {},
+   "node": null,
+   "shading_system": "glslfx",
+   "sub_identifier": ""
+  }
+ ],
  "openusd_version": "26.11",
  "shader_defs": {
   "nodes": [

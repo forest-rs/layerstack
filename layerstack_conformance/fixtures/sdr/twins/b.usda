@@ -1,0 +1,8 @@
+#usda 1.0
+
+def Shader "B"
+{
+    uniform token info:implementationSource = "sourceAsset"
+    uniform asset info:mtlx:sourceAsset = @./glow.mtlx@
+    uniform token info:mtlx:sourceAsset:subIdentifier = "ND_glow"
+}

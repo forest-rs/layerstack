@@ -105,6 +105,8 @@ mod media;
 #[cfg(feature = "usd-physics")]
 mod physics;
 pub use fix::{FixError, FixerMetadata};
+#[cfg(feature = "usd-lux")]
+mod lux;
 mod rules;
 #[cfg(feature = "usd-shade")]
 mod shade;
@@ -217,6 +219,10 @@ pub enum BuiltinRule {
     /// shaders and node graphs other than materials.
     #[cfg(feature = "usd-shade")]
     MaterialEncapsulation,
+    /// A light is nested in no connectable prim but a light, a light
+    /// filter in no material, and both only in connectable containers.
+    #[cfg(feature = "usd-lux")]
+    LightEncapsulation,
 }
 /// How a rule uses time. This is inspectable before a run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -346,6 +352,8 @@ impl BuiltinRule {
             Self::ShadingEncapsulation => &shade::ENCAPSULATION,
             #[cfg(feature = "usd-shade")]
             Self::MaterialEncapsulation => &shade::MATERIAL_ENCAPSULATION,
+            #[cfg(feature = "usd-lux")]
+            Self::LightEncapsulation => &lux::ENCAPSULATION,
         }
     }
 }
@@ -1025,6 +1033,8 @@ impl ValidationContext {
             BuiltinRule::ShadingEncapsulation,
             #[cfg(feature = "usd-shade")]
             BuiltinRule::MaterialEncapsulation,
+            #[cfg(feature = "usd-lux")]
+            BuiltinRule::LightEncapsulation,
         ]
     }
     /// The built-in rule whose [`BuiltinRule::identifier`] or

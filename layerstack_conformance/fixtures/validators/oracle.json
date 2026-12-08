@@ -389,6 +389,72 @@
       ]
     },
     {
+      "case": "light encapsulation",
+      "errors": [
+        {
+          "fixers": [],
+          "identifier": "usdLuxValidators:EncapsulationRulesValidator.ConnectableInNonContainer",
+          "sites": [
+            "/Look/Surface/InShader"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdLuxValidators:EncapsulationRulesValidator.InvalidConnectableHierarchy",
+          "sites": [
+            "/Look/Group/InScope"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdLuxValidators:EncapsulationRulesValidator.LightFilterUnderLightFilter",
+          "sites": [
+            "/Look/FilterInMaterial"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdLuxValidators:EncapsulationRulesValidator.LightUnderConnectable",
+          "sites": [
+            "/Filter/InFilter"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdLuxValidators:EncapsulationRulesValidator.LightUnderConnectable",
+          "sites": [
+            "/Graph/InGraph"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdLuxValidators:EncapsulationRulesValidator.LightUnderConnectable",
+          "sites": [
+            "/Look/InMaterial"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdLuxValidators:EncapsulationRulesValidator.LightUnderConnectable",
+          "sites": [
+            "/Look/Surface/InShader"
+          ],
+          "type": "Error"
+        }
+      ],
+      "root": "#usda 1.0\ndef DomeLight \"Dome\"\n{\n    def PortalLight \"Portal\"\n    {\n    }\n    def LightFilter \"DomeFilter\"\n    {\n    }\n}\ndef Material \"Look\"\n{\n    def SphereLight \"InMaterial\"\n    {\n    }\n    def LightFilter \"FilterInMaterial\"\n    {\n    }\n    def Scope \"Group\"\n    {\n        def RectLight \"InScope\"\n        {\n        }\n    }\n    def Shader \"Surface\"\n    {\n        def DiskLight \"InShader\"\n        {\n        }\n    }\n}\ndef LightFilter \"Filter\"\n{\n    def LightFilter \"Nested\"\n    {\n    }\n    def CylinderLight \"InFilter\"\n    {\n    }\n}\ndef Xform \"Rig\"\n{\n    def DistantLight \"Sun\"\n    {\n    }\n    def Xform \"Mesh\" (\n        prepend apiSchemas = [\"MeshLightAPI\"]\n    )\n    {\n    }\n}\ndef NodeGraph \"Graph\"\n{\n    def SphereLight \"InGraph\"\n    {\n    }\n}\n",
+      "session": null,
+      "validators": [
+        "usdLuxValidators:EncapsulationRulesValidator"
+      ]
+    },
+    {
       "case": "rigid bodies",
       "errors": [
         {

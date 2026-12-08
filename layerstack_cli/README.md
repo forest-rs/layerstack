@@ -240,6 +240,9 @@ layerstack check scene.usda --json
 layerstack check --time 1 --time 12.5 scene.usda
 layerstack check --list-rules --json
 layerstack check --rule DefaultPrim --rule AttributeTypes scene.usda
+layerstack check --keyword UsdPhysicsValidators --prim /World --subtree --json scene.usda
+layerstack check --rule usdUtilsValidators:RootPackageValidator scene.usdz
+layerstack check --rule ShaderSdrCompliance --shader-defs studio.mtlx scene.usda
 ```
 
 The check reports missing assets, composition errors and inconsistent mesh face
@@ -249,14 +252,35 @@ load. Resolver expressions, clip templates and opaque package resources can
 yield `unchecked` records. Asset existence checks leave contents such as
 texture pixels unread.
 
-Without `--rule`, the command runs `Assets`, `CompositionErrors`, and
-`MeshTopology`. Repeat `--rule` to select checks. `--list-rules` enumerates
-the available rules, their time domains, and whether they run by default.
-The check summary lists the selected rules and records the asset and requested
-time coverage where applicable.
+Without a rule selection, the command runs `Assets`, `CompositionErrors`,
+and `MeshTopology`. Use `--all` for the full catalog, including package,
+physics, authorship, shade, light and skeleton validators. Repeat `--rule`
+with a short name or a full validator identifier. Repeat `--keyword` to
+include matching rules. `--list-rules` shows identifiers, keywords, schema
+types, time domains and fixers. It can also take rule and keyword filters.
 
-Mesh validation uses the stage's active composition and ordinary stage traversal,
-which skips inactive branches and instance proxy descendants. With no `--time`,
+Use `--prim PATH` to check one composed prim, or add `--subtree` for its
+descendants. A scoped default or `--all` run selects prim validators.
+Explicitly selected stage or package validators require stage scope. Package
+validators gather their own file evidence and can report invalid USDZ
+package layouts through recovery import.
+
+`ShaderSdrCompliance` uses stock OpenUSD and bundled MaterialX shader nodes.
+Repeat `--shader-defs FILE` to add USD shader definitions or MaterialX
+nodedefs, including source-asset requests that resolve to those files. Shader
+source requests that cannot be resolved against the registry remain findings.
+
+For a finding that lists an applicable fixer, preview the edit by naming
+the rule, fixer and exact prim. Add `--in-place` to recheck the result and
+save the root layer.
+
+```sh
+layerstack check --rule MaterialBindingApi --prim /World/Mesh \
+  --fix ApplyMaterialBindingAPI scene.usda
+```
+
+Mesh validation follows the validator framework’s traversal of active, loaded,
+defined prims, including instance proxies. With no `--time`,
 it checks USD default time. Repeat `--time N` for specific finite stage time
 codes. Numeric requests use standard USD time resolution, including interpolation,
 arc time offsets and value clips. The check evaluates each distinct requested time
@@ -269,7 +293,7 @@ bracketing clip sites when available. If clip inputs cannot be resolved, the che
 reports the composed property and skips topology validation for that mesh at that time.
 
 Exit status is `0` when the checks ran and found no errors, even if some
-asset uses were unchecked. Status `1` means the check found errors. Status
+asset uses were unchecked. Status `1` means the check found errors or `--strict` was used and the check found warnings. Status
 `2` means the invocation was invalid or the check was incomplete, for
 example because a layer failed to parse.
 
@@ -283,5 +307,11 @@ have the same kinds and authored fields as `deps` where available; a load
 failure no authored field accounts for, or a missing package member, has kind
 `assetLoad` (with `layer`, `asset` or `member`, `status` and `message`).
 Composition and topology findings have kinds `composition` and `meshTopology`.
+Validator findings include a validator identifier, problem code, compound
+identifier, severity and any applicable fixers. A finding with multiple sites
+has a report-local `finding` key. Its `relatedSite` records reuse that key and
+include the site index and available paths. `validationFailure` records
+describe validators that could not finish. The summary reports selected rules,
+warning counts and actual validator invocations.
 An invocation or stage-open failure produces an `error` object with a code
 and message.

@@ -159,6 +159,11 @@ fn snapshot(root: &Path) -> Result<writer::Document, QueryError> {
 }
 
 pub(super) fn load_clip_sources(doc: &mut Document) -> Result<(), QueryError> {
+    load_clip_values(doc)?;
+    check_composition(doc)
+}
+
+pub(super) fn load_clip_values(doc: &mut Document) -> Result<(), QueryError> {
     let mut attempted = BTreeSet::new();
     loop {
         // Loading a manifest or confirming a template candidate can change the
@@ -200,5 +205,5 @@ pub(super) fn load_clip_sources(doc: &mut Document) -> Result<(), QueryError> {
             }
         }
     }
-    check_composition(doc)
+    Ok(())
 }

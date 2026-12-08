@@ -12,9 +12,9 @@ categories = ["command-line-utilities", "encoding"]
 
 [dependencies]
 layerstack = { workspace = true }
-layerstack_io = { features = ["std"], workspace = true }
-layerstack_mtlx = { features = ["io", "std"], workspace = true }
-layerstack_schemas = { features = ["usd-geom", "usd-shade"], workspace = true }
+layerstack_io = { features = ["std", "validation"], workspace = true }
+layerstack_mtlx = { features = ["io", "materialx-attributes", "std"], workspace = true }
+layerstack_schemas = { features = ["usd-geom", "usd-lux", "usd-media", "usd-physics", "usd-shade", "usd-skel"], workspace = true }
 
 [[bin]]
 name = "layerstack"

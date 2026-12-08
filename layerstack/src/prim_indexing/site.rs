@@ -605,7 +605,7 @@ fn compose_child_names_of<'m>(
             }),
         }
         if let Some(reorder) = spec.and_then(SpecRef::prim_order) {
-            opinionated::apply_list_order_by_key(order, reorder, |name| *name);
+            opinionated::apply_list_order(order, reorder);
         }
     }
 }

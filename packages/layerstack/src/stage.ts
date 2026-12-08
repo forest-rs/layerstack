@@ -55,6 +55,7 @@ import type {
   Changes,
   ConnectionSourceInfo,
   CoordSysBinding,
+  CoordSysMode,
   BracketingSamples,
   TimeInterval,
   Edit,
@@ -227,7 +228,7 @@ export interface NativeStage extends Disposable {
   subsetFamilyType(path: string, family: string): string;
   meshTopology(path: string, time?: number | null): unknown;
   validateSubsetFamily(path: string, element: string, family: string, time?: number | null): unknown;
-  coordSysBindings(path: string, inherited: boolean): unknown;
+  coordSysBindings(path: string, inherited: boolean, mode?: string | null): unknown;
   skinning(path: string): unknown;
   skinningInfluences(path: string, time: number | null | undefined, interleaved: boolean): unknown;
   skinningTransforms(path: string, time?: number | null): unknown;
@@ -3303,11 +3304,15 @@ export class Prim {
    * Its coordinate-system bindings: with `inherited` (the default), every
    * system bound on it or an ancestor, the nearest binding of each, as
    * OpenUSD's `UsdShadeCoordSysAPI::FindBindingsWithInheritance` finds
-   * them; else only those its applied `CoordSysAPI` instances author.
+   * them; else only those it authors itself (`GetLocalBindings`). `mode`
+   * chooses the forms read ({@link CoordSysMode}, default `fallback`, as
+   * OpenUSD's is); each binding's `form` says which bound it.
    */
-  coordSysBindings(options: { readonly inherited?: boolean } = {}): CoordSysBinding[] {
+  coordSysBindings(
+    options: { readonly inherited?: boolean; readonly mode?: CoordSysMode } = {},
+  ): CoordSysBinding[] {
     const rows = this.stage.native("coordSysBindings", (native) =>
-      native.coordSysBindings(this.path, options.inherited ?? true),
+      native.coordSysBindings(this.path, options.inherited ?? true, options.mode),
     );
     return decodeCoordSys(rows);
   }

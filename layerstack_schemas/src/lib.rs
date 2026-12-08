@@ -572,9 +572,9 @@ pub use collection::{
 };
 #[cfg(feature = "usd-shade")]
 pub use coord_sys::{
-    CoordSysBinding, CoordSysCache, CoordSysCacheStats, CoordSysError,
-    can_contain_coord_sys_property_name, coord_sys_binding_base_name, has_local_coord_sys_bindings,
-    local_coord_sys_bindings,
+    CoordSysBinding, CoordSysBindingForm, CoordSysCache, CoordSysCacheStats, CoordSysError,
+    CoordSysMode, can_contain_coord_sys_property_name, coord_sys_api_instance_name,
+    coord_sys_binding_base_name, has_local_coord_sys_bindings, local_coord_sys_bindings,
 };
 pub use edit::{MetadataError, SchemaEdit};
 pub use generated::views::*;

@@ -1,0 +1,1989 @@
+{
+  "api_paths": {
+    "coordSys": false,
+    "coordSys:9x": false,
+    "coordSys:a.b": false,
+    "coordSys:a:9": false,
+    "coordSys:a::b": false,
+    "coordSys:a:b": true,
+    "coordSys:a:b:binding": false,
+    "coordSys:binding": false,
+    "coordSys:binding:a": true,
+    "coordSys:paint": true,
+    "coordSys:paint:binding": false,
+    "coordSys:\u00e9t\u00e9": true,
+    "coordSysX:a": false,
+    "other:coordSys:a": false
+  },
+  "modes": {
+    "False": {
+      "/AppliedAbove": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "binding",
+            "relationship": "/AppliedAbove.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "binding",
+            "relationship": "/AppliedAbove.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/AppliedAbove/PlainBelow": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "other",
+            "relationship": "/AppliedAbove/PlainBelow.coordSys:other",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "binding",
+            "relationship": "/AppliedAbove.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "other",
+            "relationship": "/AppliedAbove/PlainBelow.coordSys:other",
+            "target": "/Spaces/B"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/AppliedBlocked": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "other",
+            "relationship": "/AppliedBlocked.coordSys:other",
+            "target": "/Spaces/B"
+          }
+        ],
+        "local": [
+          {
+            "name": "other",
+            "relationship": "/AppliedBlocked.coordSys:other",
+            "target": "/Spaces/B"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/AppliedUnbound": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "other",
+            "relationship": "/AppliedUnbound.coordSys:other",
+            "target": "/Spaces/B"
+          }
+        ],
+        "local": [
+          {
+            "name": "other",
+            "relationship": "/AppliedUnbound.coordSys:other",
+            "target": "/Spaces/B"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Blocked": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "other",
+            "relationship": "/Blocked.coordSys:other",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "paint",
+            "relationship": "/Blocked.coordSys:paint",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "other",
+            "relationship": "/Blocked.coordSys:other",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "paint",
+            "relationship": "/Blocked.coordSys:paint",
+            "target": "/Spaces/A"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Blocked/Child": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "other",
+            "relationship": "/Blocked.coordSys:other",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "paint",
+            "relationship": "/Blocked.coordSys:paint",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Both": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "other",
+            "relationship": "/Both.coordSys:other",
+            "target": "/Spaces/C"
+          },
+          {
+            "name": "paint",
+            "relationship": "/Both.coordSys:paint",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "binding",
+            "relationship": "/Both.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "other",
+            "relationship": "/Both.coordSys:other",
+            "target": "/Spaces/C"
+          },
+          {
+            "name": "paint",
+            "relationship": "/Both.coordSys:paint",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "binding",
+            "relationship": "/Both.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Both/Child": {
+        "has_local": false,
+        "inherited": [
+          {
+            "name": "other",
+            "relationship": "/Both.coordSys:other",
+            "target": "/Spaces/C"
+          },
+          {
+            "name": "paint",
+            "relationship": "/Both.coordSys:paint",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "binding",
+            "relationship": "/Both.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Holder": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "top",
+            "relationship": "/Holder.coordSys:top",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "top",
+            "relationship": "/Holder.coordSys:top",
+            "target": "/Spaces/A"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Holder/Instance": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "inner",
+            "relationship": "/Holder/Instance.coordSys:inner",
+            "target": "/Holder/Instance/Space"
+          },
+          {
+            "name": "top",
+            "relationship": "/Holder.coordSys:top",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "inner",
+            "relationship": "/Holder/Instance.coordSys:inner",
+            "target": "/Holder/Instance/Space"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Holder/Instance/Child": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "child",
+            "relationship": "/Holder/Instance/Child.coordSys:child",
+            "target": "/Holder/Instance/Space"
+          },
+          {
+            "name": "inner",
+            "relationship": "/Holder/Instance.coordSys:inner",
+            "target": "/Holder/Instance/Space"
+          },
+          {
+            "name": "top",
+            "relationship": "/Holder.coordSys:top",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "child",
+            "relationship": "/Holder/Instance/Child.coordSys:child",
+            "target": "/Holder/Instance/Space"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Holder/Instance/Space": {
+        "has_local": false,
+        "inherited": [
+          {
+            "name": "inner",
+            "relationship": "/Holder/Instance.coordSys:inner",
+            "target": "/Holder/Instance/Space"
+          },
+          {
+            "name": "top",
+            "relationship": "/Holder.coordSys:top",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Instance": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "inner",
+            "relationship": "/Instance.coordSys:inner",
+            "target": "/Instance/Space"
+          },
+          {
+            "name": "outer",
+            "relationship": "/Instance.coordSys:outer",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "inner",
+            "relationship": "/Instance.coordSys:inner",
+            "target": "/Instance/Space"
+          },
+          {
+            "name": "outer",
+            "relationship": "/Instance.coordSys:outer",
+            "target": "/Spaces/A"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Instance/Child": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "child",
+            "relationship": "/Instance/Child.coordSys:child",
+            "target": "/Instance/Space"
+          },
+          {
+            "name": "inner",
+            "relationship": "/Instance.coordSys:inner",
+            "target": "/Instance/Space"
+          },
+          {
+            "name": "outer",
+            "relationship": "/Instance.coordSys:outer",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "child",
+            "relationship": "/Instance/Child.coordSys:child",
+            "target": "/Instance/Space"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Instance/Space": {
+        "has_local": false,
+        "inherited": [
+          {
+            "name": "inner",
+            "relationship": "/Instance.coordSys:inner",
+            "target": "/Instance/Space"
+          },
+          {
+            "name": "outer",
+            "relationship": "/Instance.coordSys:outer",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Ordered": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "b",
+            "relationship": "/Ordered.coordSys:b",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "a10",
+            "relationship": "/Ordered.coordSys:a10",
+            "target": "/Spaces/A"
+          },
+          {
+            "name": "a9",
+            "relationship": "/Ordered.coordSys:a9",
+            "target": "/Spaces/A"
+          },
+          {
+            "name": "C",
+            "relationship": "/Ordered.coordSys:C",
+            "target": "/Spaces/B"
+          }
+        ],
+        "local": [
+          {
+            "name": "b",
+            "relationship": "/Ordered.coordSys:b",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "a10",
+            "relationship": "/Ordered.coordSys:a10",
+            "target": "/Spaces/A"
+          },
+          {
+            "name": "a9",
+            "relationship": "/Ordered.coordSys:a9",
+            "target": "/Spaces/A"
+          },
+          {
+            "name": "C",
+            "relationship": "/Ordered.coordSys:C",
+            "target": "/Spaces/B"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Plain": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "paint",
+            "relationship": "/Plain.coordSys:paint",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "paint",
+            "relationship": "/Plain.coordSys:paint",
+            "target": "/Spaces/A"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Plain/Child": {
+        "has_local": false,
+        "inherited": [
+          {
+            "name": "paint",
+            "relationship": "/Plain.coordSys:paint",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/PlainAbove": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "other",
+            "relationship": "/PlainAbove.coordSys:other",
+            "target": "/Spaces/B"
+          }
+        ],
+        "local": [
+          {
+            "name": "other",
+            "relationship": "/PlainAbove.coordSys:other",
+            "target": "/Spaces/B"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/PlainAbove/AppliedBelow": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "binding",
+            "relationship": "/PlainAbove/AppliedBelow.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          },
+          {
+            "name": "other",
+            "relationship": "/PlainAbove.coordSys:other",
+            "target": "/Spaces/B"
+          }
+        ],
+        "local": [
+          {
+            "name": "binding",
+            "relationship": "/PlainAbove/AppliedBelow.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/PlainAbove/AppliedBelow/Leaf": {
+        "has_local": false,
+        "inherited": [
+          {
+            "name": "binding",
+            "relationship": "/PlainAbove/AppliedBelow.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          },
+          {
+            "name": "other",
+            "relationship": "/PlainAbove.coordSys:other",
+            "target": "/Spaces/B"
+          }
+        ],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Prototype": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "inner",
+            "relationship": "/Prototype.coordSys:inner",
+            "target": "/Prototype/Space"
+          }
+        ],
+        "local": [
+          {
+            "name": "inner",
+            "relationship": "/Prototype.coordSys:inner",
+            "target": "/Prototype/Space"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Prototype/Child": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "child",
+            "relationship": "/Prototype/Child.coordSys:child",
+            "target": "/Prototype/Space"
+          },
+          {
+            "name": "inner",
+            "relationship": "/Prototype.coordSys:inner",
+            "target": "/Prototype/Space"
+          }
+        ],
+        "local": [
+          {
+            "name": "child",
+            "relationship": "/Prototype/Child.coordSys:child",
+            "target": "/Prototype/Space"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Prototype/Space": {
+        "has_local": false,
+        "inherited": [
+          {
+            "name": "inner",
+            "relationship": "/Prototype.coordSys:inner",
+            "target": "/Prototype/Space"
+          }
+        ],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Repeated": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "paint",
+            "relationship": "/Repeated.coordSys:a:paint",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "paint",
+            "relationship": "/Repeated.coordSys:a:paint",
+            "target": "/Spaces/A"
+          },
+          {
+            "name": "paint",
+            "relationship": "/Repeated.coordSys:paint",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "paint",
+            "relationship": "/Repeated.coordSys:zz:paint",
+            "target": "/Spaces/C"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Repeated/Child": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "paint",
+            "relationship": "/Repeated/Child.coordSys:paint",
+            "target": "/Spaces/C"
+          }
+        ],
+        "local": [
+          {
+            "name": "paint",
+            "relationship": "/Repeated/Child.coordSys:paint",
+            "target": "/Spaces/C"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Spaces": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Spaces/A": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Spaces/B": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Spaces/C": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Targets": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "forward",
+            "relationship": "/Targets.coordSys:forward",
+            "target": "/Spaces/A"
+          },
+          {
+            "name": "many",
+            "relationship": "/Targets.coordSys:many",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "property",
+            "relationship": "/Targets.coordSys:property",
+            "target": "/Spaces/A.size"
+          }
+        ],
+        "local": [
+          {
+            "name": "forward",
+            "relationship": "/Targets.coordSys:forward",
+            "target": "/Spaces/A"
+          },
+          {
+            "name": "many",
+            "relationship": "/Targets.coordSys:many",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "property",
+            "relationship": "/Targets.coordSys:property",
+            "target": "/Spaces/A.size"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Unapplied": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "binding",
+            "relationship": "/Unapplied.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "binding",
+            "relationship": "/Unapplied.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Unapplied/Child": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "other",
+            "relationship": "/Unapplied/Child.coordSys:other",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "binding",
+            "relationship": "/Unapplied.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "other",
+            "relationship": "/Unapplied/Child.coordSys:other",
+            "target": "/Spaces/B"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      }
+    },
+    "True": {
+      "/AppliedAbove": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "paint:binding",
+            "relationship": "/AppliedAbove.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "paint:binding",
+            "relationship": "/AppliedAbove.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/AppliedAbove/PlainBelow": {
+        "has_local": false,
+        "inherited": [
+          {
+            "name": "paint:binding",
+            "relationship": "/AppliedAbove.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/AppliedBlocked": {
+        "has_local": true,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/AppliedUnbound": {
+        "has_local": true,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Blocked": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Blocked/Child": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Both": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "paint:binding",
+            "relationship": "/Both.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "paint:binding",
+            "relationship": "/Both.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Both/Child": {
+        "has_local": false,
+        "inherited": [
+          {
+            "name": "paint:binding",
+            "relationship": "/Both.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Holder": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Holder/Instance": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Holder/Instance/Child": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Holder/Instance/Space": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Instance": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Instance/Child": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Instance/Space": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Ordered": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Plain": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Plain/Child": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/PlainAbove": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/PlainAbove/AppliedBelow": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "paint:binding",
+            "relationship": "/PlainAbove/AppliedBelow.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "paint:binding",
+            "relationship": "/PlainAbove/AppliedBelow.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/PlainAbove/AppliedBelow/Leaf": {
+        "has_local": false,
+        "inherited": [
+          {
+            "name": "paint:binding",
+            "relationship": "/PlainAbove/AppliedBelow.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Prototype": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Prototype/Child": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Prototype/Space": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Repeated": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Repeated/Child": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Spaces": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Spaces/A": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Spaces/B": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Spaces/C": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Targets": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Unapplied": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Unapplied/Child": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      }
+    },
+    "Warn": {
+      "/AppliedAbove": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "paint:binding",
+            "relationship": "/AppliedAbove.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "paint:binding",
+            "relationship": "/AppliedAbove.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/AppliedAbove/PlainBelow": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "paint:binding",
+            "relationship": "/AppliedAbove.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "other",
+            "relationship": "/AppliedAbove/PlainBelow.coordSys:other",
+            "target": "/Spaces/B"
+          }
+        ],
+        "warnings": {
+          "has_local": 1,
+          "inherited": 0,
+          "local": 1
+        }
+      },
+      "/AppliedBlocked": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "other",
+            "relationship": "/AppliedBlocked.coordSys:other",
+            "target": "/Spaces/B"
+          }
+        ],
+        "local": [
+          {
+            "name": "other",
+            "relationship": "/AppliedBlocked.coordSys:other",
+            "target": "/Spaces/B"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 1,
+          "local": 1
+        }
+      },
+      "/AppliedUnbound": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "other",
+            "relationship": "/AppliedUnbound.coordSys:other",
+            "target": "/Spaces/B"
+          }
+        ],
+        "local": [
+          {
+            "name": "other",
+            "relationship": "/AppliedUnbound.coordSys:other",
+            "target": "/Spaces/B"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 1,
+          "local": 1
+        }
+      },
+      "/Blocked": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "other",
+            "relationship": "/Blocked.coordSys:other",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "paint",
+            "relationship": "/Blocked.coordSys:paint",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "other",
+            "relationship": "/Blocked.coordSys:other",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "paint",
+            "relationship": "/Blocked.coordSys:paint",
+            "target": "/Spaces/A"
+          }
+        ],
+        "warnings": {
+          "has_local": 1,
+          "inherited": 1,
+          "local": 1
+        }
+      },
+      "/Blocked/Child": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "other",
+            "relationship": "/Blocked.coordSys:other",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "paint",
+            "relationship": "/Blocked.coordSys:paint",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [],
+        "warnings": {
+          "has_local": 1,
+          "inherited": 1,
+          "local": 0
+        }
+      },
+      "/Both": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "paint:binding",
+            "relationship": "/Both.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "paint:binding",
+            "relationship": "/Both.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Both/Child": {
+        "has_local": false,
+        "inherited": [
+          {
+            "name": "paint:binding",
+            "relationship": "/Both.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Holder": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "top",
+            "relationship": "/Holder.coordSys:top",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "top",
+            "relationship": "/Holder.coordSys:top",
+            "target": "/Spaces/A"
+          }
+        ],
+        "warnings": {
+          "has_local": 1,
+          "inherited": 1,
+          "local": 1
+        }
+      },
+      "/Holder/Instance": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "inner",
+            "relationship": "/Holder/Instance.coordSys:inner",
+            "target": "/Holder/Instance/Space"
+          },
+          {
+            "name": "top",
+            "relationship": "/Holder.coordSys:top",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "inner",
+            "relationship": "/Holder/Instance.coordSys:inner",
+            "target": "/Holder/Instance/Space"
+          }
+        ],
+        "warnings": {
+          "has_local": 1,
+          "inherited": 1,
+          "local": 1
+        }
+      },
+      "/Holder/Instance/Child": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "child",
+            "relationship": "/Holder/Instance/Child.coordSys:child",
+            "target": "/Holder/Instance/Space"
+          },
+          {
+            "name": "inner",
+            "relationship": "/Holder/Instance.coordSys:inner",
+            "target": "/Holder/Instance/Space"
+          },
+          {
+            "name": "top",
+            "relationship": "/Holder.coordSys:top",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "child",
+            "relationship": "/Holder/Instance/Child.coordSys:child",
+            "target": "/Holder/Instance/Space"
+          }
+        ],
+        "warnings": {
+          "has_local": 1,
+          "inherited": 1,
+          "local": 1
+        }
+      },
+      "/Holder/Instance/Space": {
+        "has_local": false,
+        "inherited": [
+          {
+            "name": "inner",
+            "relationship": "/Holder/Instance.coordSys:inner",
+            "target": "/Holder/Instance/Space"
+          },
+          {
+            "name": "top",
+            "relationship": "/Holder.coordSys:top",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 1,
+          "local": 0
+        }
+      },
+      "/Instance": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "inner",
+            "relationship": "/Instance.coordSys:inner",
+            "target": "/Instance/Space"
+          },
+          {
+            "name": "outer",
+            "relationship": "/Instance.coordSys:outer",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "inner",
+            "relationship": "/Instance.coordSys:inner",
+            "target": "/Instance/Space"
+          },
+          {
+            "name": "outer",
+            "relationship": "/Instance.coordSys:outer",
+            "target": "/Spaces/A"
+          }
+        ],
+        "warnings": {
+          "has_local": 1,
+          "inherited": 1,
+          "local": 1
+        }
+      },
+      "/Instance/Child": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "child",
+            "relationship": "/Instance/Child.coordSys:child",
+            "target": "/Instance/Space"
+          },
+          {
+            "name": "inner",
+            "relationship": "/Instance.coordSys:inner",
+            "target": "/Instance/Space"
+          },
+          {
+            "name": "outer",
+            "relationship": "/Instance.coordSys:outer",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "child",
+            "relationship": "/Instance/Child.coordSys:child",
+            "target": "/Instance/Space"
+          }
+        ],
+        "warnings": {
+          "has_local": 1,
+          "inherited": 1,
+          "local": 1
+        }
+      },
+      "/Instance/Space": {
+        "has_local": false,
+        "inherited": [
+          {
+            "name": "inner",
+            "relationship": "/Instance.coordSys:inner",
+            "target": "/Instance/Space"
+          },
+          {
+            "name": "outer",
+            "relationship": "/Instance.coordSys:outer",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 1,
+          "local": 0
+        }
+      },
+      "/Ordered": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "b",
+            "relationship": "/Ordered.coordSys:b",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "a10",
+            "relationship": "/Ordered.coordSys:a10",
+            "target": "/Spaces/A"
+          },
+          {
+            "name": "a9",
+            "relationship": "/Ordered.coordSys:a9",
+            "target": "/Spaces/A"
+          },
+          {
+            "name": "C",
+            "relationship": "/Ordered.coordSys:C",
+            "target": "/Spaces/B"
+          }
+        ],
+        "local": [
+          {
+            "name": "b",
+            "relationship": "/Ordered.coordSys:b",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "a10",
+            "relationship": "/Ordered.coordSys:a10",
+            "target": "/Spaces/A"
+          },
+          {
+            "name": "a9",
+            "relationship": "/Ordered.coordSys:a9",
+            "target": "/Spaces/A"
+          },
+          {
+            "name": "C",
+            "relationship": "/Ordered.coordSys:C",
+            "target": "/Spaces/B"
+          }
+        ],
+        "warnings": {
+          "has_local": 1,
+          "inherited": 1,
+          "local": 1
+        }
+      },
+      "/Plain": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "paint",
+            "relationship": "/Plain.coordSys:paint",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "paint",
+            "relationship": "/Plain.coordSys:paint",
+            "target": "/Spaces/A"
+          }
+        ],
+        "warnings": {
+          "has_local": 1,
+          "inherited": 1,
+          "local": 1
+        }
+      },
+      "/Plain/Child": {
+        "has_local": false,
+        "inherited": [
+          {
+            "name": "paint",
+            "relationship": "/Plain.coordSys:paint",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 1,
+          "local": 0
+        }
+      },
+      "/PlainAbove": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "other",
+            "relationship": "/PlainAbove.coordSys:other",
+            "target": "/Spaces/B"
+          }
+        ],
+        "local": [
+          {
+            "name": "other",
+            "relationship": "/PlainAbove.coordSys:other",
+            "target": "/Spaces/B"
+          }
+        ],
+        "warnings": {
+          "has_local": 1,
+          "inherited": 1,
+          "local": 1
+        }
+      },
+      "/PlainAbove/AppliedBelow": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "paint:binding",
+            "relationship": "/PlainAbove/AppliedBelow.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "paint:binding",
+            "relationship": "/PlainAbove/AppliedBelow.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/PlainAbove/AppliedBelow/Leaf": {
+        "has_local": false,
+        "inherited": [
+          {
+            "name": "paint:binding",
+            "relationship": "/PlainAbove/AppliedBelow.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Prototype": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "inner",
+            "relationship": "/Prototype.coordSys:inner",
+            "target": "/Prototype/Space"
+          }
+        ],
+        "local": [
+          {
+            "name": "inner",
+            "relationship": "/Prototype.coordSys:inner",
+            "target": "/Prototype/Space"
+          }
+        ],
+        "warnings": {
+          "has_local": 1,
+          "inherited": 1,
+          "local": 1
+        }
+      },
+      "/Prototype/Child": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "child",
+            "relationship": "/Prototype/Child.coordSys:child",
+            "target": "/Prototype/Space"
+          },
+          {
+            "name": "inner",
+            "relationship": "/Prototype.coordSys:inner",
+            "target": "/Prototype/Space"
+          }
+        ],
+        "local": [
+          {
+            "name": "child",
+            "relationship": "/Prototype/Child.coordSys:child",
+            "target": "/Prototype/Space"
+          }
+        ],
+        "warnings": {
+          "has_local": 1,
+          "inherited": 1,
+          "local": 1
+        }
+      },
+      "/Prototype/Space": {
+        "has_local": false,
+        "inherited": [
+          {
+            "name": "inner",
+            "relationship": "/Prototype.coordSys:inner",
+            "target": "/Prototype/Space"
+          }
+        ],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 1,
+          "local": 0
+        }
+      },
+      "/Repeated": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "paint",
+            "relationship": "/Repeated.coordSys:a:paint",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "paint",
+            "relationship": "/Repeated.coordSys:a:paint",
+            "target": "/Spaces/A"
+          },
+          {
+            "name": "paint",
+            "relationship": "/Repeated.coordSys:paint",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "paint",
+            "relationship": "/Repeated.coordSys:zz:paint",
+            "target": "/Spaces/C"
+          }
+        ],
+        "warnings": {
+          "has_local": 1,
+          "inherited": 1,
+          "local": 1
+        }
+      },
+      "/Repeated/Child": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "paint",
+            "relationship": "/Repeated/Child.coordSys:paint",
+            "target": "/Spaces/C"
+          }
+        ],
+        "local": [
+          {
+            "name": "paint",
+            "relationship": "/Repeated/Child.coordSys:paint",
+            "target": "/Spaces/C"
+          }
+        ],
+        "warnings": {
+          "has_local": 1,
+          "inherited": 1,
+          "local": 1
+        }
+      },
+      "/Spaces": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Spaces/A": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Spaces/B": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Spaces/C": {
+        "has_local": false,
+        "inherited": [],
+        "local": [],
+        "warnings": {
+          "has_local": 0,
+          "inherited": 0,
+          "local": 0
+        }
+      },
+      "/Targets": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "forward",
+            "relationship": "/Targets.coordSys:forward",
+            "target": "/Spaces/A"
+          },
+          {
+            "name": "many",
+            "relationship": "/Targets.coordSys:many",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "property",
+            "relationship": "/Targets.coordSys:property",
+            "target": "/Spaces/A.size"
+          }
+        ],
+        "local": [
+          {
+            "name": "forward",
+            "relationship": "/Targets.coordSys:forward",
+            "target": "/Spaces/A"
+          },
+          {
+            "name": "many",
+            "relationship": "/Targets.coordSys:many",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "property",
+            "relationship": "/Targets.coordSys:property",
+            "target": "/Spaces/A.size"
+          }
+        ],
+        "warnings": {
+          "has_local": 1,
+          "inherited": 1,
+          "local": 1
+        }
+      },
+      "/Unapplied": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "binding",
+            "relationship": "/Unapplied.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "binding",
+            "relationship": "/Unapplied.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "warnings": {
+          "has_local": 1,
+          "inherited": 1,
+          "local": 1
+        }
+      },
+      "/Unapplied/Child": {
+        "has_local": true,
+        "inherited": [
+          {
+            "name": "other",
+            "relationship": "/Unapplied/Child.coordSys:other",
+            "target": "/Spaces/B"
+          },
+          {
+            "name": "binding",
+            "relationship": "/Unapplied.coordSys:paint:binding",
+            "target": "/Spaces/A"
+          }
+        ],
+        "local": [
+          {
+            "name": "other",
+            "relationship": "/Unapplied/Child.coordSys:other",
+            "target": "/Spaces/B"
+          }
+        ],
+        "warnings": {
+          "has_local": 1,
+          "inherited": 1,
+          "local": 1
+        }
+      }
+    }
+  },
+  "openusd_version": "26.11",
+  "relationship_name": "coordSys:paint"
+}

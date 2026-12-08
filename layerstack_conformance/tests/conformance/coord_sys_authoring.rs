@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use layerstack::{EditTarget, InMemoryStore, LayerId, PropertyKind, TargetPath};
 use layerstack_schemas::usd_shade::{CoordSysApi, CoordSysApiEdit};
 use layerstack_schemas::{
-    CoordSysBinding, InstanceView, PrimView, Scene, SchemaEdit,
+    CoordSysBinding, CoordSysMode, InstanceView, PrimView, Scene, SchemaEdit,
     can_contain_coord_sys_property_name, coord_sys_binding_base_name, has_local_coord_sys_bindings,
     local_coord_sys_bindings,
 };
@@ -131,8 +131,8 @@ fn reads(scene: &Scene<'_>, store: &InMemoryStore) -> BTreeMap<String, Reads> {
         .map(|path| {
             let prim = store.path(path);
             let reads = Reads {
-                has_local: has_local_coord_sys_bindings(scene, prim),
-                local: local_coord_sys_bindings(scene, prim)
+                has_local: has_local_coord_sys_bindings(scene, prim, CoordSysMode::MultiApply),
+                local: local_coord_sys_bindings(scene, prim, CoordSysMode::MultiApply)
                     .iter()
                     .map(|found| binding(found, store))
                     .collect(),

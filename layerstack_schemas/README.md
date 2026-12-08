@@ -477,8 +477,14 @@ After relevant edits, invalidate changed binding inputs and collection queries
 explicitly. Clear the cache when precise dependency tracking is unavailable.
 
 `CoordSysCache` resolves the coordinate systems a prim binds and inherits
-through `CoordSysAPI`, as C++ `FindBindingsWithInheritanceForPrim` does,
-sharing each ancestor's resolved list.
+through `CoordSysAPI`, as C++ `FindBindingsWithInheritance` does, sharing
+each ancestor's resolved list. Like C++ by default, it falls back to the
+plain `coordSys:<name>` relationships older assets author when neither the
+prim nor an ancestor has a multi-apply binding, and marks those bindings
+`CoordSysBindingForm::NonApplied` where C++ prints a warning. C++ chooses
+this with the process-wide `USD_SHADE_COORD_SYS_IS_MULTI_APPLY` setting;
+here it is a `CoordSysMode` value on the cache. Edits author only the
+multi-apply form.
 
 The `usd-shade` feature also resolves composed connections and material surface,
 displacement and volume sources through node graphs and ordered render contexts.

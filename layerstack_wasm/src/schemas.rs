@@ -21,9 +21,9 @@ use alloc::{
 
 use layerstack::{InMemoryStore, PathId, PropertyPath, TargetPath, Time, TypedArray};
 use layerstack_schemas::{
-    BindingCache, BindingKind, BindingOptions, BindingStrength, BoundMaterial, CoordSysCache,
-    ExpansionRule, MaterialPurpose, MembershipProblem, MembershipQuery, MembershipRule, PrimView,
-    Scene,
+    BindingCache, BindingKind, BindingOptions, BindingStrength, BoundMaterial, CoordSysBindingForm,
+    CoordSysCache, CoordSysMode, ExpansionRule, MaterialPurpose, MembershipProblem,
+    MembershipQuery, MembershipRule, PrimView, Scene,
     shading::{ConnectionSourceInfo, MaterialTerminal, PortKind, ValueSourceKind},
     subset::{MeshTopologyError, SubsetError, SubsetProblem, SubsetProblemKind, SubsetValidation},
     usd_geom::{GeomSubsetElementType, Imageable, Mesh},
@@ -828,24 +828,35 @@ impl Stage {
     }
 
     /// The prim's coordinate-system bindings, each `[name, relationship,
-    /// target]`: with `inherited`, every name bound on the prim or an
+    /// target, form]`: with `inherited`, every name bound on the prim or an
     /// ancestor, the nearest binding of each, the prim's own first; else
-    /// only those the prim's applied `CoordSysAPI` instances author.
+    /// only those the prim authors itself. `mode` chooses the forms read
+    /// (`multiApply`, `fallback` or `nonApplied`, default `fallback`);
+    /// `form` is `multiApply` or `nonApplied`.
     ///
     /// OpenUSD: `UsdShadeCoordSysAPI::FindBindingsWithInheritance` and
-    /// `GetLocalBindingsForPrim`.
+    /// `GetLocalBindings` under `USD_SHADE_COORD_SYS_IS_MULTI_APPLY`.
     ///
     /// # Errors
     ///
-    /// `path.invalid`, `prim.not_found`.
-    pub(crate) fn coord_sys_bindings(&self, path: &str, inherited: bool) -> Result<Wire, Error> {
+    /// `path.invalid`, `prim.not_found`; `argument.invalid` for an unknown
+    /// mode.
+    pub(crate) fn coord_sys_bindings(
+        &self,
+        path: &str,
+        inherited: bool,
+        mode: Option<&str>,
+    ) -> Result<Wire, Error> {
+        let mode = coord_sys_mode(mode)?;
         let prim = self.schema_prim(path)?;
         let scene = self.scene();
         let store = self.document().store();
         let bindings = if inherited {
-            CoordSysCache::new().bindings(&scene, prim).to_vec()
+            CoordSysCache::with_mode(mode)
+                .bindings(&scene, prim)
+                .to_vec()
         } else {
-            layerstack_schemas::local_coord_sys_bindings(&scene, prim)
+            layerstack_schemas::local_coord_sys_bindings(&scene, prim, mode)
         };
         Ok(Wire::List(
             bindings
@@ -855,10 +866,30 @@ impl Stage {
                         Wire::text(&*binding.name),
                         property_text(store, binding.relationship),
                         target_text(store, binding.target),
+                        Wire::text(match binding.form {
+                            CoordSysBindingForm::MultiApply => "multiApply",
+                            CoordSysBindingForm::NonApplied => "nonApplied",
+                        }),
                     ])
                 })
                 .collect(),
         ))
+    }
+}
+
+/// A coordinate-system reading mode as the bindings spell it; `None` is
+/// OpenUSD's default, `fallback`.
+fn coord_sys_mode(mode: Option<&str>) -> Result<CoordSysMode, Error> {
+    match mode {
+        None | Some("fallback") => Ok(CoordSysMode::Fallback),
+        Some("multiApply") => Ok(CoordSysMode::MultiApply),
+        Some("nonApplied") => Ok(CoordSysMode::NonApplied),
+        Some(other) => Err(Error::new(
+            "argument.invalid",
+            alloc::format!(
+                "`{other}` is not a coordinate-system mode: multiApply, fallback or nonApplied"
+            ),
+        )),
     }
 }
 
@@ -1287,16 +1318,81 @@ def Scope "Looks" {
              the partition leaves some of the geometry unassigned]]"
         );
         assert_eq!(
-            show(&stage.coord_sys_bindings("/World/Rock", true).unwrap()),
-            "[[paint, /World.coordSys:paint:binding, /World/Projector]]"
+            show(&stage.coord_sys_bindings("/World/Rock", true, None).unwrap()),
+            "[[paint, /World.coordSys:paint:binding, /World/Projector, multiApply]]"
         );
         assert_eq!(
-            show(&stage.coord_sys_bindings("/World/Rock", false).unwrap()),
+            show(
+                &stage
+                    .coord_sys_bindings("/World/Rock", false, None)
+                    .unwrap()
+            ),
             "[]"
         );
         assert_eq!(
-            show(&stage.coord_sys_bindings("/World", false).unwrap()),
-            "[[paint, /World.coordSys:paint:binding, /World/Projector]]"
+            show(&stage.coord_sys_bindings("/World", false, None).unwrap()),
+            "[[paint, /World.coordSys:paint:binding, /World/Projector, multiApply]]"
+        );
+    }
+
+    /// A `coordSys:<name>` relationship without `CoordSysAPI` binds through
+    /// OpenUSD's default fallback, and says so; `multiApply` ignores it, and
+    /// `nonApplied` reads every `coordSys:` relationship that way, even
+    /// where the default reads the applied binding.
+    #[test]
+    fn non_applied_coordinate_systems_read_by_default() {
+        let stage = open(
+            r#"#usda 1.0
+def Xform "World" {
+    rel coordSys:paint = </World/Projector>
+    def Xform "Projector" {
+    }
+    def Mesh "Rock" {
+    }
+    def Xform "Both" (
+        prepend apiSchemas = ["CoordSysAPI:paint"]
+    ) {
+        rel coordSys:other = </World>
+        rel coordSys:paint:binding = </World/Projector>
+    }
+}
+"#,
+        );
+        assert_eq!(
+            show(&stage.coord_sys_bindings("/World/Rock", true, None).unwrap()),
+            "[[paint, /World.coordSys:paint, /World/Projector, nonApplied]]"
+        );
+        assert_eq!(
+            show(
+                &stage
+                    .coord_sys_bindings("/World/Both", false, None)
+                    .unwrap()
+            ),
+            "[[paint, /World/Both.coordSys:paint:binding, /World/Projector, multiApply]]"
+        );
+        assert_eq!(
+            show(
+                &stage
+                    .coord_sys_bindings("/World/Both", false, Some("nonApplied"))
+                    .unwrap()
+            ),
+            "[[other, /World/Both.coordSys:other, /World, nonApplied], \
+             [binding, /World/Both.coordSys:paint:binding, /World/Projector, nonApplied]]"
+        );
+        assert_eq!(
+            show(
+                &stage
+                    .coord_sys_bindings("/World/Rock", true, Some("multiApply"))
+                    .unwrap()
+            ),
+            "[]"
+        );
+        assert_eq!(
+            stage
+                .coord_sys_bindings("/World", true, Some("warn"))
+                .unwrap_err()
+                .code,
+            "argument.invalid"
         );
     }
 }

@@ -261,6 +261,13 @@ def run(label, names, root, session, fix):
         "session": session,
         "errors": report(stage, validators),
     }
+    # The physics and media validators' messages name what is wrong (an
+    # authorship instance, a scale), so their cases pin them too.
+    if all(name.startswith(("usdPhysicsValidators:", "usdMediaValidators:")) for name in names):
+        case["messages"] = sorted(
+            error.GetMessage()
+            for error in UsdValidation.ValidationContext(validators).Validate(stage)
+        )
     if fix:
         target = Usd.EditTarget(stage.GetRootLayer())
         fixed = {}
@@ -281,13 +288,381 @@ def run(label, names, root, session, fix):
     return case
 
 
+RIGID_BODY = "usdPhysicsValidators:RigidBodyChecker"
+COLLIDER = "usdPhysicsValidators:ColliderChecker"
+ARTICULATION = "usdPhysicsValidators:ArticulationChecker"
+JOINT = "usdPhysicsValidators:PhysicsJointChecker"
+
+PHYSICS_CASES = [
+    (
+        "rigid bodies",
+        [RIGID_BODY],
+        """#usda 1.0
+def Scope "NotXformable" (
+    prepend apiSchemas = ["PhysicsRigidBodyAPI"]
+)
+{
+}
+def Xform "Stretched" (
+    prepend apiSchemas = ["PhysicsRigidBodyAPI"]
+)
+{
+    double3 xformOp:scale = (1, 2, 3)
+    uniform token[] xformOpOrder = ["xformOp:scale"]
+    def Cube "Turned" (
+        prepend apiSchemas = ["PhysicsRigidBodyAPI"]
+    )
+    {
+        float xformOp:rotateZ = 30
+        uniform token[] xformOpOrder = ["xformOp:rotateZ"]
+    }
+    def Cube "Aligned" (
+        prepend apiSchemas = ["PhysicsRigidBodyAPI"]
+    )
+    {
+        float xformOp:rotateZ = 90
+        uniform token[] xformOpOrder = ["xformOp:rotateZ"]
+    }
+}
+def Xform "Uniform"
+{
+    double3 xformOp:scale = (2, 2, 2)
+    uniform token[] xformOpOrder = ["xformOp:scale"]
+    def Cube "Turned" (
+        prepend apiSchemas = ["PhysicsRigidBodyAPI"]
+    )
+    {
+        float xformOp:rotateZ = 30
+        uniform token[] xformOpOrder = ["xformOp:rotateZ"]
+    }
+}
+def Xform "Prototype"
+{
+    def Cube "Dynamic" (
+        prepend apiSchemas = ["PhysicsRigidBodyAPI"]
+    )
+    {
+    }
+    def Cube "Kinematic" (
+        prepend apiSchemas = ["PhysicsRigidBodyAPI"]
+    )
+    {
+        bool physics:kinematicEnabled = 1
+    }
+    def Cube "Disabled" (
+        prepend apiSchemas = ["PhysicsRigidBodyAPI"]
+    )
+    {
+        bool physics:rigidBodyEnabled = 0
+    }
+}
+def Xform "Instance" (
+    instanceable = true
+    references = </Prototype>
+)
+{
+}
+def Xform "Heavy" (
+    prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+)
+{
+    float physics:density = -1
+    float physics:mass = -2
+}
+def Xform "AxesOnly" (
+    prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+)
+{
+    quatf physics:principalAxes = (1, 0, 0, 0)
+}
+def Xform "BadInertia" (
+    prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+)
+{
+    float3 physics:diagonalInertia = (1, 0, 2)
+    quatf physics:principalAxes = (2, 0, 0, 0)
+}
+def Xform "HalfFallback" (
+    prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+)
+{
+    float3 physics:diagonalInertia = (0, 0, 0)
+    quatf physics:principalAxes = (1, 0, 0, 0)
+}
+def Xform "BothFallback" (
+    prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+)
+{
+    float3 physics:diagonalInertia = (0, 0, 0)
+    quatf physics:principalAxes = (0, 0, 0, 0)
+}
+def Xform "GoodInertia" (
+    prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+)
+{
+    float3 physics:diagonalInertia = (1, 2, 3)
+    quatf physics:principalAxes = (0.70710677, 0, 0.70710677, 0)
+}
+""",
+        None,
+        False,
+    ),
+    (
+        "colliders",
+        [COLLIDER],
+        """#usda 1.0
+def Xform "Body" (
+    prepend apiSchemas = ["PhysicsRigidBodyAPI"]
+)
+{
+    def Plane "Ground" (
+        prepend apiSchemas = ["PhysicsCollisionAPI"]
+    )
+    {
+    }
+}
+def Xform "Kinematic" (
+    prepend apiSchemas = ["PhysicsRigidBodyAPI"]
+)
+{
+    bool physics:kinematicEnabled = 1
+    def Plane "Ground" (
+        prepend apiSchemas = ["PhysicsCollisionAPI"]
+    )
+    {
+    }
+}
+def Xform "Disabled" (
+    prepend apiSchemas = ["PhysicsRigidBodyAPI"]
+)
+{
+    bool physics:rigidBodyEnabled = 0
+    def Plane "Ground" (
+        prepend apiSchemas = ["PhysicsCollisionAPI"]
+    )
+    {
+    }
+}
+def Plane "StaticGround" (
+    prepend apiSchemas = ["PhysicsCollisionAPI"]
+)
+{
+}
+def Sphere "Stretched" (
+    prepend apiSchemas = ["PhysicsCollisionAPI"]
+)
+{
+    double3 xformOp:scale = (1, 2, 3)
+    uniform token[] xformOpOrder = ["xformOp:scale"]
+}
+def Xform "Mirror"
+{
+    double3 xformOp:scale = (-1, 1, 1)
+    uniform token[] xformOpOrder = ["xformOp:scale"]
+    def Capsule "Flipped" (
+        prepend apiSchemas = ["PhysicsCollisionAPI"]
+    )
+    {
+    }
+}
+def Cube "StretchedCube" (
+    prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMassAPI"]
+)
+{
+    double3 xformOp:scale = (1, 2, 3)
+    uniform token[] xformOpOrder = ["xformOp:scale"]
+    float physics:mass = -1
+}
+def Xform "NotGprim" (
+    prepend apiSchemas = ["PhysicsCollisionAPI", "PhysicsMassAPI"]
+)
+{
+    float physics:mass = -1
+}
+def Points "Matched" (
+    prepend apiSchemas = ["PhysicsCollisionAPI"]
+)
+{
+    point3f[] points = [(0, 0, 0), (1, 1, 1)]
+    float[] widths = [1, 2]
+}
+def Points "Unmatched" (
+    prepend apiSchemas = ["PhysicsCollisionAPI"]
+)
+{
+    point3f[] points = [(0, 0, 0)]
+    float[] widths = [1, 2]
+}
+def Points "Empty" (
+    prepend apiSchemas = ["PhysicsCollisionAPI"]
+)
+{
+}
+def Points "PrimvarWidths" (
+    prepend apiSchemas = ["PhysicsCollisionAPI"]
+)
+{
+    point3f[] points = [(0, 0, 0), (1, 1, 1)]
+    float[] primvars:widths = [1]
+    float[] widths = [1, 2]
+}
+def Points "IndexedWidths" (
+    prepend apiSchemas = ["PhysicsCollisionAPI"]
+)
+{
+    point3f[] points = [(0, 0, 0), (1, 1, 1)]
+    float[] primvars:widths = [1]
+    int[] primvars:widths:indices = [0, 0]
+}
+""",
+        None,
+        False,
+    ),
+    (
+        "articulation roots",
+        [ARTICULATION],
+        """#usda 1.0
+def Xform "Outer" (
+    prepend apiSchemas = ["PhysicsArticulationRootAPI"]
+)
+{
+    def Xform "Middle"
+    {
+        def Xform "Inner" (
+            prepend apiSchemas = ["PhysicsArticulationRootAPI"]
+        )
+        {
+        }
+    }
+}
+def Xform "Static" (
+    prepend apiSchemas = ["PhysicsArticulationRootAPI", "PhysicsRigidBodyAPI"]
+)
+{
+    bool physics:rigidBodyEnabled = 0
+}
+def Xform "Dynamic" (
+    prepend apiSchemas = ["PhysicsArticulationRootAPI", "PhysicsRigidBodyAPI"]
+)
+{
+}
+""",
+        None,
+        False,
+    ),
+    (
+        "joints",
+        [JOINT],
+        """#usda 1.0
+def Xform "Body" (
+    prepend apiSchemas = ["PhysicsRigidBodyAPI"]
+)
+{
+    def Cube "Collider" (
+        prepend apiSchemas = ["PhysicsCollisionAPI"]
+    )
+    {
+    }
+}
+def Xform "Other" (
+    prepend apiSchemas = ["PhysicsRigidBodyAPI"]
+)
+{
+}
+def Xform "Off" (
+    prepend apiSchemas = ["PhysicsRigidBodyAPI"]
+)
+{
+    bool physics:rigidBodyEnabled = 0
+    def Scope "Inside"
+    {
+    }
+}
+def Scope "Group"
+{
+}
+def PhysicsJoint "Valid"
+{
+    rel physics:body0 = </Body>
+    rel physics:body1 = </Other>
+}
+def PhysicsJoint "ToCollider"
+{
+    rel physics:body0 = </Body/Collider>
+}
+def PhysicsJoint "Missing"
+{
+    rel physics:body0 = </Nowhere>
+    rel physics:body1 = </Body>
+}
+def PhysicsJoint "ToScope"
+{
+    rel physics:body0 = </Group>
+    rel physics:body1 = </Body>
+}
+def PhysicsJoint "Bodiless"
+{
+}
+def PhysicsJoint "ToDisabled"
+{
+    rel physics:body0 = </Off>
+    rel physics:body1 = </Off/Inside>
+}
+def PhysicsJoint "ToProperty"
+{
+    rel physics:body0 = </Body.physics:velocity>
+}
+def PhysicsJoint "Several"
+{
+    rel physics:body0 = [</Body>, </Other>]
+}
+def PhysicsRevoluteJoint "Revolute"
+{
+    rel physics:body1 = </Other>
+}
+""",
+        None,
+        False,
+    ),
+    (
+        "colliders scaled by non-finite factors",
+        [COLLIDER, RIGID_BODY],
+        """#usda 1.0
+def Sphere "Infinite" (
+    prepend apiSchemas = ["PhysicsCollisionAPI"]
+)
+{
+    double3 xformOp:scale = (inf, 1, 1)
+    uniform token[] xformOpOrder = ["xformOp:scale"]
+}
+def Sphere "NotANumber" (
+    prepend apiSchemas = ["PhysicsCollisionAPI"]
+)
+{
+    double3 xformOp:scale = (nan, 1, 1)
+    uniform token[] xformOpOrder = ["xformOp:scale"]
+}
+def Xform "Body" (
+    prepend apiSchemas = ["PhysicsRigidBodyAPI"]
+)
+{
+    double3 xformOp:scale = (inf, 1, 1)
+    uniform token[] xformOpOrder = ["xformOp:scale"]
+}
+""",
+        None,
+        False,
+    ),
+]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     result = {
         "openusd_version": ".".join(map(str, Usd.GetVersion()[1:])),
-        "cases": [run(*case) for case in CASES],
+        "cases": [run(*case) for case in CASES + PHYSICS_CASES],
     }
     text = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if args.check:

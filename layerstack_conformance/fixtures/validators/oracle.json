@@ -205,6 +205,310 @@
       "validators": [
         "usdGeomValidators:SubsetFamilies"
       ]
+    },
+    {
+      "case": "rigid bodies",
+      "errors": [
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:RigidBodyChecker.DensityInvalidValues",
+          "sites": [
+            "/Heavy"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:RigidBodyChecker.InertiaInvalidValues",
+          "sites": [
+            "/AxesOnly"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:RigidBodyChecker.InertiaInvalidValues",
+          "sites": [
+            "/BadInertia"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:RigidBodyChecker.InertiaInvalidValues",
+          "sites": [
+            "/BadInertia"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:RigidBodyChecker.InertiaInvalidValues",
+          "sites": [
+            "/HalfFallback"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:RigidBodyChecker.MassInvalidValues",
+          "sites": [
+            "/Heavy"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:RigidBodyChecker.RigidBodyNonInstanceable",
+          "sites": [
+            "/Instance/Dynamic"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:RigidBodyChecker.RigidBodyNonXformable",
+          "sites": [
+            "/NotXformable"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:RigidBodyChecker.RigidBodyOrientationScale",
+          "sites": [
+            "/Stretched/Turned"
+          ],
+          "type": "Error"
+        }
+      ],
+      "messages": [
+        "Density is negative, prim path: /Heavy",
+        "Mass is negative, prim path: /Heavy",
+        "Rigid body API has to be applied to a xformable prim, prim path: /NotXformable",
+        "RigidBodyAPI on an instance proxy is not supported, prim path: /Instance/Dynamic",
+        "ScaleOrientation is not supported for rigid bodies, prim path: /Stretched/Turned",
+        "diagonalInertia elements must be positive, prim path: /BadInertia",
+        "principalAxes and diagonalInertia must both be authored in the valid range or neither authored, prim path: /HalfFallback",
+        "principalAxes and diagonalInertia must both be authored or neither authored, prim path: /AxesOnly",
+        "principalAxes must be a valid unit quaternion, prim path: /BadInertia"
+      ],
+      "root": "#usda 1.0\ndef Scope \"NotXformable\" (\n    prepend apiSchemas = [\"PhysicsRigidBodyAPI\"]\n)\n{\n}\ndef Xform \"Stretched\" (\n    prepend apiSchemas = [\"PhysicsRigidBodyAPI\"]\n)\n{\n    double3 xformOp:scale = (1, 2, 3)\n    uniform token[] xformOpOrder = [\"xformOp:scale\"]\n    def Cube \"Turned\" (\n        prepend apiSchemas = [\"PhysicsRigidBodyAPI\"]\n    )\n    {\n        float xformOp:rotateZ = 30\n        uniform token[] xformOpOrder = [\"xformOp:rotateZ\"]\n    }\n    def Cube \"Aligned\" (\n        prepend apiSchemas = [\"PhysicsRigidBodyAPI\"]\n    )\n    {\n        float xformOp:rotateZ = 90\n        uniform token[] xformOpOrder = [\"xformOp:rotateZ\"]\n    }\n}\ndef Xform \"Uniform\"\n{\n    double3 xformOp:scale = (2, 2, 2)\n    uniform token[] xformOpOrder = [\"xformOp:scale\"]\n    def Cube \"Turned\" (\n        prepend apiSchemas = [\"PhysicsRigidBodyAPI\"]\n    )\n    {\n        float xformOp:rotateZ = 30\n        uniform token[] xformOpOrder = [\"xformOp:rotateZ\"]\n    }\n}\ndef Xform \"Prototype\"\n{\n    def Cube \"Dynamic\" (\n        prepend apiSchemas = [\"PhysicsRigidBodyAPI\"]\n    )\n    {\n    }\n    def Cube \"Kinematic\" (\n        prepend apiSchemas = [\"PhysicsRigidBodyAPI\"]\n    )\n    {\n        bool physics:kinematicEnabled = 1\n    }\n    def Cube \"Disabled\" (\n        prepend apiSchemas = [\"PhysicsRigidBodyAPI\"]\n    )\n    {\n        bool physics:rigidBodyEnabled = 0\n    }\n}\ndef Xform \"Instance\" (\n    instanceable = true\n    references = </Prototype>\n)\n{\n}\ndef Xform \"Heavy\" (\n    prepend apiSchemas = [\"PhysicsRigidBodyAPI\", \"PhysicsMassAPI\"]\n)\n{\n    float physics:density = -1\n    float physics:mass = -2\n}\ndef Xform \"AxesOnly\" (\n    prepend apiSchemas = [\"PhysicsRigidBodyAPI\", \"PhysicsMassAPI\"]\n)\n{\n    quatf physics:principalAxes = (1, 0, 0, 0)\n}\ndef Xform \"BadInertia\" (\n    prepend apiSchemas = [\"PhysicsRigidBodyAPI\", \"PhysicsMassAPI\"]\n)\n{\n    float3 physics:diagonalInertia = (1, 0, 2)\n    quatf physics:principalAxes = (2, 0, 0, 0)\n}\ndef Xform \"HalfFallback\" (\n    prepend apiSchemas = [\"PhysicsRigidBodyAPI\", \"PhysicsMassAPI\"]\n)\n{\n    float3 physics:diagonalInertia = (0, 0, 0)\n    quatf physics:principalAxes = (1, 0, 0, 0)\n}\ndef Xform \"BothFallback\" (\n    prepend apiSchemas = [\"PhysicsRigidBodyAPI\", \"PhysicsMassAPI\"]\n)\n{\n    float3 physics:diagonalInertia = (0, 0, 0)\n    quatf physics:principalAxes = (0, 0, 0, 0)\n}\ndef Xform \"GoodInertia\" (\n    prepend apiSchemas = [\"PhysicsRigidBodyAPI\", \"PhysicsMassAPI\"]\n)\n{\n    float3 physics:diagonalInertia = (1, 2, 3)\n    quatf physics:principalAxes = (0.70710677, 0, 0.70710677, 0)\n}\n",
+      "session": null,
+      "validators": [
+        "usdPhysicsValidators:RigidBodyChecker"
+      ]
+    },
+    {
+      "case": "colliders",
+      "errors": [
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:ColliderChecker.ColliderNonUniformScale",
+          "sites": [
+            "/Stretched"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:ColliderChecker.ColliderPlaneDynamic",
+          "sites": [
+            "/Body/Ground"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:ColliderChecker.ColliderSpherePointsDataMissing",
+          "sites": [
+            "/Empty"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:ColliderChecker.ColliderSpherePointsDataMissing",
+          "sites": [
+            "/PrimvarWidths"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:ColliderChecker.ColliderSpherePointsDataMissing",
+          "sites": [
+            "/Unmatched"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:ColliderChecker.MassInvalidValues",
+          "sites": [
+            "/StretchedCube"
+          ],
+          "type": "Error"
+        }
+      ],
+      "messages": [
+        "Mass is negative, prim path: /StretchedCube",
+        "Non-uniform scale is not supported for Sphere geometry, prim path: /Stretched",
+        "UsdGeomPlane collider cannot be attached to a simulated rigid body, prim path: /Body/Ground",
+        "UsdGeomPoints primvars:widths array has 1 elements but points has 2 elements, prim path: /PrimvarWidths",
+        "UsdGeomPoints widths array has 0 elements but points has 0 elements, prim path: /Empty",
+        "UsdGeomPoints widths array has 2 elements but points has 1 elements, prim path: /Unmatched"
+      ],
+      "root": "#usda 1.0\ndef Xform \"Body\" (\n    prepend apiSchemas = [\"PhysicsRigidBodyAPI\"]\n)\n{\n    def Plane \"Ground\" (\n        prepend apiSchemas = [\"PhysicsCollisionAPI\"]\n    )\n    {\n    }\n}\ndef Xform \"Kinematic\" (\n    prepend apiSchemas = [\"PhysicsRigidBodyAPI\"]\n)\n{\n    bool physics:kinematicEnabled = 1\n    def Plane \"Ground\" (\n        prepend apiSchemas = [\"PhysicsCollisionAPI\"]\n    )\n    {\n    }\n}\ndef Xform \"Disabled\" (\n    prepend apiSchemas = [\"PhysicsRigidBodyAPI\"]\n)\n{\n    bool physics:rigidBodyEnabled = 0\n    def Plane \"Ground\" (\n        prepend apiSchemas = [\"PhysicsCollisionAPI\"]\n    )\n    {\n    }\n}\ndef Plane \"StaticGround\" (\n    prepend apiSchemas = [\"PhysicsCollisionAPI\"]\n)\n{\n}\ndef Sphere \"Stretched\" (\n    prepend apiSchemas = [\"PhysicsCollisionAPI\"]\n)\n{\n    double3 xformOp:scale = (1, 2, 3)\n    uniform token[] xformOpOrder = [\"xformOp:scale\"]\n}\ndef Xform \"Mirror\"\n{\n    double3 xformOp:scale = (-1, 1, 1)\n    uniform token[] xformOpOrder = [\"xformOp:scale\"]\n    def Capsule \"Flipped\" (\n        prepend apiSchemas = [\"PhysicsCollisionAPI\"]\n    )\n    {\n    }\n}\ndef Cube \"StretchedCube\" (\n    prepend apiSchemas = [\"PhysicsCollisionAPI\", \"PhysicsMassAPI\"]\n)\n{\n    double3 xformOp:scale = (1, 2, 3)\n    uniform token[] xformOpOrder = [\"xformOp:scale\"]\n    float physics:mass = -1\n}\ndef Xform \"NotGprim\" (\n    prepend apiSchemas = [\"PhysicsCollisionAPI\", \"PhysicsMassAPI\"]\n)\n{\n    float physics:mass = -1\n}\ndef Points \"Matched\" (\n    prepend apiSchemas = [\"PhysicsCollisionAPI\"]\n)\n{\n    point3f[] points = [(0, 0, 0), (1, 1, 1)]\n    float[] widths = [1, 2]\n}\ndef Points \"Unmatched\" (\n    prepend apiSchemas = [\"PhysicsCollisionAPI\"]\n)\n{\n    point3f[] points = [(0, 0, 0)]\n    float[] widths = [1, 2]\n}\ndef Points \"Empty\" (\n    prepend apiSchemas = [\"PhysicsCollisionAPI\"]\n)\n{\n}\ndef Points \"PrimvarWidths\" (\n    prepend apiSchemas = [\"PhysicsCollisionAPI\"]\n)\n{\n    point3f[] points = [(0, 0, 0), (1, 1, 1)]\n    float[] primvars:widths = [1]\n    float[] widths = [1, 2]\n}\ndef Points \"IndexedWidths\" (\n    prepend apiSchemas = [\"PhysicsCollisionAPI\"]\n)\n{\n    point3f[] points = [(0, 0, 0), (1, 1, 1)]\n    float[] primvars:widths = [1]\n    int[] primvars:widths:indices = [0, 0]\n}\n",
+      "session": null,
+      "validators": [
+        "usdPhysicsValidators:ColliderChecker"
+      ]
+    },
+    {
+      "case": "articulation roots",
+      "errors": [
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:ArticulationChecker.ArticulationOnStaticBody",
+          "sites": [
+            "/Static"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:ArticulationChecker.NestedArticulation",
+          "sites": [
+            "/Outer/Middle/Inner"
+          ],
+          "type": "Error"
+        }
+      ],
+      "messages": [
+        "ArticulationRootAPI definition on a static rigid body is not allowed. Prim: /Static",
+        "Nested ArticulationRootAPI not supported, prim /Outer/Middle/Inner."
+      ],
+      "root": "#usda 1.0\ndef Xform \"Outer\" (\n    prepend apiSchemas = [\"PhysicsArticulationRootAPI\"]\n)\n{\n    def Xform \"Middle\"\n    {\n        def Xform \"Inner\" (\n            prepend apiSchemas = [\"PhysicsArticulationRootAPI\"]\n        )\n        {\n        }\n    }\n}\ndef Xform \"Static\" (\n    prepend apiSchemas = [\"PhysicsArticulationRootAPI\", \"PhysicsRigidBodyAPI\"]\n)\n{\n    bool physics:rigidBodyEnabled = 0\n}\ndef Xform \"Dynamic\" (\n    prepend apiSchemas = [\"PhysicsArticulationRootAPI\", \"PhysicsRigidBodyAPI\"]\n)\n{\n}\n",
+      "session": null,
+      "validators": [
+        "usdPhysicsValidators:ArticulationChecker"
+      ]
+    },
+    {
+      "case": "joints",
+      "errors": [
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:PhysicsJointChecker.JointInvalidPrimRel",
+          "sites": [
+            "/Missing"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:PhysicsJointChecker.JointInvalidPrimRel",
+          "sites": [
+            "/ToProperty"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:PhysicsJointChecker.JointMultiplePrimsRel",
+          "sites": [
+            "/Several"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:PhysicsJointChecker.JointNoEnabledRigidBody",
+          "sites": [
+            "/Bodiless"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:PhysicsJointChecker.JointNoEnabledRigidBody",
+          "sites": [
+            "/ToDisabled"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:PhysicsJointChecker.JointNoEnabledRigidBody",
+          "sites": [
+            "/ToProperty"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:PhysicsJointChecker.JointRelNotXformable",
+          "sites": [
+            "/ToDisabled"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:PhysicsJointChecker.JointRelNotXformable",
+          "sites": [
+            "/ToScope"
+          ],
+          "type": "Error"
+        }
+      ],
+      "messages": [
+        "Joint (/Bodiless) must have at least one body relationship pointing to a prim with an enabled RigidBodyAPI.",
+        "Joint (/Missing) body relationship points to a non existent prim, joint will not be parsed.",
+        "Joint (/ToDisabled) body relationship must point to an Xformable prim.",
+        "Joint (/ToDisabled) must have at least one body relationship pointing to a prim with an enabled RigidBodyAPI.",
+        "Joint (/ToProperty) body relationship points to a non existent prim, joint will not be parsed.",
+        "Joint (/ToProperty) must have at least one body relationship pointing to a prim with an enabled RigidBodyAPI.",
+        "Joint (/ToScope) body relationship must point to an Xformable prim.",
+        "Joint prim does have relationship to multiple bodies this is not supported, jointPrim /Several"
+      ],
+      "root": "#usda 1.0\ndef Xform \"Body\" (\n    prepend apiSchemas = [\"PhysicsRigidBodyAPI\"]\n)\n{\n    def Cube \"Collider\" (\n        prepend apiSchemas = [\"PhysicsCollisionAPI\"]\n    )\n    {\n    }\n}\ndef Xform \"Other\" (\n    prepend apiSchemas = [\"PhysicsRigidBodyAPI\"]\n)\n{\n}\ndef Xform \"Off\" (\n    prepend apiSchemas = [\"PhysicsRigidBodyAPI\"]\n)\n{\n    bool physics:rigidBodyEnabled = 0\n    def Scope \"Inside\"\n    {\n    }\n}\ndef Scope \"Group\"\n{\n}\ndef PhysicsJoint \"Valid\"\n{\n    rel physics:body0 = </Body>\n    rel physics:body1 = </Other>\n}\ndef PhysicsJoint \"ToCollider\"\n{\n    rel physics:body0 = </Body/Collider>\n}\ndef PhysicsJoint \"Missing\"\n{\n    rel physics:body0 = </Nowhere>\n    rel physics:body1 = </Body>\n}\ndef PhysicsJoint \"ToScope\"\n{\n    rel physics:body0 = </Group>\n    rel physics:body1 = </Body>\n}\ndef PhysicsJoint \"Bodiless\"\n{\n}\ndef PhysicsJoint \"ToDisabled\"\n{\n    rel physics:body0 = </Off>\n    rel physics:body1 = </Off/Inside>\n}\ndef PhysicsJoint \"ToProperty\"\n{\n    rel physics:body0 = </Body.physics:velocity>\n}\ndef PhysicsJoint \"Several\"\n{\n    rel physics:body0 = [</Body>, </Other>]\n}\ndef PhysicsRevoluteJoint \"Revolute\"\n{\n    rel physics:body1 = </Other>\n}\n",
+      "session": null,
+      "validators": [
+        "usdPhysicsValidators:PhysicsJointChecker"
+      ]
+    },
+    {
+      "case": "colliders scaled by non-finite factors",
+      "errors": [
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:ColliderChecker.ColliderNonUniformScale",
+          "sites": [
+            "/Infinite"
+          ],
+          "type": "Error"
+        },
+        {
+          "fixers": [],
+          "identifier": "usdPhysicsValidators:ColliderChecker.ColliderNonUniformScale",
+          "sites": [
+            "/NotANumber"
+          ],
+          "type": "Error"
+        }
+      ],
+      "messages": [
+        "Non-uniform scale is not supported for Sphere geometry, prim path: /Infinite",
+        "Non-uniform scale is not supported for Sphere geometry, prim path: /NotANumber"
+      ],
+      "root": "#usda 1.0\ndef Sphere \"Infinite\" (\n    prepend apiSchemas = [\"PhysicsCollisionAPI\"]\n)\n{\n    double3 xformOp:scale = (inf, 1, 1)\n    uniform token[] xformOpOrder = [\"xformOp:scale\"]\n}\ndef Sphere \"NotANumber\" (\n    prepend apiSchemas = [\"PhysicsCollisionAPI\"]\n)\n{\n    double3 xformOp:scale = (nan, 1, 1)\n    uniform token[] xformOpOrder = [\"xformOp:scale\"]\n}\ndef Xform \"Body\" (\n    prepend apiSchemas = [\"PhysicsRigidBodyAPI\"]\n)\n{\n    double3 xformOp:scale = (inf, 1, 1)\n    uniform token[] xformOpOrder = [\"xformOp:scale\"]\n}\n",
+      "session": null,
+      "validators": [
+        "usdPhysicsValidators:ColliderChecker",
+        "usdPhysicsValidators:RigidBodyChecker"
+      ]
     }
   ],
   "openusd_version": "26.11"

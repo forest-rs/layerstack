@@ -20,8 +20,8 @@ use layerstack_schemas::assets::AssetReference;
 use layerstack_schemas::sdr::{
     AssetIdentity, NodeOrigin, SdrMetadata, ShaderDefinitionIssue, ShaderDefinitionOptions,
     ShaderImplementation, ShaderNode, ShaderNodeHeader, ShaderNodeLookup, ShaderNodeRegistry,
-    SourceAssetRequest, SourceKey, parse_shader_definition_for, parse_shader_definitions, usd_lux,
-    usd_shaders,
+    SourceAssetRequest, SourceKey, parse_shader_definition_for, parse_shader_definitions,
+    usd_hydra, usd_lux, usd_shaders,
 };
 use layerstack_schemas::usd_shade::Shader;
 use serde::Deserialize;
@@ -509,7 +509,11 @@ fn shader_definitions_parse_as_openusd_parses_them() {
 fn builtin_nodes_match_a_stock_openusd_install() {
     let oracle: Oracle = serde_json::from_str(ORACLE).unwrap();
     let tokens = TokenInterner::default();
-    let mut nodes: Vec<ShaderNode> = usd_shaders().into_iter().chain(usd_lux()).collect();
+    let mut nodes: Vec<ShaderNode> = usd_shaders()
+        .into_iter()
+        .chain(usd_hydra())
+        .chain(usd_lux())
+        .collect();
     nodes.sort_by(|a, b| a.identifier().cmp(b.identifier()));
     let identifiers: Vec<&str> = nodes.iter().map(ShaderNode::identifier).collect();
     let expected: Vec<&str> = oracle

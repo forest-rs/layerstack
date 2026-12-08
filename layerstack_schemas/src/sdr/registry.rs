@@ -263,18 +263,22 @@ impl ShaderNodeRegistry {
         Self::default()
     }
 
-    /// The nodes a stock OpenUSD 26.11 install registers that a scene is
-    /// likely to name: [`usd_shaders`](super::usd_shaders) (the preview
-    /// surface family) and, with the `usd-lux` feature,
+    /// The nodes a stock OpenUSD 26.11 install (the usd-core wheel)
+    /// registers, which `usdchecker` checks shaders against:
+    /// [`usd_shaders`](super::usd_shaders) (the preview surface family),
+    /// the deprecated [`usd_hydra`](super::usd_hydra) nodes
+    /// (`HwUvTexture_1`, …) and, with the `usd-lux` feature,
     /// [`usd_lux`](super::usd_lux) (a node per light type).
     ///
-    /// Left out: the deprecated `usdHydra` nodes (`HwUvTexture_1`, …), and
-    /// nodes whose parsers are not part of this crate (OSL, Args and other
-    /// renderers' formats).
+    /// Left out: nodes whose parsers are not part of this crate (OSL, Args
+    /// and other renderers' formats), which the wheel does not register
+    /// either.
     #[must_use]
     pub fn openusd() -> Self {
         let mut registry = Self::new();
         let update = registry.register_all(super::usd_shaders());
+        debug_assert!(update.conflicts.is_empty(), "{:?}", update.conflicts);
+        let update = registry.register_all(super::usd_hydra());
         debug_assert!(update.conflicts.is_empty(), "{:?}", update.conflicts);
         #[cfg(feature = "usd-lux")]
         {

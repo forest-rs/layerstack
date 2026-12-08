@@ -25,8 +25,8 @@ have it look them up; `null` where it makes no node. Implementation URIs
 are written with the fixture directory as `<dir>`.
 
 `builtins`: the nodes a stock install registers from the `usdShaders`
-plugin (`shaderDefs.usda`) and the `usdLux` plugin, in identifier order.
-The deprecated `usdHydra` nodes (`HwUvTexture_1`, …) are left out.
+and deprecated `usdHydra` plugins (each's `shaderDefs.usda`) and the
+`usdLux` plugin, in identifier order: every node the wheel registers.
 
 `tests/conformance/sdr.rs` compares everything.
 """
@@ -140,8 +140,9 @@ def builtins():
     for identifier in sorted(registry.GetShaderNodeIdentifiers(
             "", Sdr.VersionFilterAllVersions)):
         for node in registry.GetShaderNodesByIdentifier(identifier):
-            usd_shaders = "/usdShaders/" in node.GetResolvedDefinitionURI()
-            if usd_shaders or node.GetShadingSystem() == "USD":
+            uri = node.GetResolvedDefinitionURI()
+            bundled = "/usdShaders/" in uri or "/usdHydra/" in uri
+            if bundled or node.GetShadingSystem() == "USD":
                 nodes.append(node_record(node))
     return nodes
 

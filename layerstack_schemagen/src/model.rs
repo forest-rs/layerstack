@@ -123,6 +123,8 @@ pub(crate) struct Model {
     pub(crate) nodes: Vec<crate::shader_nodes::Node>,
     /// The same definitions as OpenUSD's shader-definition parser reads them.
     pub(crate) definitions: Vec<crate::shader_defs::Definition>,
+    /// The deprecated `usdHydra` plugin's definitions, read the same way.
+    pub(crate) hydra_definitions: Vec<crate::shader_defs::Definition>,
     /// The usd-core release (`26.11`).
     pub(crate) version: String,
     /// The files read, relative to `site-packages`.
@@ -467,10 +469,12 @@ pub(crate) fn read(pxr: &Path, source: &Path) -> Result<Model, String> {
     }
 
     let nodes = crate::shader_nodes::read(pxr, &mut store, &mut files)?;
-    let definitions = crate::shader_defs::read(pxr)?;
+    let definitions = crate::shader_defs::read(pxr, "usdShaders")?;
+    let hydra_definitions = crate::shader_defs::read(pxr, "usdHydra")?;
     Ok(Model {
         nodes,
         definitions,
+        hydra_definitions,
         version,
         files,
         domains,

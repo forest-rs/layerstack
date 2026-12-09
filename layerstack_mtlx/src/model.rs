@@ -8,6 +8,8 @@
 
 use alloc::{string::String, vec::Vec};
 
+use crate::error::MtlxDiagnostic;
+
 /// A parsed `MaterialX` (`.mtlx`) document.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MtlxDocument {
@@ -28,6 +30,10 @@ pub struct MtlxDocument {
     /// (`Document::upgradeVersion`); `None` for a document read as
     /// written. Documents older than 1.38 are read as written.
     pub upgraded_from: Option<String>,
+    /// Warnings from reading the XML, such as a namespace prefix used
+    /// without a declaration; translation reports them first in
+    /// [`MtlxReadResult::diagnostics`](crate::MtlxReadResult::diagnostics).
+    pub diagnostics: Vec<MtlxDiagnostic>,
     /// Document-level `colorspace` attribute (for example `"lin_rec709"`).
     pub color_space: Option<String>,
     /// Document-level `cms` (color management system) attribute (for example
@@ -228,6 +234,13 @@ pub struct NodeDef {
     /// all have one (`NodeDef::isVersionCompatible`, and OpenUSD's
     /// `_FindMatchingNodeDef` after it).
     pub is_default_version: bool,
+    /// The `namespace` in scope (`Element::getQualifiedName`): the
+    /// element's own, else that of the nearest element above it with one
+    /// (its node graph, the document). A definition of `node="n"` with
+    /// namespace `ns` defines the category `ns:n`, as `MaterialX` indexes
+    /// it; a node's category is looked up qualified with its namespace,
+    /// then as written (`Node::getNodeDef`).
+    pub namespace: Option<String>,
     /// Optional `target="..."`: the renderers (comma or space separated) the
     /// definition is for; `None` for all.
     pub target: Option<String>,
@@ -314,6 +327,13 @@ pub struct ShaderNode {
     /// XML tag name (node category), e.g. `"standard_surface"`, `"image"`,
     /// `"surfacematerial"`.
     pub category: String,
+    /// The `namespace` in scope (`Element::getQualifiedName`): the
+    /// element's own, else that of the nearest element above it with one
+    /// (its node graph, the document). A definition of `node="n"` with
+    /// namespace `ns` defines the category `ns:n`, as `MaterialX` indexes
+    /// it; a node's category is looked up qualified with its namespace,
+    /// then as written (`Node::getNodeDef`).
+    pub namespace: Option<String>,
     /// Element `name` attribute.
     pub name: String,
     /// Optional `type` attribute (e.g. `"surfaceshader"`, `"color3"`, `"material"`).

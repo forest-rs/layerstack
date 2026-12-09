@@ -7,6 +7,11 @@ Pure-Rust, `no_std + alloc`, zero-`unsafe` MaterialX (`.mtlx`) reader and
 
 - Parses MaterialX 1.38/1.39 XML documents directly over `roxmltree` (zero
   transitive dependencies, DTD disabled, explicit byte/depth/element/array limits).
+  A namespace prefix used without a declaration is read as part of the
+  name, as MaterialX reads it (`<npr_test:toon_shade>` is a node of category
+  `npr_test:toon_shade`), with a warning (`MtlxDocument::diagnostics`), and
+  definitions are found by qualified node, as MaterialX finds them
+  (`NodeDef::namespace`, `ShaderNode::namespace`).
 - Translates `<surfacematerial>`, `<volumematerial>`, `<nodegraph>`, shader
   nodes (`standard_surface`, `open_pbr_surface`, `gltf_pbr`, `UsdPreviewSurface`,
   `image`, `tiledimage`, `geompropvalue`, math/color/channel nodes, and arbitrary

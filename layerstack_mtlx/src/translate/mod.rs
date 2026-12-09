@@ -60,7 +60,7 @@ pub fn translate_document(
         layer_id,
         layer: Layer::new(layer_id),
         deps: ExternalDependencies::default(),
-        diagnostics: Vec::new(),
+        diagnostics: doc.diagnostics.clone(),
         nodegraph_paths: HashMap::new(),
         nodegraph_outputs: HashMap::new(),
         shader_impl_paths: HashMap::new(),

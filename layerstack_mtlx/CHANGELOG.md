@@ -33,6 +33,12 @@
   of the implicit node graph its top-level nodes make, which a material's
   shader input naming one by `output` alone reads, as in OpenUSD's
   `usdMtlx`.
+- A namespace prefix used without a declaration no longer fails parsing:
+  its elements and attributes keep their written names, as MaterialX
+  reads them, with a warning per prefix (`MtlxDocument::diagnostics`).
+  Definitions are indexed by their qualified node and nodes looked up in
+  their namespace first, as `Node::getNodeDef` does (`NodeDef::namespace`,
+  `ShaderNode::namespace`).
 - `<implementation>` elements are modelled (`MtlxDocument::implementations`,
   `Implementation`), and a definition's implementation and a graph's
   definition are found as `MaterialX`'s `NodeDef::getImplementation` and

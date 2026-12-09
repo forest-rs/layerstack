@@ -21,9 +21,8 @@ env:
     -p layerstack_mtlx
     -p layerstack_wasm
     -p layerstack_schemagen
-  # Packages that hold to the minimum supported Rust version but are not
-  # published yet, so `cargo package` leaves them out: `layerstack_stagehand`
-  # waits on its `exedra` Git dependencies.
+  # Packages checked at the minimum supported Rust version that are
+  # outside the release archive group.
   RUST_MIN_VER_UNPUBLISHED_PKGS: >-
     -p layerstack_stagehand
   # List of packages that don't support `no_std`.

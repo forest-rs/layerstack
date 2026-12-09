@@ -210,7 +210,8 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 [[package]]
 name = "exedra_curves"
 version = "0.1.0"
-source = "git+https://github.com/forest-rs/exedra?rev=4c6294a5a9946d44fae30e7149f892767a2e8c36#4c6294a5a9946d44fae30e7149f892767a2e8c36"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "94d2d052dc84e8be1908129903afe32a27bb0b271c50eb34cfc4c3aabf8c9755"
 dependencies = [
  "exedra_math",
  "libm",
@@ -219,7 +220,8 @@ dependencies = [
 [[package]]
 name = "exedra_math"
 version = "0.1.0"
-source = "git+https://github.com/forest-rs/exedra?rev=4c6294a5a9946d44fae30e7149f892767a2e8c36#4c6294a5a9946d44fae30e7149f892767a2e8c36"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8a29bf6675c2f1a6ac4aa06cc8c53a28329f52234a5d1bbe594bd4bc130ccc84"
 dependencies = [
  "libm",
 ]
@@ -227,7 +229,8 @@ dependencies = [
 [[package]]
 name = "exedra_triangulate"
 version = "0.1.0"
-source = "git+https://github.com/forest-rs/exedra?rev=4c6294a5a9946d44fae30e7149f892767a2e8c36#4c6294a5a9946d44fae30e7149f892767a2e8c36"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "87e4122ebe41a2bc665951ce308cf9167a319f8f86c99e9599b37b6a0a1390ff"
 dependencies = [
  "exedra_math",
 ]

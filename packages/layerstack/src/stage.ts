@@ -1418,7 +1418,7 @@ export class Stage implements Disposable {
         if (signal?.aborted) {
           throw new LayerstackError("resolve.aborted", "resolve", "the signal aborted", { cause: signal.reason });
         }
-        const settled = await Promise.allSettled(unavailable.map((identifier) => source.fetch(identifier, signal)));
+        const settled = await Promise.allSettled(unavailable.map(async (identifier) => source.fetch(identifier, signal)));
         if (signal?.aborted) {
           throw new LayerstackError("resolve.aborted", "resolve", "the signal aborted", { cause: signal.reason });
         }
@@ -1426,10 +1426,7 @@ export class Stage implements Disposable {
         settled.forEach((outcome, index) => {
           const identifier = unavailable[index] as string;
           if (outcome.status === "rejected") {
-            failed ??= new LayerstackError("resolve.fetch", "resolve", "the asset source failed to fetch", {
-              identifier,
-              cause: outcome.reason,
-            });
+            failed ??= fetchError("resolve", identifier, outcome.reason);
             return;
           }
           this.supply(identifier, outcome.value);
@@ -1553,7 +1550,7 @@ export class Stage implements Disposable {
       if (signal?.aborted) {
         throw new LayerstackError("resolve.aborted", "resolveClipQuery", "the signal aborted", { cause: signal.reason });
       }
-      const settled = await Promise.allSettled(unavailable.map((identifier) => source.fetch(identifier, signal)));
+      const settled = await Promise.allSettled(unavailable.map(async (identifier) => source.fetch(identifier, signal)));
       if (signal?.aborted) {
         throw new LayerstackError("resolve.aborted", "resolveClipQuery", "the signal aborted", { cause: signal.reason });
       }
@@ -1561,10 +1558,7 @@ export class Stage implements Disposable {
       settled.forEach((outcome, index) => {
         const identifier = unavailable[index] as string;
         if (outcome.status === "rejected") {
-          failed ??= new LayerstackError("resolve.fetch", "resolveClipQuery", "the asset source failed to fetch", {
-            identifier,
-            cause: outcome.reason,
-          });
+          failed ??= fetchError("resolveClipQuery", identifier, outcome.reason);
           return;
         }
         this.supply(identifier, outcome.value);
@@ -4308,6 +4302,14 @@ export function decodeValue(layerstack: Layerstack, record: unknown): Value | nu
     default:
       return { kind: "opaque", type };
   }
+}
+
+function fetchError(operation: string, identifier: string, cause: unknown): LayerstackError {
+  const detail = cause instanceof Error ? cause.message : String(cause);
+  return new LayerstackError("resolve.fetch", operation, `the asset source failed to fetch: ${detail}`, {
+    identifier,
+    cause,
+  });
 }
 
 type SkinArguments = [

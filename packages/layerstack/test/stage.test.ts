@@ -273,6 +273,7 @@ describe("the resolve loop", () => {
     const error = await failure(() => stage.resolve(mockSource(files)));
     assert.equal(error.code, "resolve.fetch");
     assert.equal(error.identifier, "sub.usda");
+    assert.ok(error.cause instanceof Error && error.message.includes(error.cause.message));
     assert.ok(error.cause instanceof Error);
     assert.ok(stage.layers().some((layer) => layer.identifier === "parts/ball.usda"));
     assert.deepEqual(stage.unavailable().map((need) => need.identifier).sort(), ["parts/trim.usda", "sub.usda"]);

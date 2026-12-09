@@ -102,7 +102,7 @@ let own: { source: ModuleSource | undefined; pending: Promise<Layerstack> } | un
  * Calls share this package's live instance. After it traps, the next call
  * starts a fresh instance with empty state and fresh linear memory. By
  * default it uses the same module source as before. Reopen stages on it.
- * A caller supplying a \`NativeModule\` owns its initialization and recovery.
+ * A caller supplying a `NativeModule` owns its initialization and recovery.
  *
  * Throws `module.load` when the module cannot be read or instantiated,
  * `module.abi` when it speaks another ABI.
@@ -138,7 +138,7 @@ async function instantiate(source: ModuleSource | undefined): Promise<Layerstack
     }
     ({ memory } = await bindings.init({ module_or_path: input }));
   } catch (error) {
-    throw new LayerstackError("module.load", "loadLayerstack", \`could not instantiate the module: \${String(error)}\`, {
+    throw new LayerstackError("module.load", "loadLayerstack", `could not instantiate the module: ${String(error)}`, {
       cause: error,
     });
   }

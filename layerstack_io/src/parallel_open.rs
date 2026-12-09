@@ -685,7 +685,7 @@ impl<B: Storage> Replay<'_, '_, B> {
         if let Some(error) = error {
             self.reader.catalog.clear_state(id);
             self.failed.insert(read_id);
-            return Err(error);
+            return Err(error.at(identifier));
         }
         let layer = core::mem::replace(
             &mut loose.layer,

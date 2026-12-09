@@ -349,7 +349,10 @@ impl PackageSnapshot {
     ///
     /// Spec: AOUSD Core §16.4 (USDZ package format).
     pub fn members(&self) -> impl Iterator<Item = &str> {
-        self.entries.keys().chain(self.refused.keys()).map(AsRef::as_ref)
+        self.entries
+            .keys()
+            .chain(self.refused.keys())
+            .map(AsRef::as_ref)
     }
     /// Selects arbitrary bytes, validating every level. Never performs I/O.
     pub fn member(&self, path: &str) -> Result<PackageMember, UsdzError> {

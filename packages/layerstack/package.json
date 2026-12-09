@@ -2,7 +2,7 @@
   "name": "@forest-rs/layerstack",
   "version": "0.1.0",
   "description": "Open, resolve, inspect and explain USD stages in the browser or Node, over Layerstack compiled to WebAssembly.",
-  "license": "Apache-2.0 OR MIT",
+  "license": "SEE LICENSE IN LICENSES-TOST-1.0.md",
   "publishConfig": {
     "access": "public"
   },
@@ -23,6 +23,7 @@
     }
   },
   "files": [
+    "LICENSES-TOST-1.0.md",
     "dist",
     "wasm/layerstack.js",
     "wasm/layerstack.d.ts",

@@ -160,7 +160,7 @@ fn subset_error(error: &SubsetError, store: &InMemoryStore, path: &str) -> Error
 }
 
 /// A port's record: `[path, kind, typeName, sdrMetadata, connections,
-/// invalidConnections]`, its `input` or `output` kind, its declared type
+/// invalidConnections, authored]`, its `input` or `output` kind, its declared type
 /// name (`null` when nothing declares one), its `sdrMetadata` entries as
 /// `[key, value]` pairs, its direct valid sources in composed order, and
 /// its targets that name no shading attribute.
@@ -1202,8 +1202,8 @@ def Scope "Looks" {
         assert_eq!(
             show(&stage.ports("/Looks/Stone/Surface", "input").unwrap()),
             "[[/Looks/Stone/Surface.inputs:diffuseColor, input, color3f, [], \
-             [/Looks/Stone/Texture.outputs:rgb], []], \
-             [/Looks/Stone/Surface.inputs:roughness, input, float, [[page, basic]], [], []]]"
+             [/Looks/Stone/Texture.outputs:rgb], [], true], \
+             [/Looks/Stone/Surface.inputs:roughness, input, float, [[page, basic]], [], [], true]]"
         );
         // A connected input's value comes from the texture's output; an
         // unconnected one is its own authored value.

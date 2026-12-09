@@ -1204,8 +1204,8 @@ mod tests {
         assert_eq!(
             show(&stage.ports("/Looks/Clay/Surface", "input").unwrap()),
             "[[/Looks/Clay/Surface.inputs:diffuseColor, input, color3f, [], \
-             [/Looks/Clay/Texture.outputs:rgb], []], \
-             [/Looks/Clay/Surface.inputs:roughness, input, float, [[page, basic]], [], []]]",
+             [/Looks/Clay/Texture.outputs:rgb], [], true], \
+             [/Looks/Clay/Surface.inputs:roughness, input, float, [[page, basic]], [], [], true]]",
             "the base material's network shows through the specialize arc"
         );
         assert_eq!(
@@ -1410,7 +1410,7 @@ mod tests {
         );
         assert!(
             show(&stage.ports("/Looks/Stone/Surface", "input").unwrap()).starts_with(
-                "[[/Looks/Stone/Surface.inputs:diffuseColor, input, color3f, [], [], []]"
+                "[[/Looks/Stone/Surface.inputs:diffuseColor, input, color3f, [], [], [], true]"
             )
         );
         assert_eq!(

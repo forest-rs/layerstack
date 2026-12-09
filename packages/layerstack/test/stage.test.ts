@@ -488,7 +488,7 @@ def "Kit" {
     );
     const hop = stage.relationship("/World.hop");
     assert.deepEqual(hop?.targets(), ["/World.out"]);
-    assert.deepEqual(hop?.resolveTargets(), { targets: ["/World.out"], authored: true, ok: true, errors: [] });
+    assert.deepEqual(hop?.resolveTargets(), { targets: ["/World.out"], authored: true, ok: true, errors: [], missingTargets: [] });
     // Forwarded through `out`, the read meets the path the reference cannot map.
     assert.deepEqual(hop?.forwardedTargets(), ["/World/Part"]);
     const forwarded = hop?.resolveForwardedTargets();
@@ -806,14 +806,15 @@ it("reads root sublayer paths as stage metadata", () => {
 it("keeps the typed layout of empty schema-fallback arrays", () => {
   using stage = layerstack.open({
     identifier: "empty.usda",
-    bytes: new TextEncoder().encode('#usda 1.0\ndef Mesh "M" {}\n'),
+    bytes: new TextEncoder().encode('#usda 1.0\ndef Mesh "M" (prepend apiSchemas = ["SemanticsLabelsAPI:tags"]) {}\n'),
   });
   using holes = stage.attribute("/M.holeIndices")?.array();
   assert.equal(holes?.scalar, "i32");
   assert.ok(holes?.view() instanceof Int32Array);
   assert.equal(holes.length, 0);
-  using ops = stage.attribute("/M.xformOpOrder")?.array();
-  assert.equal(ops?.type, "token[]");
+  using ops = stage.attribute("/M.semantics:labels:tags")?.array();
+  assert.ok(ops);
+  assert.equal(ops.type, "token[]");
   assert.equal(ops.scalar, "string", "token elements use JS string storage");
   assert.deepEqual(ops.view(), []);
 });

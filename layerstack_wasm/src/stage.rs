@@ -1227,10 +1227,13 @@ impl Stage {
                 ])
             })
             .collect();
+        let mut absent: Vec<_> = self.document.storage().confirmed_absent().collect();
+        absent.sort_unstable();
         Wire::List(vec![
             Wire::Number(view.traverse().count() as f64),
             Wire::List(errors),
             Wire::List(unresolved),
+            Wire::List(absent.into_iter().map(Wire::text).collect()),
         ])
     }
 

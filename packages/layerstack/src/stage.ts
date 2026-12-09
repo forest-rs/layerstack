@@ -2093,7 +2093,7 @@ export class Stage implements Disposable {
 
   /** The stage's state now: prims, composition errors, unavailable and unresolved assets. */
   status(): StageStatus {
-    const [prims, errors, rows] = this.#call("status", (native) => native.status()) as [number, Row[], Row[]];
+    const [prims, errors, rows, confirmedAbsent] = this.#call("status", (native) => native.status()) as [number, Row[], Row[], string[]];
     const unavailable = this.unavailable();
     const unresolved: UnresolvedAsset[] = rows.map(([anchor, assetPath, usedBy, identifier, reason, prims]) => ({
       assetPath: assetPath as string,
@@ -2114,6 +2114,7 @@ export class Stage implements Disposable {
       ),
       unavailable,
       unresolved,
+      confirmedAbsent,
       complete: unavailable.length === 0 && unresolved.length === 0,
     };
   }

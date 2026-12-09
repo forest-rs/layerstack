@@ -435,6 +435,8 @@ export interface StageStatus {
   readonly unavailable: readonly UnavailableAsset[];
   /** The assets that contribute nothing: missing, or failed to read. */
   readonly unresolved: readonly UnresolvedAsset[];
+  /** Identifiers the host answered with `null`, including unused assets. */
+  readonly confirmedAbsent: readonly string[];
   /** Whether no asset is unavailable or unresolved. */
   readonly complete: boolean;
 }

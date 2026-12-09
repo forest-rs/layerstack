@@ -112,15 +112,23 @@ impl<'a> Scene<'a> {
     /// The prim's place in the model hierarchy: whether it is a group
     /// (`group`, `assembly`) and whether it is a model (a group, or
     /// `component` or `model`), each only under a group. The pseudo-root is
-    /// both.
+    /// both. An instance proxy takes its place in its prototype, whose
+    /// root is both: the walk stops at the nearest instance above it.
     fn model_flags(&self, path: PathId) -> (bool, bool) {
         let Some(parent) = self.parent(path) else {
             return (true, true);
         };
         // AOUSD Core §11.4–11.5: every proper ancestor below the
         // pseudo-root must be a group. Walk iteratively for deep namespaces.
+        // An instance proxy has its prototype prim's flags (OpenUSD
+        // `Usd_PrimData::_ComposeAndCacheFlags` composes a prototype as a
+        // root prim that is a model and a group), so the walk ends at an
+        // instance as it does at the pseudo-root.
         let mut at = parent;
         while let Some(above) = self.parent(at) {
+            if self.prim(at).is_some_and(layerstack::Prim::is_instance) {
+                break;
+            }
             if !self
                 .kind(at)
                 .is_some_and(|kind| self.kinds.is_a(kind, crate::kind::GROUP))
@@ -1470,6 +1478,41 @@ mod model_hierarchy_tests {
         assert!(!scene.is_group(asset));
         assert!(!scene.is_model(invalid));
         assert!(!scene.is_group(invalid));
+    }
+
+    /// An instance proxy is placed in its prototype, whose root is a model
+    /// and a group, not under the instance's own ancestors: OpenUSD gives
+    /// `/Loose/Inst/Part` the flags of the prototype's `Part`.
+    #[test]
+    fn an_instance_proxy_takes_its_prototype_flags() {
+        let mut store = InMemoryStore::default();
+        let kind = store.tokens().intern("kind");
+        let component = store.tokens().intern("component");
+        let asset = store.path("/Asset");
+        let mut layer = Layer::new(LayerId(1));
+        layer.insert_prim(
+            asset,
+            PrimSpec::def().with_field(kind, Value::Token(component)),
+        );
+        layer.insert_prim(
+            store.path("/Asset/Part"),
+            PrimSpec::def().with_field(kind, Value::Token(component)),
+        );
+        layer.insert_prim(store.path("/Loose"), PrimSpec::def());
+        layer.insert_prim(
+            store.path("/Loose/Inst"),
+            PrimSpec::def()
+                .with_instanceable(true)
+                .with_reference(layerstack::Reference::new(LayerId(1), asset)),
+        );
+        store.insert_layer(layer);
+        let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
+        let scene = Scene::new(&stage, &store);
+        assert!(!scene.is_model(store.path("/Asset/Part")));
+        assert!(!scene.is_model(store.path("/Loose/Inst")));
+        let proxy = store.path("/Loose/Inst/Part");
+        assert!(scene.is_model(proxy));
+        assert!(!scene.is_group(proxy));
     }
 
     /// A stage composed without schemas says so, which tells a view's

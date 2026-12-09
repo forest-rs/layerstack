@@ -28,6 +28,11 @@
   `config:mtlx:version`, `"1.39"` for a document without a version.
   `parse_mtlx_with_includes` reads a document's includes before it, so
   that its upgrade sees what they bring in.
+- A document's own `<output>`s are read as such
+  (`MtlxDocument::outputs`), not as nodes, and translated as the outputs
+  of the implicit node graph its top-level nodes make, which a material's
+  shader input naming one by `output` alone reads, as in OpenUSD's
+  `usdMtlx`.
 - `<implementation>` elements are modelled (`MtlxDocument::implementations`,
   `Implementation`), and a definition's implementation and a graph's
   definition are found as `MaterialX`'s `NodeDef::getImplementation` and

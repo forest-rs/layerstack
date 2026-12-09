@@ -56,6 +56,11 @@ pub struct MtlxDocument {
     /// Top-level shader and material nodes (such as `<standard_surface>`,
     /// `<open_pbr_surface>`, `<surfacematerial>`, `<volumematerial>`).
     pub nodes: Vec<ShaderNode>,
+    /// Top-level `<output>` elements in document order: the outputs of the
+    /// implicit node graph OpenUSD's `usdMtlx` makes of the document's
+    /// top-level nodes (`_NodeGraphBuilder::_ConnectTerminals` over the
+    /// document).
+    pub outputs: Vec<PortOutput>,
     /// Top-level `<look>` elements in document order.
     pub looks: Vec<Look>,
     /// Top-level `<collection>` elements in document order.
@@ -70,7 +75,7 @@ impl MtlxDocument {
     /// Merges elements from an included `MaterialX` document into `self`.
     ///
     /// Included `<typedef>`, `<nodedef>`, `<nodegraph>`, `<implementation>`,
-    /// node, `<look>`, `<collection>`,
+    /// node, `<output>`, `<look>`, `<collection>`,
     /// `<propertyset>`, and `<variantset>` entries are prepended so that
     /// definitions in the including document take precedence on lookup.
     /// Included `<nodedef>`s without a [`NodeDef::source_uri`] take the
@@ -96,6 +101,9 @@ impl MtlxDocument {
 
         included.nodes.append(&mut self.nodes);
         self.nodes = included.nodes;
+
+        included.outputs.append(&mut self.outputs);
+        self.outputs = included.outputs;
 
         included.looks.append(&mut self.looks);
         self.looks = included.looks;

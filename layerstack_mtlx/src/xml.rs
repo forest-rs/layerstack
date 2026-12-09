@@ -395,6 +395,9 @@ fn graft_document<'a>(tree: &mut Tree<'a>, included: &'a MtlxDocument) {
     for node in &included.nodes {
         graft_node(tree, root, node);
     }
+    for output in &included.outputs {
+        graft_output(tree, root, output);
+    }
     for look in &included.looks {
         tree.push_foreign(root, "look", look.name.as_str(), Vec::new());
     }
@@ -757,6 +760,7 @@ impl<'t, 'input: 't> Lowering<'t, 'input> {
                     out.node_graphs.push(graph);
                 }
                 "implementation" => out.implementations.push(self.parse_implementation(child)?),
+                "output" => out.outputs.push(self.parse_output(child)?),
                 "look" => out.looks.push(self.parse_look(child, 1)?),
                 "collection" => out.collections.push(self.parse_collection(child)?),
                 "propertyset" => out.property_sets.push(self.parse_propertyset(child, 1)?),

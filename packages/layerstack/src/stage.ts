@@ -3959,8 +3959,8 @@ export class Relationship {
     const row = this.stage.native("relationshipTargets", (native) =>
       native.relationshipTargets(this.path, forwarded),
     ) as Row | null;
-    if (row === null) return { targets: [], authored: false, ok: false, errors: [] };
-    const [targets, authored, rows] = row as [string[], boolean, Row[]];
+    if (row === null) return { targets: [], authored: false, ok: false, errors: [], missingTargets: [] };
+    const [targets, authored, rows, missingTargets] = row as [string[], boolean, Row[], string[]];
     const errors = rows.map(
       ([relationship, code, message]): TargetError => ({
         relationship: relationship as string,
@@ -3968,7 +3968,7 @@ export class Relationship {
         message: message as string,
       }),
     );
-    return { targets: [...targets], authored, ok: authored && errors.length === 0, errors };
+    return { targets: [...targets], authored, ok: authored && errors.length === 0, errors, missingTargets };
   }
 
   /** Its composed metadata field `key`, or `null`. */

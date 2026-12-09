@@ -1,0 +1,540 @@
+#usda 1.0
+
+def Xform "Small"
+{
+    float xformOp:rotateZ = 0
+    double3 xformOp:translate = (0, 0, 0)
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+    def Mesh "Cube"
+    {
+        float3[] extent = [(-0.25, -0.25, -0.25), (0.25, 0.25, 0.25)]
+    }
+
+    def Xform "Tilt"
+    {
+        float xformOp:rotateZ = 45
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+        def Mesh "Cube"
+        {
+            float3[] extent = [(0, 0, 0), (0.5, 0.5, 0.5)]
+        }
+    }
+}
+
+def Xform "Asset" (
+    kind = "component"
+)
+{
+    float xformOp:rotateZ = 0
+    double3 xformOp:translate = (0, 0, 0)
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+    def Mesh "Body"
+    {
+        float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+    }
+
+    def Xform "Arm"
+    {
+        float xformOp:rotateZ = 30
+        double3 xformOp:translate = (2, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+        def Mesh "Hand"
+        {
+            float3[] extent = [(0, 0, 0), (2, 1, 1)]
+        }
+
+        def Xform "Nub"
+        {
+            float xformOp:rotateZ = 20
+            double3 xformOp:translate = (1, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Mesh "Tip"
+            {
+                float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
+            }
+        }
+    }
+
+    def Xform "Reset"
+    {
+        float xformOp:rotateZ = 10
+        double3 xformOp:translate = (0, 5, 0)
+        uniform token[] xformOpOrder = ["!resetXformStack!", "xformOp:translate", "xformOp:rotateZ"]
+
+        def Mesh "Leaf"
+        {
+            float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+        }
+    }
+
+    def Xform "Deep"
+    {
+        float xformOp:rotateZ = 0
+        double3 xformOp:translate = (0, -3, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+        def Xform "Reset"
+        {
+            float xformOp:rotateZ = 25
+            double3 xformOp:translate = (1, 1, 0)
+            uniform token[] xformOpOrder = ["!resetXformStack!", "xformOp:translate", "xformOp:rotateZ"]
+
+            def Mesh "Leaf"
+            {
+                float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+            }
+        }
+    }
+
+    def Mesh "Hidden"
+    {
+        float3[] extent = [(-50, -50, -50), (50, 50, 50)]
+        token visibility = "invisible"
+    }
+
+    def Xform "HiddenGroup"
+    {
+        token visibility = "invisible"
+        float xformOp:rotateZ = 0
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+        def Mesh "Leaf"
+        {
+            float3[] extent = [(-60, -60, -60), (60, 60, 60)]
+        }
+    }
+
+    def Mesh "Guide"
+    {
+        float3[] extent = [(-3, -3, -3), (3, 3, 3)]
+        uniform token purpose = "guide"
+    }
+
+    def Mesh "Render"
+    {
+        float3[] extent = [(4, 4, 4), (6, 6, 6)]
+        uniform token purpose = "render"
+    }
+
+    def Xform "Plain"
+    {
+        float xformOp:rotateZ = 0
+        double3 xformOp:translate = (0, 0, 3)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+        def Mesh "Leaf"
+        {
+            float3[] extent = [(-1, -1, -1), (1, 1, 2)]
+        }
+    }
+
+    def Xform "Sub" (
+        kind = "subcomponent"
+    )
+    {
+        float xformOp:rotateZ = 15
+        double3 xformOp:translate = (-2, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+        def Xform "Turn"
+        {
+            float xformOp:rotateZ = 40
+            double3 xformOp:translate = (0, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Mesh "Leaf"
+            {
+                float3[] extent = [(0, 0, 0), (1, 2, 1)]
+            }
+        }
+    }
+
+    def Material "Look"
+    {
+        def Mesh "Leaf"
+        {
+            float3[] extent = [(-70, -70, -70), (70, 70, 70)]
+        }
+    }
+
+    class Mesh "Abstract"
+    {
+        float3[] extent = [(-80, -80, -80), (80, 80, 80)]
+    }
+
+    over "Undefined"
+    {
+        def Mesh "Leaf"
+        {
+            float3[] extent = [(-90, -90, -90), (90, 90, 90)]
+        }
+    }
+
+    def Xform "Nested" (
+        instanceable = true
+        prepend references = </Small>
+    )
+    {
+        float xformOp:rotateZ = 60
+        double3 xformOp:translate = (0, 0, -4)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+    }
+
+    def Mesh "Animated"
+    {
+        float3[] extent = [(7, 0, 0), (8, 1, 1)]
+        float3[] extent.timeSamples = {
+            0: [(7, 0, 0), (8, 1, 1)],
+            2: [(7, 0, 0), (12, 1, 1)],
+        }
+    }
+}
+
+def Xform "HintAsset" (
+    kind = "assembly"
+)
+{
+    float xformOp:rotateZ = 0
+    double3 xformOp:translate = (0, 0, 0)
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+    def Xform "Part" (
+        kind = "component"
+    )
+    {
+        custom float3[] extentsHint = [(-7, -7, -7), (7, 7, 7), (-8, -8, -8), (8, 8, 8)]
+        float xformOp:rotateZ = 0
+        double3 xformOp:translate = (1, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+        def Mesh "In"
+        {
+            float3[] extent = [(0, 0, 0), (1, 1, 1)]
+        }
+    }
+}
+
+def Mesh "MeshAsset"
+{
+    float3[] extent = [(-2, -2, -2), (2, 2, 2)]
+
+    def Mesh "Child"
+    {
+        float3[] extent = [(-100, -100, -100), (100, 100, 100)]
+    }
+}
+
+def Xform "Outer"
+{
+    float xformOp:rotateZ = 0
+    double3 xformOp:translate = (0, 0, 0)
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+    def Xform "Inner1" (
+        instanceable = true
+        prepend references = </Small>
+    )
+    {
+        float xformOp:rotateZ = 30
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+    }
+
+    def Xform "Inner2" (
+        instanceable = true
+        prepend references = </Asset>
+    )
+    {
+        float xformOp:rotateZ = 0
+        double3 xformOp:translate = (10, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+    }
+}
+
+def Xform "World" (
+    kind = "group"
+)
+{
+    float xformOp:rotateZ = 10
+    double3 xformOp:translate = (3, 4, 5)
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+    def Xform "I0" (
+        instanceable = true
+        prepend references = </Asset>
+    )
+    {
+        float xformOp:rotateZ = 45
+        double3 xformOp:translate = (5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+    }
+
+    def Xform "I1" (
+        instanceable = true
+        prepend references = </Asset>
+    )
+    {
+        float xformOp:rotateZ = 0
+        float3 xformOp:scale = (1, 2, 1)
+        double3 xformOp:translate = (-5, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+    }
+
+    def Xform "I2" (
+        instanceable = true
+        prepend references = </Asset>
+    )
+    {
+        float xformOp:rotateZ = 0
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+    }
+
+    def Xform "RenderGroup"
+    {
+        uniform token purpose = "render"
+        float xformOp:rotateZ = 0
+        double3 xformOp:translate = (0, 10, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+        def Xform "I" (
+            instanceable = true
+            prepend references = </Asset>
+        )
+        {
+            float xformOp:rotateZ = 0
+            double3 xformOp:translate = (0, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+        }
+    }
+
+    def Xform "ProxyI" (
+        instanceable = true
+        prepend references = </Asset>
+    )
+    {
+        uniform token purpose = "proxy"
+        float xformOp:rotateZ = 90
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+    }
+
+    def Xform "GuideI" (
+        instanceable = true
+        prepend references = </Asset>
+    )
+    {
+        uniform token purpose = "guide"
+        float xformOp:rotateZ = 0
+        double3 xformOp:translate = (0, 0, 9)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+    }
+
+    def Xform "Invisible" (
+        instanceable = true
+        prepend references = </Asset>
+    )
+    {
+        token visibility = "invisible"
+        float xformOp:rotateZ = 0
+        double3 xformOp:translate = (100, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+    }
+
+    def Xform "Model" (
+        kind = "component"
+    )
+    {
+        float xformOp:rotateZ = 25
+        double3 xformOp:translate = (0, -10, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+        def Xform "I" (
+            instanceable = true
+            prepend references = </Asset>
+        )
+        {
+            float xformOp:rotateZ = 35
+            double3 xformOp:translate = (0, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+        }
+    }
+
+    def Xform "Hints" (
+        kind = "group"
+    )
+    {
+        float xformOp:rotateZ = 0
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+        def Xform "H1" (
+            instanceable = true
+            prepend references = </HintAsset>
+        )
+        {
+            float xformOp:rotateZ = 0
+            double3 xformOp:translate = (20, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+        }
+
+        def Xform "H2" (
+            instanceable = true
+            prepend references = </HintAsset>
+        )
+        {
+            float xformOp:rotateZ = 0
+            double3 xformOp:translate = (0, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+        }
+    }
+
+    def Xform "MeshI" (
+        instanceable = true
+        prepend references = </MeshAsset>
+    )
+    {
+        float xformOp:rotateZ = 0
+        double3 xformOp:translate = (0, 30, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+    }
+
+    def Xform "Outer1" (
+        instanceable = true
+        prepend references = </Outer>
+    )
+    {
+        float xformOp:rotateZ = 0
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+    }
+
+    def Xform "Outer2" (
+        instanceable = true
+        prepend references = </Outer>
+    )
+    {
+        float xformOp:rotateZ = 90
+        double3 xformOp:translate = (0, 0, -20)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+    }
+
+    def Xform "Anim" (
+        instanceable = true
+        prepend references = </Asset>
+    )
+    {
+        float xformOp:rotateZ = 0
+        double3 xformOp:translate = (0, 0, 0)
+        double3 xformOp:translate.timeSamples = {
+            0: (0, 0, 0),
+            2: (0, 10, 0),
+        }
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+    }
+
+    def PointInstancer "PI" (
+        append inactiveIds = [13]
+    )
+    {
+        int64[] ids = [10, 11, 12, 13, 14, 15]
+        int64[] invisibleIds = [12]
+        quath[] orientations = [(1, 0, 0, 0), (0.707031, 0, 0, 0.707031), (1, 0, 0, 0), (0.923828, 0.382568, 0, 0), (1, 0, 0, 0), (0.707031, 0, 0.707031, 0)]
+        point3f[] positions = [(0, 0, 0), (10, 0, 0), (0, 10, 0), (0, 0, 10), (-10, 0, 0), (5, 5, 5)]
+        point3f[] positions.timeSamples = {
+            0: [(0, 0, 0), (10, 0, 0), (0, 10, 0), (0, 0, 10), (-10, 0, 0), (5, 5, 5)],
+            2: [(0, 0, 0), (20, 0, 0), (0, 10, 0), (0, 0, 10), (-10, 0, 0), (5, 5, 5)],
+        }
+        int[] protoIndices = [0, 1, 2, 3, 1, 0]
+        rel prototypes = [
+            </World/PI/Protos/Box>,
+            </World/PI/Protos/Inst>,
+            </World/PI/Protos/Group>,
+            </World/PI/Protos/Hidden>,
+        ]
+        float3[] scales = [(1, 1, 1), (2, 2, 2), (1, 3, 1), (1, 1, 1), (0.5, 0.5, 0.5), (1, 1, 1)]
+        float xformOp:rotateZ = 15
+        double3 xformOp:translate = (0, 0, 20)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+        def Xform "Protos"
+        {
+            float xformOp:rotateZ = 0
+            double3 xformOp:translate = (0, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def Mesh "Box"
+            {
+                float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+                double3 xformOp:translate = (0.5, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+            }
+
+            def Xform "Inst" (
+                instanceable = true
+                prepend references = </Small>
+            )
+            {
+                float xformOp:rotateZ = 30
+                double3 xformOp:translate = (0, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+            }
+
+            def Xform "Group"
+            {
+                float xformOp:rotateZ = 20
+                double3 xformOp:translate = (0, 0, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+                def Mesh "Leaf"
+                {
+                    float3[] extent = [(0, 0, 0), (2, 1, 1)]
+                }
+
+                def Mesh "Guide"
+                {
+                    float3[] extent = [(-9, -9, -9), (9, 9, 9)]
+                    uniform token purpose = "guide"
+                }
+            }
+
+            def Mesh "Hidden"
+            {
+                float3[] extent = [(-3, -3, -3), (3, 3, 3)]
+                token visibility = "invisible"
+            }
+        }
+    }
+
+    def PointInstancer "BadPI"
+    {
+        float3[] extent = [(0, 0, 0), (1, 1, 1)]
+        point3f[] positions = [(0, 0, 0), (1, 0, 0)]
+        int[] protoIndices = [0, 5]
+        rel prototypes = </World/PI/Protos/Box>
+    }
+}
+
+def Xform "Loose"
+{
+    float xformOp:rotateZ = 0
+    double3 xformOp:translate = (0, 0, 0)
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+    def Xform "H" (
+        instanceable = true
+        prepend references = </HintAsset>
+    )
+    {
+        float xformOp:rotateZ = 0
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+    }
+}

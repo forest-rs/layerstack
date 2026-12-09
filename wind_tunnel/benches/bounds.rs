@@ -1,12 +1,14 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Cached authored-extent queries, and a changed leaf propagated to the root.
+//! Cached authored-extent queries, a changed leaf propagated to the root,
+//! and native instances sharing their prototype's bounds (one prototype
+//! placed many times, and many prototypes holding point instancers).
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use layerstack::Time;
 use layerstack::{
-    InMemoryStore, Layer, LayerId, PrimSpec, PropertySpec, Stage, StageOptions, Value,
+    InMemoryStore, Layer, LayerId, NoAssets, PrimSpec, PropertySpec, Stage, StageOptions, Value,
 };
 use layerstack_schemas::{
     Scene,
@@ -153,5 +155,104 @@ fn animation(c: &mut Criterion) {
     }
     group.finish();
 }
-criterion_group!(benches, bench, animation);
+/// A cold world bound of `count` native instances of one prototype of 50
+/// rotated cubes: the prototype's children are resolved once, and each
+/// instance only places them.
+fn instances(c: &mut Criterion) {
+    let mut group = c.benchmark_group("bounds_instances");
+    group.sample_size(10);
+    for count in [200, 2_000] {
+        let mut text = String::from("#usda 1.0\n\ndef Xform \"Asset\"\n{\n");
+        for i in 0..50 {
+            text.push_str(&format!(
+                "    def Cube \"Cube{i}\"\n    {{\n        double3 xformOp:translate = ({i}, 0, 0)\n        \
+                 float xformOp:rotateZ = {i}\n        \
+                 uniform token[] xformOpOrder = [\"xformOp:translate\", \"xformOp:rotateZ\"]\n    }}\n"
+            ));
+        }
+        text.push_str("}\n\ndef Xform \"World\"\n{\n");
+        for i in 0..count {
+            text.push_str(&format!(
+                "    def Xform \"I{i}\" (\n        instanceable = true\n        references = </Asset>\n    \
+                 )\n    {{\n        double3 xformOp:translate = (0, {i}, 0)\n        \
+                 uniform token[] xformOpOrder = [\"xformOp:translate\"]\n    }}\n"
+            ));
+        }
+        text.push_str("}\n");
+        let mut store = InMemoryStore::default();
+        let read = layerstack_io::usda::read_usda(
+            &text,
+            LayerId(1),
+            store.tokens(),
+            store.paths(),
+            &mut NoAssets,
+        );
+        store.insert_layer(read.emitted.layer);
+        let options = StageOptions {
+            schemas: Some(Arc::new(layerstack_schemas::openusd(store.tokens()))),
+            ..StageOptions::default()
+        };
+        let stage = Stage::compose(&mut store, LayerId(1), options);
+        let scene = Scene::new(&stage, &store);
+        let root = store.path("/World");
+        group.bench_with_input(BenchmarkId::new("cold_root", count), &count, |b, _| {
+            b.iter(|| {
+                let mut cache = BoundsCache::new(Time::Default, BoundsOptions::default());
+                black_box(cache.world_bound(&scene, root).unwrap());
+            });
+        });
+    }
+    group.finish();
+}
+/// Many distinct prototypes, each holding a point instancer and placed by
+/// one instance: the instancers' dependencies are collected once per
+/// prototype, so the cost grows linearly with their number.
+fn distinct_instancers(c: &mut Criterion) {
+    let mut group = c.benchmark_group("bounds_distinct_instancers");
+    group.sample_size(10);
+    for count in [250, 1_000, 4_000] {
+        let mut text = String::from("#usda 1.0\n");
+        for i in 0..count {
+            text.push_str(&format!(
+                "def Xform \"Asset{i}\"\n{{\n    def PointInstancer \"PI\"\n    {{\n        \
+                 rel prototypes = </Asset{i}/PI/Cube>\n        int[] protoIndices = [0, 0]\n        \
+                 point3f[] positions = [(0, 0, 0), ({i}, 0, 0)]\n        def Cube \"Cube\"\n        \
+                 {{\n        }}\n    }}\n}}\n"
+            ));
+        }
+        text.push_str("def Xform \"World\"\n{\n");
+        for i in 0..count {
+            text.push_str(&format!(
+                "    def Xform \"I{i}\" (\n        instanceable = true\n        \
+                 references = </Asset{i}>\n    )\n    {{\n    }}\n"
+            ));
+        }
+        text.push_str("}\n");
+        let mut store = InMemoryStore::default();
+        let read = layerstack_io::usda::read_usda(
+            &text,
+            LayerId(1),
+            store.tokens(),
+            store.paths(),
+            &mut NoAssets,
+        );
+        store.insert_layer(read.emitted.layer);
+        let options = StageOptions {
+            schemas: Some(Arc::new(layerstack_schemas::openusd(store.tokens()))),
+            ..StageOptions::default()
+        };
+        let stage = Stage::compose(&mut store, LayerId(1), options);
+        let scene = Scene::new(&stage, &store);
+        let root = store.path("/World");
+        group.bench_with_input(BenchmarkId::new("cold_root", count), &count, |b, _| {
+            b.iter(|| {
+                let mut cache = BoundsCache::new(Time::Default, BoundsOptions::default());
+                black_box(cache.world_bound(&scene, root).unwrap());
+            });
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(benches, bench, animation, instances, distinct_instancers);
 criterion_main!(benches);

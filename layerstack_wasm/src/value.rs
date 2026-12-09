@@ -242,6 +242,26 @@ fn encode_list(
     type_name: Option<&str>,
     tokens: &TokenInterner,
 ) -> Result<Wire, Error> {
+    // Schema fallbacks may hold an untyped empty array. The attribute's
+    // declaration still determines the array's scalar storage and layout.
+    // AOUSD Core §6.2–§6.3 and §13.3.1.
+    if items.is_empty()
+        && let Some(name) = type_name
+        && let Some((ty, true)) = ValueType::parse(name)
+        && !matches!(
+            ty.storage(),
+            ValueType::String | ValueType::Token | ValueType::Asset | ValueType::PathExpression
+        )
+        && let Ok(Value::TypedArray(array)) = decode(
+            &ValueInput {
+                type_name: name.into(),
+                data: InputData::Numbers(Vec::new()),
+            },
+            tokens,
+        )
+    {
+        return encode_array(&array, type_name, tokens);
+    }
     let text: Option<Vec<Wire>> = items
         .iter()
         .map(|item| match item {

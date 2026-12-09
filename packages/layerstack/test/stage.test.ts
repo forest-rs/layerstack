@@ -842,3 +842,19 @@ it("reports the host's absent answers after the last arc is removed", async () =
   stage.supply("gone.usda", new TextEncoder().encode("#usda 1.0\n"));
   assert.deepEqual(stage.status().confirmedAbsent, []);
 });
+
+
+it("distinguishes a resolved relationship target list from missing objects", () => {
+  using stage = layerstack.open({
+    identifier: "targets.usda",
+    bytes: new TextEncoder().encode(`#usda 1.0
+def "P" {
+    rel link = [</P>, </Gone>, </P.missing>]
+}
+`),
+  });
+  const result = stage.relationship("/P.link")?.resolveTargets();
+  assert.deepEqual(result?.targets, ["/P", "/Gone", "/P.missing"]);
+  assert.equal(result?.ok, true, "like GetTargets, the list resolved");
+  assert.deepEqual(result?.missingTargets, ["/Gone", "/P.missing"]);
+});

@@ -17,7 +17,7 @@ use layerstack::{
     EditTarget, FlattenError, FlattenRequirements, IgnoreCause, InMemoryStore, Layer, LayerId,
     LayerMuteError, LayerStore, LoadPolicy, NamespaceEdit, NamespaceError, OpinionRole, PathField,
     PathId, PayloadLoadRules, PayloadRule, PropertyField, ResolvedValue, SchemaKind, Specifier,
-    StageOptions, TargetPath, Time, Transaction, UnrepairedPath, ValueSource, Variability,
+    StageOptions, TargetPath, Time, Transaction, UnrepairedPath, Value, ValueSource, Variability,
     asset_dependencies::{DependencyTarget, UnresolvedDependency},
     value_clips::{
         ClipAssetRequest, ClipAssetRole, ClipAssetStatus, ClipAssetUnavailable, ClipDemandReason,
@@ -1944,10 +1944,22 @@ impl Stage {
                 ])
             })
             .collect();
+        let view = self.document.view();
+        let missing = read
+            .targets
+            .iter()
+            .copied()
+            .filter(|target| match target {
+                TargetPath::Prim(prim) => view.prim(*prim).is_none(),
+                TargetPath::Property(property) => view.property(*property).is_none(),
+            })
+            .map(text)
+            .collect();
         Ok(Wire::List(vec![
             Wire::List(read.targets.into_iter().map(text).collect()),
             Wire::Bool(read.authored),
             Wire::List(errors),
+            Wire::List(missing),
         ]))
     }
 
@@ -5185,6 +5197,7 @@ def "World" (
             Wire::List(vec![
                 Wire::List(vec![Wire::text("/World/Rock"), Wire::text("/World.size")]),
                 Wire::Bool(true),
+                Wire::List(vec![]),
                 Wire::List(vec![]),
             ])
         );

@@ -419,7 +419,9 @@ export interface RelationshipTargets {
    * target or such a relationship.
    */
   readonly authored: boolean;
-  /** Whether the read succeeds as OpenUSD counts it: `authored`, and no error met. */
+  /** The kept targets that name no prim or property on the current stage. */
+  readonly missingTargets: readonly string[];
+  /** Whether the list resolved as in OpenUSD: authored and without composition errors. Check `missingTargets` for existence. */
   readonly ok: boolean;
   /** The target path errors met, in the order the read reached their relationships. */
   readonly errors: readonly TargetError[];

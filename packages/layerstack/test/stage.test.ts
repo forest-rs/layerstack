@@ -827,3 +827,18 @@ it("classifies concrete absolute scene paths without an open stage", () => {
     assert.equal(layerstack.pathKind(path), null, path);
   }
 });
+
+
+it("reports the host's absent answers after the last arc is removed", async () => {
+  const bytes = new TextEncoder().encode('#usda 1.0\ndef "M" (prepend references = @./gone.usda@</P>) {}\n');
+  using stage = layerstack.open({ identifier: "root.usda", bytes });
+  await stage.resolve({ async fetch() { return null; } });
+  assert.deepEqual(stage.status().confirmedAbsent, ["gone.usda"]);
+  assert.equal(stage.status().unresolved.length, 1);
+  using edit = stage.apply([{ type: "removePrim", path: "/M" }]);
+  assert.deepEqual(stage.status().confirmedAbsent, ["gone.usda"]);
+  assert.deepEqual(stage.status().unresolved, []);
+  assert.equal(stage.status().complete, true);
+  stage.supply("gone.usda", new TextEncoder().encode("#usda 1.0\n"));
+  assert.deepEqual(stage.status().confirmedAbsent, []);
+});

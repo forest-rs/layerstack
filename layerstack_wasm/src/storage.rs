@@ -170,6 +170,13 @@ impl HostStorage {
         self.sources.insert(identifier.to_string(), Source::Absent);
     }
 
+    /// Identifiers the host currently marks absent, independent of scene arcs.
+    pub fn confirmed_absent(&self) -> impl Iterator<Item = &str> {
+        self.sources
+            .iter()
+            .filter_map(|(name, source)| matches!(source, Source::Absent).then_some(name.as_str()))
+    }
+
     /// Whether the host answered `identifier`, with bytes the storage
     /// still holds or as absent: whether a read of it does not fail with
     /// [`IoErrorKind::Unavailable`]. A released source is not answered.

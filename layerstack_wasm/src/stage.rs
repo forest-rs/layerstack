@@ -510,7 +510,7 @@ impl Stage {
         Ok(self.reload_wire(&reloaded, &report))
     }
 
-    /// `[reloaded, loaded, failures, reads, compositions]`, as
+    /// `[reloaded, loaded, failures, reads, compositions, diagnostics]`, as
     /// [`Self::reload`] returns it.
     fn reload_wire(&self, reloaded: &[LayerId], report: &LoadReport) -> Wire {
         let Wire::List(record) = self.load_wire(report) else {
@@ -524,10 +524,10 @@ impl Stage {
 
     /// Reads what the host supplied for the assets the stage wants
     /// ([`StageDocument::load_requested_assets`]):
-    /// `[loaded, failures, reads, compositions]`, the ids of the layers it
+    /// `[loaded, failures, reads, compositions, diagnostics]`, the ids of the layers it
     /// read, for each asset that failed `[asset, anchor, code, message, identifier]`
-    /// (a confirmed-absent asset fails with `io.not_found`), and where its
-    /// work went ([`load_work`]). Storage releases the bytes of each
+    /// (a confirmed-absent asset fails with `io.not_found`), where its
+    /// work went ([`load_work`]), and the format diagnostics. Storage releases the bytes of each
     /// source read once no layer holds them ([`HostStorage`]): a source
     /// wanted again after that is unavailable until supplied again.
     ///
@@ -551,7 +551,7 @@ impl Stage {
         Ok(self.load_wire(&report))
     }
 
-    /// `[loaded, failures, reads, compositions]` of `report`, as
+    /// `[loaded, failures, reads, compositions, diagnostics]` of `report`, as
     /// [`Self::load_supplied`] and [`Self::read_supplied`] return it.
     fn load_wire(&self, report: &LoadReport) -> Wire {
         let Wire::List(mut result) = load_result(report) else {
@@ -568,14 +568,24 @@ impl Stage {
     }
 
     fn diagnostics_wire(&self, report: &LoadReport) -> Wire {
-        Wire::List(report.diagnostics.iter().map(|entry| {
-            Wire::List(vec![
-                Wire::text_or_null(self.document.identifier(entry.layer)),
-                Wire::text(&*entry.member),
-                Wire::text(if entry.diagnostic.is_error() { "error" } else { "warning" }),
-                Wire::Text(entry.diagnostic.to_string()),
-            ])
-        }).collect())
+        Wire::List(
+            report
+                .diagnostics
+                .iter()
+                .map(|entry| {
+                    Wire::List(vec![
+                        Wire::text_or_null(self.document.identifier(entry.layer)),
+                        Wire::text(&*entry.member),
+                        Wire::text(if entry.diagnostic.is_error() {
+                            "error"
+                        } else {
+                            "warning"
+                        }),
+                        Wire::Text(entry.diagnostic.to_string()),
+                    ])
+                })
+                .collect(),
+        )
     }
 
     /// Plans what value clips the attribute at `path` needs at `time`
@@ -674,7 +684,7 @@ impl Stage {
                     Wire::UInt64(failure.request.anchor.0),
                     Wire::text(failure.error.code()),
                     Wire::text(failure.error.message.clone()),
-                Wire::text_or_null(failure.error.identifier.as_deref()),
+                    Wire::text_or_null(failure.error.identifier.as_deref()),
                 ])
             })
             .collect();
@@ -1167,7 +1177,7 @@ impl Stage {
     /// the number of prims its default traversal visits, each composition
     /// error as `[code, message, prim]` ([`layerstack::CompositionError`],
     /// `prim` `null` for an error in a layer stack) and each unresolved
-    /// asset as `[anchor, assetPath, usedBy, identifier, reason]`
+    /// asset as `[anchor, assetPath, usedBy, identifier, reason, prims]`
     /// ([`StageDocument::asset_status`]; `identifier` and `reason`, the
     /// read failure's code, `null` when no read of it failed).
     ///
@@ -1206,9 +1216,13 @@ impl Stage {
                     asset
                         .reason
                         .map_or(Wire::Null, |kind| Wire::text(kind.code())),
-                    Wire::List(asset.prims.into_iter().map(|prim| {
-                        Wire::Text(store.paths().display(prim, store.tokens()))
-                    }).collect()),
+                    Wire::List(
+                        asset
+                            .prims
+                            .into_iter()
+                            .map(|prim| Wire::Text(store.paths().display(prim, store.tokens())))
+                            .collect(),
+                    ),
                 ])
             })
             .collect();
@@ -2559,7 +2573,6 @@ impl Stage {
                     Wire::UInt64(failure.layer.0),
                     Wire::text(failure.error.code()),
                     Wire::text(failure.error.message.clone()),
-                Wire::text_or_null(failure.error.identifier.as_deref()),
                 ])
             })
             .collect();
@@ -2651,9 +2664,11 @@ impl Stage {
     /// Outer member paths of the USDZ archive containing the selected layer.
     #[must_use]
     pub(crate) fn package_members(&self, layer: u64) -> Wire {
-        self.document.package_members(LayerId(layer)).map_or(Wire::Null, |paths| {
-            Wire::List(paths.into_iter().map(Wire::text).collect())
-        })
+        self.document
+            .package_members(LayerId(layer))
+            .map_or(Wire::Null, |paths| {
+                Wire::List(paths.into_iter().map(Wire::text).collect())
+            })
     }
 
     /// The bytes of the package member `identifier` names

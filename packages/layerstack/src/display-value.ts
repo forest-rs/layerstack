@@ -70,7 +70,7 @@ export function formatValue(value: Value | null, maxElements = 16): string {
       case "array": return arrayValue(current.array, maxElements);
       case "list": return `[${sequence(current.value, current.value.length, maxElements, format)}]`;
       case "dictionary": return `{${sequence(current.value, current.value.size, maxElements,
-        ([key, entry]) => `${JSON.stringify(key)}: ${format(entry)}` )}}`;
+        ([key, entry]) => `${JSON.stringify(key)}: ${format(entry)}`)}}`;
       case "opaque": return `<${current.type}>`;
     }
   };

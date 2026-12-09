@@ -1853,7 +1853,10 @@ impl<B: Storage> StageDocument<B> {
                     };
                     // A missing dependency is a composition error, not
                     // a rejected read (AOUSD Core §10.3.2.1, §10.6).
-                    if !report_failures && self.import_policy == ImportPolicy::Strict && !failure.is_missing() {
+                    if !report_failures
+                        && self.import_policy == ImportPolicy::Strict
+                        && !failure.is_missing()
+                    {
                         return Err(failure.error);
                     }
                     reader.bind(anchor, failure.asset_path.as_str(), LayerId::UNRESOLVED);

@@ -118,11 +118,27 @@ pub fn write_mtlx_with_options(
     paths: &PathInterner,
     options: &MtlxWriteOptions,
 ) -> Result<String, MtlxError> {
+    write_document(layer, tokens, paths, options, &[], &HashSet::new())
+}
+
+/// Writes `layer` as [`write_mtlx_with_options`] does, with `includes`
+/// written as `<xi:include>`s ahead of the layer's own sublayers, and the
+/// prims `omit` names left out with their descendants.
+pub(crate) fn write_document(
+    layer: &Layer,
+    tokens: &TokenInterner,
+    paths: &PathInterner,
+    options: &MtlxWriteOptions,
+    includes: &[&str],
+    omit: &HashSet<PathId>,
+) -> Result<String, MtlxError> {
     let mut writer = MtlxWriter {
         layer,
         tokens,
         paths,
         options,
+        includes,
+        omit,
         out: String::new(),
         emitted_shaders: HashSet::new(),
     };
@@ -135,6 +151,10 @@ struct MtlxWriter<'a> {
     tokens: &'a TokenInterner,
     paths: &'a PathInterner,
     options: &'a MtlxWriteOptions,
+    /// `<xi:include>` hrefs written ahead of the layer's sublayers.
+    includes: &'a [&'a str],
+    /// Prims left out, with their descendants.
+    omit: &'a HashSet<PathId>,
     out: String,
     emitted_shaders: HashSet<String>,
 }
@@ -146,11 +166,16 @@ impl<'a> MtlxWriter<'a> {
 
         // Collect `<xi:include>` targets from layer sublayers.
         let includes: Vec<&str> = self
-            .layer
-            .sublayers()
+            .includes
             .iter()
-            .filter_map(|sub| sub.asset_path.as_deref())
-            .filter(|href| !href.is_empty())
+            .copied()
+            .chain(
+                self.layer
+                    .sublayers()
+                    .iter()
+                    .filter_map(|sub| sub.asset_path.as_deref())
+                    .filter(|href| !href.is_empty()),
+            )
             .collect();
 
         let cms = self.layer_meta_string("colorManagementSystem");
@@ -233,6 +258,7 @@ impl<'a> MtlxWriter<'a> {
             let child_path = parent_path.join(&[tok]);
             if let Some(id) = self.paths.lookup(&child_path)
                 && self.layer.prim(id).is_some()
+                && !self.omit.contains(&id)
                 && seen.insert(id)
             {
                 out.push((self.tokens.resolve(tok).to_string(), id));

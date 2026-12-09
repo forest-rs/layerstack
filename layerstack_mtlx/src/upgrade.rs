@@ -67,8 +67,8 @@
 //! [`parse_mtlx_with_options`](crate::parse_mtlx_with_options) and merged
 //! later ([`resolve_includes_with`](crate::resolve_includes_with)), the
 //! includes are not seen at all. [`MtlxFileFormat`](crate::MtlxFileFormat)
-//! reads a document's includes as sublayers, which a file format cannot
-//! read the text of, so its upgrade does not see them either.
+//! reads a document with [`parse_mtlx_with_includes`](crate::parse_mtlx_with_includes),
+//! its includes through the stage document's storage.
 //!
 //! Reference: `MaterialX` 1.39.5 `source/MaterialXCore/Version.cpp`
 //! (`Document::upgradeVersion`, "Upgrade from 1.38 to 1.39"),

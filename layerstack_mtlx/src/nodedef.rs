@@ -299,9 +299,8 @@ impl NodeDefIndex {
 
     /// Whether a node no definition matches may still have one the
     /// document cannot show: it names `<xi:include>`s it has not merged
-    /// ([`IncludeDirective::merged`](crate::IncludeDirective::merged)), as
-    /// [`MtlxFileFormat`](crate::MtlxFileFormat) leaves them for sublayers,
-    /// or it still predates `MaterialX` 1.39, whose nodes OpenUSD upgrades
+    /// ([`IncludeDirective::merged`](crate::IncludeDirective::merged)),
+    /// as a document read without its includes, or it still predates `MaterialX` 1.39, whose nodes OpenUSD upgrades
     /// (`Document::upgradeVersion`) before matching them: reading
     /// upgrades a 1.38 document ([`crate::upgrade`]), not an older one.
     /// OpenUSD reads each included file into the document

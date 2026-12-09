@@ -15,7 +15,7 @@
 
 use std::path::{Path, PathBuf};
 
-use layerstack_mtlx::{MtlxDocument, MtlxOptions, parse_mtlx, parse_mtlx_with_includes};
+use layerstack_mtlx::{Included, MtlxDocument, MtlxOptions, parse_mtlx, parse_mtlx_with_includes};
 
 /// The fixtures `layerstack_mtlx` reads otherwise than `MaterialX`, and
 /// why: they must keep differing.
@@ -50,8 +50,9 @@ fn mismatches(dir: &Path) -> Vec<String> {
     for name in names {
         let source = std::fs::read_to_string(dir.join(&name)).unwrap();
         let oracle = std::fs::read_to_string(dir.join("upgraded").join(&name)).unwrap();
-        let ours = parse_mtlx_with_includes(&source, &MtlxOptions::default(), |href| {
-            Ok(Some(std::fs::read_to_string(dir.join(href)).unwrap()))
+        let ours = parse_mtlx_with_includes(&source, &MtlxOptions::default(), |include| {
+            let text = std::fs::read_to_string(dir.join(include.href)).unwrap();
+            Ok(Some(Included::new(include.href, text)))
         });
         if let Some(reason) = oracle.strip_prefix("UPGRADE FAILED: ") {
             if ours.is_ok() {

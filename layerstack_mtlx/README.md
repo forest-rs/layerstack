@@ -46,12 +46,18 @@ Pure-Rust, `no_std + alloc`, zero-`unsafe` MaterialX (`.mtlx`) reader and
   by its own version. `parse_mtlx_with_includes` reads the includes
   first, as MaterialX does, so that the upgrade sees the types and names
   they bring in; unlike MaterialX's, it does not rewrite them.
-- `MtlxFileFormat` composes `<xi:include>`d files as sublayers, so a node
-  whose definition only an included file declares matches no definition
-  unless the includes are merged first (`resolve_includes_with`). Such a
-  node, and an unmatched node of a document still older than 1.39, is
-  kept without an `info:id`, with an `out` of the node's type, and
-  reported.
+- `MtlxFileFormat` reads a document's `<xi:include>`d files into its one
+  layer, as `parse_mtlx_with_includes` and OpenUSD's `usdMtlx` read them,
+  through the stage document's storage (`FormatSource::read_asset`): each
+  found as MaterialX finds a loose file (beside the top-level include it
+  came through, then beside the document), the first element of a name
+  winning, recorded as a dependency of the layer that a reload checks,
+  and asked for like any other source when a host has not supplied it
+  yet. Saving the layer writes the includes back, not their content, and
+  refuses a change to what they brought in. A node of a document read without its
+  includes, whose definition only an included file may declare, and an
+  unmatched node of a document still older than 1.39, is kept without an
+  `info:id`, with an `out` of the node's type, and reported.
 - Extracts explicit external dependencies (`<xi:include>` documents and
   `filename` texture assets) for host packaging, reload, and USDZ workflows.
 - Describes the standard library's and a document's `<nodedef>`s as shader

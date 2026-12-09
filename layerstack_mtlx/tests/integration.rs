@@ -18,10 +18,10 @@ use layerstack_io::{
 use layerstack_mtlx::MtlxFileFormat;
 use layerstack_mtlx::sdr::ShaderNodeOptions;
 use layerstack_mtlx::{
-    ImplementationSource, MtlxDocument, MtlxError, MtlxErrorKind, MtlxOptions, MtlxReadResult,
-    MtlxType, parse_mtlx, parse_mtlx_value, parse_mtlx_with_includes, parse_mtlx_with_options,
-    read_mtlx, resolve_includes_with, sanitize_usd_identifier, shader_node_for, translate_document,
-    write_mtlx,
+    ImplementationSource, IncludeRequest, Included, MtlxDocument, MtlxError, MtlxErrorKind,
+    MtlxOptions, MtlxReadResult, MtlxType, parse_mtlx, parse_mtlx_value, parse_mtlx_with_includes,
+    parse_mtlx_with_options, read_mtlx, resolve_includes_with, sanitize_usd_identifier,
+    shader_node_for, translate_document, write_mtlx,
 };
 use layerstack_schemas::sdr::{ShaderNodeLookup, ShaderNodeRegistry};
 use layerstack_schemas::usd_shade::Shader;
@@ -680,13 +680,17 @@ fn resolves_xi_include_and_detects_cycles() {
     assert_eq!(doc.includes[0].href, "lib.mtlx");
 
     let opts = MtlxOptions::default();
-    resolve_includes_with(&mut doc, &opts, |href| {
-        if href == "lib.mtlx" {
-            Ok(Some(lib_xml.to_string()))
-        } else {
-            Ok(None)
-        }
-    })
+    resolve_includes_with(
+        &mut doc,
+        &opts,
+        by_href(|href| {
+            if href == "lib.mtlx" {
+                Ok(Some(lib_xml.to_string()))
+            } else {
+                Ok(None)
+            }
+        }),
+    )
     .expect("resolve include");
 
     let mut store = InMemoryStore::default();
@@ -705,8 +709,12 @@ fn resolves_xi_include_and_detects_cycles() {
     let cyclic_a = r#"<materialx xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="b.mtlx"/></materialx>"#;
     let cyclic_b = r#"<materialx xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="b.mtlx"/></materialx>"#;
     let mut cdoc = parse_mtlx(cyclic_a).expect("parse cyclic root");
-    let err = resolve_includes_with(&mut cdoc, &opts, |_| Ok(Some(cyclic_b.to_string())))
-        .expect_err("expected include cycle error");
+    let err = resolve_includes_with(
+        &mut cdoc,
+        &opts,
+        by_href(|_| Ok(Some(cyclic_b.to_string()))),
+    )
+    .expect_err("expected include cycle error");
     assert_eq!(err.kind, MtlxErrorKind::CyclicReference);
 }
 
@@ -1491,6 +1499,14 @@ fn mtlx_file_format_write_round_trips_sublayers_and_materials() {
     );
 }
 
+/// A loader that knows no locations: each include's text, given by
+/// `href`, read at its `href`.
+fn by_href(
+    mut load: impl FnMut(&str) -> Result<Option<String>, MtlxError>,
+) -> impl FnMut(IncludeRequest<'_>) -> Result<Option<Included>, MtlxError> {
+    move |include| Ok(load(include.href)?.map(|text| Included::new(include.href, text)))
+}
+
 /// Translates `xml` and saves the layer as USDA, which refuses any field or
 /// metadata key the layer cannot carry.
 fn translate_and_save(xml: &str, options: &MtlxOptions) -> (InMemoryStore, MtlxReadResult, String) {
@@ -1669,9 +1685,11 @@ fn resolved_includes_keep_their_definitions_source() {
 </materialx>"#,
     )
     .expect("parse");
-    resolve_includes_with(&mut document, &MtlxOptions::default(), |_| {
-        Ok(Some(String::from(LOCAL_CUSTOM_NODES)))
-    })
+    resolve_includes_with(
+        &mut document,
+        &MtlxOptions::default(),
+        by_href(|_| Ok(Some(String::from(LOCAL_CUSTOM_NODES)))),
+    )
     .expect("resolve includes");
     assert!(
         document
@@ -1689,16 +1707,20 @@ fn resolved_includes_keep_their_definitions_source() {
 </materialx>"#,
     )
     .expect("parse");
-    resolve_includes_with(&mut document, &MtlxOptions::default(), |href| {
-        Ok(Some(String::from(match href {
-            "lib/all.mtlx" => {
-                r#"<materialx version="1.39" xmlns:xi="http://www.w3.org/2001/XInclude">
+    resolve_includes_with(
+        &mut document,
+        &MtlxOptions::default(),
+        by_href(|href| {
+            Ok(Some(String::from(match href {
+                "lib/all.mtlx" => {
+                    r#"<materialx version="1.39" xmlns:xi="http://www.w3.org/2001/XInclude">
   <xi:include href="tint.mtlx" />
 </materialx>"#
-            }
-            _ => LOCAL_CUSTOM_NODES,
-        })))
-    })
+                }
+                _ => LOCAL_CUSTOM_NODES,
+            })))
+        }),
+    )
     .expect("resolve includes");
     document.source_uri = Some(String::from("/library/materials/nodes.mtlx"));
     for def in &document.node_defs {
@@ -2173,7 +2195,7 @@ fn includes_merge_in_order_ahead_of_the_document() {
 </materialx>"#,
     )
     .expect("parse");
-    resolve_includes_with(&mut document, &MtlxOptions::default(), |href| {
+    resolve_includes_with(&mut document, &MtlxOptions::default(), by_href(|href| {
         Ok(match href {
             "missing.mtlx" => None,
             _ => Some(format!(
@@ -2181,7 +2203,7 @@ fn includes_merge_in_order_ahead_of_the_document() {
                 href.trim_end_matches(".mtlx")
             )),
         })
-    })
+    }))
     .expect("resolve includes");
     let names: Vec<&str> = document
         .node_defs
@@ -2357,10 +2379,14 @@ fn a_138_document_is_upgraded_with_what_its_includes_bring_in() {
   <constant name="k" type="color3"/>
   <dot name="d" type="float"><input name="in" type="float" nodename="k" channels="g"/></dot>
 </materialx>"#;
-    let document = parse_mtlx_with_includes(main, &MtlxOptions::default(), |href| {
-        assert_eq!(href, "lib.mtlx");
-        Ok(Some(lib.to_string()))
-    })
+    let document = parse_mtlx_with_includes(
+        main,
+        &MtlxOptions::default(),
+        by_href(|href| {
+            assert_eq!(href, "lib.mtlx");
+            Ok(Some(lib.to_string()))
+        }),
+    )
     .expect("parse");
     assert!(document.includes[0].merged);
     let nodes: Vec<_> = document
@@ -2388,11 +2414,14 @@ fn a_138_document_is_upgraded_with_what_its_includes_bring_in() {
     assert_eq!(input("d").node_name.as_deref(), Some("swizzle2"));
 
     // Reading the includes after the document, its upgrade did not see
-    // them.
+    // them: the `extract` it named `swizzle` is dropped, as the included
+    // element of that name was read first.
     let mut late = parse_mtlx(main).expect("parse");
-    resolve_includes_with(&mut late, &MtlxOptions::default(), |_| {
-        Ok(Some(lib.to_string()))
-    })
+    resolve_includes_with(
+        &mut late,
+        &MtlxOptions::default(),
+        by_href(|_| Ok(Some(lib.to_string()))),
+    )
     .expect("resolve");
     let swizzles: Vec<_> = late
         .nodes
@@ -2400,7 +2429,7 @@ fn a_138_document_is_upgraded_with_what_its_includes_bring_in() {
         .filter(|node| node.name == "swizzle")
         .map(|node| node.category.as_str())
         .collect();
-    assert_eq!(swizzles, ["constant", "extract"]);
+    assert_eq!(swizzles, ["constant"]);
 }
 
 #[test]
@@ -2437,18 +2466,96 @@ fn document_outputs_are_the_implicit_node_graphs_outputs() {
     );
 }
 
+/// `path` anchored to the directory of `anchor`, `.` and `..` resolved.
 #[cfg(feature = "io")]
-#[test]
-fn mtlx_file_format_keeps_shaders_its_includes_define() {
-    // OpenUSD `testUsdMtlxFileFormat` `LocalCustomNodes.mtlx`: a material's
-    // shader whose `<nodedef>` an included file declares. The format reads
-    // includes as sublayers, so it keeps the shader and its terminal
-    // without knowing the definition.
+fn anchored(path: &str, anchor: &str) -> String {
+    let mut parts: Vec<&str> = anchor.split('/').collect();
+    parts.pop();
+    for part in path.split('/') {
+        match part {
+            "." | "" => {}
+            ".." => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    parts.join("/")
+}
+
+/// `root` among `files`, read with its includes as [`parse_mtlx_with_includes`]
+/// reads them, each found as `MaterialX` finds a loose file (beside the
+/// top-level include it is nested in, then beside `root`), and translated
+/// from `root`, saved as USDA: what the file format must read it as.
+#[cfg(feature = "io")]
+fn read_directly(files: &[(&str, &str)], root: &str) -> String {
+    let text = |location: &str| {
+        files
+            .iter()
+            .find(|(name, _)| *name == location)
+            .map(|(_, text)| String::from(*text))
+    };
+    let mut document = parse_mtlx_with_includes(
+        &text(root).expect("the root"),
+        &MtlxOptions::default(),
+        |include: IncludeRequest<'_>| {
+            let found = [include.top, Some(root)]
+                .into_iter()
+                .flatten()
+                .map(|anchor| anchored(include.href, anchor))
+                .find_map(|location| text(&location).map(|text| Included::new(location, text)));
+            Ok(found)
+        },
+    )
+    .expect("parse");
+    document.source_uri = Some(String::from(root));
+    let store = InMemoryStore::default();
+    let read = translate_saved(
+        &document,
+        LayerId(1),
+        store.tokens(),
+        store.paths(),
+        &MtlxOptions::default(),
+    )
+    .expect("translate");
+    save_usda(&read.layer, store.tokens(), store.paths()).expect("save")
+}
+
+/// A document over `files` with the `.mtlx` format registered, opening
+/// `root`.
+#[cfg(feature = "io")]
+fn open_mtlx(
+    files: &[(&str, &str)],
+    root: &str,
+) -> Result<StageDocument<MemoryStorage>, layerstack_io::IoError> {
     let mut storage = MemoryStorage::new();
-    storage
-        .insert(
-            "defs.mtlx",
-            br#"<materialx version="1.39">
+    for (name, text) in files {
+        storage
+            .insert(name, text.as_bytes().to_vec())
+            .expect("insert");
+    }
+    let mut open = OpenOptions::default();
+    open.loading.formats = FileFormats::default()
+        .with(Arc::new(MtlxFileFormat::new()))
+        .expect("register mtlx");
+    StageDocument::open(storage, root, open)
+}
+
+/// The root layer of `doc`, saved as USDA.
+#[cfg(feature = "io")]
+fn root_usda(doc: &StageDocument<MemoryStorage>) -> String {
+    let store = doc.store();
+    let layer = store.layer(doc.root_layer()).expect("root layer");
+    save_usda(layer, store.tokens(), store.paths()).expect("save")
+}
+
+/// OpenUSD `testUsdMtlxFileFormat` `LocalCustomNodes.mtlx`: a material's
+/// shader whose `<nodedef>` an included file declares.
+#[cfg(feature = "io")]
+const BANDED: &[(&str, &str)] = &[
+    (
+        "looks/defs.mtlx",
+        r#"<materialx version="1.39">
   <nodedef name="ND_banded_surface" node="banded_surface">
     <input name="scale" type="vector2" value="8, 8" />
     <output name="out" type="surfaceshader" />
@@ -2457,39 +2564,218 @@ fn mtlx_file_format_keeps_shaders_its_includes_define() {
     <UsdPreviewSurface name="surface" type="surfaceshader" />
     <output name="out" type="surfaceshader" nodename="surface" />
   </nodegraph>
-</materialx>"#
-                .to_vec(),
-        )
-        .expect("insert");
-    storage
-        .insert(
-            "looks.mtlx",
-            br#"<materialx version="1.39" xmlns:xi="http://www.w3.org/2001/XInclude">
+</materialx>"#,
+    ),
+    (
+        "looks/looks.mtlx",
+        r#"<materialx version="1.39" xmlns:xi="http://www.w3.org/2001/XInclude">
   <xi:include href="./defs.mtlx" />
   <banded_surface name="SR" type="surfaceshader"><input name="scale" type="vector2" value="6,6"/></banded_surface>
   <surfacematerial name="M" type="material">
     <input name="surfaceshader" type="surfaceshader" nodename="SR"/>
   </surfacematerial>
-</materialx>"#
-                .to_vec(),
-        )
-        .expect("insert");
-    let mut open = OpenOptions::default();
-    open.loading.formats = FileFormats::default()
-        .with(Arc::new(MtlxFileFormat::new()))
-        .expect("register mtlx");
-    let doc = StageDocument::open(storage, "looks.mtlx", open).expect("open");
+</materialx>"#,
+    ),
+];
+
+#[cfg(feature = "io")]
+#[test]
+fn mtlx_file_format_matches_the_definitions_its_includes_declare() {
+    // The included file is read into the document's one layer, as
+    // `usdMtlx` reads it (`baseline/LocalCustomNodes.usda`): the shader
+    // matches the included definition and names it as its source.
+    let doc = open_mtlx(BANDED, "looks/looks.mtlx").expect("open");
     assert_document_saves(&doc);
-    let view = doc.view();
-    assert!(view.prim("/MaterialX/Materials/M/SR").is_some());
+    assert_eq!(doc.load_report().layers, [doc.root_layer()]);
+    let usda = root_usda(&doc);
+    assert_eq!(usda, read_directly(BANDED, "looks/looks.mtlx"));
+    assert!(!usda.contains("subLayers"), "{usda}");
     assert!(
-        view.prim("/MaterialX/NodeGraphs/ND_banded_surface")
-            .is_some()
+        usda.contains(r#"uniform token info:mtlx:sourceAsset:subIdentifier = "ND_banded_surface""#),
+        "{usda}"
     );
-    let terminal = view
-        .attribute("/MaterialX/Materials/M.outputs:mtlx:surface")
-        .expect("material terminal");
-    assert_eq!(terminal.connections().len(), 1);
+    assert!(
+        usda.contains("uniform asset info:mtlx:sourceAsset = @looks/defs.mtlx@"),
+        "{usda}"
+    );
+    let view = doc.view();
+    assert_eq!(
+        info_id(
+            doc.store(),
+            &view,
+            "/MaterialX/NodeGraphs/ND_banded_surface/surface"
+        )
+        .as_deref(),
+        Some("ND_UsdPreviewSurface_surfaceshader")
+    );
+    let dependencies: Vec<(&str, &str)> = doc
+        .external_asset_dependencies(doc.root_layer())
+        .iter()
+        .map(|dependency| {
+            (
+                dependency.identifier.as_deref().expect("read"),
+                dependency.asset_path.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(dependencies, [("looks/defs.mtlx", "./defs.mtlx")]);
+}
+
+/// OpenUSD `testUsdMtlxFileFormat` `include/Include.mtlx`: a 1.38 document
+/// including `Looks/Looks.mtlx`, which includes `SimpleSrf.mtlx` beside it.
+/// The included 1.38 document has a `channels` connection to a node of an
+/// included type, which its upgrade must see.
+#[cfg(feature = "io")]
+const NESTED: &[(&str, &str)] = &[
+    (
+        "include/Include.mtlx",
+        r#"<?xml version="1.0"?>
+<materialx version="1.38" cms="ocio" colorspace="acescg" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <xi:include href="Looks/Looks.mtlx" />
+</materialx>"#,
+    ),
+    (
+        "include/Looks/Looks.mtlx",
+        r#"<?xml version="1.0"?>
+<materialx version="1.38" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <xi:include href="SimpleSrf.mtlx" />
+  <nodegraph name="NG_tint">
+    <dot name="d" type="float"><input name="in" type="float" nodename="k" channels="g"/></dot>
+    <output name="out" type="float" nodename="d" />
+  </nodegraph>
+  <surfacematerial name="Msimple" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="sr_simple" />
+  </surfacematerial>
+</materialx>"#,
+    ),
+    (
+        "include/Looks/SimpleSrf.mtlx",
+        r#"<?xml version="1.0"?>
+<materialx version="1.38">
+  <constant name="k" type="color3" />
+  <standard_surface name="sr_simple" type="surfaceshader">
+    <input name="base" type="float" value="0.6" />
+  </standard_surface>
+</materialx>"#,
+    ),
+];
+
+#[cfg(feature = "io")]
+#[test]
+fn mtlx_file_format_reads_nested_includes_anchored_to_their_own_file() {
+    let doc = open_mtlx(NESTED, "include/Include.mtlx").expect("open");
+    assert_document_saves(&doc);
+    let usda = root_usda(&doc);
+    assert_eq!(usda, read_directly(NESTED, "include/Include.mtlx"));
+    let view = doc.view();
+    assert_eq!(
+        view.attribute("/MaterialX/Materials/Msimple.inputs:base")
+            .and_then(|a| a.value::<f32>(Time::Default)),
+        Some(0.6)
+    );
+    let dependencies: Vec<(&str, Option<&str>)> = doc
+        .external_asset_dependencies(doc.root_layer())
+        .iter()
+        .map(|dependency| {
+            (
+                dependency.identifier.as_deref().expect("read"),
+                dependency.anchor.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        dependencies,
+        [
+            ("include/Looks/Looks.mtlx", None),
+            (
+                "include/Looks/SimpleSrf.mtlx",
+                Some("include/Looks/Looks.mtlx")
+            ),
+        ]
+    );
+}
+
+#[cfg(feature = "io")]
+#[test]
+fn mtlx_file_format_upgrades_with_what_its_includes_bring_in() {
+    // `nodes_a_document_may_lack_the_definition_of_are_kept`'s 1.38
+    // document, read as a layer: its upgrade sees the included scalar `f`
+    // and the included `swizzle`, as `parse_mtlx_with_includes` reads it.
+    let files: &[(&str, &str)] = &[
+        (
+            "lib.mtlx",
+            r#"<materialx version="1.39">
+  <constant name="f" type="float"/>
+  <constant name="swizzle" type="color3"/>
+</materialx>"#,
+        ),
+        (
+            "main.mtlx",
+            r#"<materialx version="1.38" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <xi:include href="lib.mtlx"/>
+  <absval name="a" type="float"><input name="in" type="float" nodename="f" channels="r"/></absval>
+  <constant name="k" type="color3"/>
+  <dot name="d" type="float"><input name="in" type="float" nodename="k" channels="g"/></dot>
+</materialx>"#,
+        ),
+    ];
+    let doc = open_mtlx(files, "main.mtlx").expect("open");
+    let usda = root_usda(&doc);
+    assert_eq!(usda, read_directly(files, "main.mtlx"));
+    // The new `extract` takes the first name the included `swizzle` leaves.
+    assert!(usda.contains(r#"def Shader "swizzle2""#), "{usda}");
+}
+
+#[cfg(feature = "io")]
+#[test]
+fn mtlx_file_format_fails_on_a_missing_or_cyclic_include() {
+    // `usdMtlx` fails the read of a document whose include it cannot open
+    // (`_ReadFromString`'s "Unable to open MaterialX document").
+    let missing = open_mtlx(&BANDED[1..], "looks/looks.mtlx").unwrap_err();
+    assert_eq!(missing.kind, layerstack_io::IoErrorKind::NotFound);
+    assert_eq!(missing.identifier.as_deref(), Some("looks/defs.mtlx"));
+    assert!(
+        missing
+            .message
+            .starts_with("`xi:include` of `./defs.mtlx`: "),
+        "{missing}"
+    );
+    let cycle: &[(&str, &str)] = &[
+        (
+            "a.mtlx",
+            r#"<materialx version="1.39" xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="sub/b.mtlx"/></materialx>"#,
+        ),
+        (
+            "sub/b.mtlx",
+            r#"<materialx version="1.39" xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="../a.mtlx"/></materialx>"#,
+        ),
+    ];
+    let error = open_mtlx(cycle, "a.mtlx").unwrap_err();
+    assert_eq!(error.kind, layerstack_io::IoErrorKind::Rejected);
+    assert!(error.message.contains("is read through itself"), "{error}");
+}
+
+#[cfg(feature = "io")]
+#[test]
+fn mtlx_file_format_reads_a_layer_again_when_an_include_changes() {
+    let mut doc = open_mtlx(BANDED, "looks/looks.mtlx").expect("open");
+    let root = doc.root_layer();
+    assert!(
+        doc.reload(layerstack_io::ReloadPolicy::PreserveDirty)
+            .expect("reload")
+            .layers
+            .is_empty()
+    );
+    let changed = BANDED[0].1.replace(r#"value="8, 8""#, r#"value="2, 2""#);
+    doc.storage_mut()
+        .insert("looks/defs.mtlx", changed.into_bytes())
+        .expect("insert");
+    let report = doc
+        .reload(layerstack_io::ReloadPolicy::PreserveDirty)
+        .expect("reload");
+    assert_eq!(report.layers, [root]);
+    let usda = root_usda(&doc);
+    assert!(usda.contains("(2, 2)"), "{usda}");
 }
 
 #[test]
@@ -2748,4 +3034,228 @@ fn nodes_find_definitions_in_their_namespace() {
         None,
         "{usda}"
     );
+}
+
+/// A document of `elements`, with `includes`.
+#[cfg(feature = "io")]
+fn mtlx(includes: &[&str], elements: &str) -> String {
+    let mut text =
+        String::from(r#"<materialx version="1.39" xmlns:xi="http://www.w3.org/2001/XInclude">"#);
+    for href in includes {
+        text.push_str(&format!(r#"<xi:include href="{href}"/>"#));
+    }
+    text.push_str(elements);
+    text.push_str("</materialx>");
+    text
+}
+
+/// A top-level `<constant>` named `name` of value `value`.
+#[cfg(feature = "io")]
+fn constant(name: &str, value: u32) -> String {
+    format!(
+        r#"<constant name="{name}" type="float"><input name="value" type="float" value="{value}"/></constant>"#
+    )
+}
+
+/// The value of the top-level constant `name` in `doc`.
+#[cfg(feature = "io")]
+fn constant_value(doc: &StageDocument<MemoryStorage>, name: &str) -> Option<f32> {
+    doc.view()
+        .attribute(&format!("/MaterialX/NodeGraphs/{name}.inputs:value"))
+        .and_then(|a| a.value::<f32>(Time::Default))
+}
+
+#[cfg(feature = "io")]
+#[test]
+fn mtlx_file_format_finds_includes_as_materialx_finds_loose_files() {
+    // MaterialX 1.39.5 `readFromXmlFile` (checked with its Python
+    // package): an include nested in `a/first.mtlx` is looked for beside
+    // `a/first.mtlx`, then beside the document, never beside the file
+    // naming it.
+    let root = mtlx(&["a/first.mtlx"], "");
+    let first = mtlx(&["sub/second.mtlx"], "");
+    let second = mtlx(&["defs.mtlx"], "");
+    let defs = |value| mtlx(&[], &constant("pick", value));
+    let (beside_top, beside_root, beside_own) = (defs(1), defs(2), defs(3));
+    let files = |extra: &[(&'static str, &String)]| -> Vec<(&'static str, String)> {
+        let mut files = vec![
+            ("root.mtlx", root.clone()),
+            ("a/first.mtlx", first.clone()),
+            ("a/sub/second.mtlx", second.clone()),
+        ];
+        files.extend(extra.iter().map(|(name, text)| (*name, (*text).clone())));
+        files
+    };
+    let open = |files: &[(&str, String)]| {
+        let files: Vec<(&str, &str)> = files.iter().map(|(n, t)| (*n, t.as_str())).collect();
+        (
+            open_mtlx(&files, "root.mtlx"),
+            read_directly(&files, "root.mtlx"),
+        )
+    };
+
+    let all = files(&[
+        ("a/defs.mtlx", &beside_top),
+        ("defs.mtlx", &beside_root),
+        ("a/sub/defs.mtlx", &beside_own),
+    ]);
+    let (doc, direct) = open(&all);
+    let doc = doc.expect("open");
+    assert_eq!(constant_value(&doc, "pick"), Some(1.0));
+    assert_eq!(root_usda(&doc), direct);
+    let dependencies: Vec<(Option<&str>, &str, Option<&str>)> = doc
+        .external_asset_dependencies(doc.root_layer())
+        .iter()
+        .map(|d| {
+            (
+                d.identifier.as_deref(),
+                d.asset_path.as_str(),
+                d.anchor.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        dependencies,
+        [
+            (Some("a/first.mtlx"), "a/first.mtlx", None),
+            (
+                Some("a/sub/second.mtlx"),
+                "sub/second.mtlx",
+                Some("a/first.mtlx")
+            ),
+            (Some("a/defs.mtlx"), "defs.mtlx", Some("a/first.mtlx")),
+        ]
+    );
+    let (doc, _) = open(&files(&[
+        ("defs.mtlx", &beside_root),
+        ("a/sub/defs.mtlx", &beside_own),
+    ]));
+    assert_eq!(constant_value(&doc.expect("open"), "pick"), Some(2.0));
+    let (error, _) = open(&files(&[("a/sub/defs.mtlx", &beside_own)]));
+    let error = error.unwrap_err();
+    assert_eq!(error.kind, layerstack_io::IoErrorKind::NotFound);
+}
+
+#[cfg(feature = "io")]
+#[test]
+fn mtlx_file_format_keeps_the_first_element_of_a_name() {
+    // MaterialX 1.39.5 `importLibrary`: an include's element beats the
+    // document's own of the same name, and an earlier include's a later
+    // one's.
+    let root = mtlx(
+        &["lib.mtlx", "lib2.mtlx"],
+        &format!("{}{}", constant("k", 1), constant("own", 7)),
+    );
+    let lib = mtlx(&[], &format!("{}{}", constant("k", 2), constant("j", 5)));
+    let lib2 = mtlx(&[], &constant("j", 6));
+    let files = [
+        ("root.mtlx", root.as_str()),
+        ("lib.mtlx", lib.as_str()),
+        ("lib2.mtlx", lib2.as_str()),
+    ];
+    let doc = open_mtlx(&files, "root.mtlx").expect("open");
+    assert_eq!(constant_value(&doc, "k"), Some(2.0));
+    assert_eq!(constant_value(&doc, "j"), Some(5.0));
+    assert_eq!(constant_value(&doc, "own"), Some(7.0));
+    assert_eq!(root_usda(&doc), read_directly(&files, "root.mtlx"));
+}
+
+#[cfg(feature = "io")]
+#[test]
+fn mtlx_file_format_keeps_included_filenames_as_written() {
+    // `usdMtlx` flattens filenames with no search path
+    // (`mx::flattenFilenames`), which applies only the active
+    // `fileprefix`: a relative filename is not rebased onto the included
+    // file's directory. MaterialX 1.39.5 gives an included element the
+    // included document's `fileprefix`, else the including document's.
+    let image = |name: &str| {
+        format!(
+            r#"<image name="{name}" type="color3"><input name="file" type="filename" value="./albedo.png"/></image>"#
+        )
+    };
+    let root = r#"<materialx version="1.39" fileprefix="root/" xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="sub/plain.mtlx"/><xi:include href="sub/prefixed.mtlx"/></materialx>"#;
+    let plain = mtlx(&[], &image("plain"));
+    let prefixed = format!(
+        r#"<materialx version="1.39" fileprefix="tex/">{}</materialx>"#,
+        image("prefixed")
+    );
+    let files = [
+        ("root.mtlx", root),
+        ("sub/plain.mtlx", plain.as_str()),
+        ("sub/prefixed.mtlx", prefixed.as_str()),
+    ];
+    let doc = open_mtlx(&files, "root.mtlx").expect("open");
+    let usda = root_usda(&doc);
+    assert!(
+        usda.contains("asset inputs:file = @root/./albedo.png@"),
+        "{usda}"
+    );
+    assert!(
+        usda.contains("asset inputs:file = @tex/./albedo.png@"),
+        "{usda}"
+    );
+    assert!(!usda.contains("sub/"), "{usda}");
+}
+
+#[cfg(feature = "io")]
+#[test]
+fn mtlx_file_format_writes_includes_back_and_leaves_out_what_they_bring() {
+    use layerstack::{EditTarget, Transaction};
+    let mut doc = open_mtlx(BANDED, "looks/looks.mtlx").expect("open");
+    let root = doc.root_layer();
+    let scale = doc
+        .store()
+        .property_path("/MaterialX/Materials/M.inputs:scale");
+    let mut edit = Transaction::new();
+    edit.set_default(
+        EditTarget::for_layer(root).property(scale),
+        Value::Vec2f([3.0, 3.0]),
+    );
+    doc.apply(&edit).expect("edit");
+    let edited = root_usda(&doc);
+    assert_eq!(doc.save().expect("save").saved, [root]);
+    let written = layerstack_io::Storage::read(doc.storage(), "looks/looks.mtlx").expect("written");
+    let written = String::from_utf8(written).expect("utf-8");
+    assert!(
+        written.contains(r#"<xi:include href="./defs.mtlx" />"#),
+        "{written}"
+    );
+    assert!(!written.contains("NG_banded_surface"), "{written}");
+    assert!(!written.contains("ND_UsdPreviewSurface"), "{written}");
+    // Read again, it is the layer that was saved.
+    let mut storage = MemoryStorage::new();
+    for (name, text) in BANDED {
+        storage
+            .insert(name, text.as_bytes().to_vec())
+            .expect("insert");
+    }
+    storage
+        .insert("looks/looks.mtlx", written.into_bytes())
+        .expect("insert");
+    let mut open = OpenOptions::default();
+    open.loading.formats = FileFormats::default()
+        .with(Arc::new(MtlxFileFormat::new()))
+        .expect("register mtlx");
+    let reread = StageDocument::open(storage, "looks/looks.mtlx", open).expect("reopen");
+    assert_eq!(root_usda(&reread), edited);
+
+    // What an include brought in is the included file's to change.
+    let included = doc
+        .store()
+        .property_path("/MaterialX/NodeGraphs/ND_banded_surface.inputs:scale");
+    let mut edit = Transaction::new();
+    edit.set_default(
+        EditTarget::for_layer(root).property(included),
+        Value::Vec2f([1.0, 1.0]),
+    );
+    doc.apply(&edit).expect("edit");
+    let error = doc.save().unwrap_err();
+    let error = &error.failures[0].error;
+    assert_eq!(error.kind, layerstack_io::IoErrorKind::Rejected);
+    assert_eq!(
+        error.message,
+        "cannot write `looks/looks.mtlx`: `/MaterialX/NodeGraphs/ND_banded_surface` comes \
+         from an include, and was changed; change the included file"
+    );
+    assert!(doc.is_dirty(root));
 }

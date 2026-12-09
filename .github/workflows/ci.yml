@@ -598,6 +598,7 @@ jobs:
             pxr/usd/pcp/testenv/TestPcpDynamicFileFormatPlugin.cpp
             pxr/usd/pcp/testenv/TestPcpDynamicFileFormatPlugin_plugInfo.json
             pxr/usd/sdf/testenv/testSdfParsing.testenv/**
+            pxr/usd/usdMtlx/testenv/testUsdMtlxFileFormat.testenv/**
 
       - name: install stable toolchain
         uses: dtolnay/rust-toolchain@master
@@ -658,6 +659,13 @@ jobs:
         env:
           LAYERSTACK_OPENUSD_SOURCE: ${{ github.workspace }}/openusd
         run: cargo test --locked -p layerstack_io dynamic_payloads
+
+      # A `.mtlx` layer must read its includes as usdMtlx does on its
+      # test fixtures.
+      - name: test MaterialX includes against OpenUSD's fixtures
+        env:
+          LAYERSTACK_OPENUSD_SOURCE: ${{ github.workspace }}/openusd
+        run: cargo test --locked -p layerstack_conformance --test conformance "materialx_includes::"
 
       # The schema views oracle must be what OpenUSD reads from its scene.
       - name: check schema views oracle

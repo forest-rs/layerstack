@@ -11,7 +11,9 @@ use layerstack::{
 };
 use layerstack_io::usda::save::save_usda;
 #[cfg(feature = "io")]
-use layerstack_io::{FileFormat, FileFormats, MemoryStorage, OpenOptions, StageDocument};
+use layerstack_io::{
+    FileFormat, FileFormats, FormatTarget, MemoryStorage, OpenOptions, StageDocument,
+};
 #[cfg(feature = "io")]
 use layerstack_mtlx::MtlxFileFormat;
 use layerstack_mtlx::sdr::ShaderNodeOptions;
@@ -1468,7 +1470,11 @@ fn mtlx_file_format_write_round_trips_sublayers_and_materials() {
     }
 
     let bytes = format
-        .write(&read.layer, store.tokens(), store.paths())
+        .write(&FormatTarget::new(
+            &read.layer,
+            store.tokens(),
+            store.paths(),
+        ))
         .expect("FileFormat::write");
     let text = String::from_utf8(bytes).expect("utf-8 mtlx output");
     assert!(

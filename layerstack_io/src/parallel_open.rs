@@ -29,8 +29,9 @@ use std::sync::Mutex;
 
 use super::{
     AssetFailure, FileFormat, FileFormats, Format, FormatArgs, Identities, ImportPolicy, IoError,
-    IoErrorKind, LooseRead, Reader, Source, State, Storage, String, Vec, asset_error, read_loose,
-    source_format, source_identifier, strict_failure, strict_rejects,
+    IoErrorKind, LooseRead, Reader, Source, State, Storage, String, Vec, asset_error, read_custom,
+    read_loose, resolve_custom_sublayers, source_format, source_identifier, strict_failure,
+    strict_rejects,
 };
 use crate::layer_ids;
 use crate::timing::{LayerRead, LoadClock, ReadTime, TimeSpan};
@@ -219,19 +220,47 @@ impl<B: Storage> Shared<'_, B> {
             package: false,
         };
         let start = self.clock.map(LoadClock::now);
-        let loose = read_loose(
-            format,
-            &bytes,
-            &task.identifier,
-            task.id,
-            self.tokens,
-            self.paths,
-            &mut resolver,
-            self.schemas,
-            self.usdc_options,
-            self.formats,
-            self.threads,
-        );
+        let loose = if let Format::Custom(index) = format {
+            let custom = read_custom(
+                self.formats.get(index),
+                &bytes,
+                &task.identifier,
+                task.id,
+                self.tokens,
+                self.paths,
+                self.storage,
+            );
+            let mut loose = LooseRead {
+                layer: custom.layer,
+                resolved_layers: Vec::new(),
+                diagnostics: Vec::new(),
+                retained: None,
+                dependencies: custom.dependencies,
+            };
+            if let Ok(layer) = &mut loose.layer {
+                resolve_custom_sublayers(
+                    layer,
+                    self.tokens,
+                    self.paths,
+                    &mut resolver,
+                    &mut loose.resolved_layers,
+                );
+            }
+            loose
+        } else {
+            read_loose(
+                format,
+                &bytes,
+                &task.identifier,
+                task.id,
+                self.tokens,
+                self.paths,
+                &mut resolver,
+                self.schemas,
+                self.usdc_options,
+                self.threads,
+            )
+        };
         if !resolver.package {
             // Reads on threads do not nest: an arc's target is a task of
             // its own, so the whole span is this layer's.
@@ -442,10 +471,13 @@ impl<B: Storage> Reader<'_, B> {
         .into_iter()
         .collect();
         // A source storage cannot supply yet leaves its arcs deferred, as
-        // one thread reading records them (`Reader::resolve`).
+        // one thread reading records them (`Reader::resolve`), and so does
+        // one whose format read an asset it cannot supply yet.
+        let unavailable = |error: &IoError| error.kind == IoErrorKind::Unavailable;
         if reads.values().any(|read| {
             matches!(read.outcome, Outcome::Package)
-                || matches!(&read.outcome, Outcome::Unread(error) if error.kind == IoErrorKind::Unavailable)
+                || matches!(&read.outcome, Outcome::Unread(error) if unavailable(error))
+                || matches!(&read.outcome, Outcome::Read { read, .. } if read.layer.as_ref().is_err_and(unavailable))
                 || read.calls.iter().any(|call| {
                     matches!(call, Call::Failed { error, .. } if error.kind == IoErrorKind::Unavailable)
                 })
@@ -668,6 +700,8 @@ impl<B: Storage> Replay<'_, '_, B> {
                 if let Some(values) = loose.retained.take() {
                     self.reader.catalog.retained_values.insert(id, values);
                 }
+                self.reader.catalog.record_mut(id).dependencies =
+                    core::mem::take(&mut loose.dependencies);
                 strict_error(self.reader, identifier, first_failure, first_diagnostic)
             }
             Err(error) => {
@@ -700,7 +734,7 @@ impl<B: Storage> Replay<'_, '_, B> {
             .is_none_or(FileFormat::reads_source)
             && let Ok((outer, _)) = super::format::split_args(identifier)
         {
-            self.reader.storage.release_source(outer);
+            self.reader.releases.push(outer.into());
         }
         self.reader.catalog.set_state(id, State::Loaded);
         Ok((id, layer.ok()))

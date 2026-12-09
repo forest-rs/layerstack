@@ -96,6 +96,45 @@ pub(crate) fn version_changed<B: Storage + ?Sized>(
     version_of(storage, identifier).as_ref() != Some(recorded)
 }
 
+/// Whether any of a layer's `dependencies` changed since the layer was
+/// read from `source` (its identifier without format arguments): a path
+/// now resolves elsewhere or no longer resolves, or one that did not
+/// resolve now does ([`Storage::identify`] anchored as it was); storage
+/// reports another version for an asset read, or its bytes differ (read
+/// again when storage reports no versions), or it can no longer be read;
+/// or an asset that failed to read now reads, or fails otherwise. An
+/// asset refused for what its identifier is (a cycle) changes only with
+/// its identifier.
+pub(crate) fn dependencies_changed<B: Storage + ?Sized>(
+    storage: &B,
+    source: &str,
+    dependencies: &[crate::ExternalAssetDependency],
+) -> bool {
+    use crate::IoErrorKind::{LimitExceeded, Rejected, Unsupported};
+    dependencies.iter().any(|dependency| {
+        let anchor = dependency.anchor.as_deref().unwrap_or(source);
+        let resolved = storage.identify(&dependency.asset_path, Some(anchor));
+        let identifier = match (&dependency.identifier, resolved) {
+            (Some(held), Ok(now)) if *held == now => now,
+            (None, Err(error)) => return Some(error.kind) != dependency.error,
+            _ => return true,
+        };
+        match (&dependency.freshness, dependency.error) {
+            (Some(Freshness::Version(version)), _) => {
+                version_changed(storage, &identifier, version)
+            }
+            (Some(digest @ Freshness::Digest { .. }), _) => storage
+                .read_encoded(&identifier)
+                .map_or(true, |bytes| Freshness::of(None, &bytes) != *digest),
+            (None, Some(Rejected | LimitExceeded | Unsupported)) => false,
+            (None, error) => match storage.read_encoded(&identifier) {
+                Ok(_) => true,
+                Err(now) => Some(now.kind) != error,
+            },
+        }
+    })
+}
+
 /// A 64-bit digest of `bytes`, for telling a changed source from an
 /// unchanged one when storage reports no versions. Not cryptographic:
 /// accidental changes are what it detects.

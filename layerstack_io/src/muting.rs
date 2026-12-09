@@ -199,8 +199,8 @@ impl<B: Storage> StageDocument<B> {
         let mut bound: Vec<((LayerId, String), LayerId)> = self
             .unavailable
             .iter()
-            .filter_map(|(key, failure)| {
-                let id = *self.catalog.ids.get(failure.identifier.as_deref()?)?;
+            .filter_map(|(key, identifiers)| {
+                let id = *self.catalog.ids.get(identifiers.first()?.as_str())?;
                 (muted.contains(&id) && self.store.layer(id).is_none()).then(|| (key.clone(), id))
             })
             .collect();

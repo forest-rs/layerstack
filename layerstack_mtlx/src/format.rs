@@ -10,10 +10,8 @@
 
 use alloc::{string::ToString, vec::Vec};
 
-use layerstack::{
-    Layer, LayerOffset, PathInterner, SublayerEntry, TokenInterner, asset::FormatArgs,
-};
-use layerstack_io::{FileFormat, FormatSource, IoError, IoErrorKind};
+use layerstack::{Layer, LayerOffset, SublayerEntry, asset::FormatArgs};
+use layerstack_io::{FileFormat, FormatSource, FormatTarget, IoError, IoErrorKind};
 
 use crate::{MtlxOptions, parse_mtlx_with_options, translate_document, write_mtlx};
 
@@ -94,13 +92,8 @@ impl FileFormat for MtlxFileFormat {
         Ok(result.layer)
     }
 
-    fn write(
-        &self,
-        layer: &Layer,
-        tokens: &TokenInterner,
-        paths: &PathInterner,
-    ) -> Result<Vec<u8>, IoError> {
-        let xml = write_mtlx(layer, tokens, paths)
+    fn write(&self, target: &FormatTarget<'_>) -> Result<Vec<u8>, IoError> {
+        let xml = write_mtlx(target.layer, target.tokens, target.paths)
             .map_err(|err| IoError::new(IoErrorKind::Rejected, err.to_string()))?;
         Ok(xml.into_bytes())
     }

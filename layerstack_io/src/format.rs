@@ -48,6 +48,12 @@
 //! assert_eq!(formats.for_identifier("fields/a.grid").map(|f| f.name()), Some("grid"));
 //! ```
 //!
+//! A format whose source names other files it is built from, such as the
+//! files a document includes, reads them through the document with
+//! [`FormatSource::read_asset`], anchored to the source or to the file
+//! naming them; the document records them as the layer's dependencies
+//! ([`crate::StageDocument::external_asset_dependencies`]).
+//!
 //! OpenUSD: `SdfFileFormat` (`pxr/usd/sdf/fileFormat.h`), format arguments
 //! and identifiers (`Sdf_SplitIdentifier`, `Sdf_CreateIdentifier` in
 //! `pxr/usd/sdf/assetPathResolver.cpp`; `_CanonicalizeFileFormatArguments` in
@@ -58,14 +64,15 @@ use alloc::{
     sync::Arc,
     vec::Vec,
 };
-use core::fmt;
+use core::{cell::RefCell, fmt};
 
 use layerstack::{
     DynamicArgs, DynamicFileFormat, DynamicFormatContext, Layer, LayerId, Path, PathId,
-    PathInterner, TokenId, TokenInterner, Value,
+    PathInterner, TokenId, TokenInterner, Value, encoded_bytes::EncodedBytes,
 };
 
-use crate::{IoError, IoErrorKind};
+use crate::freshness::{self, Freshness};
+use crate::{IoError, IoErrorKind, Storage};
 
 pub use layerstack::asset::{FORMAT_ARGS_DELIMITER, FormatArgs, FormatArgsError};
 
@@ -97,7 +104,16 @@ pub(crate) fn canonical_args(mut args: FormatArgs, format: Option<&dyn FileForma
     args
 }
 
+/// The longest chain of assets one read may anchor to one another
+/// ([`FormatSource::read_asset`]): an asset the source names is at depth
+/// 1, an asset that one names at depth 2, and so on. A read past it fails
+/// with [`IoErrorKind::LimitExceeded`].
+pub const MAX_ASSET_DEPTH: usize = 32;
+
 /// What a [`FileFormat`] reads a layer from.
+///
+/// A source is valid for the one [`FileFormat::read`] it is given to, on
+/// the thread making it.
 #[derive(Clone, Copy)]
 #[non_exhaustive]
 pub struct FormatSource<'a> {
@@ -115,6 +131,8 @@ pub struct FormatSource<'a> {
     pub tokens: &'a TokenInterner,
     /// The document's path interner, for the layer's paths.
     pub paths: &'a PathInterner,
+    /// The other assets the read reads ([`Self::read_asset`]).
+    pub(crate) assets: &'a FormatAssets<'a>,
 }
 
 impl fmt::Debug for FormatSource<'_> {
@@ -152,6 +170,395 @@ impl FormatSource<'_> {
     pub fn rejected(&self, reason: impl fmt::Display) -> IoError {
         IoError::new(IoErrorKind::Rejected, alloc::format!("{reason}")).at(self.identifier)
     }
+
+    /// Reads another asset the source names, such as a file it includes,
+    /// through the document's storage: `asset_path` as authored, anchored
+    /// to `anchor`, an asset this read returned ([`FormatAsset::anchor`]),
+    /// or with `None` to the source itself. Anchor a path an included file
+    /// names to that file, or to whichever file the format's own rules
+    /// search: `MaterialX` searches the directory of the outermost include
+    /// for a nested one.
+    ///
+    /// The document records each call, whatever its outcome, as a
+    /// dependency of the layer: the path and the identifier of its anchor,
+    /// where storage resolved them ([`crate::Storage::identify`]), and the
+    /// version or digest of what it read
+    /// ([`crate::StageDocument::external_asset_dependencies`]). A reload
+    /// resolves each path again and reads the layer again when one now
+    /// resolves elsewhere, changed, appeared or went away, even when its
+    /// source did not. An asset two calls resolve to is read from storage
+    /// once in a read; each call returns its own anchor.
+    ///
+    /// Return its errors as they are (`?`) to have the document treat the
+    /// asset as it treats the source:
+    ///
+    /// - [`IoErrorKind::Unavailable`]: storage cannot supply the asset
+    ///   yet, as a host fetching sources asynchronously has not received
+    ///   it. The read is not final whatever the format makes of it: the
+    ///   document keeps the layer it had, or none, and asks for every asset
+    ///   the read found unavailable
+    ///   ([`crate::StageDocument::unavailable_assets`], under each asset's
+    ///   identifier), then reads the layer again once they are supplied.
+    ///   A format that reads independent assets, such as the includes of
+    ///   one document, keeps reading after one is unavailable, so that the
+    ///   host fetches them together. A read never waits for storage.
+    /// - [`IoErrorKind::NotFound`]: the asset is missing. Returned, the
+    ///   layer is missing too, which composition reports where an arc names
+    ///   it; a format that builds its layer without the asset instead
+    ///   still depends on it, and a reload reads the layer again once it
+    ///   exists.
+    ///
+    /// # Errors
+    ///
+    /// Storage's errors, naming the asset's identifier
+    /// ([`IoError::identifier`]); [`IoErrorKind::Rejected`] for an anchor
+    /// this read did not return, an asset path with format arguments, or
+    /// an asset its chain of anchors already holds (a cycle);
+    /// [`IoErrorKind::Unsupported`] for a member of a package
+    /// (`package.usdz[file]`): a registered format reads loose assets;
+    /// [`IoErrorKind::LimitExceeded`] for an asset anchored more than
+    /// [`MAX_ASSET_DEPTH`] deep.
+    ///
+    /// OpenUSD: the `ArResolver::CreateIdentifier`, `Resolve` and
+    /// `OpenAsset` calls a format's `SdfFileFormat::Read` makes, as
+    /// `usdMtlx` reads a document's `<xi:include>`s
+    /// (`pxr/usd/usdMtlx/utils.cpp`); the record is
+    /// `SdfLayer::GetExternalAssetDependencies`, which `SdfLayer::Reload`
+    /// consults (`pxr/usd/sdf/layer.cpp`). AOUSD Core §9 (asset
+    /// resolution).
+    #[doc(alias = "OpenAsset")]
+    pub fn read_asset(
+        &self,
+        asset_path: &str,
+        anchor: Option<AssetAnchor>,
+    ) -> Result<FormatAsset, IoError> {
+        self.assets.read(asset_path, anchor)
+    }
+}
+
+/// What a [`FileFormat`] writes ([`FileFormat::write`]): the layer, and,
+/// for a layer the format read from a source that named other assets
+/// ([`FormatSource::read_asset`]), that source to read again.
+#[derive(Clone, Copy)]
+#[non_exhaustive]
+pub struct FormatTarget<'a> {
+    /// The layer to write.
+    pub layer: &'a Layer,
+    /// The document's token interner, which the layer's tokens are in.
+    pub tokens: &'a TokenInterner,
+    /// The document's path interner, which the layer's paths are in.
+    pub paths: &'a PathInterner,
+    /// The source the document read the layer from with this format, as
+    /// storage holds it now, when the read asked for other assets
+    /// ([`crate::StageDocument::external_asset_dependencies`]); `None` for
+    /// any other layer. Reading it again tells the layer's own content
+    /// from what those assets brought in, which a format that writes the
+    /// directives naming them, rather than their content, leaves out, or
+    /// refuses to write when the layer changed it.
+    pub source: Option<&'a FormatSource<'a>>,
+}
+
+impl fmt::Debug for FormatTarget<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FormatTarget")
+            .field("layer", &self.layer.id())
+            .field("source", &self.source.map(|source| source.identifier))
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'a> FormatTarget<'a> {
+    /// The target writing `layer` alone, with no source to read again.
+    #[must_use]
+    pub fn new(layer: &'a Layer, tokens: &'a TokenInterner, paths: &'a PathInterner) -> Self {
+        Self {
+            layer,
+            tokens,
+            paths,
+            source: None,
+        }
+    }
+}
+
+/// Where a [`FormatAsset`] was read, to anchor the asset paths it names
+/// to it ([`FormatSource::read_asset`]): one call's result, carrying the
+/// chain of anchors that led to it, by which a read finds cycles and
+/// bounds depth. Valid only in the read that returned it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct AssetAnchor(usize);
+
+/// An asset a [`FileFormat`] read besides its source
+/// ([`FormatSource::read_asset`]).
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct FormatAsset {
+    /// Where storage read it from ([`crate::Storage::identify`]).
+    pub identifier: String,
+    /// Its bytes.
+    pub bytes: EncodedBytes,
+    /// The anchor of the asset paths it names in turn.
+    pub anchor: AssetAnchor,
+}
+
+/// An asset a [`FileFormat`] asked for while it built a layer, besides
+/// the layer's source ([`FormatSource::read_asset`]): a dependency of the
+/// layer a reload checks ([`crate::StageDocument::external_asset_dependencies`]).
+/// Each path and anchor the format asked for is one, whether storage read
+/// it or not.
+///
+/// OpenUSD: an entry of `SdfLayer::GetExternalAssetDependencies`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ExternalAssetDependency {
+    /// Where storage resolved it ([`crate::Storage::identify`]); `None`
+    /// when storage could not resolve the path.
+    pub identifier: Option<String>,
+    /// The asset path the format asked for, as authored.
+    pub asset_path: String,
+    /// The identifier of the asset it was anchored to; `None` for the
+    /// layer's source.
+    pub anchor: Option<String>,
+    /// Why it was not read: [`IoErrorKind::NotFound`] when storage found
+    /// no such asset ([`Self::is_missing`]), another kind for one that
+    /// failed to resolve or read, or was refused (a cycle); `None` when it
+    /// was read. The format built the layer without it.
+    pub error: Option<IoErrorKind>,
+    /// How a reload tells whether it changed; `None` unless it was read.
+    pub(crate) freshness: Option<Freshness>,
+}
+
+impl ExternalAssetDependency {
+    /// Whether storage found no such asset ([`IoErrorKind::NotFound`]).
+    #[must_use]
+    pub fn is_missing(&self) -> bool {
+        self.error == Some(IoErrorKind::NotFound)
+    }
+}
+
+/// An asset a read returned: the anchor of the asset paths it names.
+struct Occurrence {
+    identifier: String,
+    /// The occurrence it is anchored to; `None` for the source.
+    parent: Option<usize>,
+    /// Its depth in the chain of anchors (see [`MAX_ASSET_DEPTH`]).
+    depth: usize,
+}
+
+/// What storage gave for one identifier, read once per read.
+struct CachedBytes {
+    identifier: String,
+    outcome: Result<EncodedBytes, IoError>,
+    freshness: Option<Freshness>,
+}
+
+/// The assets one [`FileFormat::read`] reads besides its source, through
+/// the document's storage, in the order it asks for them.
+pub(crate) struct FormatAssets<'a> {
+    storage: &'a dyn Storage,
+    /// The source's storage identifier, without format arguments.
+    source: &'a str,
+    occurrences: RefCell<Vec<Occurrence>>,
+    bytes: RefCell<Vec<CachedBytes>>,
+    dependencies: RefCell<Vec<ExternalAssetDependency>>,
+    /// The identifiers storage could not supply yet, each once, in the
+    /// order they were asked for: the read's outcome, whatever the format
+    /// made of it.
+    wanted: RefCell<Vec<String>>,
+}
+
+/// What a read asked for besides its source ([`FormatAssets::finish`]).
+pub(crate) struct AssetReads {
+    pub(crate) dependencies: Vec<ExternalAssetDependency>,
+    /// The identifiers storage could not supply yet; when any, the read
+    /// is not final.
+    pub(crate) wanted: Vec<String>,
+}
+
+impl<'a> FormatAssets<'a> {
+    /// A read of the source `identifier` (with or without its format
+    /// arguments) from `storage`, which has read no other asset yet.
+    pub(crate) fn new(storage: &'a dyn Storage, identifier: &'a str) -> Self {
+        Self {
+            storage,
+            source: FormatArgs::strip(identifier),
+            occurrences: RefCell::new(Vec::new()),
+            bytes: RefCell::new(Vec::new()),
+            dependencies: RefCell::new(Vec::new()),
+            wanted: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// The layer's dependencies, in the order the read asked for them, and
+    /// what storage could not supply yet.
+    pub(crate) fn finish(self) -> AssetReads {
+        AssetReads {
+            dependencies: self.dependencies.into_inner(),
+            wanted: self.wanted.into_inner(),
+        }
+    }
+
+    /// Records the call for `asset_path` anchored to `anchor` (an
+    /// identifier, `None` for the source), once per path and anchor.
+    fn record(&self, dependency: ExternalAssetDependency) {
+        let mut dependencies = self.dependencies.borrow_mut();
+        if !dependencies.iter().any(|recorded| {
+            recorded.asset_path == dependency.asset_path && recorded.anchor == dependency.anchor
+        }) {
+            dependencies.push(dependency);
+        }
+    }
+
+    fn want(&self, identifier: &str) {
+        let mut wanted = self.wanted.borrow_mut();
+        if !wanted.iter().any(|held| held == identifier) {
+            wanted.push(identifier.into());
+        }
+    }
+
+    fn read(&self, asset_path: &str, anchor: Option<AssetAnchor>) -> Result<FormatAsset, IoError> {
+        let rejected =
+            |reason: String| Err(IoError::new(IoErrorKind::Rejected, reason).at(asset_path));
+        if asset_path.contains(FORMAT_ARGS_DELIMITER) {
+            return rejected(alloc::format!(
+                "`{asset_path}` has format arguments, which name a layer, not an asset"
+            ));
+        }
+        let path = layerstack::asset::PackagePath::parse(asset_path, 32)
+            .map_err(|reason| IoError::new(IoErrorKind::Rejected, reason).at(asset_path))?;
+        if !path.members().is_empty() {
+            return Err(IoError::new(
+                IoErrorKind::Unsupported,
+                alloc::format!(
+                    "`{asset_path}` is a package member; a file format reads loose assets"
+                ),
+            )
+            .at(asset_path));
+        }
+        let (parent, depth, anchor_identifier) = {
+            let occurrences = self.occurrences.borrow();
+            match anchor {
+                None => (None, 1, None),
+                Some(AssetAnchor(at)) => match occurrences.get(at) {
+                    Some(occurrence) => (
+                        Some(at),
+                        occurrence.depth + 1,
+                        Some(occurrence.identifier.clone()),
+                    ),
+                    None => {
+                        return rejected(String::from(
+                            "the anchor is not an asset this read returned",
+                        ));
+                    }
+                },
+            }
+        };
+        if depth > MAX_ASSET_DEPTH {
+            return Err(IoError::new(
+                IoErrorKind::LimitExceeded,
+                alloc::format!("assets nest deeper than {MAX_ASSET_DEPTH}"),
+            )
+            .at(asset_path));
+        }
+        let dependency =
+            |identifier: Option<&str>, error: Option<IoErrorKind>| ExternalAssetDependency {
+                identifier: identifier.map(String::from),
+                asset_path: asset_path.into(),
+                anchor: anchor_identifier.clone(),
+                error,
+                freshness: None,
+            };
+        let identifier = match self.storage.identify(
+            path.outer(),
+            Some(anchor_identifier.as_deref().unwrap_or(self.source)),
+        ) {
+            Ok(identifier) => identifier,
+            Err(error) => {
+                self.record(dependency(None, Some(error.kind)));
+                if error.kind == IoErrorKind::Unavailable {
+                    self.want(error.identifier.as_deref().unwrap_or(asset_path));
+                }
+                return Err(error.at(asset_path));
+            }
+        };
+        // An asset its chain of anchors holds is read through itself.
+        let cycle = {
+            let occurrences = self.occurrences.borrow();
+            let mut chain = Vec::new();
+            let mut at = parent;
+            while let Some(index) = at {
+                chain.push(occurrences[index].identifier.as_str());
+                at = occurrences[index].parent;
+            }
+            chain.push(self.source);
+            chain.contains(&identifier.as_str()).then(|| {
+                chain.reverse();
+                chain.push(&identifier);
+                alloc::format!(
+                    "`{identifier}` is read through itself: {}",
+                    chain
+                        .iter()
+                        .map(|identifier| alloc::format!("`{identifier}`"))
+                        .collect::<Vec<_>>()
+                        .join(" -> ")
+                )
+            })
+        };
+        if let Some(reason) = cycle {
+            self.record(dependency(Some(&identifier), Some(IoErrorKind::Rejected)));
+            return Err(IoError::new(IoErrorKind::Rejected, reason).at(&identifier));
+        }
+        let (outcome, freshness) = {
+            let mut bytes = self.bytes.borrow_mut();
+            let at = match bytes.iter().position(|held| held.identifier == identifier) {
+                Some(at) => at,
+                None => {
+                    // The version before the bytes, as for a layer's
+                    // source: a change between the two reads again at the
+                    // next reload.
+                    let version = freshness::version_of(self.storage, &identifier);
+                    let outcome = self
+                        .storage
+                        .read_encoded(&identifier)
+                        .map_err(|error| error.at(&identifier));
+                    let freshness = outcome
+                        .as_ref()
+                        .ok()
+                        .map(|bytes| Freshness::of(version, bytes));
+                    bytes.push(CachedBytes {
+                        identifier: identifier.clone(),
+                        outcome,
+                        freshness,
+                    });
+                    bytes.len() - 1
+                }
+            };
+            (bytes[at].outcome.clone(), bytes[at].freshness.clone())
+        };
+        let mut recorded = dependency(Some(&identifier), outcome.as_ref().err().map(|e| e.kind));
+        recorded.freshness = freshness;
+        self.record(recorded);
+        match outcome {
+            Ok(bytes) => {
+                let mut occurrences = self.occurrences.borrow_mut();
+                occurrences.push(Occurrence {
+                    identifier: identifier.clone(),
+                    parent,
+                    depth,
+                });
+                Ok(FormatAsset {
+                    identifier,
+                    bytes,
+                    anchor: AssetAnchor(occurrences.len() - 1),
+                })
+            }
+            Err(error) => {
+                if error.kind == IoErrorKind::Unavailable {
+                    self.want(&identifier);
+                }
+                Err(error)
+            }
+        }
+    }
 }
 
 /// A file format a host supplies: code that builds layers from sources with
@@ -167,9 +574,19 @@ impl FormatSource<'_> {
 /// ([`layerstack::Stage::asset_requests`]). Paths and tokens must come from
 /// the source's interners.
 ///
+/// A source that names other files the layer is built from, such as the
+/// files it includes, reads them with [`FormatSource::read_asset`], through
+/// the storage and identifiers the document reads every other asset with.
+/// The document records what each read read
+/// ([`crate::StageDocument::external_asset_dependencies`]), reads the layer
+/// again on reload when one of them changed, and turns one storage cannot
+/// supply yet into a demand for it, as for the source itself. Such files
+/// are part of the one layer; arcs to other layers stay arcs.
+///
 /// Reads may run on several threads at once when a stage opens on several
 /// ([`layerstack::StageOptions::threads`]), and must be deterministic: the
-/// document reads a source again when it reloads it.
+/// document reads a source again when it reloads it, or when an asset it
+/// read was not supplied yet.
 ///
 /// OpenUSD: `SdfFileFormat` (`pxr/usd/sdf/fileFormat.h`).
 pub trait FileFormat: fmt::Debug + Send + Sync {
@@ -219,19 +636,14 @@ pub trait FileFormat: fmt::Debug + Send + Sync {
         None
     }
 
-    /// Serializes `layer` for saving or exporting to this format.
+    /// Serializes `target.layer` for saving or exporting to this format.
     ///
     /// # Errors
     ///
     /// The default rejects with [`IoErrorKind::Unsupported`]: formats are
     /// read-only unless they write.
-    fn write(
-        &self,
-        layer: &Layer,
-        tokens: &TokenInterner,
-        paths: &PathInterner,
-    ) -> Result<Vec<u8>, IoError> {
-        let _ = (layer, tokens, paths);
+    fn write(&self, target: &FormatTarget<'_>) -> Result<Vec<u8>, IoError> {
+        let _ = target;
         Err(IoError::new(
             IoErrorKind::Unsupported,
             alloc::format!("the {} format does not write layers", self.name()),

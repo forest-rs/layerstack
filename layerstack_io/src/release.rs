@@ -208,7 +208,9 @@ impl<B: Storage> StageDocument<B> {
                 record.package_root = None;
                 record.source_bytes = None;
                 record.released = true;
+                record.dependencies = Vec::new();
             }
+            self.rereads.remove(&id);
             #[cfg(feature = "std")]
             self.catalog.retained_values.remove(&id);
         }

@@ -10,6 +10,7 @@ mod deferred_arcs;
 mod dynamic_payloads;
 mod encoded_ownership;
 mod file_formats;
+mod format_assets;
 mod host_assets;
 mod load_timing;
 mod package_identity;

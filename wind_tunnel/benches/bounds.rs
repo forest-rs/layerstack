@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Cached authored-extent queries, a changed leaf propagated to the root,
-//! and native instances sharing their prototype's bounds (one prototype
-//! placed many times, and many prototypes holding point instancers).
+//! native instances sharing their prototype's bounds (one prototype placed
+//! many times, and many prototypes holding point instancers), and the
+//! bounds of a point instancer's instances.
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use layerstack::Time;
@@ -254,5 +255,82 @@ fn distinct_instancers(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench, animation, instances, distinct_instancers);
+/// Every instance of a point instancer bounded in one query: three
+/// prototypes of 50 cubes each, resolved once, then one transform per
+/// instance.
+fn point_instances(c: &mut Criterion) {
+    let mut group = c.benchmark_group("bounds_point_instances");
+    group.sample_size(10);
+    for count in [1_000, 10_000] {
+        let mut text = String::from(
+            "#usda 1.0\n\ndef PointInstancer \"Field\"\n{\n    \
+             rel prototypes = [</Field/P0>, </Field/P1>, </Field/P2>]\n",
+        );
+        let indices: Vec<String> = (0..count).map(|i| (i % 3).to_string()).collect();
+        let positions: Vec<String> = (0..count).map(|i| format!("({i}, 0, 0)")).collect();
+        text.push_str(&format!(
+            "    int[] protoIndices = [{}]\n    point3f[] positions = [{}]\n",
+            indices.join(", "),
+            positions.join(", ")
+        ));
+        for p in 0..3 {
+            text.push_str(&format!("    def Xform \"P{p}\"\n    {{\n"));
+            for i in 0..50 {
+                text.push_str(&format!(
+                    "        def Cube \"Cube{i}\"\n        {{\n            \
+                     double3 xformOp:translate = ({i}, {p}, 0)\n            \
+                     uniform token[] xformOpOrder = [\"xformOp:translate\"]\n        }}\n"
+                ));
+            }
+            text.push_str("    }\n");
+        }
+        text.push_str("}\n");
+        let mut store = InMemoryStore::default();
+        let read = layerstack_io::usda::read_usda(
+            &text,
+            LayerId(1),
+            store.tokens(),
+            store.paths(),
+            &mut NoAssets,
+        );
+        store.insert_layer(read.emitted.layer);
+        let options = StageOptions {
+            schemas: Some(Arc::new(layerstack_schemas::openusd(store.tokens()))),
+            ..StageOptions::default()
+        };
+        let stage = Stage::compose(&mut store, LayerId(1), options);
+        let scene = Scene::new(&stage, &store);
+        let instancer = store.path("/Field");
+        let all: Vec<usize> = (0..count).collect();
+        group.bench_with_input(BenchmarkId::new("cold_world", count), &count, |b, _| {
+            b.iter(|| {
+                let mut cache = BoundsCache::new(Time::Default, BoundsOptions::default());
+                black_box(
+                    cache
+                        .point_instance_world_bounds(&scene, instancer, &all)
+                        .unwrap(),
+                );
+            });
+        });
+        let mut warm = BoundsCache::new(Time::Default, BoundsOptions::default());
+        group.bench_with_input(BenchmarkId::new("warm_world", count), &count, |b, _| {
+            b.iter(|| {
+                black_box(
+                    warm.point_instance_world_bounds(&scene, instancer, &all)
+                        .unwrap(),
+                );
+            });
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    bench,
+    animation,
+    instances,
+    distinct_instancers,
+    point_instances
+);
 criterion_main!(benches);

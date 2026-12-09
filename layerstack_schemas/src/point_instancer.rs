@@ -973,7 +973,23 @@ impl PointInstancer<'_> {
         options: InstanceTransformOptions,
     ) -> Result<InstanceTransforms, PointInstancerError> {
         sample_code(time, base_time)?;
-        let mut base = self.base_inputs(base_time, options)?;
+        let mut base = self.base_inputs(base_time, options, true)?;
+        self.sample_inputs(&mut base, time)
+    }
+    /// [`Self::prepare_instance_transforms`] with every instance and its
+    /// prototype's transform, for per-instance bounds: as
+    /// `UsdGeomBBoxCache::ComputePointInstance*Bounds` does, it leaves
+    /// `ids` unread, which only the mask consults, so ids of another length
+    /// than the instances do not refuse it.
+    pub(crate) fn prepare_unmasked_transforms(
+        &self,
+        time: Time,
+    ) -> Result<InstanceTransforms, PointInstancerError> {
+        let options = InstanceTransformOptions {
+            include_prototype_transform: true,
+            apply_mask: false,
+        };
+        let mut base = self.base_inputs(time, options, false)?;
         self.sample_inputs(&mut base, time)
     }
     /// [`Self::prepare_instance_transforms`] for each of `times` against one
@@ -991,7 +1007,7 @@ impl PointInstancer<'_> {
         if times.is_empty() {
             return Ok(Vec::new());
         }
-        let mut base = self.base_inputs(base_time, options)?;
+        let mut base = self.base_inputs(base_time, options, true)?;
         times
             .iter()
             .map(|&time| self.sample_inputs(&mut base, time))
@@ -999,10 +1015,13 @@ impl PointInstancer<'_> {
     }
     // `_ComputePointInstancerAttributesPreamble` and the base-time reads of
     // `_DoComputeInstanceTransformsAtTimes`.
+    // `read_ids` false leaves `ids` unread, for a caller that needs neither
+    // the mask nor the ids.
     fn base_inputs(
         &self,
         base_time: Time,
         options: InstanceTransformOptions,
+        read_ids: bool,
     ) -> Result<BaseInputs, PointInstancerError> {
         sample_code(base_time, base_time)?;
         let indices_anchor = anchor(self, "protoIndices", base_time)
@@ -1063,12 +1082,16 @@ impl PointInstancer<'_> {
                     && aligned(orientation_anchor, angular_anchor)
             })
             .unwrap_or_default();
-        let ids = read(
-            self,
-            "ids",
-            base_time,
-            crate::value::read_int64_array_shared,
-        )?;
+        let ids = if read_ids {
+            read(
+                self,
+                "ids",
+                base_time,
+                crate::value::read_int64_array_shared,
+            )?
+        } else {
+            None
+        };
         if ids.as_ref().is_some_and(|v| v.len() != count) {
             return Err(PointInstancerError::LengthMismatch("ids"));
         }

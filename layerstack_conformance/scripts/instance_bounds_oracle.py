@@ -1,6 +1,6 @@
 # Copyright 2026 the LayerStack Authors
 # SPDX-License-Identifier: Apache-2.0 OR MIT
-"""Regenerate BBoxCache evidence for native instances.
+"""Regenerate BBoxCache evidence for native instances and point instances.
 
 Native instances: `UsdGeomBBoxCache` resolves a prototype's children once
 per inheritable instance purpose and places them with each instance's
@@ -10,13 +10,20 @@ the prototype, purposes authored on and above instances, invisible and
 excluded prototype children, extents hints on models inside prototypes,
 nested instances, animated prototypes and instance proxies queried
 directly.
+
+Point instances: `ComputePointInstance*Bounds` with masked ids, prototypes
+that are native instances, invisible and transformed prototypes, guide
+purposes and invalid prototype indices. Relative bounds are recorded both
+as OpenUSD 26.11 computes them (`relative_cpp`, which multiplies the
+ancestor's inverse on the wrong side) and as the instance's world bound
+expressed in the ancestor's frame (`relative`), which layerstack returns.
 """
 import json
 import math
 import subprocess
 import sys
 from pathlib import Path
-from pxr import Gf, Sdf, Usd, UsdGeom, Vt
+from pxr import Gf, Sdf, Tf, Usd, UsdGeom, Vt
 
 DEST = Path(__file__).resolve().parents[1] / "fixtures" / "instance_bounds"
 stage = Usd.Stage.CreateInMemory()
@@ -217,6 +224,46 @@ for time in (0.0, 1.0, 2.0, None):
         records.append({"path": path, "time": time, "hints": False, "ignore": False,
                         "purposes": ["default"], "bounds": bounds})
 
+instancer_records = []
+xforms = {}
+for instancer, indices, purposes, time in (
+        ("/World/PI", [0, 1, 2, 3, 4, 5], ["default"], None),
+        ("/World/PI", [0, 1, 2, 3, 4, 5], ["default", "guide"], None),
+        ("/World/PI", [3, 1, 1], ["default"], 0.0),
+        ("/World/PI", [1, 5], ["default"], 1.0),
+        ("/World/PI", [1], ["default"], 2.0),
+        ("/World/PI", [], ["default"], None),
+        ("/World/BadPI", [0], ["default"], None)):
+    cache = UsdGeom.BBoxCache(time_code(time), purposes)
+    xform_cache = UsdGeom.XformCache(time_code(time))
+    prim = UsdGeom.PointInstancer(stage.GetPrimAtPath(instancer))
+    record = {"instancer": instancer, "indices": indices, "purposes": purposes, "time": time}
+    world = cache.ComputePointInstanceWorldBounds(prim, indices)
+    if world is None:
+        record["bounds"] = None
+        instancer_records.append(record)
+        continue
+    bounds = {"world": [box_record(box) for box in world]}
+    bounds["local"] = [box_record(box) for box in cache.ComputePointInstanceLocalBounds(prim, indices)]
+    bounds["untransformed"] = [
+        box_record(box) for box in cache.ComputePointInstanceUntransformedBounds(prim, indices)]
+    for ancestor in ("/World", "/"):
+        target = stage.GetPrimAtPath(ancestor)
+        bounds["relative_cpp:" + ancestor] = [
+            box_record(box) for box in cache.ComputePointInstanceRelativeBounds(prim, indices, target)]
+        inverse = xform_cache.GetLocalToWorldTransform(target).GetInverse()
+        relative = []
+        for box in world:
+            box = Gf.BBox3d(box)
+            box.Transform(inverse)
+            relative.append(box_record(box))
+        bounds["relative:" + ancestor] = relative
+    # The singular form is the plural form of one index.
+    for index, box in zip(indices, world):
+        assert cache.ComputePointInstanceWorldBound(prim, index) == box
+    record["bounds"] = bounds
+    instancer_records.append(record)
+
 # Small stages for what the main scene cannot hold, each saved beside it as
 # `<name>.usda`. `cycle`: a point instancer inside a prototype that places
 # its own instance, which OpenUSD 26.11 recurses on until it crashes.
@@ -305,6 +352,54 @@ for name, text in CASES.items():
         assert run.returncode < 0, run.stderr
         cases[name] = {"crashed": True, "records": []}
 
+# Per-instance bounds read only what places the requested instances: ids
+# of another length than the instances, and a prototype target that is a
+# property or names no prim, matter only to the instances that use it.
+INSTANCE_CASE = """#usda 1.0
+def PointInstancer "Ids" {
+    rel prototypes = </Ids/P>
+    int[] protoIndices = [0]
+    point3f[] positions = [(3, 0, 0)]
+    int64[] ids = [7, 8]
+    def Cube "P" {
+    }
+}
+def PointInstancer "Extra" {
+    rel prototypes = [</Extra/P>, </Extra/P.size>]
+    int[] protoIndices = [0, 1]
+    point3f[] positions = [(3, 0, 0), (5, 0, 0)]
+    def Cube "P" {
+    }
+}
+def PointInstancer "Missing" {
+    rel prototypes = [</Missing/P>, </Missing/Gone>]
+    int[] protoIndices = [0, 1]
+    point3f[] positions = [(3, 0, 0), (5, 0, 0)]
+    def Cube "P" {
+    }
+}
+"""
+instance_layer = Sdf.Layer.CreateAnonymous(".usda")
+instance_layer.ImportFromString(INSTANCE_CASE)
+instance_text = instance_layer.ExportToString().rstrip() + "\n"
+if "--check" in sys.argv:
+    assert (DEST / "instance_validation.usda").read_text() == instance_text
+else:
+    (DEST / "instance_validation.usda").write_text(instance_text)
+instance_stage = Usd.Stage.Open(instance_layer)
+instance_cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ["default"])
+instance_cases = []
+for instancer, indices in (("/Ids", [0]), ("/Extra", [0]), ("/Extra", [1]), ("/Missing", [0]),
+                           ("/Missing", [1])):
+    prim = UsdGeom.PointInstancer(instance_stage.GetPrimAtPath(instancer))
+    try:
+        world = [box_record(box)
+                 for box in instance_cache.ComputePointInstanceWorldBounds(prim, indices)]
+    except Tf.ErrorException:
+        # An invalid prototype prim is a coding error, which Python raises.
+        world = None
+    instance_cases.append({"instancer": instancer, "indices": indices, "world": world})
+
 # An instance proxy has its prototype prim's model flags: the prototype is
 # a model and a group wherever its instances are, so models inside it are
 # models (and use their extents hints) even under a prim that is not.
@@ -319,6 +414,10 @@ output = (header + ',"models":[\n'
           + ',\n'.join(json.dumps(record, separators=(",", ":")) for record in models)
           + '\n],"records":[\n'
           + ',\n'.join(json.dumps(record, separators=(",", ":")) for record in records)
+          + '\n],"instancers":[\n'
+          + ',\n'.join(json.dumps(record, separators=(",", ":")) for record in instancer_records)
+          + '\n],"instance_cases":[\n'
+          + ',\n'.join(json.dumps(record, separators=(",", ":")) for record in instance_cases)
           + '\n],"cases":{\n'
           + ',\n'.join(json.dumps(name) + ":" + json.dumps(case, separators=(",", ":"))
                        for name, case in cases.items())

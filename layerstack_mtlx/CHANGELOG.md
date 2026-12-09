@@ -22,6 +22,12 @@
   translates them (`PortInput::help_text`, `PortOutput::doc`); a
   material's inputs no longer take `uiname`, and a functional graph's
   interface includes its base definitions' inputs.
+- A 1.38 document is upgraded to 1.39 as it is read, as MaterialX
+  1.39.5's reader upgrades it before OpenUSD translates it
+  (`MtlxDocument::upgraded_from`); a material always records
+  `config:mtlx:version`, `"1.39"` for a document without a version.
+  `parse_mtlx_with_includes` reads a document's includes before it, so
+  that its upgrade sees what they bring in.
 - `<implementation>` elements are modelled (`MtlxDocument::implementations`,
   `Implementation`), and a definition's implementation and a graph's
   definition are found as `MaterialX`'s `NodeDef::getImplementation` and

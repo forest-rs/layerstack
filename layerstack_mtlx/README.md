@@ -31,12 +31,22 @@ Pure-Rust, `no_std + alloc`, zero-`unsafe` MaterialX (`.mtlx`) reader and
   as `displayGroup` (`/` becoming `:`) and `uiname` as `displayName`; a
   material's inputs and every output take `doc` alone, and variants copy
   values only. `enumvalues`, the `ui*` ranges and units stay untranslated.
-- Documents are read as written: there is no 1.38 to 1.39 upgrade pass, and
-  `MtlxFileFormat` composes `<xi:include>`d files as sublayers, so a node
+- Upgrades a 1.38 document to 1.39 as it reads it, as MaterialX 1.39.5's
+  reader does before OpenUSD translates it (`Document::upgradeVersion`):
+  `channels` attributes become `swizzle` nodes, and `swizzle`, thin-film
+  `layer`, `subsurface_bsdf`, `switch`, `atan2` and `normalmap` nodes take
+  their 1.39 forms; materials then record `config:mtlx:version = "1.39"`
+  and `MtlxDocument::upgraded_from` the version as written. Older
+  documents are read as written, and each included document is upgraded
+  by its own version. `parse_mtlx_with_includes` reads the includes
+  first, as MaterialX does, so that the upgrade sees the types and names
+  they bring in; unlike MaterialX's, it does not rewrite them.
+- `MtlxFileFormat` composes `<xi:include>`d files as sublayers, so a node
   whose definition only an included file declares matches no definition
   unless the includes are merged first (`resolve_includes_with`). Such a
-  node, and an unmatched node of a document older than 1.39, is kept
-  without an `info:id`, with an `out` of the node's type, and reported.
+  node, and an unmatched node of a document still older than 1.39, is
+  kept without an `info:id`, with an `out` of the node's type, and
+  reported.
 - Extracts explicit external dependencies (`<xi:include>` documents and
   `filename` texture assets) for host packaging, reload, and USDZ workflows.
 - Describes the standard library's and a document's `<nodedef>`s as shader

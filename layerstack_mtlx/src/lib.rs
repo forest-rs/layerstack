@@ -30,7 +30,7 @@
 //!   material's shader none matches is not translated; both are reported in
 //!   [`MtlxReadResult::diagnostics`]. A document with `<xi:include>`s it has
 //!   not merged ([`IncludeDirective::merged`]), as [`MtlxFileFormat`] reads
-//!   them, or older than 1.39 may use definitions it cannot show: its
+//!   them, or still older than 1.39 may use definitions it cannot show: its
 //!   unmatched nodes are kept, without an `info:id`, with an `out` of the
 //!   node's type, and reported. Like OpenUSD, a node whose
 //!   definition a `<nodegraph>` of the document implements names the
@@ -39,8 +39,9 @@
 //! - `<nodegraph>` (including functional `<nodegraph nodedef="...">`, or a
 //!   graph an `<implementation nodegraph="...">` links to its definition) →
 //!   `NodeGraph` prims under `/MaterialX/NodeGraphs` with interface inputs,
-//!   internal shader nodes, channel swizzle lowering (`channels="..."` →
-//!   `ND_extract_*`, `ND_convert_float_*`, `ND_swizzle_*_*`), optional
+//!   internal shader nodes, channel swizzle lowering for documents older
+//!   than 1.38 (`channels="..."` → `ND_extract_*`, `ND_convert_float_*`,
+//!   `ND_swizzle_*_*`), optional
 //!   `defaultgeomprop` shader synthesis, and connected outputs, internally
 //!   referenced into each material that consumes them.
 //! - Top-level graphless pattern/utility nodes → `Shader` prims inside a
@@ -59,6 +60,11 @@
 //!   `allowedTokens`, `uifolder` as `displayGroup` (`/` becoming `:`) and
 //!   `uiname` as `displayName`; a material's inputs and every output take
 //!   `doc` alone.
+//! - A 1.38 document is upgraded to 1.39 as it is read, as `MaterialX`'s
+//!   reader upgrades it before OpenUSD translates it: `channels`
+//!   attributes, `swizzle`, thin-film `layer`, `subsurface_bsdf`,
+//!   `switch`, `atan2` and `normalmap` nodes take their 1.39 forms
+//!   ([`MtlxDocument::upgraded_from`]).
 //! - `<xi:include>` and `filename` texture paths reported explicitly in
 //!   [`ExternalDependencies`].
 //!
@@ -126,7 +132,9 @@ pub mod model;
 mod nodedef;
 pub mod sdr;
 pub mod translate;
+mod tree;
 pub mod types;
+mod upgrade;
 pub mod writer;
 pub mod xml;
 
@@ -144,7 +152,7 @@ pub use sdr::{shader_node_for, shader_nodes, standard_shader_nodes_with};
 pub use translate::translate_document;
 pub use types::{MtlxType, apply_file_prefix, parse_mtlx_value, sanitize_usd_identifier};
 pub use writer::{MtlxWriteOptions, write_mtlx, write_mtlx_with_options};
-pub use xml::{parse_mtlx_with_options, resolve_includes_with};
+pub use xml::{parse_mtlx_with_includes, parse_mtlx_with_options, resolve_includes_with};
 
 /// Configuration and explicit resource limits for reading `.mtlx` documents.
 #[derive(Clone, Debug, PartialEq, Eq)]

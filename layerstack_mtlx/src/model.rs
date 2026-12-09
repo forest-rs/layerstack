@@ -20,8 +20,14 @@ pub struct MtlxDocument {
     ///
     /// [`translate_document`]: crate::translate_document
     pub source_uri: Option<String>,
-    /// Declared `version` attribute on `<materialx>` (for example `"1.39"`).
+    /// Declared `version` attribute on `<materialx>` (for example `"1.39"`),
+    /// after the upgrade a 1.38 document is read with: `"1.39"` then.
     pub version: Option<String>,
+    /// The `version` a document was written with when reading upgraded it
+    /// from `MaterialX` 1.38 to 1.39, as `MaterialX`'s reader does
+    /// (`Document::upgradeVersion`); `None` for a document read as
+    /// written. Documents older than 1.38 are read as written.
+    pub upgraded_from: Option<String>,
     /// Document-level `colorspace` attribute (for example `"lin_rec709"`).
     pub color_space: Option<String>,
     /// Document-level `cms` (color management system) attribute (for example

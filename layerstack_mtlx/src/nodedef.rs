@@ -280,9 +280,10 @@ impl NodeDefIndex {
     /// document cannot show: it names `<xi:include>`s it has not merged
     /// ([`IncludeDirective::merged`](crate::IncludeDirective::merged)), as
     /// [`MtlxFileFormat`](crate::MtlxFileFormat) leaves them for sublayers,
-    /// or it predates `MaterialX` 1.39, whose nodes OpenUSD upgrades
-    /// (`Document::upgradeVersion`) before matching them and this crate
-    /// does not. OpenUSD reads each included file into the document
+    /// or it still predates `MaterialX` 1.39, whose nodes OpenUSD upgrades
+    /// (`Document::upgradeVersion`) before matching them: reading
+    /// upgrades a 1.38 document ([`crate::upgrade`]), not an older one.
+    /// OpenUSD reads each included file into the document
     /// (`UsdMtlxReadDocument`, `pxr/usd/usdMtlx/utils.cpp`), so such a node
     /// is kept, without an `info:id`, rather than taken for one no
     /// definition exists for.
@@ -376,7 +377,7 @@ fn sdr_version(version: Option<&str>) -> Option<(i32, i32)> {
 /// `std::stoi`: leading white space, an optional sign and at least one
 /// decimal digit, within `int`; the value and the bytes read, `None` where
 /// it throws.
-fn stoi(text: &str) -> Option<(i32, usize)> {
+pub(crate) fn stoi(text: &str) -> Option<(i32, usize)> {
     let start = text.len()
         - text
             .trim_start_matches([' ', '\t', '\n', '\u{b}', '\u{c}', '\r'])
@@ -394,7 +395,7 @@ fn stoi(text: &str) -> Option<(i32, usize)> {
 /// A document's `version` as `MaterialX`'s `getVersionIntegers` reads it
 /// (`source/MaterialXCore/Interface.cpp`): `major` or `major.minor`, and
 /// `(0, 0)` for anything else.
-fn document_version(version: &str) -> (i32, i32) {
+pub(crate) fn document_version(version: &str) -> (i32, i32) {
     let parts: Vec<&str> = version.split('.').filter(|part| !part.is_empty()).collect();
     let component = |part: &str| stoi(part).map(|(value, _)| value);
     match parts.as_slice() {

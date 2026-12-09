@@ -17,8 +17,9 @@ use layerstack_mtlx::MtlxFileFormat;
 use layerstack_mtlx::sdr::ShaderNodeOptions;
 use layerstack_mtlx::{
     ImplementationSource, MtlxDocument, MtlxError, MtlxErrorKind, MtlxOptions, MtlxReadResult,
-    MtlxType, parse_mtlx, parse_mtlx_value, read_mtlx, resolve_includes_with,
-    sanitize_usd_identifier, shader_node_for, translate_document, write_mtlx,
+    MtlxType, parse_mtlx, parse_mtlx_value, parse_mtlx_with_includes, parse_mtlx_with_options,
+    read_mtlx, resolve_includes_with, sanitize_usd_identifier, shader_node_for, translate_document,
+    write_mtlx,
 };
 use layerstack_schemas::sdr::{ShaderNodeLookup, ShaderNodeRegistry};
 use layerstack_schemas::usd_shade::Shader;
@@ -818,16 +819,15 @@ fn enforces_security_and_resource_limits() {
         max_bytes: 16,
         ..MtlxOptions::default()
     };
-    let err =
-        layerstack_mtlx::parse_mtlx_with_options("<materialx version=\"1.39\"/>", &small_opts)
-            .expect_err("byte limit must trigger");
+    let err = parse_mtlx_with_options("<materialx version=\"1.39\"/>", &small_opts)
+        .expect_err("byte limit must trigger");
     assert_eq!(err.kind, MtlxErrorKind::LimitExceeded);
 
     let elem_opts = MtlxOptions {
         max_elements: 2,
         ..MtlxOptions::default()
     };
-    let err = layerstack_mtlx::parse_mtlx_with_options(
+    let err = parse_mtlx_with_options(
         r#"<materialx><a name="a"/><b name="b"/><c name="c"/></materialx>"#,
         &elem_opts,
     )
@@ -2230,9 +2230,9 @@ fn nodes_a_document_may_lack_the_definition_of_are_kept() {
         .expect("material terminal");
     assert_eq!(terminal.connections().len(), 1, "{usda}");
 
-    // A 1.38 normal map still names `space`, which the 1.39 definitions
-    // dropped; its connection holds.
-    let legacy = r#"<materialx version="1.38">
+    // A 1.37 normal map, which reading does not upgrade, still names
+    // `space`, which the 1.39 definitions dropped; its connection holds.
+    let legacy = r#"<materialx version="1.37">
   <nodegraph name="NG">
     <normalmap name="nm" type="vector3"><input name="space" type="string" value="tangent"/><input name="scale" type="float" value="1"/></normalmap>
     <output name="o" type="vector3" nodename="nm"/>
@@ -2243,6 +2243,158 @@ fn nodes_a_document_may_lack_the_definition_of_are_kept() {
         usda.contains("float3 outputs:o.connect = </MaterialX/NodeGraphs/NG/nm.outputs:out>"),
         "{usda}"
     );
+
+    // A 1.38 one is upgraded first, as `MaterialX` reads it: without
+    // `space`, it matches its 1.39 definition.
+    let upgraded = legacy.replace("1.37", "1.38");
+    let (mut store, result, usda) = translate_and_save(&upgraded, &MtlxOptions::default());
+    assert_eq!(result.document.upgraded_from.as_deref(), Some("1.38"));
+    assert_eq!(result.document.version.as_deref(), Some("1.39"));
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+    assert!(!usda.contains("inputs:space"), "{usda}");
+    store.insert_layer(result.layer);
+    let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
+    let view = stage.view(&store);
+    assert_eq!(
+        info_id(&store, &view, "/MaterialX/NodeGraphs/NG/nm").as_deref(),
+        Some("ND_normalmap_float")
+    );
+}
+
+#[test]
+fn a_138_document_is_read_as_materialx_reads_it_before_its_upgrade() {
+    // `elementFromXml` skips an element whose name a sibling has, and
+    // names one without a name after its category; the upgrade then
+    // renames the unnamed `atan2`'s inputs as any other's.
+    let document = parse_mtlx(
+        r#"<materialx version="1.38">
+  <atan2 name="a" type="float"><input name="in1" type="float" value="1"/></atan2>
+  <atan2 name="a" type="float"><input name="in1" type="float" value="2"/></atan2>
+  <atan2 type="float"><input name="in1" type="float" value="3"/></atan2>
+</materialx>"#,
+    )
+    .expect("parse");
+    let names: Vec<_> = document
+        .nodes
+        .iter()
+        .map(|node| (node.name.as_str(), node.inputs[0].name.as_str()))
+        .collect();
+    assert_eq!(names, [("a", "iny"), ("atan21", "iny")]);
+    assert_eq!(document.nodes[0].inputs[0].value.as_deref(), Some("1"));
+}
+
+#[test]
+fn a_138_document_keeps_names_as_written() {
+    // `MaterialX` reads names as written, prefix and all: a prefixed
+    // `<v:normalmap>` is no `normalmap` to the upgrade, which leaves its
+    // `space`. Typed reading still looks names up by local name, as for
+    // a document of any other version, so a declared prefix keeps
+    // reading as it did.
+    let xml = r#"<materialx version="1.38" xmlns:v="urn:example:v">
+  <v:normalmap v:name="nm" type="vector3"><input name="space" type="string" value="object"/></v:normalmap>
+</materialx>"#;
+    let document = parse_mtlx(xml).expect("parse");
+    assert_eq!(document.nodes.len(), 1);
+    assert_eq!(document.nodes[0].category, "normalmap");
+    assert_eq!(document.nodes[0].name, "nm");
+    assert_eq!(document.nodes[0].inputs[0].name, "space");
+    let current = parse_mtlx(&xml.replace("1.38", "1.39")).expect("parse");
+    assert_eq!(current.nodes, document.nodes);
+}
+
+#[test]
+fn a_current_document_is_lowered_without_the_upgrade_tree() {
+    // The limits count the elements reading looks at: a 1.39 `<typedef>`'s
+    // members are not among them.
+    let xml = r#"<materialx version="1.39"><typedef name="T"><member name="x" type="float"/></typedef></materialx>"#;
+    let options = MtlxOptions {
+        max_depth: 1,
+        ..MtlxOptions::default()
+    };
+    let document = parse_mtlx_with_options(xml, &options).expect("parse");
+    assert_eq!(document.type_defs.len(), 1);
+}
+
+#[test]
+fn a_float_switch_selector_reads_as_a_cpp_stream_reads_a_float() {
+    // MaterialX 1.39.5 reads `4.9999999` as the `float` 5, which selected
+    // the first of five inputs, and refuses `6e`, which it leaves.
+    let which = |value: &str| {
+        let xml = format!(
+            r#"<materialx version="1.38"><switch name="s" type="float"><input name="which" type="float" value="{value}"/></switch></materialx>"#
+        );
+        let document = parse_mtlx(&xml).expect("parse");
+        document.nodes[0].inputs[0]
+            .value
+            .clone()
+            .unwrap_or_default()
+    };
+    assert_eq!(which("4.9999999"), "0");
+    assert_eq!(which("4.99999"), "4.99999");
+    assert_eq!(which("6e"), "6e");
+    assert_eq!(which("0x10"), "0");
+}
+
+#[test]
+fn a_138_document_is_upgraded_with_what_its_includes_bring_in() {
+    // MaterialX 1.39.5 imports `lib.mtlx` before it upgrades the
+    // document: a `channels` on the included scalar `f` is dropped, and
+    // the new `extract` takes the first free name after the included
+    // `swizzle`.
+    let lib = r#"<materialx version="1.39">
+  <constant name="f" type="float"/>
+  <constant name="swizzle" type="color3"/>
+</materialx>"#;
+    let main = r#"<materialx version="1.38" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <xi:include href="lib.mtlx"/>
+  <absval name="a" type="float"><input name="in" type="float" nodename="f" channels="r"/></absval>
+  <constant name="k" type="color3"/>
+  <dot name="d" type="float"><input name="in" type="float" nodename="k" channels="g"/></dot>
+</materialx>"#;
+    let document = parse_mtlx_with_includes(main, &MtlxOptions::default(), |href| {
+        assert_eq!(href, "lib.mtlx");
+        Ok(Some(lib.to_string()))
+    })
+    .expect("parse");
+    assert!(document.includes[0].merged);
+    let nodes: Vec<_> = document
+        .nodes
+        .iter()
+        .map(|node| (node.category.as_str(), node.name.as_str()))
+        .collect();
+    assert_eq!(
+        nodes,
+        [
+            ("constant", "f"),
+            ("constant", "swizzle"),
+            ("absval", "a"),
+            ("constant", "k"),
+            ("extract", "swizzle2"),
+            ("dot", "d"),
+        ]
+    );
+    let input = |name: &str| {
+        let node = document.nodes.iter().find(|node| node.name == name);
+        node.map(|node| node.inputs[0].clone()).expect("node")
+    };
+    assert_eq!(input("a").node_name.as_deref(), Some("f"));
+    assert_eq!(input("a").channels, None);
+    assert_eq!(input("d").node_name.as_deref(), Some("swizzle2"));
+
+    // Reading the includes after the document, its upgrade did not see
+    // them.
+    let mut late = parse_mtlx(main).expect("parse");
+    resolve_includes_with(&mut late, &MtlxOptions::default(), |_| {
+        Ok(Some(lib.to_string()))
+    })
+    .expect("resolve");
+    let swizzles: Vec<_> = late
+        .nodes
+        .iter()
+        .filter(|node| node.name == "swizzle")
+        .map(|node| node.category.as_str())
+        .collect();
+    assert_eq!(swizzles, ["constant", "extract"]);
 }
 
 #[cfg(feature = "io")]

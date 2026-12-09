@@ -783,18 +783,21 @@ impl<'a> Translator<'a> {
         let mut mat_spec = PrimSpec::def().with_type_name(self.tokens.intern("Material"));
         self.prim_documentation(&mut mat_spec, mat.doc.as_deref());
 
-        if let Some(version) = &self.doc.version {
-            let api_key = self.tokens.intern("apiSchemas");
-            let api_tok = self.tokens.intern("MaterialXConfigAPI");
-            mat_spec.set_field(
-                api_key,
-                FieldValue::TokenListOp(Arc::new(ListOp::prepended(vec![api_tok]))),
-            );
-            let ver_prop =
-                PropertySpec::typed_attribute(PropertyType::parse("string").expect("string type"))
-                    .with_default(Value::String(Arc::from(version.as_str())));
-            mat_spec.set_property(self.tokens.intern("config:mtlx:version"), ver_prop);
-        }
+        // `_Context::BeginMaterial`: the document's version, which a
+        // document read without one has as `MaterialX`'s current version
+        // (`Document::initialize`), and a 1.38 document as the 1.39 its
+        // reading upgraded it to ([`MtlxDocument::upgraded_from`]).
+        let version = self.doc.version.as_deref().unwrap_or("1.39");
+        let api_key = self.tokens.intern("apiSchemas");
+        let api_tok = self.tokens.intern("MaterialXConfigAPI");
+        mat_spec.set_field(
+            api_key,
+            FieldValue::TokenListOp(Arc::new(ListOp::prepended(vec![api_tok]))),
+        );
+        let ver_prop =
+            PropertySpec::typed_attribute(PropertyType::parse("string").expect("string type"))
+                .with_default(Value::string(version));
+        mat_spec.set_property(self.tokens.intern("config:mtlx:version"), ver_prop);
 
         let mut attached_shaders: Vec<&ShaderNode> = Vec::new();
         let mut referenced_nodegraphs: Vec<String> = Vec::new();

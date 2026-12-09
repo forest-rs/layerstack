@@ -1,18 +1,24 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Geometry operations on composed USD stages that prepare explicit layer edits.
+//! Geometry analysis and explicit layer edits on composed USD stages.
 //!
 //! The host selects the prims and destination, applies the transaction and
-//! controls persistence. Normal generation leaves points and topology alone.
+//! controls persistence. Analysis operates on the populated stage.
 
 #![no_std]
 
 extern crate alloc;
 
+mod edit;
+mod extents;
 mod normals;
+mod vertices;
+
+pub use extents::{ExtentError, ExtentIssue, MeshExtent, PreparedExtents, prepare_extents};
 
 pub use normals::{
     MeshNormals, NormalError, NormalIssue, NormalOptions, NormalTimings, NormalWeighting,
     PreparedNormals, prepare_normals,
 };
+pub use vertices::{MeshVertexCount, VertexCountError, count_vertices};

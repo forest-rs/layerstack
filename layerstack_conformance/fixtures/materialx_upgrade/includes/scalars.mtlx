@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<materialx version="1.39">
+  <constant name="f" type="float">
+    <input name="value" type="float" value="0.5" />
+  </constant>
+</materialx>

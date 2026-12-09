@@ -632,6 +632,15 @@ impl<'a> Tree<'a> {
             .or_else(|| self.child_of_kind(scope, name, kind))
     }
 
+    /// The attributes as written, in order.
+    #[cfg(test)]
+    pub(crate) fn attributes(&self, id: ElementId) -> impl Iterator<Item = (&str, &str)> {
+        self.element(id)
+            .attributes
+            .iter()
+            .map(|attribute| (attribute.name.written.as_ref(), attribute.value.as_ref()))
+    }
+
     /// The element's name path, for error context (`getNamePath`).
     pub(crate) fn path(&self, id: ElementId) -> String {
         let mut names = Vec::new();

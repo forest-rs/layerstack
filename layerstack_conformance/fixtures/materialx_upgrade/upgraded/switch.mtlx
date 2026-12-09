@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<materialx version="1.39">
+  <nodegraph name="NG">
+    <input name="sel" type="integer" value="7" />
+    <switch name="int_high" type="float">
+      <input name="in1" type="float" value="1" />
+      <input name="which" type="integer" value="0" />
+    </switch>
+    <switch name="int_low" type="float">
+      <input name="which" type="integer" value="4" />
+    </switch>
+    <switch name="float_high" type="color3">
+      <input name="which" type="float" value="0" />
+    </switch>
+    <switch name="float_edge" type="color3">
+      <input name="which" type="float" value="4.999" />
+    </switch>
+    <switch name="unparsed" type="float">
+      <input name="which" type="float" value="abc" />
+    </switch>
+    <switch name="trailing" type="float">
+      <input name="which" type="integer" value="0" />
+    </switch>
+    <switch name="connected" type="float">
+      <input name="which" type="integer" interfacename="sel" />
+    </switch>
+    <switch name="none" type="float">
+      <input name="in1" type="float" value="2" />
+    </switch>
+    <output name="out" type="float" nodename="int_high" />
+  </nodegraph>
+</materialx>

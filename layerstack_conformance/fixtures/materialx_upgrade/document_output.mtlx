@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<!-- A document-level output with `channels`: its swizzle goes before it,
+     and it reads the swizzle. -->
+<materialx version="1.38">
+  <constant name="c" type="color3">
+    <input name="value" type="color3" value="0.1, 0.2, 0.3" />
+  </constant>
+  <output name="mask" type="float" nodename="c" channels="g" />
+</materialx>

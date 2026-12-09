@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<materialx version="1.39" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <constant name="f" type="float">
+    <input name="value" type="float" value="0.5" />
+  </constant>
+  <absval name="a" type="float">
+    <input name="in" type="float" nodename="f" />
+  </absval>
+</materialx>

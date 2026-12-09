@@ -1,0 +1,64 @@
+<?xml version="1.0"?>
+<materialx version="1.39">
+  <nodegraph name="NG">
+    <input name="n" type="vector3" value="0, 0, 1" />
+    <image name="tex" type="vector3">
+      <input name="file" type="filename" value="n.png" />
+    </image>
+    <multiply name="multiply" type="float" />
+    <normalize name="object" type="vector3" nodedef="ND_normalize_vector3">
+      <input name="in" type="vector3" nodename="subtract" />
+    </normalize>
+    <normalmap name="tangent" type="vector3" nodedef="ND_normalmap_float">
+      <input name="in" type="vector3" nodename="tex" />
+      <input name="normal" type="vector3" interfacename="n" />
+      <input name="tangent" type="vector3" value="1, 0, 0" />
+      <input name="bitangent" type="vector3" nodename="normalmap_cross_norm" />
+    </normalmap>
+    <normalmap name="only_normal" type="vector3">
+      <input name="normal" type="vector3" value="0, 1, 0" />
+      <input name="bitangent" type="vector3" nodename="normalmap_cross_norm2" />
+    </normalmap>
+    <normalmap name="has_bitangent" type="vector3">
+      <input name="tangent" type="vector3" value="1, 0, 0" />
+      <input name="bitangent" type="vector3" value="0, 1, 0" />
+    </normalmap>
+    <normalmap name="bare" type="vector3" nodedef="ND_normalmap_vector2">
+      <input name="in" type="vector3" nodename="tex" />
+    </normalmap>
+    <output name="o1" type="vector3" nodename="object" />
+    <output name="o2" type="vector3" nodename="tangent" />
+    <multiply name="multiply2" type="vector3">
+      <input name="in1" type="vector3" nodename="tex" />
+      <input name="in2" type="float" value="2" />
+    </multiply>
+    <subtract name="subtract" type="vector3">
+      <input name="in1" type="vector3" nodename="multiply2" />
+      <input name="in2" type="float" value="1" />
+    </subtract>
+    <crossproduct name="normalmap_cross" type="vector3">
+      <input name="in1" type="vector3" interfacename="n" />
+      <input name="in2" type="vector3" value="1, 0, 0" />
+    </crossproduct>
+    <normalize name="normalmap_cross_norm" type="vector3">
+      <input name="in" type="vector3" nodename="normalmap_cross" />
+    </normalize>
+    <crossproduct name="normalmap_cross2" type="vector3">
+      <input name="in1" type="vector3" value="0, 1, 0" />
+    </crossproduct>
+    <normalize name="normalmap_cross_norm2" type="vector3">
+      <input name="in" type="vector3" nodename="normalmap_cross2" />
+    </normalize>
+  </nodegraph>
+  <normalize name="top" type="vector3">
+    <input name="in" type="vector3" nodename="subtract" />
+  </normalize>
+  <multiply name="multiply" type="vector3">
+    <input name="in1" type="vector3" value="0.5, 0.5, 1" />
+    <input name="in2" type="float" value="2" />
+  </multiply>
+  <subtract name="subtract" type="vector3">
+    <input name="in1" type="vector3" nodename="multiply" />
+    <input name="in2" type="float" value="1" />
+  </subtract>
+</materialx>

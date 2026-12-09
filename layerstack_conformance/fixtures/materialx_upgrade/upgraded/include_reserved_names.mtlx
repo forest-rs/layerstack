@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<materialx version="1.39" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <constant name="swizzle" type="color3">
+    <input name="value" type="color3" value="0.1, 0.2, 0.3" />
+  </constant>
+  <constant name="k" type="float">
+    <input name="value" type="float" value="1" />
+  </constant>
+  <constant name="c" type="color3">
+    <input name="value" type="color3" value="0, 1, 0" />
+  </constant>
+  <extract name="swizzle2" type="float">
+    <input name="in" type="color3" nodename="c" />
+    <input name="index" type="integer" value="1" />
+  </extract>
+  <dot name="d" type="float">
+    <input name="in" type="float" nodename="swizzle2" />
+  </dot>
+</materialx>

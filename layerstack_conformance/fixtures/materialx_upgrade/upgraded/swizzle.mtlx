@@ -1,0 +1,102 @@
+<?xml version="1.0"?>
+<materialx version="1.39">
+  <nodegraph name="NG">
+    <input name="f" type="float" value="0.5" />
+    <constant name="c3" type="color3">
+      <input name="value" type="color3" value="0.1, 0.2, 0.3" />
+    </constant>
+    <constant name="c4" type="color4">
+      <input name="value" type="color4" value="0.1, 0.2, 0.3, 0.4" />
+    </constant>
+    <constant name="v2" type="vector2">
+      <input name="value" type="vector2" value="0.1, 0.2" />
+    </constant>
+    <constant name="const_in" type="vector3" nodedef="ND_constant_vector3">
+      <input name="value" type="vector3" value="3, 1.000000, 1" />
+    </constant>
+    <constant name="const_short" type="color4">
+      <input name="value" type="color4" value="5, 4, 4, 4" />
+    </constant>
+    <constant name="const_channels" type="vector2">
+      <input name="value" type="vector2" value="0.000000, 1.000000" />
+    </constant>
+    <constant name="no_in" type="color3">
+      <input name="value" type="color3" value="0, 0, 0" />
+    </constant>
+    <extract name="both" type="float">
+      <input name="in" type="color3" nodename="c3" />
+      <input name="index" type="integer" value="1" />
+    </extract>
+    <extract name="extract_b" type="float" nodedef="ND_extract_color3">
+      <input name="in" type="color3" nodename="c3" />
+      <input name="index" type="integer" value="2" />
+    </extract>
+    <extract name="extract_bad" type="float">
+      <input name="in" type="color3" nodename="c3" />
+    </extract>
+    <convert name="to_rgb" type="color3" nodedef="ND_convert_color4_color3">
+      <input name="in" type="color4" nodename="c4" />
+    </convert>
+    <convert name="broadcast" type="vector3">
+      <input name="in" type="float" interfacename="f" />
+    </convert>
+    <separate3 name="separate" type="multioutput">
+      <input name="in" type="color3" nodename="c3" />
+    </separate3>
+    <combine3 name="same_type" type="color3">
+      <input name="in1" type="float" nodename="separate" output="outr" />
+      <input name="in2" type="float" nodename="separate" output="outg" />
+      <input name="in3" type="float" nodename="separate" output="outb" />
+    </combine3>
+    <combine4 name="from_float" type="color4" nodedef="ND_combine4_color4">
+      <input name="in1" type="float" interfacename="f" />
+      <input name="in2" type="float" value="0" />
+      <input name="in3" type="float" interfacename="f" />
+      <input name="in4" type="float" value="1" />
+    </combine4>
+    <separate4 name="separate2" type="multioutput">
+      <input name="in" type="color4" nodename="c4" />
+    </separate4>
+    <combine3 name="reorder" type="vector3" nodedef="ND_combine3_vector3">
+      <input name="in1" type="float" nodename="separate2" output="outa" />
+      <input name="in2" type="float" nodename="separate2" output="outb" />
+      <input name="in3" type="float" value="0" />
+    </combine3>
+    <separate2 name="separate3" type="multioutput">
+      <input name="in" type="vector2" nodename="v2" />
+    </separate2>
+    <combine4 name="missing" type="vector4">
+      <input name="in1" type="float" nodename="separate3" output="outy" />
+      <input name="in2" type="float" value="1" />
+      <input name="in3" type="float" nodename="separate3" output="outx" />
+      <input name="in4" type="float" nodename="separate3" output="outx" />
+    </combine4>
+    <separate3 name="separate4" type="multioutput">
+      <input name="in" type="color3" nodename="c3" />
+    </separate3>
+    <combine3 name="invalid" type="color3">
+      <input name="in1" type="float" nodename="separate4" output="outb" />
+      <input name="in2" type="float" nodename="separate4" output="outr" />
+      <input name="in3" type="float" nodename="separate4" output="outg" />
+    </combine3>
+    <swizzle name="unknown_type" type="matrix33">
+      <input name="in" type="color3" nodename="c3" />
+      <input name="channels" type="string" value="rgb" />
+    </swizzle>
+    <output name="o1" type="vector3" nodename="reorder" />
+    <output name="o2" type="color3" nodename="invalid" />
+  </nodegraph>
+  <constant name="top_level" type="color3">
+    <input name="value" type="color3" value="3, 2, 1" />
+  </constant>
+  <constant name="separate3" type="vector3">
+    <input name="value" type="vector3" value="1, 2, 3" />
+  </constant>
+  <separate3 name="separate" type="multioutput">
+    <input name="in" type="vector3" nodename="separate3" />
+  </separate3>
+  <combine2 name="top_split" type="vector2">
+    <input name="in1" type="float" nodename="separate" output="outz" />
+    <input name="in2" type="float" nodename="separate" output="outx" />
+  </combine2>
+</materialx>

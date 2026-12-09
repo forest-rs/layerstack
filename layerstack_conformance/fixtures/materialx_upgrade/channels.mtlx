@@ -1,0 +1,48 @@
+<?xml version="1.0"?>
+<materialx version="1.38">
+  <nodegraph name="NG">
+    <input name="tint" type="color4" value="1, 0.5, 0.25, 1" />
+    <constant name="swizzle" type="color3">
+      <input name="value" type="color3" value="0.1, 0.2, 0.3" />
+    </constant>
+    <constant name="c4" type="color4">
+      <input name="value" type="color4" value="0.1, 0.2, 0.3, 0.4" />
+    </constant>
+    <separate3 name="sep" type="multioutput">
+      <input name="in" type="color3" nodename="swizzle" channels="rgb" />
+    </separate3>
+    <multiply name="m1" type="float">
+      <input name="in1" type="float" nodename="c4" channels="a" />
+      <input name="in2" type="float" nodename="sep" output="outr" channels="r" />
+    </multiply>
+    <add name="a1" type="vector3">
+      <input name="in1" type="vector3" interfacename="tint" channels="xyz" />
+      <input name="in2" type="vector3" nodename="sep" output="outg" channels="xxx" />
+    </add>
+    <multiply name="m2" type="color3">
+      <input name="in1" type="color3" nodename="m1" channels="rrr" />
+      <input name="in2" type="color3" interfacename="tint" channels="bgr" />
+    </multiply>
+    <output name="o1" type="color3" nodename="c4" channels="rgb" />
+    <output name="o2" type="float" nodename="m1" channels="r" />
+  </nodegraph>
+  <nodegraph name="Lib">
+    <constant name="k" type="vector2">
+      <input name="value" type="vector2" value="0.25, 0.75" />
+    </constant>
+    <output name="out" type="vector2" nodename="k" />
+  </nodegraph>
+  <constant name="top" type="color4">
+    <input name="value" type="color4" value="1, 2, 3, 4" />
+  </constant>
+  <multiply name="use" type="color3">
+    <input name="in1" type="color3" nodename="top" channels="rgb" />
+    <input name="in2" type="color3" nodegraph="Lib" output="out" channels="xxy" />
+  </multiply>
+  <image name="img" type="color3">
+    <input name="file" type="filename" value="a.png" />
+  </image>
+  <dot name="dot1" type="float">
+    <input name="in" type="float" nodename="img" channels="g" />
+  </dot>
+</materialx>

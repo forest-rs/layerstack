@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<materialx version="1.38">
+  <atan2 name="clash" type="float">
+    <input name="in1" type="float" value="1" />
+    <input name="iny" type="float" value="2" />
+  </atan2>
+</materialx>

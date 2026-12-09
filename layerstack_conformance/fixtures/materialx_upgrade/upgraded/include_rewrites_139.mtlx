@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<materialx version="1.39" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <switch name="sw" type="float">
+    <input name="in8" type="float" value="8" />
+    <input name="which" type="integer" value="0" />
+  </switch>
+  <dot name="d" type="float">
+    <input name="in" type="float" nodename="sw" />
+  </dot>
+</materialx>

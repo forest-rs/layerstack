@@ -113,40 +113,48 @@ pub(crate) fn anchor_internal_arcs(
     layer: LayerId,
     anchor: ArcAnchor<'_>,
 ) -> ListOp<Reference> {
-    let anchored = |items: &[Reference]| -> Vec<Reference> {
+    op.map_lists(|items| {
         items
             .iter()
-            .filter_map(|reference| {
-                if is_internal(reference, layer) {
-                    Some(Reference {
-                        layer: anchor.layer,
-                        ..reference.clone()
-                    })
-                } else if anchor.is_dynamic(reference) {
-                    // Its layer depends on the arguments composition gives
-                    // it: keep the asset path, deferred to composition.
-                    Some(reference.clone())
-                } else if reference.deferred {
-                    Some(resolve_deferred(store, reference))
-                } else if reference.is_expression() {
-                    anchor.evaluate(store, reference, layer).map(|evaluated| {
-                        if anchor.is_dynamic(&evaluated) {
-                            Reference {
-                                layer,
-                                deferred: true,
-                                ..evaluated
-                            }
-                        } else {
-                            anchored_asset(evaluated)
-                        }
-                    })
-                } else {
-                    Some(anchored_asset(reference.clone()))
-                }
-            })
+            .filter_map(|item| anchor_arc(store, item, layer, anchor))
             .collect()
-    };
-    op.map_lists(anchored)
+    })
+}
+
+/// Anchors one item for list editing. The caller can keep its authored
+/// asset alongside the canonical item for later inspection.
+pub(crate) fn anchor_arc(
+    store: &dyn LayerStore,
+    reference: &Reference,
+    layer: LayerId,
+    anchor: ArcAnchor<'_>,
+) -> Option<Reference> {
+    if is_internal(reference, layer) {
+        Some(Reference {
+            layer: anchor.layer,
+            ..reference.clone()
+        })
+    } else if anchor.is_dynamic(reference) {
+        // Its layer depends on the arguments composition gives
+        // it: keep the asset path, deferred to composition.
+        Some(reference.clone())
+    } else if reference.deferred {
+        Some(resolve_deferred(store, reference))
+    } else if reference.is_expression() {
+        anchor.evaluate(store, reference, layer).map(|evaluated| {
+            if anchor.is_dynamic(&evaluated) {
+                Reference {
+                    layer,
+                    deferred: true,
+                    ..evaluated
+                }
+            } else {
+                anchored_asset(evaluated)
+            }
+        })
+    } else {
+        Some(anchored_asset(reference.clone()))
+    }
 }
 
 /// Returns the deferred arc `reference` ([`Reference::deferred`]) resolved

@@ -452,7 +452,7 @@ impl Stage {
     /// (`null` for the prim's own, `local`, node), and the kind and
     /// root-identity of a target through it in the stack's first layer
     /// (`null` and `false` for a relocate node, whose specs never
-    /// contribute).
+    /// contribute). The last field is the asset path of an external arc.
     ///
     /// Spec: AOUSD Core §10.4 (the prim index and strength ordering).
     /// OpenUSD: `UsdPrimCompositionQuery::GetCompositionArcs`.

@@ -420,3 +420,16 @@ def "Asset" {
     assert.match(error.message, /editTargetForLayer/);
   });
 });
+
+
+it("reports the exact asset path of a written reference on its descendants", async () => {
+  using stage = await openScene();
+  using receipt = stage.apply([
+    { type: "definePrim", path: "/Authored", typeName: "Xform" },
+    { type: "addReference", path: "/Authored", asset: "./nested/../robot.usda", primPath: "/Robot" },
+  ]);
+  await stage.resolve(mockSource({ "robot.usda": files["robot.usda"] as string }));
+  const reference = stage.prim("/Authored/Head")?.compositionArcs().find(({ arc }) => arc === "references");
+  assert.equal(reference?.assetPath, "./nested/../robot.usda");
+  assert.equal(reference?.layerStack.identifier, "robot.usda");
+});

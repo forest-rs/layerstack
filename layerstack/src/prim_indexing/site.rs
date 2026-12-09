@@ -293,6 +293,7 @@ pub(crate) fn has_value_clips(
 #[derive(Clone, Debug)]
 pub(crate) struct SiteArc {
     pub(crate) arc: Reference,
+    pub(crate) asset_path: Option<TokenId>,
     /// The strongest layer that authors it.
     pub(crate) source_layer: LayerId,
     /// That layer's offset within the stack.
@@ -334,94 +335,91 @@ pub(crate) fn references(
         return Vec::new();
     }
     let mut result: Vec<Reference> = Vec::new();
-    let site_arc = |arc, strength: usize| SiteArc {
-        source_layer: stack.layers[strength],
-        source_offset: stack.offset_at(strength),
-        arc,
-    };
-    // Most sites author their arcs in one layer, which then authors each.
-    if let [(strength, id, op)] = authored[..] {
-        crate::arcs::anchor_internal_arcs(store, op, id, anchor).apply_in_place(&mut result);
-        return result
-            .into_iter()
-            .map(|arc| site_arc(arc, strength))
-            .collect();
-    }
     let mut sources = ArcStrengths::Few(Vec::new());
     for (strength, id, op) in authored.into_iter().rev() {
-        let op = crate::arcs::anchor_internal_arcs(store, op, id, anchor);
-        for item in op
-            .explicit
-            .iter()
-            .flatten()
-            .chain(&op.add)
-            .chain(&op.prepend)
-            .chain(&op.append)
-            .chain(&op.reorder)
-        {
-            sources.record(item, strength);
-        }
+        let mut anchored = |items: &[Reference], authors: bool| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let arc = crate::arcs::anchor_arc(store, item, id, anchor)?;
+                    if authors {
+                        let asset = item.asset_path().map(|path| store.tokens().intern(path));
+                        sources.record(&arc, strength, asset);
+                    }
+                    Some(arc)
+                })
+                .collect()
+        };
+        let op = ListOp {
+            explicit: op.explicit.as_deref().map(|items| anchored(items, true)),
+            add: anchored(&op.add, true),
+            prepend: anchored(&op.prepend, true),
+            append: anchored(&op.append, true),
+            reorder: anchored(&op.reorder, true),
+            delete: anchored(&op.delete, false),
+        };
         op.apply_in_place(&mut result);
     }
     result
         .into_iter()
         .map(|arc| {
-            let strength = sources.strength(&arc);
-            site_arc(arc, strength)
+            let (strength, asset_path) = sources.source(&arc);
+            SiteArc {
+                source_layer: stack.layers[strength],
+                source_offset: stack.offset_at(strength),
+                arc,
+                asset_path,
+            }
         })
         .collect()
 }
 
-/// The strongest layer authoring each arc of a site's reference or
-/// payload list ops ([`references`]), by its strength in the layer stack:
-/// compared pairwise while the arcs are few, as most sites author one to
-/// three, and hashed beyond, so that a site authoring many arcs costs time
-/// linear in them.
+/// The strongest layer authoring each arc of a site's list ops and the
+/// asset path as authored. List edits compare the anchored identity.
+/// AOUSD Core §10.3.2 and §12.4.
+type ArcSource = (usize, Option<TokenId>);
+
 enum ArcStrengths {
-    Few(Vec<(Reference, usize)>),
-    Many(HashMap<Reference, usize>),
+    Few(Vec<(Reference, ArcSource)>),
+    Many(HashMap<Reference, ArcSource>),
 }
 
 impl ArcStrengths {
-    /// The most arcs compared pairwise.
     const PAIRWISE: usize = 16;
 
-    /// Records that the layer of `strength` authors `item`. The layers are
-    /// recorded weakest first, so the last one recorded for an arc is the
-    /// strongest authoring it.
-    fn record(&mut self, item: &Reference, strength: usize) {
+    fn record(&mut self, item: &Reference, strength: usize, asset_path: Option<TokenId>) {
+        let source = (strength, asset_path);
         match self {
             Self::Few(few) => {
                 if let Some(entry) = few.iter_mut().find(|(arc, _)| arc == item) {
-                    entry.1 = strength;
+                    entry.1 = source;
                 } else if few.len() < Self::PAIRWISE {
-                    few.push((item.clone(), strength));
+                    few.push((item.clone(), source));
                 } else {
-                    let mut many: HashMap<Reference, usize> =
+                    let mut many: HashMap<Reference, ArcSource> =
                         core::mem::take(few).into_iter().collect();
-                    many.insert(item.clone(), strength);
+                    many.insert(item.clone(), source);
                     *self = Self::Many(many);
                 }
             }
             Self::Many(many) => match many.get_mut(item) {
-                Some(entry) => *entry = strength,
+                Some(entry) => *entry = source,
                 None => {
-                    many.insert(item.clone(), strength);
+                    many.insert(item.clone(), source);
                 }
             },
         }
     }
 
-    /// The strength recorded for `arc`: the strongest layer's, `0`, for an
-    /// arc none recorded.
-    fn strength(&self, arc: &Reference) -> usize {
+    fn source(&self, arc: &Reference) -> ArcSource {
         match self {
             Self::Few(few) => few
                 .iter()
                 .find(|(item, _)| item == arc)
-                .map_or(0, |(_, strength)| *strength),
-            Self::Many(many) => many.get(arc).copied().unwrap_or(0),
+                .map(|(_, source)| *source),
+            Self::Many(many) => many.get(arc).copied(),
         }
+        .unwrap_or_default()
     }
 }
 
@@ -1319,10 +1317,10 @@ mod tests {
             // The weaker layer, 2, authors every arc; the stronger, 1, every
             // third; layer 0 authors none.
             for arc in &arcs[..count] {
-                strengths.record(arc, 2);
+                strengths.record(arc, 2, None);
             }
             for arc in arcs[..count].iter().step_by(3) {
-                strengths.record(arc, 1);
+                strengths.record(arc, 1, None);
             }
             assert_eq!(
                 matches!(strengths, ArcStrengths::Many(_)),
@@ -1330,9 +1328,9 @@ mod tests {
             );
             for (at, arc) in arcs[..count].iter().enumerate() {
                 let expected = if at % 3 == 0 { 1 } else { 2 };
-                assert_eq!(strengths.strength(arc), expected, "{at} of {count}");
+                assert_eq!(strengths.source(arc).0, expected, "{at} of {count}");
             }
-            assert_eq!(strengths.strength(&other), 0);
+            assert_eq!(strengths.source(&other).0, 0);
         }
     }
 

@@ -1720,7 +1720,7 @@ impl Indexer<'_, '_, '_> {
         if new_node != NONE {
             let added = self.outputs.graph.node_mut(new_node);
             added.authoring_layer = Some(arc.source_layer);
-            added.asset_path = reference.asset_path().map(|path| self.ctx.store.tokens().intern(path));
+            added.asset_path = arc.asset_path;
         }
     }
 

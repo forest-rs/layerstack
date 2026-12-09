@@ -788,3 +788,13 @@ it("names missing archive members in unresolved asset status", () => {
   assert.equal(missing?.reason, "io.not_found");
   assert.deepEqual(missing?.prims, ["/Main"]);
 });
+
+
+it("reads root sublayer paths as stage metadata", () => {
+  using stage = openScene();
+  const paths = stage.metadata("subLayers");
+  assert.ok(paths?.kind === "array");
+  using array = paths.array;
+  assert.equal(paths.type, "asset[]");
+  assert.deepEqual(array.view(), ["./sub.usda"]);
+});

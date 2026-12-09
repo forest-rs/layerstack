@@ -501,6 +501,7 @@ impl<'a, 'input> XmlParser<'a, 'input> {
             uniform: matches!(attr(node, "uniform"), Some("true" | "1")),
             ui_name: attr(node, "uiname").map(ToString::to_string),
             doc: attr(node, "doc").map(ToString::to_string),
+            help_text: attr(node, "helptext").map(ToString::to_string),
             ui_folder: attr(node, "uifolder").map(ToString::to_string),
             ui_range: UiRange {
                 min: attr(node, "uimin").map(ToString::to_string),
@@ -529,6 +530,7 @@ impl<'a, 'input> XmlParser<'a, 'input> {
             output: attr(node, "output").map(ToString::to_string),
             channels: attr(node, "channels").map(ToString::to_string),
             explicit_color_space: attr(node, "colorspace").map(ToString::to_string),
+            doc: attr(node, "doc").map(ToString::to_string),
         })
     }
 

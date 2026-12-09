@@ -25,7 +25,7 @@ use layerstack::{
 use crate::{
     ExternalDependencies, MtlxOptions, MtlxReadResult,
     error::{MtlxDiagnostic, MtlxError, MtlxErrorKind},
-    model::{MtlxDocument, NodeGraph, PortInput, PortOutput, ShaderNode},
+    model::{MtlxDocument, NodeDef, NodeGraph, PortInput, PortOutput, ShaderNode},
     nodedef::{Lookup, NodeDefIndex, NodeDefMatch, ResolvedNodeDef, usd_shader_output_name},
     types::{
         MtlxType, apply_file_prefix, parse_mtlx_value, sanitize_usd_identifier,
@@ -213,6 +213,64 @@ fn norm_path(path: &str) -> String {
         (false, true) => String::from("."),
         (false, false) => joined,
     }
+}
+
+/// An input of a node graph's interface: every source of it, in order.
+/// The first creates the input, and so names its type
+/// (`UsdShadeConnectableAPI::CreateInput` reuses an input that exists);
+/// the last with a value supplies the value (`_CopyValue` sets one only
+/// where it is authored); each supplies the UI attributes it authors.
+struct InterfaceInput<'d> {
+    sources: Vec<&'d PortInput>,
+}
+
+impl InterfaceInput<'_> {
+    /// The input as translated: the first source's, with the value (and
+    /// the color space and file prefix it is read with) of the last source
+    /// that has one.
+    fn merged(&self) -> PortInput {
+        let mut merged = self.sources[0].clone();
+        if let Some(valued) = self
+            .sources
+            .iter()
+            .rev()
+            .find(|source| source.value.is_some())
+        {
+            merged.value.clone_from(&valued.value);
+            merged.color_space.clone_from(&valued.color_space);
+            merged
+                .explicit_color_space
+                .clone_from(&valued.explicit_color_space);
+            merged.file_prefix.clone_from(&valued.file_prefix);
+        }
+        merged
+    }
+}
+
+/// `def` and the definitions it inherits from, base first, as OpenUSD's
+/// `_GetInheritanceStack` lists them (`pxr/usd/usdMtlx/reader.cpp`). A
+/// cycle ends the list; [`NodeDefIndex::build`] has refused one already.
+fn definition_stack<'d>(doc: &'d MtlxDocument, def: &'d NodeDef) -> Vec<&'d NodeDef> {
+    let mut stack = vec![def];
+    let mut current = def;
+    while let Some(base) = current
+        .inherit
+        .as_deref()
+        .and_then(|name| doc.node_defs.iter().find(|other| other.name == name))
+    {
+        if stack.iter().any(|seen| core::ptr::eq(*seen, base)) {
+            break;
+        }
+        stack.push(base);
+        current = base;
+    }
+    stack.reverse();
+    stack
+}
+
+/// An attribute as OpenUSD's `_Attr` reads it: absent when empty.
+fn non_empty(value: Option<&str>) -> Option<&str> {
+    value.filter(|value| !value.is_empty())
 }
 
 struct Translator<'a> {
@@ -575,12 +633,7 @@ impl<'a> Translator<'a> {
         // without one ([`NodeDefIndex::may_lack_definitions`]).
         let found = self.nodedefs.resolve(node, Lookup::MaterialShader);
         let mut spec = PrimSpec::def().with_type_name(self.tokens.intern("Shader"));
-        if let Some(doc) = &node.doc {
-            spec.set_field(
-                self.tokens.intern("documentation"),
-                Value::String(Arc::from(doc.as_str())),
-            );
-        }
+        self.prim_documentation(&mut spec, node.doc.as_deref());
         if let Some(found) = found {
             let id_prop =
                 PropertySpec::typed_attribute(PropertyType::parse("token").expect("token type"))
@@ -606,22 +659,30 @@ impl<'a> Translator<'a> {
     fn emit_nodegraph(&mut self, ng: &NodeGraph) -> Result<(), MtlxError> {
         let ng_path = self.nodegraph_paths[&ng.name];
         let mut ng_spec = PrimSpec::def().with_type_name(self.tokens.intern("NodeGraph"));
-        if let Some(doc) = &ng.doc {
-            ng_spec.set_field(
-                self.tokens.intern("documentation"),
-                Value::String(Arc::from(doc.as_str())),
-            );
-        }
+        self.prim_documentation(&mut ng_spec, ng.doc.as_deref());
 
-        // If this is a functional `<nodegraph nodedef="ND_foo">`, copy
-        // interface inputs declared on the matching `<nodedef>` (unless already
-        // explicitly authored on the `<nodegraph>`).
-        let mut interface_inputs: Vec<PortInput> = ng.inputs.clone();
-        if let Some(def) = self.doc.node_graph_definition(ng) {
-            for def_in in &def.inputs {
-                if !interface_inputs.iter().any(|p| p.name == def_in.name) {
-                    interface_inputs.push(def_in.clone());
-                }
+        // `_NodeGraphBuilder::Build` (`pxr/usd/usdMtlx/reader.cpp`): a
+        // functional `<nodegraph>`'s interface takes the inputs of the
+        // `<nodedef>` it implements, base definitions first
+        // (`_GetInheritanceStack`), then the graph's own `<input>`s, each
+        // added to the input an earlier one created ([`InterfaceInput`]).
+        let mut interface_inputs: Vec<InterfaceInput<'_>> = Vec::new();
+        let definitions = self
+            .doc
+            .node_graph_definition(ng)
+            .map(|def| definition_stack(self.doc, def))
+            .unwrap_or_default();
+        let declared = definitions.iter().flat_map(|def| &def.inputs);
+        for input in declared.chain(&ng.inputs) {
+            if let Some(existing) = interface_inputs
+                .iter_mut()
+                .find(|existing| existing.sources[0].name == input.name)
+            {
+                existing.sources.push(input);
+            } else {
+                interface_inputs.push(InterfaceInput {
+                    sources: vec![input],
+                });
             }
         }
 
@@ -646,14 +707,15 @@ impl<'a> Translator<'a> {
         // Build interface `<input>` ports on the `NodeGraph` prim and record
         // their types so swizzled `interfacename` connections know source type.
         let mut iface_types: HashMap<String, MtlxType> = HashMap::new();
-        for input in &interface_inputs {
+        for interface_input in &interface_inputs {
+            let input = &interface_input.merged();
             let ty = input
                 .type_name
                 .as_deref()
                 .map_or(MtlxType::Float, MtlxType::parse);
             iface_types.insert(input.name.clone(), ty);
             let prop_name = format!("inputs:{}", sanitize_usd_property_name(&input.name));
-            let spec = self.build_input_spec(
+            let mut spec = self.build_input_spec(
                 input,
                 None,
                 None,
@@ -662,6 +724,7 @@ impl<'a> Translator<'a> {
                 &internal_outputs,
                 &ng.name,
             )?;
+            self.input_ui(&mut spec, &interface_input.sources);
             ng_spec.set_property(self.tokens.intern(&prop_name), spec);
         }
 
@@ -718,12 +781,7 @@ impl<'a> Translator<'a> {
     ) -> Result<(), MtlxError> {
         let mat_path = self.material_paths[&mat.name];
         let mut mat_spec = PrimSpec::def().with_type_name(self.tokens.intern("Material"));
-        if let Some(doc) = &mat.doc {
-            mat_spec.set_field(
-                self.tokens.intern("documentation"),
-                Value::String(Arc::from(doc.as_str())),
-            );
-        }
+        self.prim_documentation(&mut mat_spec, mat.doc.as_deref());
 
         if let Some(version) = &self.doc.version {
             let api_key = self.tokens.intern("apiSchemas");
@@ -751,7 +809,7 @@ impl<'a> Translator<'a> {
                 "lightshader" => "outputs:light",
                 _ => {
                     let prop_name = format!("inputs:{}", sanitize_usd_property_name(&input.name));
-                    let spec = self.build_input_spec(
+                    let mut spec = self.build_input_spec(
                         input,
                         None,
                         None,
@@ -760,6 +818,7 @@ impl<'a> Translator<'a> {
                         &HashMap::new(),
                         &mat.name,
                     )?;
+                    self.property_documentation(&mut spec, input.doc.as_deref());
                     mat_spec.set_property(self.tokens.intern(&prop_name), spec);
                     continue;
                 }
@@ -884,6 +943,28 @@ impl<'a> Translator<'a> {
                     || input.interface_name.is_some();
 
                 if has_connection {
+                    // `_Context::AddShaderNode` adds every input to the
+                    // material (`_AddInputWithValue`), whatever binds it.
+                    let unbound = PortInput {
+                        node_name: None,
+                        node_graph: None,
+                        interface_name: None,
+                        output: None,
+                        channels: None,
+                        ..input.clone()
+                    };
+                    let mut mat_prop = self.build_input_spec(
+                        &unbound,
+                        nodedef,
+                        None,
+                        &empty_ifaces,
+                        &HashMap::new(),
+                        &HashMap::new(),
+                        &shader.name,
+                    )?;
+                    self.property_documentation(&mut mat_prop, input.doc.as_deref());
+                    promoted_mat_props.push((prop_tok, mat_prop));
+
                     let resolved = self.resolve_material_shader_connection(
                         input,
                         mat_path,
@@ -920,10 +1001,15 @@ impl<'a> Translator<'a> {
                             );
                         }
                         sh_prop = sh_prop.with_targets(ListOp::prepended(vec![target]));
+                        // `_BindNodeGraph` connects the input `_AddInput`
+                        // documents.
+                        self.property_documentation(&mut sh_prop, input.doc.as_deref());
                     }
                     sh_spec.set_property(prop_tok, sh_prop);
                 } else {
-                    let mat_prop = self.build_input_spec(
+                    // `_Context::_AddInput`: a material's input carries only
+                    // the documentation of the shader input it promotes.
+                    let mut mat_prop = self.build_input_spec(
                         input,
                         nodedef,
                         None,
@@ -932,6 +1018,7 @@ impl<'a> Translator<'a> {
                         &HashMap::new(),
                         &shader.name,
                     )?;
+                    self.property_documentation(&mut mat_prop, input.doc.as_deref());
                     let (prop_ty, render_type) = self.resolve_input_type(
                         input,
                         nodedef,
@@ -1143,12 +1230,7 @@ impl<'a> Translator<'a> {
         }
         let nodedef = found.map(|found| found.def);
         let mut spec = PrimSpec::def().with_type_name(self.tokens.intern("Shader"));
-        if let Some(doc) = &node.doc {
-            spec.set_field(
-                self.tokens.intern("documentation"),
-                Value::String(Arc::from(doc.as_str())),
-            );
-        }
+        self.prim_documentation(&mut spec, node.doc.as_deref());
 
         if let Some(found) = found {
             let id_prop =
@@ -1165,7 +1247,7 @@ impl<'a> Translator<'a> {
         for input in &node.inputs {
             authored_input_names.insert(input.name.as_str());
             let prop_name = format!("inputs:{}", sanitize_usd_property_name(&input.name));
-            let prop_spec = self.build_input_spec(
+            let mut prop_spec = self.build_input_spec(
                 input,
                 nodedef,
                 enclosing_container,
@@ -1174,6 +1256,7 @@ impl<'a> Translator<'a> {
                 sibling_outputs,
                 &node.name,
             )?;
+            self.input_ui(&mut prop_spec, &[input]);
             spec.set_property(self.tokens.intern(&prop_name), prop_spec);
         }
 
@@ -1184,15 +1267,19 @@ impl<'a> Translator<'a> {
             self.wire_default_geomprops(&mut spec, def, &authored_input_names, container);
         }
 
+        // `_NodeGraphBuilder::_AddOutput` documents each output as its
+        // definition does.
         let outputs = self.compute_shader_outputs(node, Lookup::Graph);
-        for (_, usd_name, mtlx_ty) in &outputs.ports {
+        for (mtlx_name, usd_name, mtlx_ty) in &outputs.ports {
             let usd_ty = mtlx_ty
                 .usd_property_type()
                 .unwrap_or_else(|| PropertyType::parse("token").expect("token type"));
-            spec.set_property(
-                self.tokens.intern(usd_name),
-                PropertySpec::typed_attribute(usd_ty),
-            );
+            let mut output = PropertySpec::typed_attribute(usd_ty);
+            let doc = nodedef
+                .and_then(|def| def.outputs.iter().find(|out| out.name == *mtlx_name))
+                .and_then(|out| out.doc.as_deref());
+            self.property_documentation(&mut output, doc);
+            spec.set_property(self.tokens.intern(usd_name), output);
         }
 
         self.layer.define_prim(prim_path, spec, self.paths);
@@ -1438,18 +1525,64 @@ impl<'a> Translator<'a> {
             prop.set_metadata(key, Value::Token(self.tokens.intern(cs)));
         }
 
-        // `unit` and `unittype` have no USD counterpart and stay untranslated,
-        // as in OpenUSD's `_SetUIAttributes` (`pxr/usd/usdMtlx/reader.cpp`).
-        if let Some(ui_name) = &input.ui_name {
-            let key = self.tokens.intern("displayName");
-            prop.set_metadata(key, Value::String(Arc::from(ui_name.as_str())));
-        }
-        if let Some(doc) = &input.doc {
-            let key = self.tokens.intern("documentation");
-            prop.set_metadata(key, Value::String(Arc::from(doc.as_str())));
-        }
-
         Ok(prop)
+    }
+
+    /// Authors OpenUSD's UI attributes for an input of a node in a node
+    /// graph, or of a node graph's interface, from each of `sources` in
+    /// turn, a later source replacing what an earlier one authored:
+    /// `helptext` as its documentation, `enum` as its `allowedTokens`,
+    /// `uifolder` as its `displayGroup` (`/` becoming `:`), `uiname` as its
+    /// `displayName`, then `doc` as its documentation, which so wins over
+    /// the same source's `helptext`. An empty attribute authors nothing.
+    /// `enumvalues`, `uimin`, `uimax`, `uisoftmin`, `uisoftmax`, `uistep`,
+    /// `unit` and `unittype` have no USD counterpart and stay untranslated.
+    ///
+    /// OpenUSD 26.11 `pxr/usd/usdMtlx/reader.cpp`: `_SetUIAttributes`, from
+    /// `_NodeGraphBuilder::_AddInputCommon`.
+    fn input_ui(&self, prop: &mut PropertySpec, sources: &[&PortInput]) {
+        for input in sources {
+            if let Some(help) = non_empty(input.help_text.as_deref()) {
+                prop.set_metadata(self.tokens.intern("documentation"), Value::string(help));
+            }
+            // `mx::fromValueString<mx::StringVec>`: the comma separated
+            // names, each trimmed of spaces, empty pieces skipped.
+            if let Some(names) = input.enum_names.as_deref() {
+                let allowed: Vec<_> = names
+                    .split(',')
+                    .filter(|name| !name.is_empty())
+                    .map(|name| self.tokens.intern(name.trim_matches(' ')))
+                    .collect();
+                if !allowed.is_empty() {
+                    prop.set_metadata(self.tokens.intern("allowedTokens"), Value::from(allowed));
+                }
+            }
+            if let Some(folder) = non_empty(input.ui_folder.as_deref()) {
+                let group = folder.replace('/', ":");
+                prop.set_metadata(self.tokens.intern("displayGroup"), Value::string(group));
+            }
+            if let Some(name) = non_empty(input.ui_name.as_deref()) {
+                prop.set_metadata(self.tokens.intern("displayName"), Value::string(name));
+            }
+            self.property_documentation(prop, input.doc.as_deref());
+        }
+    }
+
+    /// Authors a non-empty `doc` as a property's documentation, as
+    /// OpenUSD's `_SetCoreUIAttributes` does for every input and output it
+    /// translates (`pxr/usd/usdMtlx/reader.cpp`).
+    fn property_documentation(&self, prop: &mut PropertySpec, doc: Option<&str>) {
+        if let Some(doc) = non_empty(doc) {
+            prop.set_metadata(self.tokens.intern("documentation"), Value::string(doc));
+        }
+    }
+
+    /// Authors a non-empty `doc` as a prim's documentation
+    /// (`_SetCoreUIAttributes`).
+    fn prim_documentation(&self, spec: &mut PrimSpec, doc: Option<&str>) {
+        if let Some(doc) = non_empty(doc) {
+            spec.set_field(self.tokens.intern("documentation"), Value::string(doc));
+        }
     }
 
     fn build_nodegraph_output_spec(
@@ -1515,6 +1648,7 @@ impl<'a> Translator<'a> {
             .map_err(|e| e.at_element(&ctx_label))?;
             prop = prop.with_default(val);
         }
+        self.property_documentation(&mut prop, output.doc.as_deref());
 
         Ok(prop)
     }

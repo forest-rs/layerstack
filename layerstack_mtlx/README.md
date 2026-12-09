@@ -24,6 +24,13 @@ Pure-Rust, `no_std + alloc`, zero-`unsafe` MaterialX (`.mtlx`) reader and
   and implemented by a `<nodegraph>` in the document (its `nodedef`, or an
   `<implementation nodegraph>` linking the two), name the document as
   their `info:mtlx:sourceAsset`.
+- Carries the UI attributes OpenUSD's `usdMtlx` translates: inputs of
+  nodes in node graphs and node graph interface inputs (a functional
+  graph's from its definition, base definitions first) take `helptext`
+  and `doc` as their documentation, `enum` as `allowedTokens`, `uifolder`
+  as `displayGroup` (`/` becoming `:`) and `uiname` as `displayName`; a
+  material's inputs and every output take `doc` alone, and variants copy
+  values only. `enumvalues`, the `ui*` ranges and units stay untranslated.
 - Documents are read as written: there is no 1.38 to 1.39 upgrade pass, and
   `MtlxFileFormat` composes `<xi:include>`d files as sublayers, so a node
   whose definition only an included file declares matches no definition

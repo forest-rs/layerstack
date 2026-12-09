@@ -2299,3 +2299,142 @@ fn mtlx_file_format_keeps_shaders_its_includes_define() {
         .expect("material terminal");
     assert_eq!(terminal.connections().len(), 1);
 }
+
+#[test]
+fn inputs_carry_the_ui_attributes_openusd_translates() {
+    // OpenUSD 26.11 `pxr/usd/usdMtlx/reader.cpp`: `_SetUIAttributes` gives
+    // the inputs of nodes in node graphs, and node graph interface inputs,
+    // `helptext`, `enum`, `uifolder` and `uiname`, then `doc`;
+    // `_SetCoreUIAttributes` gives a material's inputs and every output
+    // `doc` alone; `_CopyVariant` copies values only.
+    let xml = r#"<materialx version="1.39">
+  <nodedef name="ND_base_ramp" node="ramp_base">
+    <input name="mode" type="string" value="linear" enum=" linear , smooth,,step " uifolder="Shape/Curve" uiname="Mode" helptext="How it ramps" />
+    <input name="gain" type="float" value="1" uiname="Gain" doc="Base gain" />
+    <output name="out" type="float" doc="The ramp" />
+  </nodedef>
+  <nodedef name="ND_ramp" node="ramp" inherit="ND_base_ramp">
+    <input name="gain" type="float" value="1" uiname="Ramp gain" uimin="0" uimax="10" />
+    <input name="bias" type="float" value="0" helptext="Offset" doc="" enumvalues="0,1" />
+  </nodedef>
+  <nodegraph name="NG_ramp" nodedef="ND_ramp">
+    <constant name="c" type="float">
+      <input name="value" type="float" value="0.5" uiname="Value" uifolder="A/B/C" helptext="ignored" doc="Constant value" enum="" />
+    </constant>
+    <output name="out" type="float" nodename="c" doc="Graph output" />
+  </nodegraph>
+  <nodegraph name="NG">
+    <input name="amount" type="float" value="0.25" uiname="Amount" uifolder="Main" doc="" />
+    <ramp name="r" type="float"><input name="gain" type="float" value="2" uiname="Node gain" /></ramp>
+    <output name="out" type="float" nodename="r" doc="" />
+  </nodegraph>
+  <standard_surface name="SR" type="surfaceshader">
+    <input name="base" type="float" value="0.5" uiname="Base" uifolder="Base" helptext="Help" doc="Base weight" />
+    <input name="metalness" type="float" value="1" uiname="Metal" helptext="Help only" />
+  </standard_surface>
+  <surfacematerial name="M" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="SR" />
+  </surfacematerial>
+  <variantset name="looks">
+    <variant name="shiny">
+      <input name="base" type="float" value="0.9" uiname="Shiny" doc="Variant doc" />
+    </variant>
+  </variantset>
+</materialx>"#;
+    let (_, _, usda) = translate_and_save(xml, &MtlxOptions::default());
+    let expected = [
+        // Interface inputs of a functional graph: its definition's, base
+        // first; the derived `uiname` replaces the base one, the base `doc`
+        // stays, and an empty `doc` leaves `helptext` in place.
+        r#"            float inputs:bias = 0 (
+                doc = "Offset"
+            )
+            float inputs:gain = 1 (
+                displayName = "Ramp gain"
+                doc = "Base gain"
+            )
+            string inputs:mode = "linear" (
+                allowedTokens = ["linear", "smooth", "step"]
+                displayGroup = "Shape:Curve"
+                displayName = "Mode"
+                doc = "How it ramps"
+            )
+            float outputs:out (
+                doc = "Graph output"
+            )"#,
+        // A node's input: `doc` wins over `helptext`; an empty `enum`
+        // authors no `allowedTokens`.
+        r#"                float inputs:value = 0.5 (
+                    displayGroup = "A:B:C"
+                    displayName = "Value"
+                    doc = "Constant value"
+                )"#,
+        r#"            float inputs:amount = 0.25 (
+                displayGroup = "Main"
+                displayName = "Amount"
+            )"#,
+        // A node's outputs are documented as its definition's.
+        r#"                float inputs:gain = 2 (
+                    displayName = "Node gain"
+                )
+                float outputs:out (
+                    doc = "The ramp"
+                )"#,
+        // A material's inputs take `doc` alone.
+        r#"            float inputs:base = 0.5 (
+                doc = "Base weight"
+            )
+            float inputs:metalness = 1
+"#,
+        // A variant copies values only.
+        r#"        "shiny" {
+            float inputs:base = 0.9
+"#,
+    ];
+    for snippet in expected {
+        assert!(usda.contains(snippet), "missing\n{snippet}\nin\n{usda}");
+    }
+    // An empty `doc` authors nothing, as OpenUSD's `_Attr` reads it.
+    assert!(!usda.contains(r#"doc = """#), "{usda}");
+}
+
+#[test]
+fn a_graph_input_without_a_value_keeps_its_definitions_default() {
+    // `_NodeGraphBuilder::_AddInputCommon` reuses the input a definition
+    // created and `_CopyValue` sets a value only where one is authored, so
+    // a graph input carrying UI attributes alone keeps the default.
+    let xml = r#"<materialx version="1.39">
+  <nodedef name="ND_g" node="g">
+    <input name="gain" type="float" value="0.25"/>
+    <output name="out" type="float"/>
+  </nodedef>
+  <nodegraph name="G" nodedef="ND_g">
+    <input name="gain" type="float" uiname="Gain"/>
+    <constant name="c" type="float"/>
+    <output name="out" type="float" nodename="c"/>
+  </nodegraph>
+</materialx>"#;
+    let (_, _, usda) = translate_and_save(xml, &MtlxOptions::default());
+    assert!(usda.contains("float inputs:gain = 0.25"), "{usda}");
+    assert!(usda.contains("displayName = \"Gain\""), "{usda}");
+}
+
+#[test]
+fn connected_material_inputs_carry_their_documentation() {
+    // `_Context::AddShaderNode` adds every shader input to the material
+    // (`_AddInputWithValue`: documentation and value) whatever binds it,
+    // and `_BindNodeGraph` documents the shader input it connects
+    // (`_AddInput`).
+    let xml = r#"<materialx version="1.39">
+  <constant name="c" type="float"><input name="value" type="float" value="0.5"/></constant>
+  <standard_surface name="S" type="surfaceshader">
+    <input name="base" type="float" nodename="c" doc="Base weight"/>
+  </standard_surface>
+  <surfacematerial name="M" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="S"/>
+  </surfacematerial>
+</materialx>"#;
+    let (_, _, usda) = translate_and_save(xml, &MtlxOptions::default());
+    let documented = usda.matches("doc = \"Base weight\"").count();
+    assert_eq!(documented, 2, "{usda}");
+}

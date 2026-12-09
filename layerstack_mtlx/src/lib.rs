@@ -53,6 +53,12 @@
 //!   `colorConfiguration`, `colorspace` → `customLayerData.colorSpace`),
 //!   per-port `colorSpace` metadata, `renderType` on custom types, and
 //!   active `fileprefix`-resolved `asset` paths.
+//! - The UI attributes `usdMtlx` translates (`_SetUIAttributes`): an
+//!   input of a node in a node graph, or of a node graph's interface, takes
+//!   `helptext` then `doc` as its `documentation`, `enum` as
+//!   `allowedTokens`, `uifolder` as `displayGroup` (`/` becoming `:`) and
+//!   `uiname` as `displayName`; a material's inputs and every output take
+//!   `doc` alone.
 //! - `<xi:include>` and `filename` texture paths reported explicitly in
 //!   [`ExternalDependencies`].
 //!

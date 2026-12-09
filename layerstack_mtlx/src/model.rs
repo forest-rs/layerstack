@@ -371,6 +371,9 @@ pub struct PortInput {
     pub ui_name: Option<String>,
     /// Optional documentation string (`doc="..."`).
     pub doc: Option<String>,
+    /// Optional help text (`helptext="..."`), which translation authors as
+    /// the input's documentation unless [`Self::doc`] is also authored.
+    pub help_text: Option<String>,
     /// Optional UI folder (`uifolder="..."`), `/` separating nested folders.
     pub ui_folder: Option<String>,
     /// Optional UI range and step (`uimin`, `uimax`, `uisoftmin`,
@@ -425,6 +428,8 @@ pub struct PortOutput {
     /// The `colorspace` authored on this output element, as
     /// `Element::getColorSpace` reads it.
     pub explicit_color_space: Option<String>,
+    /// Optional documentation string (`doc="..."`).
+    pub doc: Option<String>,
 }
 
 /// A `<look>` element assigning materials and properties to geometry.

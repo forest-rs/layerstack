@@ -216,3 +216,48 @@ fn refuses_unsafe_output_and_unsupported_inputs_before_io() {
         );
     }
 }
+
+#[test]
+fn uses_interior_angles_at_concave_corners() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "fold.usda",
+        r#"#usda 1.0
+def Mesh "Fold" {
+    uniform token subdivisionScheme = "none"
+    point3f[] points = [(0,0,0), (2,0,0), (2,1,0), (1,1,0), (1,2,0), (0,2,0), (2,1,1), (1,1,1)]
+    int[] faceVertexCounts = [6, 4]
+    int[] faceVertexIndices = [0, 1, 2, 3, 4, 5, 3, 2, 6, 7]
+}
+"#,
+    );
+    // The reflex corner contributes 270° from the area-3 L-shaped face
+    // and 90° from the area-1 quad. The faces have normals +Z and -Y.
+    for (weighting, z_weight) in [(Some("angle"), 3.0_f32), (None, 9.0)] {
+        let mut args = vec![
+            "--out",
+            "normals.usda",
+            "--sharp-angle",
+            "120",
+            "--prim",
+            "/Fold",
+            "fold.usda",
+        ];
+        if let Some(weighting) = weighting {
+            args.extend(["--weighting", weighting]);
+        }
+        let result = fixture.run(&args);
+        assert!(result.status.success(), "{result:?}");
+        let normals = fixture.normals("fold.usda", Some("normals.usda"), "/Fold");
+        let length = (1.0 + z_weight * z_weight).sqrt();
+        let expected = [0.0, -1.0 / length, z_weight / length];
+        for corner in [3, 6] {
+            for (actual, expected) in normals[corner].into_iter().zip(expected) {
+                assert!(
+                    (actual - expected).abs() < 1.0e-6,
+                    "{weighting:?}, corner {corner}: {actual} != {expected}"
+                );
+            }
+        }
+    }
+}

@@ -9,8 +9,6 @@ repository.workspace = true
 readme = "README.md"
 keywords = ["usd", "scene-description", "cli"]
 categories = ["command-line-utilities", "encoding"]
-# Temporarily excluded from release archives while the optimizer uses Git Exedra.
-publish = false
 
 [dependencies]
 layerstack = { workspace = true }

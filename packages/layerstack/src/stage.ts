@@ -1384,28 +1384,55 @@ export class Stage implements Disposable {
    * A fetch that throws fails the loop with `resolve.fetch` (naming the
    * identifier) after what the other fetches of its round returned is
    * loaded. `signal` aborts it with `resolve.aborted`. Either way the
-   * stage composes what was read first.
+   * stage composes what was read first. A byte budget stops the loop with
+   * `budgetExhausted` and leaves any remaining assets available to resolve later.
    */
   async resolve(source: AssetSource, options: ResolveOptions = {}): Promise<ResolveResult> {
-    const { signal, maxRounds = 100 } = options;
+    const { signal, maxRounds = 100, maxBytes } = options;
+    if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 0)) {
+      throw new LayerstackError("argument.invalid", "resolve", "maxBytes must be a nonnegative safe integer");
+    }
     const loaded: Layer[] = [];
     const failures: AssetFailure[] = [];
     const diagnostics: ImportDiagnostic[] = [];
     const reads: LayerRead[] = [];
     const compositions: Composition[] = [];
     const supplied = new Set<string>();
+    const fetched = new Set<string>();
+    let budgetExhausted = false;
     let rounds = 0;
     let bytes = 0;
     // Whether layers were read since the stage last composed.
     let read = false;
-    const compose = (): void => {
-      read = false;
-      const result = this.loadSupplied();
+    const record = (result: LoadResult): void => {
       loaded.push(...result.loaded);
       failures.push(...result.failures);
       diagnostics.push(...result.diagnostics);
       reads.push(...result.reads);
       compositions.push(...result.compositions);
+    };
+    const compose = (): void => {
+      read = false;
+      record(this.loadSupplied());
+    };
+    const supply = (identifier: string, data: Uint8Array | null): void => {
+      this.supply(identifier, data);
+      supplied.add(identifier);
+      bytes += data?.byteLength ?? 0;
+      read = true;
+    };
+    const fetch = async (identifier: string): Promise<Uint8Array | null> => {
+      fetched.add(identifier);
+      try {
+        return await source.fetch(identifier, signal);
+      } catch (error) {
+        throw fetchError("resolve", identifier, error);
+      }
+    };
+    const checkAbort = (): void => {
+      if (signal?.aborted) {
+        throw new LayerstackError("resolve.aborted", "resolve", "the signal aborted", { cause: signal.reason });
+      }
     };
     try {
       for (;;) {
@@ -1428,32 +1455,44 @@ export class Stage implements Disposable {
         if (rounds === maxRounds) {
           throw new LayerstackError("resolve.limit", "resolve", `assets still unavailable after ${maxRounds} rounds`);
         }
+        checkAbort();
+        if (maxBytes === bytes) {
+          budgetExhausted = true;
+          if (read) compose();
+          break;
+        }
         rounds += 1;
-        if (signal?.aborted) {
-          throw new LayerstackError("resolve.aborted", "resolve", "the signal aborted", { cause: signal.reason });
-        }
-        const settled = await Promise.allSettled(unavailable.map(async (identifier) => source.fetch(identifier, signal)));
-        if (signal?.aborted) {
-          throw new LayerstackError("resolve.aborted", "resolve", "the signal aborted", { cause: signal.reason });
-        }
-        let failed: LayerstackError | null = null;
-        settled.forEach((outcome, index) => {
-          const identifier = unavailable[index] as string;
-          if (outcome.status === "rejected") {
-            failed ??= fetchError("resolve", identifier, outcome.reason);
-            return;
+        if (maxBytes === undefined) {
+          const settled = await Promise.allSettled(unavailable.map(fetch));
+          checkAbort();
+          let failed: unknown;
+          settled.forEach((outcome, index) => {
+            if (outcome.status === "fulfilled") supply(unavailable[index]!, outcome.value);
+            else failed ??= outcome.reason;
+          });
+          if (failed !== undefined) throw failed;
+        } else {
+          // A budgeted call fetches in order and stops starting requests at
+          // the allowance. A response too large to supply remains wanted.
+          for (const identifier of unavailable) {
+            if (bytes === maxBytes) {
+              budgetExhausted = true;
+              break;
+            }
+            const data = await fetch(identifier);
+            checkAbort();
+            if ((data?.byteLength ?? 0) > maxBytes - bytes) {
+              budgetExhausted = true;
+              break;
+            }
+            supply(identifier, data);
           }
-          this.supply(identifier, outcome.value);
-          supplied.add(identifier);
-          bytes += outcome.value?.byteLength ?? 0;
-        });
-        read = true;
-        const result = this.readSupplied();
-        loaded.push(...result.loaded);
-        failures.push(...result.failures);
-        diagnostics.push(...result.diagnostics);
-        reads.push(...result.reads);
-        if (failed !== null) throw failed;
+        }
+        if (read) record(this.readSupplied());
+        if (budgetExhausted) {
+          if (read) compose();
+          break;
+        }
       }
     } catch (error) {
       // The stage composes what the rounds read before the loop fails; a
@@ -1467,7 +1506,7 @@ export class Stage implements Disposable {
       }
       throw error;
     }
-    return { loaded, failures, diagnostics, reads, compositions, rounds, fetched: supplied.size, bytes };
+    return { loaded, failures, diagnostics, reads, compositions, rounds, fetched: fetched.size, bytes, budgetExhausted };
   }
 
   /**

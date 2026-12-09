@@ -220,6 +220,8 @@ export interface ResolveResult extends LoadResult {
   readonly fetched: number;
   /** The bytes supplied. */
   readonly bytes: number;
+  /** Whether the byte allowance left work for a later resolve call. */
+  readonly budgetExhausted: boolean;
 }
 
 /** Options of {@link Stage.resolve}. */
@@ -228,6 +230,12 @@ export interface ResolveOptions {
   readonly signal?: AbortSignal;
   /** The most rounds before failing with `resolve.limit`; 100 by default. */
   readonly maxRounds?: number;
+  /**
+   * Maximum bytes supplied to Wasm. A budgeted call fetches sequentially and
+   * stops if a response does not fit. A fetch can still return more bytes
+   * than the remaining allowance. Omit for parallel fetching.
+   */
+  readonly maxBytes?: number;
 }
 
 /** What a value clip asset is to its clip set. */

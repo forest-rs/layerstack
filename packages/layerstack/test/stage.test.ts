@@ -858,3 +858,34 @@ def "P" {
   assert.equal(result?.ok, true, "like GetTargets, the list resolved");
   assert.deepEqual(result?.missingTargets, ["/Gone", "/P.missing"]);
 });
+
+
+it("stops resolve at its byte budget, composes partial results, and resumes", async () => {
+  const text = new TextEncoder();
+  const part = text.encode('#usda 1.0\ndef "Part" {}\n');
+  using stage = layerstack.open({
+    identifier: "root.usda",
+    bytes: text.encode(`#usda 1.0
+def "A" (prepend references = @./a.usda@</Part>) {}
+def "B" (prepend references = @./b.usda@</Part>) {}
+`),
+  });
+  const fetched: string[] = [];
+  const source = { async fetch(identifier: string) { fetched.push(identifier); return part; } };
+  const empty = await stage.resolve(source, { maxBytes: 0 });
+  assert.equal(empty.budgetExhausted, true);
+  assert.deepEqual(fetched, []);
+  const partial = await stage.resolve(source, { maxBytes: part.byteLength });
+  assert.equal(partial.budgetExhausted, true);
+  assert.equal(partial.bytes, part.byteLength);
+  assert.equal(fetched.length, 1);
+  assert.equal(stage.status().unavailable.length, 1);
+  const oversized = await stage.resolve(source, { maxBytes: part.byteLength - 1 });
+  assert.equal(oversized.budgetExhausted, true);
+  assert.equal(oversized.bytes, 0);
+  assert.equal(stage.status().unavailable.length, 1);
+  const last = await stage.resolve(source);
+  assert.equal(last.budgetExhausted, false);
+  assert.equal(last.bytes, part.byteLength);
+  assert.equal(stage.status().complete, true);
+});

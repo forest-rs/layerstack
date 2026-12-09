@@ -1961,6 +1961,19 @@ impl<B: Storage> StageDocument<B> {
     pub fn package_cache_stats(&self) -> PackageCacheStats {
         self.catalog.cache_stats()
     }
+    /// Lists the top-level archive directory for the USDZ package that
+    /// contains `layer`, including textures and layers the stage has never
+    /// opened. Returns `None` for a layer outside a resident package.
+    /// Paths are sorted and relative to the archive. Nested archives appear
+    /// as members. Spec: AOUSD Core §16.4.
+    #[must_use]
+    pub fn package_members(&self, layer: LayerId) -> Option<Vec<&str>> {
+        let package = self.catalog.source(layer)?.package?;
+        let mut members: Vec<_> = self.catalog.package_bytes(package)?.members().collect();
+        members.sort_unstable();
+        Some(members)
+    }
+
     /// The member path of a package's root layer (`root.usdc`) when
     /// `layer` is a package read as a layer, whose identifier is the
     /// package's (`scene.usdz`): what a new package of it names its root.

@@ -284,6 +284,9 @@ await stage.resolve(source);
   reload (`io.dirty_reload`) unless `{ discardDirty: true }`, OpenUSD's
   only behaviour. A layer that does not parse keeps its content and is
   among the result's `failures` while the others reload, as in OpenUSD.
+- **USDZ archive discovery.** `stage.packageMembers(layer?)` lists the
+  paths in the resident archive that contains the layer (the root by
+  default). Use `packageMember(identifier)` to read a selected member.
 - **Wasm traps invalidate the instance.** Check \`layerstack.trapped()\` and call
   \`loadLayerstack()\` for a fresh instance. Reopen its stages from bytes.
   The new instance has its own memory and no previously opened stages.
@@ -840,3 +843,9 @@ archive includes the WASM, the MaterialX attribute table beside it
 (`wasm/materialx_attributes.txt`, which `npm run size` reports but does not
 budget: only `registerMaterialXStandardLibrary()` fetches it), and their license texts
 and notices in `wasm/licenses/`.
+
+### Native wrapper migration
+
+This release's TypeScript wrapper requires ABI 11. Rebuild separately
+compiled modules linking `layerstack_wasm` before passing them to
+`loadLayerstack`. The default module ships with the matching wrapper.

@@ -142,7 +142,7 @@ export const PACKAGE_VERSION = "0.1.0";
  * The ABI this package speaks: the version of the records it exchanges
  * with the native module (`layerstack_wasm::ABI`).
  */
-export const ABI = 10;
+export const ABI = 11;
 
 /** The record `loadSupplied` and `readSupplied` return: `[loaded, failures, reads, compositions]`. */
 type LoadRecord = [
@@ -231,6 +231,7 @@ export interface NativeStage extends Disposable {
   exportLayer(layer: bigint, format: string): Uint8Array;
   exportFlattened(format: string): unknown;
   exportPackage(): unknown;
+  packageMembers(layer: bigint): unknown;
   packageMember(identifier: string): Uint8Array | undefined;
   boundMaterials(paths: string[], purpose: string): unknown;
   collectionMembership(path: string, name: string, paths: string[]): unknown;
@@ -3000,6 +3001,16 @@ export class Stage implements Disposable {
     const bytes = this.#call("exportLayer", (native) => native.exportLayer(layer.id, format));
     this.#ls.count("out", bytes.byteLength);
     return bytes;
+  }
+
+  /**
+   * The sorted member paths in the USDZ package containing `layer`. Includes
+   * textures and unopened layers. Nested archives appear as individual members.
+   * Returns `null` when the layer is outside a resident package.
+   */
+  packageMembers(layer: Layer = this.root): string[] | null {
+    this.#own("packageMembers", layer);
+    return this.#call("packageMembers", (native) => native.packageMembers(layer.id)) as string[] | null;
   }
 
   /**

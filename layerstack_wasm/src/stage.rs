@@ -2631,6 +2631,14 @@ impl Stage {
         ]))
     }
 
+    /// Outer member paths of the USDZ archive containing the selected layer.
+    #[must_use]
+    pub(crate) fn package_members(&self, layer: u64) -> Wire {
+        self.document.package_members(LayerId(layer)).map_or(Wire::Null, |paths| {
+            Wire::List(paths.into_iter().map(Wire::text).collect())
+        })
+    }
+
     /// The bytes of the package member `identifier` names
     /// (`set/model.usdz[textures/wood.png]`, as an asset path authored
     /// inside the package is anchored), read from a USDZ package the stage
@@ -3397,6 +3405,12 @@ impl Stage {
     #[wasm_bindgen(js_name = exportFlattened)]
     pub fn js_export_flattened(&mut self, format: &str) -> Result<JsValue, JsValue> {
         Ok(self.export_flattened(format)?.into())
+    }
+
+    /// The archive directory `package_members` describes, or null.
+    #[wasm_bindgen(js_name = packageMembers)]
+    pub fn js_package_members(&self, layer: u64) -> JsValue {
+        self.package_members(layer).into()
     }
 
     /// The bytes `package_member` reads, as documented in `stage.rs`.

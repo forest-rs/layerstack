@@ -119,6 +119,7 @@ import type {
   SkippedLayer,
   StageStatus,
   Sublayer,
+  ExternalAssetDependency,
   SubsetElementType,
   SubsetProblem,
   Transfer,
@@ -177,6 +178,7 @@ export interface NativeStage extends Disposable {
   layers(): unknown;
   layerDirty(id: bigint): boolean;
   layerSublayers(id: bigint): [string, number, number][];
+  layerDependencies(id: bigint): [string | null, string, string | null, string | null][];
   layerSpec(id: bigint, path: string): unknown;
   setLayerMuted(id: bigint, muted: boolean): boolean;
   muteAndUnmuteLayers(
@@ -1687,6 +1689,31 @@ export class Stage implements Disposable {
     this.#own("sublayers", layer);
     const rows = this.#call("sublayers", (native) => native.layerSublayers(layer.id));
     return rows.map(([asset, offset, scale]) => ({ asset, layerOffset: { offset, scale } }));
+  }
+
+  /**
+   * The files the registered format reading `layer` asked for to build
+   * it, besides its own source, in the order it asked for them, those it
+   * could not read included: the `<xi:include>`s of a `.mtlx` document,
+   * each looked for as MaterialX looks for a loose file. Empty for a USD
+   * layer. A reload ({@link Stage.reload}) resolves each path again, and
+   * reads the layer again when one finds another file or the host
+   * supplies one anew. One the host has not supplied yet is wanted
+   * ({@link Stage.unavailable}) under its own identifier, for the arc or
+   * sublayer naming the layer (or as a `"dependency"` of a layer already
+   * read, such as the root), and the layer is read again once it is
+   * supplied. Throws `layer.affinity` for another stage's layer. OpenUSD:
+   * `SdfLayer::GetExternalAssetDependencies`.
+   *
+   * ```ts
+   * stage.externalAssetDependencies(look);
+   * // [{ identifier: "looks/lib/defs.mtlx", assetPath: "lib/defs.mtlx", anchor: null, error: null }]
+   * ```
+   */
+  externalAssetDependencies(layer: Layer): ExternalAssetDependency[] {
+    this.#own("externalAssetDependencies", layer);
+    const rows = this.#call("externalAssetDependencies", (native) => native.layerDependencies(layer.id));
+    return rows.map(([identifier, assetPath, anchor, error]) => ({ identifier, assetPath, anchor, error }));
   }
 
   /**

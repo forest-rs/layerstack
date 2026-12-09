@@ -39,6 +39,7 @@ const ROLE_COLOR: Record<AssetRole, string> = {
   sublayer: "bg-sky-500",
   reference: "bg-violet-500",
   payload: "bg-amber-500",
+  dependency: "bg-teal-500",
 };
 
 type SortKey = "start" | "name" | "round" | "size" | "time" | "read";

@@ -63,7 +63,12 @@ pub struct Released {
 /// its source into specs (USDA, an eagerly read USDC layer) does not, so
 /// the bytes are freed as soon as the layer is read. Bytes the host
 /// supplied but no read took yet, a source whose read failed, and bytes
-/// [`StageDocument::read_asset_bytes`] read stay.
+/// [`StageDocument::read_asset_bytes`] read stay. So do the source of a
+/// layer its format built from other files, and those files, such as a
+/// `.mtlx` document and its includes
+/// ([`layerstack_io::FormatSource::read_asset`]), while the layer is
+/// resident: when the host supplies one of them anew, a reload reads the
+/// layer again from what it holds. They go when the layer is released.
 ///
 /// A released source reads as one the host has not supplied
 /// ([`IoErrorKind::Unavailable`]): an arc that asks for it again (another
@@ -73,7 +78,10 @@ pub struct Released {
 /// version the host gave anew) reports it failed with
 /// [`IoErrorKind::Unavailable`] and keeps its layer as it was, and a
 /// dependency a reload of the root reaches but cannot read again keeps
-/// the layer read before. [`Self::released`] counts what was released.
+/// the layer read before. A reload whose format needs a file not
+/// supplied yet keeps the layer as it was too, and asks for the file,
+/// reading the layer again once it arrives. [`Self::released`] counts
+/// what was released.
 ///
 /// [`StageDocument::read_asset_bytes`]: layerstack_io::StageDocument::read_asset_bytes
 ///

@@ -23,6 +23,25 @@ if [ "$cli" != "$locked" ]; then
   exit 1
 fi
 target=${CARGO_TARGET_DIR:-$workspace/target}
+
+# Remap file!() locations as well as debug paths. Panic classification still
+# sees the alloc/src suffix in the standard library's virtual source paths.
+# Cargo's encoded flags preserve spaces in checkout and toolchain paths.
+cargo_home_path=${CARGO_HOME:-$HOME/.cargo}
+rust_sysroot=$(rustc --print sysroot)
+if [[ ${CARGO_ENCODED_RUSTFLAGS+x} ]]; then
+  encoded_flags=$CARGO_ENCODED_RUSTFLAGS
+elif [[ -n ${RUSTFLAGS:-} ]]; then
+  read -r -a user_flags <<< "${RUSTFLAGS:-}"
+  encoded_flags=$(printf '%s\x1f' "${user_flags[@]}")
+  encoded_flags=${encoded_flags%$'\x1f'}
+else
+  encoded_flags=''
+fi
+for remap in "$workspace=/layerstack" "$cargo_home_path=/cargo" "$rust_sysroot=/rust"; do
+  encoded_flags="${encoded_flags:+$encoded_flags$'\x1f'}--remap-path-prefix=$remap"
+done
+CARGO_ENCODED_RUSTFLAGS=$encoded_flags \
 LAYERSTACK_REVISION=${LAYERSTACK_REVISION:-$(git -C "$workspace" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)} \
   cargo build --manifest-path "$workspace/Cargo.toml" --locked -p layerstack_wasm \
   --no-default-features --features standalone --profile wasm --target wasm32-unknown-unknown
@@ -64,6 +83,9 @@ node "$package/scripts/order-functions.mjs" "$ordered" "$ordered"
 # shellcheck disable=SC2086
 "$wasm_opt" --optimize-level=2 --shrink-level=2 --generate-stack-ir --optimize-stack-ir \
   --reorder-functions-by-name $features "$ordered" -o "$package/wasm/layerstack_bg.wasm"
+
+node "$package/scripts/check-build-paths.mjs" "$package/wasm/layerstack_bg.wasm" \
+  "$workspace" "$cargo_home_path" "$rust_sysroot"
 
 # The MaterialX library's attribute table, which the module does not embed:
 # `ShaderNodeRegistry.registerMaterialXStandardLibrary()` fetches it the

@@ -344,6 +344,13 @@ impl PackageSnapshot {
     pub fn root_member(&self) -> Option<&str> {
         self.root.as_deref()
     }
+    /// Outer member paths from the archive directory, including entries a
+    /// recovery read refused. Performs no payload reads. Order is unspecified.
+    ///
+    /// Spec: AOUSD Core §16.4 (USDZ package format).
+    pub fn members(&self) -> impl Iterator<Item = &str> {
+        self.entries.keys().chain(self.refused.keys()).map(AsRef::as_ref)
+    }
     /// Selects arbitrary bytes, validating every level. Never performs I/O.
     pub fn member(&self, path: &str) -> Result<PackageMember, UsdzError> {
         self.select(path, false)

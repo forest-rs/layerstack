@@ -329,8 +329,11 @@ def "Model" (
     const pack = usdz([
       ["root.usda", `#usda 1.0\ndef "Model" {\n    asset file = @./tex/wood.png@\n}\n`],
       ["tex/wood.png", "not really a png"],
+      ["unopened.usda", "#usda 1.0\n"],
     ]);
     using stage = layerstack.open({ identifier: "set/model.usdz", bytes: pack });
+    assert.deepEqual(stage.packageMembers(), ["root.usda", "tex/wood.png", "unopened.usda"]);
+    assert.equal(stage.layers().some((layer) => layer.identifier?.includes("unopened.usda")), false);
     const member = stage.packageMember("set/model.usdz[tex/wood.png]");
     assert.equal(member === null ? null : new TextDecoder().decode(member), "not really a png");
     assert.equal(stage.packageMember("./set/model.usdz[tex/wood.png]")?.byteLength, 16, "marked relative to the host's root");

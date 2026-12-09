@@ -723,10 +723,11 @@ impl Stage {
     #[must_use]
     pub(crate) fn layers(&self) -> Wire {
         let stage = self.document.stage().stage();
-        let rows = self
-            .document
-            .store()
-            .layer_ids()
+        let mut layers = self.document.store().layer_ids();
+        if let Some(index) = layers.iter().position(|id| Some(*id) == stage.root_layer()) {
+            layers[..=index].rotate_right(1);
+        }
+        let rows = layers
             .into_iter()
             .map(|id| {
                 let identifier = self.document.identifier(id);

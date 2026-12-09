@@ -287,6 +287,10 @@ await stage.resolve(source);
 - **Value display.** `formatValue(value, maxElements?)` formats values for
   inspection, with bounded array and dictionary previews. Use
   `decodeHalf(bits)` to read raw `f16` array scalars as numbers.
+- **Bounded resolution.** `stage.resolve(source, { maxBytes })` limits
+  bytes supplied to Wasm. A budgeted call fetches sequentially and returns
+  `budgetExhausted` with the work it could finish. Call it again to resolve
+  the remaining assets.
 - **Recovery reports what was lost.** Open with `importPolicy: "recover"`
   to keep what the reader could decode. Inspect `stage.importDiagnostics()`
   for the initial import and `result.diagnostics` after loading or reloading.

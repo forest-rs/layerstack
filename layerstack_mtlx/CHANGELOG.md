@@ -17,6 +17,11 @@
   standard definition with `nodedef` where its node has several of its type.
   `IncludeDirective::merged` records what `resolve_includes_with` merged,
   which now keeps included documents in include order.
+- Inputs and outputs carry the UI attributes OpenUSD's `usdMtlx`
+  translates (`helptext`, `enum`, `uifolder`, `uiname`, `doc`) where it
+  translates them (`PortInput::help_text`, `PortOutput::doc`); a
+  material's inputs no longer take `uiname`, and a functional graph's
+  interface includes its base definitions' inputs.
 - `<implementation>` elements are modelled (`MtlxDocument::implementations`,
   `Implementation`), and a definition's implementation and a graph's
   definition are found as `MaterialX`'s `NodeDef::getImplementation` and

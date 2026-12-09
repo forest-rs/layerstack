@@ -539,6 +539,9 @@ fn merge_output_override(base: &mut PortOutput, child: &PortOutput) {
     if child.default_input.is_some() {
         base.default_input = child.default_input.clone();
     }
+    if child.doc.as_deref().is_some_and(|doc| !doc.is_empty()) {
+        base.doc = child.doc.clone();
+    }
 }
 
 /// Maps a shader node's `MaterialX` output port name to its USD attribute name.

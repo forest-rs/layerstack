@@ -1674,6 +1674,18 @@ impl<B: Storage> StageDocument<B> {
     /// stage's layer stacks, the session layer's included, when the stage
     /// recomposes (`PcpLayerStack::_BuildLayerStack`).
     pub fn load_requested_assets(&mut self) -> Result<LoadReport, IoError> {
+        self.load_requested_assets_impl(false)
+    }
+    /// Loads and composes available dependencies as in
+    /// [`Self::load_requested_assets`], keeping rejected dependencies as
+    /// individual [`LoadReport::asset_failures`]. The import policy still
+    /// decides whether each layer is accepted.
+    ///
+    /// Spec: AOUSD Core §10.6 (composition errors for unresolved dependencies).
+    pub fn load_requested_assets_with_failures(&mut self) -> Result<LoadReport, IoError> {
+        self.load_requested_assets_impl(true)
+    }
+    fn load_requested_assets_impl(&mut self, report_failures: bool) -> Result<LoadReport, IoError> {
         let mut report = LoadReport::default();
         // Only asked whether a request was met before, never listed.
         let mut attempted = HashSet::new();
@@ -1685,7 +1697,7 @@ impl<B: Storage> StageDocument<B> {
             let composition = timing::composition(self.clock.as_ref(), start, layers);
             report.compositions.push(composition);
         }
-        while let Some(read) = self.read_round(&mut attempted)? {
+        while let Some(read) = self.read_round(&mut attempted, report_failures)? {
             let start = timing::composition_start(self.clock.as_ref());
             self.synchronize();
             let composition = timing::composition(self.clock.as_ref(), start, read.layers.len());
@@ -1730,7 +1742,17 @@ impl<B: Storage> StageDocument<B> {
     /// §10.3.2.2 (payloads). OpenUSD has no equivalent: its resolver
     /// reads synchronously as the stage composes.
     pub fn read_requested_assets(&mut self) -> Result<LoadReport, IoError> {
-        let Some(read) = self.read_round(&mut HashSet::new())? else {
+        self.read_requested_assets_impl(false)
+    }
+    /// Reads dependencies without composing as in [`Self::read_requested_assets`],
+    /// keeping rejected dependencies as individual
+    /// [`LoadReport::asset_failures`]. The import policy still decides whether
+    /// each layer is accepted.
+    pub fn read_requested_assets_with_failures(&mut self) -> Result<LoadReport, IoError> {
+        self.read_requested_assets_impl(true)
+    }
+    fn read_requested_assets_impl(&mut self, report_failures: bool) -> Result<LoadReport, IoError> {
+        let Some(read) = self.read_round(&mut HashSet::new(), report_failures)? else {
             return Ok(LoadReport::default());
         };
         *self.uncomposed_reads.get_or_insert(0) += read.layers.len();
@@ -1745,6 +1767,7 @@ impl<B: Storage> StageDocument<B> {
     fn read_round(
         &mut self,
         attempted: &mut HashSet<(LayerId, String)>,
+        report_failures: bool,
     ) -> Result<Option<LoadReport>, IoError> {
         // A request the store answers was read (or failed) since the stage
         // composed: it composes once the stage does, not read again.
@@ -1827,7 +1850,7 @@ impl<B: Storage> StageDocument<B> {
                     };
                     // A missing dependency is a composition error, not
                     // a rejected read (AOUSD Core §10.3.2.1, §10.6).
-                    if self.import_policy == ImportPolicy::Strict && !failure.is_missing() {
+                    if !report_failures && self.import_policy == ImportPolicy::Strict && !failure.is_missing() {
                         return Err(failure.error);
                     }
                     reader.bind(anchor, failure.asset_path.as_str(), LayerId::UNRESOLVED);
@@ -3331,7 +3354,7 @@ impl<B: Storage> Reader<'_, B> {
             }
             Err(error) => {
                 self.catalog.clear_state(id);
-                Err(error)
+                Err(error.at(&identifier))
             }
         }
     }
@@ -3433,7 +3456,7 @@ impl<B: Storage> Reader<'_, B> {
             }
             Err(error) => {
                 self.catalog.clear_state(id);
-                Err(error)
+                Err(error.at(&identifier))
             }
         }
     }

@@ -63,6 +63,7 @@ pub(crate) struct UsdzResolver<'a, P: PackageAccess> {
     by_member: BTreeMap<Arc<str>, LayerId>,
     /// The path in the package of each member loaded so far.
     member_paths: BTreeMap<LayerId, Arc<str>>,
+    member_formats: BTreeMap<LayerId, crate::Format>,
     /// The layers resolved while parsing a layer this resolver loaded.
     descendants: Vec<Layer>,
     /// Why the package cannot be read, which a failed resolution cannot
@@ -105,6 +106,7 @@ impl<'a, P: PackageAccess> UsdzResolver<'a, P> {
             root,
             by_member,
             member_paths,
+            member_formats: BTreeMap::new(),
             descendants: Vec::new(),
             failure: None,
             diagnostics: Vec::new(),
@@ -150,6 +152,7 @@ impl<'a, P: PackageAccess> UsdzResolver<'a, P> {
             None => Ok(Loaded {
                 descendants: self.descendants,
                 member_paths: self.member_paths,
+                member_formats: self.member_formats,
                 diagnostics: self.diagnostics,
                 #[cfg(feature = "std")]
                 retained_values: self.retained_values,
@@ -234,6 +237,7 @@ impl<'a, P: PackageAccess> UsdzResolver<'a, P> {
         if let Some(handle) = parsed.retained_values {
             self.retained_values.insert(layer_id, handle);
         }
+        self.member_formats.insert(layer_id, parsed.format);
         self.descendants.extend(parsed.resolved_layers);
         self.diagnostics.extend(parsed.diagnostics);
 
@@ -253,6 +257,7 @@ pub(crate) struct Loaded {
     /// The path in the package of each member loaded, the root layer's
     /// included.
     pub(crate) member_paths: BTreeMap<LayerId, Arc<str>>,
+    pub(crate) member_formats: BTreeMap<LayerId, crate::Format>,
     /// Diagnostics retained from each member parsed by the resolver.
     pub(crate) diagnostics: Vec<MemberDiagnostic>,
     #[cfg(feature = "std")]
@@ -368,6 +373,7 @@ fn member_path(path: &str, anchor: &str) -> Option<String> {
 
 /// A layer parsed from a package member.
 pub(crate) struct ParsedLayer {
+    pub(crate) format: crate::Format,
     /// The assembled layer.
     pub(crate) layer: Layer,
     /// The layers its parser was handed as [`ResolvedAsset::layer`] while
@@ -473,6 +479,7 @@ fn parse_usdc(
         cause: LayerReadError::Usdc(cause),
     })?;
     Ok(ParsedLayer {
+        format: crate::Format::Usdc,
         #[cfg(feature = "std")]
         retained_values,
         layer: result.layer,
@@ -523,6 +530,7 @@ fn parse_usda(
     let result = crate::usda::read_usda(source, layer_id, tokens, paths, resolver);
     let emit_result = result.emitted;
     Ok(ParsedLayer {
+        format: crate::Format::Usda,
         #[cfg(feature = "std")]
         retained_values: None,
         layer: emit_result.layer,

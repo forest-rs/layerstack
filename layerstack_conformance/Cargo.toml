@@ -19,7 +19,7 @@ layerstack = { features = ["std"], workspace = true }
 layerstack_io = { features = ["std", "unstable-internals", "validation"], workspace = true }
 layerstack_mesh_export = { workspace = true }
 layerstack_schemas = { features = ["all"], workspace = true }
-serde = { features = ["derive"], version = "1.0.229" }
+serde = { features = ["derive"], version = "1.0.228" }
 # `float_roundtrip` parses the bit-exact vectors exactly.
 serde_json = { features = ["float_roundtrip"], version = "1.0.154" }
 

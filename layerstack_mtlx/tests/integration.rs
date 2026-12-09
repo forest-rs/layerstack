@@ -2397,6 +2397,40 @@ fn a_138_document_is_upgraded_with_what_its_includes_bring_in() {
     assert_eq!(swizzles, ["constant", "extract"]);
 }
 
+#[test]
+fn document_outputs_are_the_implicit_node_graphs_outputs() {
+    // `usdMtlx` builds the implicit node graph over the document: its
+    // `<output>`s become the graph's, connected as a graph's are, and a
+    // material's shader input naming one by `output` alone reads it. The
+    // 1.38 `channels` on `mask` became an `extract` named `swizzle`.
+    let xml = r#"<materialx version="1.38">
+  <constant name="c" type="color3"/>
+  <output name="mask" type="float" nodename="c" channels="g"/>
+  <standard_surface name="ss" type="surfaceshader">
+    <input name="base" type="float" output="mask"/>
+  </standard_surface>
+  <surfacematerial name="M" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="ss"/>
+  </surfacematerial>
+</materialx>"#;
+    let (_, result, usda) = translate_and_save(xml, &MtlxOptions::default());
+    assert_eq!(result.document.outputs.len(), 1);
+    assert_eq!(
+        result.document.outputs[0].node_name.as_deref(),
+        Some("swizzle")
+    );
+    assert!(
+        usda.contains("float outputs:mask.connect = </MaterialX/NodeGraphs/swizzle.outputs:out>"),
+        "{usda}"
+    );
+    assert!(
+        usda.contains(
+            "float inputs:base.connect = </MaterialX/Materials/M/NodeGraphs.outputs:mask>"
+        ),
+        "{usda}"
+    );
+}
+
 #[cfg(feature = "io")]
 #[test]
 fn mtlx_file_format_keeps_shaders_its_includes_define() {

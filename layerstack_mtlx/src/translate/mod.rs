@@ -555,6 +555,12 @@ impl<'a> Translator<'a> {
                 &gl_outputs,
             )?;
         }
+        if let Some(scope) = self
+            .nodegraphs_scope
+            .filter(|_| !graphless_nodes.is_empty())
+        {
+            self.emit_document_outputs(scope, &gl_paths, &gl_outputs)?;
+        }
 
         for shader in &top_shaders {
             let impl_path = self.shader_impl_paths[&shader.name];
@@ -774,6 +780,51 @@ impl<'a> Translator<'a> {
         Ok(())
     }
 
+    /// The document's own `<output>`s, on the implicit node graph its
+    /// top-level nodes make (`_NodeGraphBuilder::Build` over the document
+    /// calls `_ConnectTerminals` with it), connected as a graph's outputs
+    /// are.
+    fn emit_document_outputs(
+        &mut self,
+        scope: PathId,
+        paths: &HashMap<String, PathId>,
+        outputs: &HashMap<String, NodeOutputs>,
+    ) -> Result<(), MtlxError> {
+        let mut specs = Vec::with_capacity(self.doc.outputs.len());
+        for output in &self.doc.outputs {
+            let name = format!("outputs:{}", sanitize_usd_property_name(&output.name));
+            let spec = self.build_nodegraph_output_spec(
+                output,
+                scope,
+                &HashMap::new(),
+                paths,
+                outputs,
+                "NodeGraphs",
+            )?;
+            specs.push((self.tokens.intern(&name), spec));
+        }
+        if let Some(prim) = self.layer.prim_mut(scope) {
+            for (name, spec) in specs {
+                prim.set_property(name, spec);
+            }
+        }
+        Ok(())
+    }
+
+    /// The document `<output>` a material's shader input reads: one naming
+    /// an `output` but neither a `nodegraph` nor a `nodename` reads the
+    /// implicit node graph's (`_Context::AddShaderNode`).
+    fn document_output(&self, input: &PortInput) -> Option<&'a PortOutput> {
+        if input.node_graph.is_some()
+            || input.node_name.is_some()
+            || self.graphless_paths.is_empty()
+        {
+            return None;
+        }
+        let name = input.output.as_deref()?;
+        self.doc.outputs.iter().find(|output| output.name == name)
+    }
+
     fn emit_material(
         &mut self,
         mat: &ShaderNode,
@@ -902,6 +953,9 @@ impl<'a> Translator<'a> {
                 {
                     uses_graphless = true;
                 }
+                if self.document_output(input).is_some() {
+                    uses_graphless = true;
+                }
             }
         }
 
@@ -943,7 +997,8 @@ impl<'a> Translator<'a> {
                 let prop_tok = self.tokens.intern(&prop_name);
                 let has_connection = input.node_name.is_some()
                     || input.node_graph.is_some()
-                    || input.interface_name.is_some();
+                    || input.interface_name.is_some()
+                    || self.document_output(input).is_some();
 
                 if has_connection {
                     // `_Context::AddShaderNode` adds every input to the
@@ -1171,6 +1226,20 @@ impl<'a> Translator<'a> {
                     format!("`interfacename=\"{iface}\"` used outside of a `<nodegraph>`"),
                 )
                 .map(|_| None);
+        }
+
+        if let Some(output) = self.document_output(input)
+            && let Some(scope) = local_ng_scope
+        {
+            let name = format!("outputs:{}", sanitize_usd_property_name(&output.name));
+            let ty = output
+                .type_name
+                .as_deref()
+                .map_or(MtlxType::Float, MtlxType::parse);
+            return Ok(Some((
+                TargetPath::Property(PropertyPath::new(scope, self.tokens.intern(&name))),
+                ty,
+            )));
         }
 
         Ok(None)

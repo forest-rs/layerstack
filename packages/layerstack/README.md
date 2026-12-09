@@ -844,6 +844,13 @@ archive includes the WASM, the MaterialX attribute table beside it
 budget: only `registerMaterialXStandardLibrary()` fetches it), and their license texts
 and notices in `wasm/licenses/`.
 
+### Supplied asset failure migration
+
+Check `LoadResult.failures` after reading supplied dependencies. A strict
+import still refuses a malformed layer, and its failure appears in the
+report alongside successful reads from the same batch. A strict open
+still throws for a malformed root.
+
 ### Layer format migration
 
 `Layer.format` reports the encoding that read the layer. Use

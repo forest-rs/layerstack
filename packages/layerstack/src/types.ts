@@ -75,6 +75,8 @@ export interface UnresolvedAsset {
 
 /** An asset a load could not read. */
 export interface AssetFailure {
+  /** The source identifier the failed read addressed, if known. */
+  readonly identifier: string | null;
   /** The asset path as authored. */
   readonly assetPath: string;
   /** The layer that authors it, if any. */

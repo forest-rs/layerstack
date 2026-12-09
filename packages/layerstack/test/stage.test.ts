@@ -730,3 +730,26 @@ describe("schemas", () => {
     assert.equal(stage.schemas(), schemas, "read once");
   });
 });
+
+
+it("keeps good supplied layers when strict import rejects a sibling", async () => {
+  const text = new TextEncoder();
+  const root = text.encode(`#usda 1.0
+def "Bad" (prepend references = @./bad.usdc@</Part>) {}
+def "Good" (prepend references = @./good.usda@</Part>) {}
+`);
+  using stage = layerstack.open({ identifier: "set/root.usda", bytes: root });
+  const report = await stage.resolve({
+    async fetch(identifier) {
+      return identifier === "set/bad.usdc"
+        ? text.encode("PXR-USDC")
+        : text.encode('#usda 1.0\ndef "Part" {\n    int count = 2\n}\n');
+    },
+  });
+  assert.deepEqual(report.loaded.map((layer) => layer.identifier), ["set/good.usda"]);
+  assert.deepEqual(report.failures.map(({ identifier, code }) => [identifier, code]), [
+    ["set/bad.usdc", "io.rejected"],
+  ]);
+  assert.ok(stage.attribute("/Good.count"));
+  assert.equal(stage.attribute("/Bad.count"), null);
+});

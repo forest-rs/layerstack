@@ -525,18 +525,15 @@ impl Stage {
     /// Reads what the host supplied for the assets the stage wants
     /// ([`StageDocument::load_requested_assets`]):
     /// `[loaded, failures, reads, compositions]`, the ids of the layers it
-    /// read, for each asset that failed `[asset, anchor, code, message]`
+    /// read, for each asset that failed `[asset, anchor, code, message, identifier]`
     /// (a confirmed-absent asset fails with `io.not_found`), and where its
     /// work went ([`load_work`]). Storage releases the bytes of each
     /// source read once no layer holds them ([`HostStorage`]): a source
     /// wanted again after that is unavailable until supplied again.
     ///
-    /// # Errors
-    ///
-    /// A strict open's rejection of a supplied layer (`io.rejected`), with
-    /// the layers read before it kept.
+    /// Rejected supplied layers are reported individually in `failures`.
     pub(crate) fn load_supplied(&mut self) -> Result<Wire, Error> {
-        let report = self.document.load_requested_assets()?;
+        let report = self.document.load_requested_assets_with_failures()?;
         Ok(self.load_wire(&report))
     }
 
@@ -548,12 +545,9 @@ impl Stage {
     /// [`Self::unavailable`], with no prims, until [`Self::load_supplied`]
     /// composes them once.
     ///
-    /// # Errors
-    ///
-    /// A strict open's rejection of a supplied layer (`io.rejected`), with
-    /// the layers read before it kept.
+    /// Rejected supplied layers are reported individually in `failures`.
     pub(crate) fn read_supplied(&mut self) -> Result<Wire, Error> {
-        let report = self.document.read_requested_assets()?;
+        let report = self.document.read_requested_assets_with_failures()?;
         Ok(self.load_wire(&report))
     }
 
@@ -585,7 +579,7 @@ impl Stage {
     ///   define it.
     /// - each unavailable source `[identifier, assetPath, anchor, role, owner, clipSet]`:
     ///   one the host has not supplied, under the identifier to supply.
-    /// - each failure `[asset, anchor, code, message]`, as `loadSupplied`'s.
+    /// - each failure `[asset, anchor, code, message, identifier]`, as `loadSupplied`'s.
     /// - each issue `[owner, clipSet, code]`, as [`clip_issue_code`] names it.
     ///
     /// Spec: AOUSD Core §12.3, §12.5 (value clips). OpenUSD reads clip
@@ -663,6 +657,7 @@ impl Stage {
                     Wire::UInt64(failure.request.anchor.0),
                     Wire::text(failure.error.code()),
                     Wire::text(failure.error.message.clone()),
+                Wire::text_or_null(failure.error.identifier.as_deref()),
                 ])
             })
             .collect();
@@ -1913,7 +1908,7 @@ impl Stage {
     /// unavailable]`: the target layer's id, the composed changes of the
     /// transaction (`[created, removed, resynced, resyncedProperties, changedInfoOnly, primFields, changedProperties]`), the
     /// ids of the layers loaded for it, each asset that failed to load as
-    /// `[asset, anchor, code, message]`, and the assets it asks for that
+    /// `[asset, anchor, code, message, identifier]`, and the assets it asks for that
     /// the host has not supplied, as `unavailable` rows.
     ///
     /// Spec: AOUSD Core §7 (scene description), §10.3.1 (the layer stack
@@ -2544,6 +2539,7 @@ impl Stage {
                     Wire::UInt64(failure.layer.0),
                     Wire::text(failure.error.code()),
                     Wire::text(failure.error.message.clone()),
+                Wire::text_or_null(failure.error.identifier.as_deref()),
                 ])
             })
             .collect();
@@ -4212,6 +4208,7 @@ fn load_result(report: &LoadReport) -> Wire {
                 failure.anchor.map_or(Wire::Null, |id| Wire::UInt64(id.0)),
                 Wire::text(failure.error.code()),
                 Wire::text(failure.error.message.clone()),
+                Wire::text_or_null(failure.error.identifier.as_deref()),
             ])
         })
         .collect();

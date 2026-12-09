@@ -1250,8 +1250,8 @@ export class Stage implements Disposable {
    * layer already read, so it works whatever layers are dirty. A supplied
    * layer may ask for more: call {@link Stage.unavailable} again.
    *
-   * Throws `io.rejected` when a supplied layer does not parse under the
-   * strict import policy; the layers read before it stay.
+   * A layer rejected by the import policy is listed in `failures`, with
+   * its identifier when known. Other layers in the round are read.
    */
   loadSupplied(): LoadResult {
     const record = this.#call("loadSupplied", (native) => native.loadSupplied()) as LoadRecord;
@@ -1317,8 +1317,8 @@ export class Stage implements Disposable {
    * round read, once. Composing after every round instead recomposes each
    * prim as often as a round reaches further into its arcs.
    *
-   * Throws `io.rejected` when a supplied layer does not parse under the
-   * strict import policy; the layers read before it stay.
+   * A layer rejected by the import policy is listed in `failures`, with
+   * its identifier when known. Other layers in the round are read.
    */
   readSupplied(): LoadResult {
     return this.#loadResult(this.#call("readSupplied", (native) => native.readSupplied()) as LoadRecord);
@@ -1329,7 +1329,7 @@ export class Stage implements Disposable {
     const kept = new Set(loaded);
     return {
       loaded: loaded.map((id) => this.#layer(id)),
-      failures: failures.map(([asset, anchor, code, message]) => this.#failure(asset, anchor, code, message)),
+      failures: failures.map(([asset, anchor, code, message, identifier]) => this.#failure(asset, anchor, code, message, identifier)),
       reads: reads.map(([id, identifier, bytes, prims, start, end, own]) => ({
         layer: kept.has(id) ? this.#layer(id) : null,
         identifier,
@@ -1483,7 +1483,7 @@ export class Stage implements Disposable {
           clipSet: clipSet as string,
         }),
       ),
-      failures: failures.map(([asset, anchor, code, message]) => this.#failure(asset, anchor, code, message)),
+      failures: failures.map(([asset, anchor, code, message, identifier]) => this.#failure(asset, anchor, code, message, identifier)),
       issues: issues.map(([owner, clipSet, code]) =>
         Object.freeze({ owner: owner as string, clipSet: clipSet as string, code: code as string }),
       ),
@@ -3300,7 +3300,7 @@ export class Stage implements Disposable {
       layers.map((id) => this.#layer(id)),
       decodeChanges(changes),
       loaded.map((id) => this.#layer(id)),
-      failures.map(([asset, anchor, code, message]) => this.#failure(asset, anchor, code, message)),
+      failures.map(([asset, anchor, code, message, identifier]) => this.#failure(asset, anchor, code, message, identifier)),
       unavailable.map((row) => this.#unavailable(row)),
       unrepaired.map(([layer, spec, field, path, metadata]) =>
         Object.freeze({ layer: this.#layer(layer), spec, field, metadata, path }),
@@ -3387,9 +3387,10 @@ export class Stage implements Disposable {
     };
   }
 
-  #failure(assetPath: unknown, anchor: unknown, code: unknown, message: unknown): AssetFailure {
+  #failure(assetPath: unknown, anchor: unknown, code: unknown, message: unknown, identifier?: unknown): AssetFailure {
     return {
       assetPath: assetPath as string,
+      identifier: (identifier ?? null) as string | null,
       anchor: anchor === null ? null : this.#layer(anchor as bigint),
       code: code as string,
       message: message as string,

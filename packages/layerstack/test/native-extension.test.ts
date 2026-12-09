@@ -2,16 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { Layerstack, LayerstackError, loadLayerstack } from "../dist/index.js";
 import type { Changes, ErrorCode, HostErrorCode, Stage } from "../dist/index.js";
-import { EditBatch } from "../wasm/layerstack.js";
-import * as nativeModule from "../wasm/layerstack.js";
-import type { Stage as GeneratedStage } from "../wasm/layerstack.js";
+import { createBindings } from "../wasm/layerstack.js";
+import type { EditBatch, Stage as GeneratedStage } from "../wasm/layerstack.js";
 import { bytes } from "./fixtures.ts";
 
-const layerstack = await loadLayerstack();
+const glue = createBindings();
+const { memory } = await glue.init({ module_or_path: readFileSync(new URL("../wasm/layerstack_bg.wasm", import.meta.url)) });
+const nativeModule = { ...glue, memory };
+const layerstack = await loadLayerstack(nativeModule);
 
 function openScene(): Stage {
   return layerstack.open({ identifier: "scene.usda", bytes: bytes("scene.usda") });
@@ -21,14 +24,14 @@ function openScene(): Stage {
 // here also checks the published declarations against the actual generated
 // class, without an assertion or access to the wrapper's internal methods.
 function publish(native: GeneratedStage, layer: bigint, path: string): void {
-  using batch = new EditBatch();
+  using batch = new nativeModule.EditBatch();
   batch.definePrim(path, "def", "Xform");
   using receipt = native.apply(layer, batch);
 }
 
 // A native transaction the extension makes, with no receipt kept.
 function commit(native: GeneratedStage, layer: bigint, fill: (batch: EditBatch) => void): void {
-  using batch = new EditBatch();
+  using batch = new nativeModule.EditBatch();
   fill(batch);
   using receipt = native.apply(layer, batch);
 }

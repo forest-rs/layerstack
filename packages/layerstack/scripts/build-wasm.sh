@@ -53,6 +53,7 @@ node "$package/scripts/strip-sections.mjs" "$module" "${module%.wasm}.bindgen-in
 rm -rf "$package/wasm"
 "$wasm_bindgen" --target web --out-dir "$package/wasm" --out-name layerstack \
   "${module%.wasm}.bindgen-input.wasm"
+node "$package/scripts/instance-bindings.mjs" "$package/wasm/layerstack.js" "$package/wasm/layerstack.d.ts"
 # `check-size.mjs` reports this copy as `raw`: the module before `wasm-opt`,
 # without the names.
 node "$package/scripts/strip-sections.mjs" "$package/wasm/layerstack_bg.wasm" \

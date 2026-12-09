@@ -284,6 +284,10 @@ await stage.resolve(source);
   reload (`io.dirty_reload`) unless `{ discardDirty: true }`, OpenUSD's
   only behaviour. A layer that does not parse keeps its content and is
   among the result's `failures` while the others reload, as in OpenUSD.
+- **Wasm traps invalidate the instance.** Check \`layerstack.trapped()\` and call
+  \`loadLayerstack()\` for a fresh instance. Reopen its stages from bytes.
+  The new instance has its own memory and no previously opened stages.
+  When you provide a native module, initialize its replacement yourself.
 - **Everything native is disposable.** A `Stage` owns native memory: call
   `free()` or declare it with `using`. Afterwards every call fails with
   `stage.disposed`.

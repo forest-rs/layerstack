@@ -138,7 +138,7 @@ fn writes_and_verifies_overlay_in_stage_namespace() {
 }
 
 #[test]
-fn dry_run_is_read_only_and_in_place_respects_winding_and_hard_edges() {
+fn dry_run_and_overlay_preserve_input_and_respect_winding_and_hard_edges() {
     let fixture = Fixture::new();
     let left = FOLD.replace(
         "uniform token subdivisionScheme",
@@ -151,9 +151,15 @@ fn dry_run_is_read_only_and_in_place_respects_winding_and_hard_edges() {
         fs::read_to_string(fixture.0.join("fold.usda")).unwrap(),
         left
     );
-    let result = fixture.run(&["--in-place", "--prim", "/Source", "fold.usda"]);
+    let result = fixture.run(&["--out", "normals.usda", "--prim", "/Source", "fold.usda"]);
     assert!(result.status.success(), "{result:?}");
-    let normals = fixture.normals("fold.usda", None, "/Source");
+    let normals = fixture.normals("fold.usda", Some("normals.usda"), "/Source");
+    let in_place = fixture.run(&["--in-place", "--prim", "/Source", "fold.usda"]);
+    assert_eq!(in_place.status.code(), Some(2), "{in_place:?}");
+    assert_eq!(
+        fs::read_to_string(fixture.0.join("fold.usda")).unwrap(),
+        left
+    );
     assert_eq!(normals[..3], [[0., 0., -1.]; 3]);
     assert_eq!(normals[3..], [[0., -1., 0.]; 3]);
 }

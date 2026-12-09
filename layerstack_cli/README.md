@@ -324,14 +324,12 @@ in one edit.
 ```sh
 layerstack optimize normals --prim /World/Mesh --sharp-angle 60 --dry-run scene.usda
 layerstack optimize normals --prim /World/Mesh --out normals.usda scene.usda
-layerstack optimize normals --prim /World/Mesh --in-place scene.usda
 ```
 
 Use `--dry-run` to calculate normals and report work without writing. Use
 `--out` to write an override layer, then open it as the session layer over the
-original stage. Use `--in-place` to save the opinions into the root layer,
-including overrides for referenced meshes. The command reopens the result and
-checks the composed normals after a save.
+original stage. The override can also address referenced meshes. The command
+reopens the stage with the saved override and checks the composed normals.
 
 Polygonal meshes must have `subdivisionScheme = "none"` and static geometry
 and normals. The generated `primvars:normals` replaces effective normals with

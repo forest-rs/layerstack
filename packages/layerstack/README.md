@@ -284,6 +284,9 @@ await stage.resolve(source);
   reload (`io.dirty_reload`) unless `{ discardDirty: true }`, OpenUSD's
   only behaviour. A layer that does not parse keeps its content and is
   among the result's `failures` while the others reload, as in OpenUSD.
+- **Value display.** `formatValue(value, maxElements?)` formats values for
+  inspection, with bounded array and dictionary previews. Use
+  `decodeHalf(bits)` to read raw `f16` array scalars as numbers.
 - **Recovery reports what was lost.** Open with `importPolicy: "recover"`
   to keep what the reader could decode. Inspect `stage.importDiagnostics()`
   for the initial import and `result.diagnostics` after loading or reloading.

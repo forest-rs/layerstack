@@ -844,6 +844,13 @@ archive includes the WASM, the MaterialX attribute table beside it
 budget: only `registerMaterialXStandardLibrary()` fetches it), and their license texts
 and notices in `wasm/licenses/`.
 
+### Layer format migration
+
+`Layer.format` reports the encoding that read the layer. Use
+`Layer.extension` for the identifier extension. For example,
+`model.usd` can have format `usda`, and a USDZ root reports the
+encoding of its selected member.
+
 ### Native wrapper migration
 
 This release's TypeScript wrapper requires ABI 11. Rebuild separately

@@ -1961,6 +1961,19 @@ impl<B: Storage> StageDocument<B> {
     pub fn package_cache_stats(&self) -> PackageCacheStats {
         self.catalog.cache_stats()
     }
+    /// The format that decoded or created this layer. Package roots report
+    /// the encoding of the selected layer inside the package. Anonymous
+    /// layers have no format. Spec: AOUSD Core §16 (file formats).
+    #[must_use]
+    pub fn layer_format(&self, layer: LayerId) -> Option<&str> {
+        Some(match self.catalog.source(layer)?.format {
+            Format::Usda => "usda",
+            Format::Usdc => "usdc",
+            Format::Usdz => "usdz",
+            Format::Custom(index) => self.formats.get(index).name(),
+        })
+    }
+
     /// Lists the top-level archive directory for the USDZ package that
     /// contains `layer`, including textures and layers the stage has never
     /// opened. Returns `None` for a layer outside a resident package.
@@ -2990,7 +3003,7 @@ impl<B: Storage> Reader<'_, B> {
                         member_id,
                         Source {
                             identifier: Arc::clone(&member_identifier),
-                            format: identifier_format(member, &FileFormats::default())?,
+                            format: result.member_formats[&member_id],
                             package: Some(id),
                         },
                     );

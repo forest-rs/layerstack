@@ -434,6 +434,7 @@ export interface NativeModule {
 type Row = readonly unknown[];
 
 const owners = new WeakMap<object, Stage>();
+const layerFormats = new WeakMap<Layer, string>();
 const receiptNatives = new WeakMap<EditReceipt, NativeReceipt>();
 
 /**
@@ -837,16 +838,20 @@ export class Layer {
   readonly id: bigint;
   /** The identifier it was read from (`set/scene.usda`, `scene.usdz[root.usdc]` for a package member); `null` for an anonymous layer. */
   readonly identifier: string | null;
-  /** The identifier's extension (a package member's own): `usda`, `usdc`, `usdz`, or `""`. */
-  readonly format: string;
+  /** The identifier's extension, or "" if it has none. */
+  readonly extension: string;
+  /** The layer's encoding, such as "usda" or "usdc", or "" for an anonymous layer. */
+  get format(): string {
+    return layerFormats.get(this) ?? "";
+  }
   /** Whether it is read-only, as a package member is. */
   readonly readOnly: boolean;
 
   /** @internal */
-  constructor(stage: Stage, id: bigint, identifier: string | null, format: string, readOnly: boolean) {
+  constructor(stage: Stage, id: bigint, identifier: string | null, extension: string, readOnly: boolean) {
     this.id = id;
     this.identifier = identifier;
-    this.format = format;
+    this.extension = extension;
     this.readOnly = readOnly;
     owners.set(this, stage);
     Object.freeze(this);
@@ -1233,6 +1238,7 @@ export class Stage implements Disposable {
   }
 
   #reloadResult([reloaded, ...load]: [bigint[], ...LoadRecord], operation: string): ReloadResult {
+    if (reloaded.length > 0) this.layers();
     return {
       reloaded: reloaded.map((id) => this.#layer(id, operation)),
       ...this.#loadResult(load),
@@ -1562,9 +1568,11 @@ export class Stage implements Disposable {
       Row[],
       bigint | null,
     ];
-    const layers = rows.map(([id, identifier, format, readOnly]) =>
-      this.#remember(id as bigint, identifier as string | null, format as string, readOnly as boolean),
-    );
+    const layers = rows.map(([id, identifier, format, readOnly, , extension]) => {
+      const layer = this.#remember(id as bigint, identifier as string | null, extension as string, readOnly as boolean);
+      layerFormats.set(layer, format as string);
+      return layer;
+    });
     this.#root = this.#layers.get(root) ?? null;
     this.#editLayer = editLayer === null ? null : (this.#layers.get(editLayer) ?? null);
     return layers;
@@ -3360,10 +3368,10 @@ export class Stage implements Disposable {
     return found;
   }
 
-  #remember(id: bigint, identifier: string | null, format: string, readOnly: boolean): Layer {
+  #remember(id: bigint, identifier: string | null, extension: string, readOnly: boolean): Layer {
     let layer = this.#layers.get(id);
     if (layer === undefined) {
-      layer = new Layer(this, id, identifier, format, readOnly);
+      layer = new Layer(this, id, identifier, extension, readOnly);
       this.#layers.set(id, layer);
     }
     return layer;

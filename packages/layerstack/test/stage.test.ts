@@ -287,6 +287,17 @@ describe("the resolve loop", () => {
   });
 });
 
+it("reports the layer encoding independently of its identifier, across reloads", () => {
+  const bytes = new TextEncoder().encode('#usda 1.0\ndef "Model" {}\n');
+  using stage = layerstack.open({ identifier: "scene.usd", bytes });
+  const layer = stage.root;
+  assert.equal(layer.extension, "usd");
+  assert.equal(layer.format, "usda");
+  stage.supply("scene.usd", stage.exportLayer(layer, "usdc"));
+  assert.deepEqual(stage.reloadLayers([layer]).reloaded, [layer]);
+  assert.equal(layer.format, "usdc");
+});
+
 describe("a USDZ package", () => {
   it("opens as one buffer and wants only what is outside it", async () => {
     // A search-relative path (`outside.usda`) looks inside the package
@@ -314,11 +325,12 @@ def "Model" (
     assert.deepEqual(stage.attribute("/Model.height")?.get(), { kind: "scalar", type: "float", value: 3 });
     const packaged = stage.layers().filter((layer) => layer.identifier?.startsWith("set/model.usdz"));
     assert.deepEqual(packaged.map((layer) => [layer.identifier, layer.format]).sort(), [
-      ["set/model.usdz", "usdz"],
+      ["set/model.usdz", "usda"],
       ["set/model.usdz[inner.usda]", "usda"],
     ]);
     assert.ok(packaged.every((layer) => layer.readOnly), "a package's layers are read-only");
     assert.equal(stage.root.identifier, "set/model.usdz");
+    assert.equal(stage.root.extension, "usdz");
     await stage.resolve(mockSource({ "set/outside.usda": `#usda 1.0\ndef "Part" {\n    int count = 4\n}\n` }));
     assert.deepEqual(stage.attribute("/Model.count")?.get(), { kind: "scalar", type: "int", value: 4 });
   });

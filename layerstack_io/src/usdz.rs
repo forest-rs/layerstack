@@ -171,6 +171,7 @@ pub struct UsdzResult {
     /// layer's included (`root.usda`, `models/asset.usda`). Layers the
     /// outer resolver loaded are not listed.
     pub member_paths: BTreeMap<LayerId, Arc<str>>,
+    pub(crate) member_formats: BTreeMap<LayerId, crate::Format>,
     /// Recovery diagnostics from loaded package members, each reported once.
     ///
     /// Root diagnostics come first, followed by other members in completion
@@ -407,6 +408,8 @@ fn read_package<P: access::PackageAccess>(
     let mut resolved_layers = parsed.resolved_layers;
     resolved_layers.extend(loaded.descendants);
     let member_paths = loaded.member_paths;
+    let mut member_formats = loaded.member_formats;
+    member_formats.insert(layer_id, parsed.format);
     let mut diagnostics = parsed.diagnostics;
     diagnostics.extend(loaded.diagnostics);
 
@@ -430,6 +433,7 @@ fn read_package<P: access::PackageAccess>(
         layer: parsed.layer,
         resolved_layers,
         member_paths,
+        member_formats,
         diagnostics,
         #[cfg(feature = "std")]
         retained_values,

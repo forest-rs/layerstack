@@ -694,10 +694,10 @@ impl Stage {
     }
 
     /// Every layer of the document:
-    /// `[root, session, [[id, identifier, format, readOnly, dirty], ...], editLayer]`,
+    /// `[root, session, [[id, identifier, format, readOnly, dirty, extension], ...], editLayer]`,
     /// `session` `null` without one and `editLayer` as [`Self::edit_layer`]. `identifier` is `null` for an
-    /// anonymous layer, `format` the identifier's extension (a package
-    /// member's own), and a package's layers are read-only.
+    /// anonymous layer. `format` is the encoding that read the layer.
+    /// `extension` is taken from the identifier, and a package's layers are read-only.
     #[must_use]
     pub(crate) fn layers(&self) -> Wire {
         let stage = self.document.stage().stage();
@@ -711,9 +711,10 @@ impl Stage {
                 Wire::List(vec![
                     Wire::UInt64(id.0),
                     Wire::text_or_null(identifier),
-                    Wire::text(identifier.map_or("", format_of)),
+                    Wire::text(self.document.layer_format(id).unwrap_or("")),
                     Wire::Bool(self.read_only(id)),
                     Wire::Bool(self.document.is_dirty(id)),
+                    Wire::text(identifier.map_or("", extension_of)),
                 ])
             })
             .collect();
@@ -4282,7 +4283,8 @@ pub(crate) fn arc_name(arc: ArcKind) -> &'static str {
 
 /// The format of a layer by its identifier's extension, a package
 /// member's own (`scene.usdz[root.usdc]` is `usdc`).
-fn format_of(identifier: &str) -> &str {
+fn extension_of(identifier: &str) -> &str {
+    let identifier = layerstack_io::FormatArgs::strip(identifier);
     let name = match identifier.strip_suffix(']') {
         Some(rest) => rest.rsplit_once('[').map_or(rest, |(_, member)| member),
         None => identifier,
@@ -4899,11 +4901,11 @@ def "Ball" {
     }
 
     #[test]
-    fn formats_come_from_the_identifier() {
-        assert_eq!(format_of("set/scene.usda"), "usda");
-        assert_eq!(format_of("scene.usdz[root.usdc]"), "usdc");
-        assert_eq!(format_of("scene.usdz"), "usdz");
-        assert_eq!(format_of("v1.2/plain"), "");
+    fn extensions_come_from_the_identifier() {
+        assert_eq!(extension_of("set/scene.usda"), "usda");
+        assert_eq!(extension_of("scene.usdz[root.usdc]"), "usdc");
+        assert_eq!(extension_of("scene.usdz"), "usdz");
+        assert_eq!(extension_of("v1.2/plain"), "");
     }
 
     #[test]

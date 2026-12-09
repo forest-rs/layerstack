@@ -7,6 +7,7 @@ const groups = [
   {
     command: "npm run build:wasm",
     files: [
+      "LICENSES-TOST-1.0.md",
       "wasm/layerstack.js",
       "wasm/layerstack.d.ts",
       "wasm/layerstack_bg.wasm",

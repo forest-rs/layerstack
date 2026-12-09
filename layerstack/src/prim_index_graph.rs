@@ -75,11 +75,11 @@ use core::hash::{BuildHasher, Hash, Hasher};
 use hashbrown::HashTable;
 
 use crate::{
+    TokenId,
     doc::{LayerId, LayerOffset},
     prim_index::{ArcKind, OpinionKey, OpinionSource},
     spec_path::SpecPath,
     sync::ReadLock,
-    TokenId,
 };
 
 /// Identifies a node of a [`PrimIndexGraph`].
@@ -512,8 +512,8 @@ impl<'a> PrimNode<'a> {
         self.shape.sibling_index
     }
 
-    /// The normalized asset path of an external reference or payload, prior
-    /// to anchoring. Resolve this token in the stage store's interner.
+    /// The authored asset path of an external reference or payload.
+    /// Resolve this token in the stage store's interner.
     /// Internal arcs and other nodes have no asset path.
     ///
     /// Spec: AOUSD Core §10.3.2.1 and §10.3.2.2.

@@ -17,10 +17,10 @@ use core::cmp::Ordering;
 use hashbrown::HashMap;
 
 use crate::{
+    TokenId,
     path::{PathId, PathInterner},
     prim_index::ArcKind,
     spec_path::SpecPath,
-    TokenId,
 };
 
 use super::{layer_stacks::StackId, map_function::MapFunction};

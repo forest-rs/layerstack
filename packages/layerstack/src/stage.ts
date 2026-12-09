@@ -145,7 +145,7 @@ export const PACKAGE_VERSION = "0.1.0";
  */
 export const ABI = 11;
 
-/** The record `loadSupplied` and `readSupplied` return: `[loaded, failures, reads, compositions]`. */
+/** The record `loadSupplied` and `readSupplied` return: `[loaded, failures, reads, compositions, diagnostics]`. */
 type DiagnosticRow = [string | null, string, ImportDiagnostic["severity"], string];
 
 type LoadRecord = [
@@ -428,7 +428,7 @@ export interface NativeModule {
   materialxDocumentShaderNodes(text: string, uri: string, hrefs: string[], includes: string[], primaryUvName: string | undefined): unknown;
   /**
    * Why the module trapped (`layerstack_wasm::TrapCause`): 1 a panic, 2
-   * out of memory, 0 when the module cannot tell (one built with `std`).
+   * out of memory, 0 when the module cannot tell.
    * Read only after a call traps.
    */
   trapCause(): number;
@@ -774,7 +774,7 @@ export class Layerstack {
     return this.#module.memory;
   }
 
-  /** Whether this instance has trapped and must be replaced. Call \`loadLayerstack()\` to recover. */
+  /** Whether this instance has trapped and must be replaced. Call `loadLayerstack()` to recover. */
   trapped(): boolean {
     return this.#trapped !== undefined;
   }
@@ -980,7 +980,7 @@ export class EditTarget {
  * {@link CompositionArc.editTarget} to author through it.
  */
 export class CompositionArc {
-  /** The normalized authored asset path of an external reference or payload, or null. */
+  /** The asset path as authored for an external reference or payload, or null. */
   readonly assetPath: string | null;
   /** The arc kind: `local` for the prim's own opinions, else the arc that reaches the node. */
   readonly arc: ArcKind;

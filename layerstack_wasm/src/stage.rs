@@ -1206,6 +1206,9 @@ impl Stage {
                     asset
                         .reason
                         .map_or(Wire::Null, |kind| Wire::text(kind.code())),
+                    Wire::List(asset.prims.into_iter().map(|prim| {
+                        Wire::Text(store.paths().display(prim, store.tokens()))
+                    }).collect()),
                 ])
             })
             .collect();

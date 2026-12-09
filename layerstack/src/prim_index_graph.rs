@@ -79,6 +79,7 @@ use crate::{
     prim_index::{ArcKind, OpinionKey, OpinionSource},
     spec_path::SpecPath,
     sync::ReadLock,
+    TokenId,
 };
 
 /// Identifies a node of a [`PrimIndexGraph`].
@@ -126,6 +127,8 @@ pub(crate) struct NodeArc {
     pub(crate) namespace_depth: u16,
     /// Position of the arc among the arcs of its kind authored beside it.
     pub(crate) sibling_index: u16,
+    /// For an external arc, the asset path the arc introduced.
+    pub(crate) asset_path: Option<TokenId>,
     /// `true` for an implied class arc (see [`PrimNode::is_implied`]).
     pub(crate) implied: bool,
     /// `true` for a node added where OpenUSD skips a node duplicating a
@@ -164,6 +167,7 @@ pub(crate) struct NodeShape<O = StackOffsets> {
     layer_stack: LayerStackIdentifier,
     namespace_depth: u16,
     sibling_index: u16,
+    asset_path: Option<TokenId>,
     implied: bool,
     inert: bool,
     /// The offset from the layers of the node's layer stack to the stage,
@@ -220,6 +224,7 @@ impl<O: Borrow<StackOffsets>> NodeShape<O> {
             && self.layer_stack == other.layer_stack
             && self.namespace_depth == other.namespace_depth
             && self.sibling_index == other.sibling_index
+            && self.asset_path == other.asset_path
             && self.implied == other.implied
             && self.inert == other.inert
             && same_offset(&self.layer_offset, &other.layer_offset)
@@ -240,6 +245,7 @@ impl<O: Borrow<StackOffsets>> NodeShape<O> {
         self.layer_stack.root.hash(state);
         self.namespace_depth.hash(state);
         self.sibling_index.hash(state);
+        self.asset_path.hash(state);
     }
 
     /// This node, without children, borrowing its offsets.
@@ -252,6 +258,7 @@ impl<O: Borrow<StackOffsets>> NodeShape<O> {
             layer_stack: self.layer_stack,
             namespace_depth: self.namespace_depth,
             sibling_index: self.sibling_index,
+            asset_path: self.asset_path,
             implied: self.implied,
             inert: self.inert,
             layer_offset: self.layer_offset,
@@ -271,6 +278,7 @@ impl NodeShape<&StackOffsets> {
             layer_stack: self.layer_stack,
             namespace_depth: self.namespace_depth,
             sibling_index: self.sibling_index,
+            asset_path: self.asset_path,
             implied: self.implied,
             inert: self.inert,
             layer_offset: self.layer_offset,
@@ -502,6 +510,16 @@ impl<'a> PrimNode<'a> {
     #[must_use]
     pub fn sibling_index(self) -> u16 {
         self.shape.sibling_index
+    }
+
+    /// The normalized asset path of an external reference or payload, prior
+    /// to anchoring. Resolve this token in the stage store's interner.
+    /// Internal arcs and other nodes have no asset path.
+    ///
+    /// Spec: AOUSD Core §10.3.2.1 and §10.3.2.2.
+    #[must_use]
+    pub fn asset_path(self) -> Option<TokenId> {
+        self.shape.asset_path
     }
 
     /// `true` for an implied class arc: an inherits or specializes arc
@@ -907,6 +925,7 @@ impl PrimIndexGraph {
             site,
             namespace_depth,
             sibling_index,
+            asset_path,
             implied,
             skips_duplicates: _,
             inert,
@@ -919,6 +938,7 @@ impl PrimIndexGraph {
             layer_stack,
             namespace_depth,
             sibling_index,
+            asset_path,
             implied,
             inert,
             layer_offset,
@@ -1288,6 +1308,7 @@ impl PrimIndexGraph {
             site: site.clone(),
             namespace_depth,
             sibling_index: 0,
+            asset_path: None,
             implied: false,
             skips_duplicates: false,
             inert: false,
@@ -1357,6 +1378,7 @@ mod tests {
             site: spec_path("/A/B/C"),
             namespace_depth,
             sibling_index,
+            asset_path: None,
             implied: false,
             skips_duplicates: false,
             inert: false,

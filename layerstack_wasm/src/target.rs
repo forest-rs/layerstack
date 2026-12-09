@@ -504,6 +504,7 @@ impl Stage {
                         .map_or(Wire::Null, |index| Wire::Number(index as f64)),
                     kind,
                     maps_outside,
+                    Wire::text_or_null(node.asset_path().map(|path| store.tokens().resolve(path))),
                 ])
             })
             .collect();
@@ -830,6 +831,7 @@ def Xform "World" {
             ]
         );
         let reference = rows[2].as_list().unwrap();
+        assert_eq!(reference[8], Wire::text("./robot.usda"));
         assert_eq!(reference[2], Wire::UInt64(robot));
         assert_eq!(
             reference[3],

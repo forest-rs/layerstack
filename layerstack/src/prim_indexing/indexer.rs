@@ -1083,6 +1083,7 @@ impl Indexer<'_, '_, '_> {
                 transitive_ancestral: false,
                 from_parent_prim: false,
                 authoring_layer: None,
+                asset_path: None,
             };
             let index = self.outputs.graph.push_node(node);
             let paths = self.ctx.store.paths();
@@ -1717,7 +1718,9 @@ impl Indexer<'_, '_, '_> {
             opts,
         );
         if new_node != NONE {
-            self.outputs.graph.node_mut(new_node).authoring_layer = Some(arc.source_layer);
+            let added = self.outputs.graph.node_mut(new_node);
+            added.authoring_layer = Some(arc.source_layer);
+            added.asset_path = reference.asset_path().map(|path| self.ctx.store.tokens().intern(path));
         }
     }
 

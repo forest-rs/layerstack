@@ -751,6 +751,10 @@ def "Good" (prepend references = @./good.usda@</Part>) {}
     ["set/bad.usdc", "io.rejected"],
   ]);
   assert.ok(stage.attribute("/Good.count"));
+  assert.deepEqual(stage.status().unresolved.map(({ prims }) => prims), [["/Bad"]]);
+  const arc = stage.prim("/Good")?.compositionArcs().find(({ arc }) => arc === "references");
+  assert.equal(arc?.assetPath, "./good.usda");
+  assert.equal(arc?.layerStack.identifier, "set/good.usda");
   assert.equal(stage.attribute("/Bad.count"), null);
 });
 

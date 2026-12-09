@@ -61,6 +61,8 @@ export interface UnavailableAsset {
  * (`reason` `io.not_found`) or its read failed.
  */
 export interface UnresolvedAsset {
+  /** Distinct composed prims affected by the arc. Empty for layer-stack errors. */
+  readonly prims: readonly string[];
   /** The asset path as authored. */
   readonly assetPath: string;
   /** The layer that authors the arc or sublayer. */

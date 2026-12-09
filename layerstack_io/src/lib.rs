@@ -3081,6 +3081,26 @@ impl<B: Storage> Reader<'_, B> {
                     }
                 }
                 self.pending.extend(result.resolved_layers);
+                for diagnostic in &result.diagnostics {
+                    let ImportDiagnostic::AssetResolve {
+                        asset_path,
+                        error: AssetResolveError::NotFound,
+                    } = &diagnostic.diagnostic
+                    else {
+                        continue;
+                    };
+                    let Some(member) = PackagePath::anchor_member(asset_path, &diagnostic.member)
+                    else {
+                        continue;
+                    };
+                    let missing = alloc::format!("{outer}[{member}]");
+                    self.failures.push(AssetFailure {
+                        asset_path: asset_path.to_string(),
+                        anchor: Some(diagnostic.layer),
+                        error: IoError::new(IoErrorKind::NotFound, "no such package member")
+                            .at(&missing),
+                    });
+                }
                 self.diagnostics.extend(result.diagnostics);
                 result.layer
             }

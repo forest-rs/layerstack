@@ -23,7 +23,7 @@ Run 'layerstack optimize normals --help' for options.
 
 const NORMALS_HELP: &str = "\
 Usage: layerstack optimize normals --prim PATH [--prim PATH ...]
-       (--dry-run | --out LAYER | --in-place) [OPTIONS] STAGE
+       (--dry-run | --out LAYER) [OPTIONS] STAGE
 
 Generate face-varying normals for each selected static polygonal mesh.
 --prim PATH            Select one mesh by absolute composed prim path. Repeat as needed.
@@ -32,7 +32,6 @@ Generate face-varying normals for each selected static polygonal mesh.
 --dry-run             Calculate and report without writing a file.
 --out LAYER           Write a normals override (.usda, .usd or .usdc).
                       Open it as the session layer over STAGE to apply it.
---in-place            Save the normals into the stage's root layer.
 --json                Write report records or an error as JSON.
 ";
 
@@ -46,7 +45,7 @@ pub(super) fn run(
             out,
             NORMALS_HELP,
             &["--prim", "--out", "--sharp-angle", "--weighting"],
-            &["--in-place", "--dry-run"],
+            &["--dry-run"],
             optimize_normals,
             |out, records, json| {
                 query::report(out, records, json)?;
@@ -68,7 +67,6 @@ pub(super) fn run(
 enum Destination {
     DryRun,
     Overlay(String),
-    InPlace,
 }
 
 struct NormalsCommand {
@@ -124,8 +122,7 @@ fn parse(args: Arguments) -> Result<NormalsCommand, QueryError> {
         }
         (Some(_), []) => return Err(usage("--out expects a .usda, .usd or .usdc path")),
         (None, [switch]) if switch == "--dry-run" => Destination::DryRun,
-        (None, [switch]) if switch == "--in-place" => Destination::InPlace,
-        _ => return Err(usage("choose one of --dry-run, --out LAYER and --in-place")),
+        _ => return Err(usage("choose either --dry-run or --out LAYER")),
     };
     let options = NormalOptions {
         sharp_angle_degrees: angle.unwrap_or(NormalOptions::default().sharp_angle_degrees),
@@ -150,14 +147,10 @@ fn optimize_normals(args: Arguments) -> Result<Vec<Record>, QueryError> {
     let clock = || u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX);
     let mut doc = open(&root, None)?;
     let opened = clock();
-    let target = match &destination {
-        Destination::InPlace => doc.root_layer(),
-        Destination::Overlay(path) => {
-            reject_source_output(&doc, path)?;
-            attach_session(&mut doc)?
-        }
-        Destination::DryRun => attach_session(&mut doc)?,
-    };
+    if let Destination::Overlay(path) = &destination {
+        reject_source_output(&doc, path)?;
+    }
+    let target = attach_session(&mut doc)?;
     let ids = paths
         .iter()
         .map(|path| {
@@ -216,9 +209,7 @@ fn optimize_normals(args: Arguments) -> Result<Vec<Record>, QueryError> {
             ],
         });
     }
-    let (mode, written, save_ns, verify_ns) = if matches!(destination, Destination::DryRun) {
-        ("dry-run", None, 0, 0)
-    } else {
+    let (mode, written, save_ns, verify_ns) = if let Destination::Overlay(path) = destination {
         let txn = prepared
             .transaction_for(doc.stage(), doc.store())
             .map_err(|e| QueryError("stale_edit", e.to_string()))?;
@@ -226,22 +217,11 @@ fn optimize_normals(args: Arguments) -> Result<Vec<Record>, QueryError> {
             .map_err(|e| QueryError("apply", e.to_string()))?;
         verify(&doc, &prepared, &selected)?;
         let before_save = clock();
-        let (mode, path, session) = match &destination {
-            Destination::InPlace => {
-                doc.save_layers(&[target])
-                    .map_err(|e| QueryError("save", e.to_string()))?;
-                ("in-place", root.as_str(), None)
-            }
-            Destination::Overlay(path) => {
-                doc.export_layer(target, path)
-                    .map_err(|e| QueryError("save", e.to_string()))?;
-                ("overlay", path.as_str(), Some(path.clone()))
-            }
-            Destination::DryRun => unreachable!(),
-        };
+        doc.export_layer(target, &path)
+            .map_err(|e| QueryError("save", e.to_string()))?;
         let saved = clock();
         drop(doc);
-        open(&root, session)
+        open(&root, Some(path.clone()))
             .and_then(|doc| verify(&doc, &prepared, &selected))
             .map_err(|e| {
                 QueryError(
@@ -249,12 +229,9 @@ fn optimize_normals(args: Arguments) -> Result<Vec<Record>, QueryError> {
                     format!("wrote {path}, but could not verify it: {}", e.1),
                 )
             })?;
-        (
-            mode,
-            Some(path.to_owned()),
-            saved - before_save,
-            clock() - saved,
-        )
+        ("overlay", Some(path), saved - before_save, clock() - saved)
+    } else {
+        ("dry-run", None, 0, 0)
     };
     let weighting = match options.weighting {
         NormalWeighting::Angle => "angle",
@@ -320,7 +297,7 @@ fn reject_source_output(doc: &Document, path: &str) -> Result<(), QueryError> {
     }) {
         return Err(QueryError(
             "output_is_source",
-            format!("{path} identifies a source layer. Use --in-place to edit the root"),
+            format!("{path} identifies a source layer. Choose a separate output"),
         ));
     }
     Ok(())

@@ -130,12 +130,26 @@ export type UnrepairedField =
   | "timeSamples"
   | "metadata";
 
+/** Evidence from decoding source with recovery. Spec: AOUSD Core §16. */
+export interface ImportDiagnostic {
+  /** Identifier of the layer read, if it has one in the document. */
+  readonly identifier: string | null;
+  /** Path named by the format reader, relative to a package when applicable. */
+  readonly member: string;
+  /** Severity reported by the reader. */
+  readonly severity: "error" | "warning";
+  /** Reader message, including any byte span or spec it reports. */
+  readonly message: string;
+}
+
 /** What {@link Stage.loadSupplied} or {@link Stage.readSupplied} read, and where its work went. */
 export interface LoadResult {
   /** The layers read, package members included. */
   readonly loaded: readonly Layer[];
   /** The assets that failed to read, kept unresolved. */
   readonly failures: readonly AssetFailure[];
+  /** Problems reported by the format readers, including successful recovery. */
+  readonly diagnostics: readonly ImportDiagnostic[];
   /** Each layer read, in the order the reads began. */
   readonly reads: readonly LayerRead[];
   /** Each composition after a batch of reads, in order. */

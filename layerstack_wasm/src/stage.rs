@@ -558,7 +558,24 @@ impl Stage {
             unreachable!("a load result is a list")
         };
         result.extend(load_work(report, &self.document));
+        result.push(self.diagnostics_wire(report));
         Wire::List(result)
+    }
+
+    /// Initial import diagnostics, retained from the open.
+    pub(crate) fn import_diagnostics(&self) -> Wire {
+        self.diagnostics_wire(self.document.load_report())
+    }
+
+    fn diagnostics_wire(&self, report: &LoadReport) -> Wire {
+        Wire::List(report.diagnostics.iter().map(|entry| {
+            Wire::List(vec![
+                Wire::text_or_null(self.document.identifier(entry.layer)),
+                Wire::text(&*entry.member),
+                Wire::text(if entry.diagnostic.is_error() { "error" } else { "warning" }),
+                Wire::Text(entry.diagnostic.to_string()),
+            ])
+        }).collect())
     }
 
     /// Plans what value clips the attribute at `path` needs at `time`
@@ -3147,6 +3164,12 @@ impl Stage {
     #[wasm_bindgen(js_name = loadSupplied)]
     pub fn js_load_supplied(&mut self) -> Result<JsValue, JsValue> {
         Ok(self.load_supplied()?.into())
+    }
+
+    /// The diagnostics retained from the document's initial import.
+    #[wasm_bindgen(js_name = importDiagnostics)]
+    pub fn js_import_diagnostics(&self) -> JsValue {
+        self.import_diagnostics().into()
     }
 
     /// The record `read_supplied` builds, as documented in `stage.rs`.

@@ -8,10 +8,12 @@
 //! `colorspace` attributes per the `MaterialX` 1.39 specification.
 
 use alloc::{
+    borrow::Cow,
     format,
     string::{String, ToString},
     vec::Vec,
 };
+use core::{cell::Cell, ops::Range};
 use hashbrown::HashSet;
 use roxmltree::{Document, Node, ParsingOptions};
 
@@ -23,6 +25,8 @@ use crate::{
         MtlxDocument, MtlxProperty, NodeDef, NodeGraph, PortInput, PortOutput, PropertySet,
         ShaderNode, TypeDef, UiRange, Variant, VariantAssign, VariantSet,
     },
+    tree::{Attribute, ElementId, Name, Tree},
+    upgrade,
 };
 
 /// The W3C `XInclude` namespace URI used by `<xi:include href="..." />`.
@@ -39,12 +43,14 @@ impl ScopeContext {
     /// `MaterialX` 1.39 §Element Attributes (`Element::getActiveFilePrefix`,
     /// `Element::getActiveColorSpace`; OpenUSD `test_ExpandFilePrefix`):
     /// an inner non-empty `fileprefix` or `colorspace` overrides an outer one.
-    fn child(&self, node: Node<'_, '_>) -> Self {
-        let file_prefix = attr(node, "fileprefix")
+    fn child<'t, 'input: 't>(&self, lowering: &Lowering<'t, 'input>, node: At<'t, 'input>) -> Self {
+        let file_prefix = lowering
+            .attr(node, "fileprefix")
             .filter(|p| !p.is_empty())
             .map(ToString::to_string)
             .or_else(|| self.file_prefix.clone());
-        let color_space = attr(node, "colorspace")
+        let color_space = lowering
+            .attr(node, "colorspace")
             .filter(|cs| !cs.is_empty())
             .map(ToString::to_string)
             .or_else(|| self.color_space.clone());
@@ -57,6 +63,12 @@ impl ScopeContext {
 
 /// Parses a `.mtlx` XML string into a typed [`MtlxDocument`].
 ///
+/// A `MaterialX` 1.38 document is upgraded to 1.39 as `MaterialX`'s reader
+/// upgrades it (`Document::upgradeVersion`; [`MtlxDocument::upgraded_from`]);
+/// its `<xi:include>`s are recorded, not read: to have its upgrade see what
+/// they bring in, as `MaterialX`'s does, read it with
+/// [`parse_mtlx_with_includes`].
+///
 /// # Errors
 ///
 /// Returns [`MtlxError`] when resource limits are exceeded, the XML is
@@ -65,6 +77,54 @@ impl ScopeContext {
 pub fn parse_mtlx_with_options(
     xml: &str,
     options: &MtlxOptions,
+) -> Result<MtlxDocument, MtlxError> {
+    parse_document(xml, options, None, 0, None)
+}
+
+/// Parses a `.mtlx` XML string and the documents its `<xi:include>`s name,
+/// transitively, as `MaterialX`'s `readFromXmlString` does: `load` gives
+/// the text an `href` names, or `None` to leave it unread, as
+/// [`resolve_includes_with`] takes it.
+///
+/// The included documents are read first, as `documentFromXml` imports
+/// them, so that a 1.38 document's upgrade sees what they bring in where
+/// its result depends on them: the type of a node a `channels` attribute
+/// reads, and the names a new node must not take. An element of the
+/// document named as one an include brought in is skipped, as `MaterialX`
+/// skips it. The upgrade does not rewrite the included elements, which
+/// `MaterialX`'s does, so that its 1.38 rules reach included 1.39
+/// elements. For a document of any other version, this is
+/// [`parse_mtlx_with_options`] followed by [`resolve_includes_with`].
+///
+/// # Errors
+///
+/// What [`parse_mtlx_with_options`] and [`resolve_includes_with`] return.
+pub fn parse_mtlx_with_includes<F>(
+    xml: &str,
+    options: &MtlxOptions,
+    mut load: F,
+) -> Result<MtlxDocument, MtlxError>
+where
+    F: FnMut(&str) -> Result<Option<String>, MtlxError>,
+{
+    let mut includes = Includes {
+        options,
+        active: HashSet::new(),
+        loaded: HashSet::new(),
+        load: &mut load,
+    };
+    parse_document(xml, options, Some(&mut includes), 0, None)
+}
+
+/// Reads one document, with its includes when `includes` loads them, at
+/// include depth `depth`; `top` is the `href` of the include in the
+/// outermost document it came through.
+fn parse_document(
+    xml: &str,
+    options: &MtlxOptions,
+    includes: Option<&mut Includes<'_, '_>>,
+    depth: usize,
+    top: Option<&str>,
 ) -> Result<MtlxDocument, MtlxError> {
     if xml.len() > options.max_bytes {
         return Err(MtlxError::new(
@@ -106,123 +166,170 @@ pub fn parse_mtlx_with_options(
         .at_position(pos.row, pos.col));
     }
 
-    let mut parser = XmlParser {
+    let lowering = Lowering {
+        doc: &doc,
+        options,
+        element_count: Cell::new(1),
+    };
+    // `Document::getVersionIntegers` reads the `version` attribute as
+    // written, without a prefix.
+    let version = root
+        .attributes()
+        .find(|attribute| attribute.namespace().is_none() && attribute.name() == "version");
+    if version.is_none_or(|version| !upgrade::upgrades(version.value())) {
+        // A current document is lowered as it is read.
+        let mut document = lowering.parse_root(At::Xml(root))?;
+        if let Some(includes) = includes {
+            let children = includes.load_all(&mut document.includes, depth, top)?;
+            merge_includes(&mut document, children);
+        }
+        return Ok(document);
+    }
+
+    let mut reader = TreeReader {
         doc: &doc,
         options,
         element_count: 1,
     };
-    parser.parse_root(root)
-}
-
-/// Resolves `<xi:include href="..." />` directives transitively using a
-/// caller-provided loader callback, merging included elements into `doc`.
-///
-/// Included elements come first, in include order, then the document's
-/// own, as `MaterialX`'s `documentFromXml` imports them. Each directive
-/// the loader supplies is marked [`IncludeDirective::merged`], and keeps
-/// the included document's own directives
-/// ([`IncludeDirective::includes`]).
-///
-/// Detects include cycles using the normalized `href` key and enforces
-/// `options.max_include_depth`. Each included document's
-/// [`MtlxDocument::source_uri`] is the `href` of the include in `doc` it
-/// came through, as authored, however deeply it is nested: `MaterialX`'s
-/// `readFromXmlFile` records the first of an include's parent `href`s
-/// (`source/MaterialXFormat/XmlIo.cpp`). Its `<nodedef>`s keep it after the
-/// merge ([`MtlxDocument::merge_include`]).
-///
-/// # Errors
-///
-/// Returns [`MtlxErrorKind::CyclicReference`] on an include cycle,
-/// [`MtlxErrorKind::LimitExceeded`] if include nesting exceeds
-/// `options.max_include_depth`, or any error returned by `load` or the parser.
-pub fn resolve_includes_with<F>(
-    doc: &mut MtlxDocument,
-    options: &MtlxOptions,
-    mut load: F,
-) -> Result<(), MtlxError>
-where
-    F: FnMut(&str) -> Result<Option<String>, MtlxError>,
-{
-    let mut active = HashSet::new();
-    let mut loaded = HashSet::new();
-    resolve_includes_inner(doc, options, 0, &mut active, &mut loaded, &mut load)
-}
-
-/// The loader of [`resolve_includes_with`], taken as `dyn` so that the
-/// traversal compiles once however many loaders call it.
-type Loader<'l> = dyn FnMut(&str) -> Result<Option<String>, MtlxError> + 'l;
-
-fn resolve_includes_inner(
-    doc: &mut MtlxDocument,
-    options: &MtlxOptions,
-    depth: usize,
-    active: &mut HashSet<String>,
-    loaded: &mut HashSet<String>,
-    load: &mut Loader<'_>,
-) -> Result<(), MtlxError> {
-    if doc.includes.is_empty() {
-        return Ok(());
-    }
-    if depth >= options.max_include_depth {
-        return Err(MtlxError::new(
-            MtlxErrorKind::LimitExceeded,
-            format!(
-                "`xi:include` nesting exceeds limit of {}",
-                options.max_include_depth
-            ),
-        ));
-    }
-
-    let mut children = Vec::new();
-    for index in 0..doc.includes.len() {
-        let href = doc.includes[index].href.clone();
-        if active.contains(&href) {
-            return Err(MtlxError::new(
-                MtlxErrorKind::CyclicReference,
-                format!("cyclic `xi:include` involving `{href}`"),
-            )
-            .at_element(&href));
+    let mut directives = reader.include_directives(root)?;
+    let children = match includes {
+        Some(includes) => includes.load_all(&mut directives, depth, top)?,
+        None => Vec::new(),
+    };
+    let mut document = {
+        let mut tree = Tree::new(TreeReader::attributes(&doc, root).1, root.range().start);
+        for child in &children {
+            graft_document(&mut tree, child);
         }
-        if loaded.contains(&href) {
-            doc.includes[index].merged = true;
-            continue;
-        }
-        let Some(xml) = load(&href)? else {
-            continue;
-        };
-        active.insert(href.clone());
-        let mut child = parse_mtlx_with_options(&xml, options)?;
-        // A nested document takes the source of the top-level include it
-        // came through, which `doc` already carries.
-        child.source_uri = if depth == 0 {
-            Some(href.clone())
-        } else {
-            doc.source_uri.clone()
-        };
-        resolve_includes_inner(&mut child, options, depth + 1, active, loaded, load)?;
-        active.remove(&href);
-        doc.includes[index].merged = child.includes.iter().all(|include| include.merged);
-        doc.includes[index].includes = core::mem::take(&mut child.includes);
-        loaded.insert(href);
-        children.push(child);
-    }
-    // `MaterialX` imports the included documents in order, ahead of the
-    // document's own elements (`documentFromXml`): merging the last first
-    // leaves them in that order.
-    for child in children.into_iter().rev() {
-        doc.merge_include(child);
-    }
-    Ok(())
+        reader.read_children(&mut tree, Tree::ROOT, root, 1)?;
+        let upgraded_from = upgrade::upgrade_version(&mut tree)?;
+        let mut document = lowering.parse_root(At::Tree(&tree, Tree::ROOT))?;
+        document.upgraded_from = upgraded_from;
+        document
+    };
+    document.includes = directives;
+    merge_includes(&mut document, children);
+    Ok(document)
 }
 
-struct XmlParser<'a, 'input> {
+/// Reads a 1.38 document into an element [`Tree`] for its upgrade,
+/// enforcing the depth and element limits on every element and setting
+/// the document's `<xi:include>`s aside. Names are kept as written
+/// ([`crate::tree`]).
+struct TreeReader<'a, 'input> {
     doc: &'a Document<'input>,
     options: &'a MtlxOptions,
     element_count: usize,
 }
 
-impl<'a, 'input> XmlParser<'a, 'input> {
+/// Whether `node` is an `<xi:include>` (or an unqualified `<include>`).
+fn is_include(node: Node<'_, '_>) -> bool {
+    let tag = node.tag_name();
+    tag.name() == "include" && (tag.namespace() == Some(XINCLUDE_NS) || tag.namespace().is_none())
+}
+
+impl<'a, 'input: 'a> TreeReader<'a, 'input> {
+    fn error_at(&self, node: Node<'a, 'input>, kind: MtlxErrorKind, message: String) -> MtlxError {
+        let pos = self.doc.text_pos_at(node.range().start);
+        MtlxError::new(kind, message).at_position(pos.row, pos.col)
+    }
+
+    /// A name as written, at `range` of the text, whose local part is
+    /// `local`.
+    fn name(doc: &'a Document<'input>, range: Range<usize>, local: &'a str) -> Name<'a> {
+        let text: &'a str = doc.input_text();
+        let written = text.get(range).unwrap_or(local);
+        Name {
+            written: Cow::Borrowed(written),
+            local: written.len().saturating_sub(local.len()),
+        }
+    }
+
+    /// The element's category as written: the tag after `<`.
+    fn category(doc: &'a Document<'input>, node: Node<'a, 'input>) -> Name<'a> {
+        let start = node.range().start + 1;
+        let text = doc.input_text();
+        let len = text
+            .get(start..)
+            .and_then(|rest| rest.find(|c: char| c.is_ascii_whitespace() || c == '/' || c == '>'))
+            .unwrap_or(0);
+        Self::name(doc, start..start + len, node.tag_name().name())
+    }
+
+    /// The element's attributes as written, its `name` apart, and where
+    /// the `name` attribute was among them.
+    fn attributes(
+        doc: &'a Document<'input>,
+        node: Node<'a, 'input>,
+    ) -> (Option<(Name<'a>, usize)>, Vec<Attribute<'a>>) {
+        let mut name = None;
+        let mut attributes = Vec::new();
+        for attribute in node.attributes() {
+            let written = Self::name(doc, attribute.range_qname(), attribute.name());
+            if written.written == "name" {
+                name = Some((Name::plain(attribute.value()), attributes.len()));
+            } else {
+                attributes.push(Attribute {
+                    name: written,
+                    value: Cow::Borrowed(attribute.value()),
+                });
+            }
+        }
+        (name, attributes)
+    }
+
+    /// The `<xi:include>` directives among the root's children.
+    fn include_directives(
+        &self,
+        root: Node<'a, 'input>,
+    ) -> Result<Vec<IncludeDirective>, MtlxError> {
+        let mut includes = Vec::new();
+        for child in root.children().filter(|child| is_include(*child)) {
+            let href = child.attribute("href").filter(|href| !href.is_empty());
+            let Some(href) = href else {
+                return Err(self.error_at(
+                    child,
+                    MtlxErrorKind::InvalidIdentifier,
+                    String::from("element `<include>` is missing required `href` attribute"),
+                ));
+            };
+            includes.push(IncludeDirective {
+                href: href.to_string(),
+                merged: false,
+                includes: Vec::new(),
+            });
+        }
+        Ok(includes)
+    }
+
+    /// Reads `node`'s children under `parent`, as `elementFromXml` does:
+    /// includes are skipped, as is a child whose name a sibling has.
+    fn read_children(
+        &mut self,
+        tree: &mut Tree<'a>,
+        parent: ElementId,
+        node: Node<'a, 'input>,
+        depth: usize,
+    ) -> Result<(), MtlxError> {
+        for child in node.children().filter(Node::is_element) {
+            self.enter_element(child, depth)?;
+            if depth == 1 && is_include(child) {
+                continue;
+            }
+            let (name, attributes) = Self::attributes(self.doc, child);
+            let (name, name_at) = match name {
+                Some((name, at)) => (Some(name), at),
+                None => (None, attributes.len()),
+            };
+            let category = Self::category(self.doc, child);
+            let offset = child.range().start;
+            if let Some(id) = tree.push_read(parent, category, name, name_at, attributes, offset) {
+                self.read_children(tree, id, child, depth + 1)?;
+            }
+        }
+        Ok(())
+    }
+
     fn enter_element(&mut self, node: Node<'a, 'input>, depth: usize) -> Result<(), MtlxError> {
         if depth > self.options.max_depth {
             return Err(self.error_at(
@@ -247,49 +354,381 @@ impl<'a, 'input> XmlParser<'a, 'input> {
         }
         Ok(())
     }
+}
+
+/// Adds what an included document brings in to `tree`, as foreign
+/// elements ([`crate::tree`]): every top-level element by name, and of
+/// nodes and graphs what a connection to them reads (types, ports and the
+/// graphs' nodes).
+fn graft_document<'a>(tree: &mut Tree<'a>, included: &'a MtlxDocument) {
+    let root = Tree::ROOT;
+    for def in &included.type_defs {
+        tree.push_foreign(root, "typedef", def.name.as_str(), Vec::new());
+    }
+    for def in &included.node_defs {
+        tree.push_foreign(root, "nodedef", def.name.as_str(), Vec::new());
+    }
+    for graph in &included.node_graphs {
+        let Some(id) = tree.push_foreign(root, "nodegraph", graph.name.as_str(), Vec::new()) else {
+            continue;
+        };
+        for input in &graph.inputs {
+            graft_input(tree, id, input);
+        }
+        for node in &graph.nodes {
+            graft_node(tree, id, node);
+        }
+        for output in &graph.outputs {
+            graft_output(tree, id, output);
+        }
+    }
+    for implementation in &included.implementations {
+        if !matches!(implementation.source, ImplementationSource::NodeGraph(_)) {
+            tree.push_foreign(
+                root,
+                "implementation",
+                implementation.name.as_str(),
+                Vec::new(),
+            );
+        }
+    }
+    for node in &included.nodes {
+        graft_node(tree, root, node);
+    }
+    for look in &included.looks {
+        tree.push_foreign(root, "look", look.name.as_str(), Vec::new());
+    }
+    for collection in &included.collections {
+        tree.push_foreign(root, "collection", collection.name.as_str(), Vec::new());
+    }
+    for set in &included.property_sets {
+        tree.push_foreign(root, "propertyset", set.name.as_str(), Vec::new());
+    }
+    for set in &included.variant_sets {
+        tree.push_foreign(root, "variantset", set.name.as_str(), Vec::new());
+    }
+}
+
+/// The attributes of a grafted element that are set.
+fn grafted<'a>(attributes: &[(&'static str, &'a Option<String>)]) -> Vec<Attribute<'a>> {
+    attributes
+        .iter()
+        .filter_map(|(key, value)| {
+            Some(Attribute {
+                name: Name::plain(*key),
+                value: Cow::Borrowed(value.as_deref()?),
+            })
+        })
+        .collect()
+}
+
+fn graft_node<'a>(tree: &mut Tree<'a>, parent: ElementId, node: &'a ShaderNode) {
+    let attributes = grafted(&[("type", &node.type_name)]);
+    let Some(id) = tree.push_foreign(
+        parent,
+        node.category.as_str(),
+        node.name.as_str(),
+        attributes,
+    ) else {
+        return;
+    };
+    for input in &node.inputs {
+        graft_input(tree, id, input);
+    }
+    for output in &node.outputs {
+        graft_output(tree, id, output);
+    }
+}
+
+fn graft_input<'a>(tree: &mut Tree<'a>, parent: ElementId, input: &'a PortInput) {
+    let attributes = grafted(&[
+        ("type", &input.type_name),
+        ("value", &input.value),
+        ("nodename", &input.node_name),
+        ("nodegraph", &input.node_graph),
+        ("interfacename", &input.interface_name),
+        ("output", &input.output),
+    ]);
+    tree.push_foreign(parent, "input", input.name.as_str(), attributes);
+}
+
+fn graft_output<'a>(tree: &mut Tree<'a>, parent: ElementId, output: &'a PortOutput) {
+    let attributes = grafted(&[
+        ("type", &output.type_name),
+        ("nodename", &output.node_name),
+        ("nodegraph", &output.node_graph),
+        ("interfacename", &output.interface_name),
+        ("output", &output.output),
+    ]);
+    tree.push_foreign(parent, "output", output.name.as_str(), attributes);
+}
+
+/// Resolves `<xi:include href="..." />` directives transitively using a
+/// caller-provided loader callback, merging included elements into `doc`.
+///
+/// Included elements come first, in include order, then the document's
+/// own, as `MaterialX`'s `documentFromXml` imports them. Each directive
+/// the loader supplies is marked [`IncludeDirective::merged`], and keeps
+/// the included document's own directives
+/// ([`IncludeDirective::includes`]).
+///
+/// Detects include cycles using the normalized `href` key and enforces
+/// `options.max_include_depth`. Each included document's
+/// [`MtlxDocument::source_uri`] is the `href` of the include in `doc` it
+/// came through, as authored, however deeply it is nested: `MaterialX`'s
+/// `readFromXmlFile` records the first of an include's parent `href`s
+/// (`source/MaterialXFormat/XmlIo.cpp`). Its `<nodedef>`s keep it after the
+/// merge ([`MtlxDocument::merge_include`]).
+///
+/// `doc` is read already: when it was upgraded from 1.38, its upgrade did
+/// not see the included elements. [`parse_mtlx_with_includes`] reads the
+/// includes first, as `MaterialX` does.
+///
+/// # Errors
+///
+/// Returns [`MtlxErrorKind::CyclicReference`] on an include cycle,
+/// [`MtlxErrorKind::LimitExceeded`] if include nesting exceeds
+/// `options.max_include_depth`, or any error returned by `load` or the parser.
+pub fn resolve_includes_with<F>(
+    doc: &mut MtlxDocument,
+    options: &MtlxOptions,
+    mut load: F,
+) -> Result<(), MtlxError>
+where
+    F: FnMut(&str) -> Result<Option<String>, MtlxError>,
+{
+    let mut includes = Includes {
+        options,
+        active: HashSet::new(),
+        loaded: HashSet::new(),
+        load: &mut load,
+    };
+    let children = includes.load_all(&mut doc.includes, 0, None)?;
+    merge_includes(doc, children);
+    Ok(())
+}
+
+/// The loader of [`resolve_includes_with`], taken as `dyn` so that the
+/// traversal compiles once however many loaders call it.
+type Loader<'l> = dyn FnMut(&str) -> Result<Option<String>, MtlxError> + 'l;
+
+/// The include traversal: the loader, and the documents being read and
+/// read already.
+struct Includes<'o, 'l> {
+    options: &'o MtlxOptions,
+    active: HashSet<String>,
+    loaded: HashSet<String>,
+    load: &'o mut Loader<'l>,
+}
+
+impl Includes<'_, '_> {
+    /// Reads each document `includes` name that `load` supplies, with its
+    /// own includes, for a document at include depth `depth`; marks the
+    /// directives.
+    fn load_all(
+        &mut self,
+        includes: &mut [IncludeDirective],
+        depth: usize,
+        top: Option<&str>,
+    ) -> Result<Vec<MtlxDocument>, MtlxError> {
+        let mut children = Vec::new();
+        if includes.is_empty() {
+            return Ok(children);
+        }
+        if depth >= self.options.max_include_depth {
+            return Err(MtlxError::new(
+                MtlxErrorKind::LimitExceeded,
+                format!(
+                    "`xi:include` nesting exceeds limit of {}",
+                    self.options.max_include_depth
+                ),
+            ));
+        }
+        for include in includes {
+            let href = include.href.clone();
+            if self.active.contains(&href) {
+                return Err(MtlxError::new(
+                    MtlxErrorKind::CyclicReference,
+                    format!("cyclic `xi:include` involving `{href}`"),
+                )
+                .at_element(&href));
+            }
+            if self.loaded.contains(&href) {
+                include.merged = true;
+                continue;
+            }
+            let Some(xml) = (self.load)(&href)? else {
+                continue;
+            };
+            // A nested document takes the source of the top-level include
+            // it came through.
+            let source = if depth == 0 {
+                Some(href.clone())
+            } else {
+                top.map(ToString::to_string)
+            };
+            self.active.insert(href.clone());
+            let options = self.options;
+            let mut child =
+                parse_document(&xml, options, Some(self), depth + 1, source.as_deref())?;
+            child.source_uri = source;
+            self.active.remove(&href);
+            include.merged = child.includes.iter().all(|include| include.merged);
+            include.includes = core::mem::take(&mut child.includes);
+            self.loaded.insert(href);
+            children.push(child);
+        }
+        Ok(children)
+    }
+}
+
+/// `MaterialX` imports the included documents in order, ahead of the
+/// document's own elements (`documentFromXml`): merging the last first
+/// leaves them in that order.
+fn merge_includes(doc: &mut MtlxDocument, children: Vec<MtlxDocument>) {
+    for child in children.into_iter().rev() {
+        doc.merge_include(child);
+    }
+}
+
+/// An element the lowering reads: one of the parsed XML, for a document
+/// read as written, or of the upgraded [`Tree`] of a 1.38 one.
+#[derive(Clone, Copy)]
+enum At<'t, 'input> {
+    Xml(Node<'t, 'input>),
+    Tree(&'t Tree<'t>, ElementId),
+}
+
+/// The element children of an [`At`], in order; a tree's foreign
+/// elements are not the document's own, and are left out.
+enum Children<'t, 'input> {
+    Xml(roxmltree::Children<'t, 'input>),
+    Tree(&'t Tree<'t>, core::slice::Iter<'t, ElementId>),
+}
+
+impl<'t, 'input> Iterator for Children<'t, 'input> {
+    type Item = At<'t, 'input>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Xml(children) => children.find(Node::is_element).map(At::Xml),
+            Self::Tree(tree, children) => children
+                .by_ref()
+                .copied()
+                .find(|&id| !tree.is_foreign(id))
+                .map(|id| At::Tree(tree, id)),
+        }
+    }
+}
+
+/// Lowers a document to the typed [`MtlxDocument`]: the parsed XML of one
+/// read as written, enforcing the depth and element limits on the elements
+/// it reads, or the upgraded tree of a 1.38 one, whose reading enforced
+/// them. Either way categories and attributes are looked up by local name.
+struct Lowering<'t, 'input> {
+    doc: &'t Document<'input>,
+    options: &'t MtlxOptions,
+    element_count: Cell<usize>,
+}
+
+impl<'t, 'input: 't> Lowering<'t, 'input> {
+    fn children(&self, at: At<'t, 'input>) -> Children<'t, 'input> {
+        match at {
+            At::Xml(node) => Children::Xml(node.children()),
+            At::Tree(tree, id) => Children::Tree(tree, tree.children(id).iter()),
+        }
+    }
+
+    fn category(&self, at: At<'t, 'input>) -> &'t str {
+        match at {
+            At::Xml(node) => node.tag_name().name(),
+            At::Tree(tree, id) => tree.local_category(id),
+        }
+    }
+
+    fn attr(&self, at: At<'t, 'input>, key: &str) -> Option<&'t str> {
+        match at {
+            At::Xml(node) => node.attribute(key),
+            At::Tree(tree, id) => tree.local_attribute(id, key),
+        }
+    }
 
     fn error_at(
         &self,
-        node: Node<'a, 'input>,
+        at: At<'t, 'input>,
         kind: MtlxErrorKind,
         message: impl Into<String>,
     ) -> MtlxError {
-        let pos = self.doc.text_pos_at(node.range().start);
+        let offset = match at {
+            At::Xml(node) => node.range().start,
+            At::Tree(tree, id) => tree.offset(id),
+        };
+        let pos = self.doc.text_pos_at(offset);
         MtlxError::new(kind, message).at_position(pos.row, pos.col)
     }
 
-    fn require_attr(&self, node: Node<'a, 'input>, key: &str) -> Result<String, MtlxError> {
-        match attr(node, key) {
+    /// Counts an element of the parsed XML against the limits, at nesting
+    /// `depth`.
+    fn enter_element(&self, at: At<'t, 'input>, depth: usize) -> Result<(), MtlxError> {
+        if matches!(at, At::Tree(..)) {
+            return Ok(());
+        }
+        if depth > self.options.max_depth {
+            return Err(self.error_at(
+                at,
+                MtlxErrorKind::LimitExceeded,
+                format!(
+                    "XML element nesting exceeds limit of {}",
+                    self.options.max_depth
+                ),
+            ));
+        }
+        let count = self.element_count.get() + 1;
+        self.element_count.set(count);
+        if count > self.options.max_elements {
+            return Err(self.error_at(
+                at,
+                MtlxErrorKind::LimitExceeded,
+                format!(
+                    "XML element count exceeds limit of {}",
+                    self.options.max_elements
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    fn require_attr(&self, node: At<'t, 'input>, key: &str) -> Result<String, MtlxError> {
+        match self.attr(node, key) {
             Some(v) if !v.is_empty() => Ok(v.to_string()),
             _ => Err(self.error_at(
                 node,
                 MtlxErrorKind::InvalidIdentifier,
                 format!(
                     "element `<{}>` is missing required `{key}` attribute",
-                    node.tag_name().name()
+                    self.category(node)
                 ),
             )),
         }
     }
 
-    fn parse_root(&mut self, root: Node<'a, 'input>) -> Result<MtlxDocument, MtlxError> {
-        let ctx = ScopeContext::default().child(root);
+    fn parse_root(&self, root: At<'t, 'input>) -> Result<MtlxDocument, MtlxError> {
+        let ctx = ScopeContext::default().child(self, root);
         let mut out = MtlxDocument {
-            version: attr(root, "version").map(ToString::to_string),
+            version: self.attr(root, "version").map(ToString::to_string),
             color_space: ctx.color_space.clone(),
-            cms: attr(root, "cms").map(ToString::to_string),
-            cms_config: attr(root, "cmsconfig").map(ToString::to_string),
+            cms: self.attr(root, "cms").map(ToString::to_string),
+            cms_config: self.attr(root, "cmsconfig").map(ToString::to_string),
             file_prefix: ctx.file_prefix.clone(),
-            namespace: attr(root, "namespace").map(ToString::to_string),
+            namespace: self.attr(root, "namespace").map(ToString::to_string),
             ..MtlxDocument::default()
         };
 
-        for child in root.children().filter(Node::is_element) {
+        for child in self.children(root) {
             self.enter_element(child, 1)?;
-            let tag = child.tag_name();
-            let is_include = tag.name() == "include"
-                && (tag.namespace() == Some(XINCLUDE_NS) || tag.namespace().is_none());
-            if is_include {
+            if let At::Xml(node) = child
+                && is_include(node)
+            {
                 let href = self.require_attr(child, "href")?;
                 out.includes.push(IncludeDirective {
                     href,
@@ -298,8 +737,7 @@ impl<'a, 'input> XmlParser<'a, 'input> {
                 });
                 continue;
             }
-
-            match tag.name() {
+            match self.category(child) {
                 "nodedef" => out.node_defs.push(self.parse_nodedef(child, &ctx, 1)?),
                 "nodegraph" => {
                     let graph = self.parse_nodegraph(child, &ctx, 1)?;
@@ -312,7 +750,7 @@ impl<'a, 'input> XmlParser<'a, 'input> {
                         out.implementations.push(Implementation {
                             name: graph.name.clone(),
                             node_def: graph.node_def.clone(),
-                            target: attr(child, "target").map(ToString::to_string),
+                            target: self.attr(child, "target").map(ToString::to_string),
                             source: ImplementationSource::NodeGraph(graph.name.clone()),
                         });
                     }
@@ -331,8 +769,8 @@ impl<'a, 'input> XmlParser<'a, 'input> {
                 // comment.
                 "typedef" => out.type_defs.push(TypeDef {
                     name: self.require_attr(child, "name")?,
-                    semantic: attr(child, "semantic").map(ToString::to_string),
-                    context: attr(child, "context").map(ToString::to_string),
+                    semantic: self.attr(child, "semantic").map(ToString::to_string),
+                    context: self.attr(child, "context").map(ToString::to_string),
                 }),
                 "geompropdef" | "targetdef" | "unitdef" | "unittypedef" | "tokendef"
                 | "attributedef" | "geominfo" | "lookgroup" | "backdrop" => {}
@@ -348,19 +786,19 @@ impl<'a, 'input> XmlParser<'a, 'input> {
     }
 
     fn parse_nodedef(
-        &mut self,
-        node: Node<'a, 'input>,
+        &self,
+        node: At<'t, 'input>,
         parent_ctx: &ScopeContext,
         depth: usize,
     ) -> Result<NodeDef, MtlxError> {
         let name = self.require_attr(node, "name")?;
-        let ctx = parent_ctx.child(node);
+        let ctx = parent_ctx.child(self, node);
         let mut inputs = Vec::new();
         let mut outputs = Vec::new();
 
-        for child in node.children().filter(Node::is_element) {
+        for child in self.children(node) {
             self.enter_element(child, depth + 1)?;
-            match child.tag_name().name() {
+            match self.category(child) {
                 "input" => inputs.push(self.parse_input(child, &ctx)?),
                 "output" => outputs.push(self.parse_output(child)?),
                 _ => {}
@@ -369,16 +807,18 @@ impl<'a, 'input> XmlParser<'a, 'input> {
 
         Ok(NodeDef {
             name,
-            node: attr(node, "node").map(ToString::to_string),
-            node_group: attr(node, "nodegroup").map(ToString::to_string),
-            inherit: attr(node, "inherit").map(ToString::to_string),
-            type_name: attr(node, "type").map(ToString::to_string),
-            version: attr(node, "version").map(ToString::to_string),
-            is_default_version: attr(node, "isdefaultversion") == Some("true"),
-            target: attr(node, "target").map(ToString::to_string),
-            doc: attr(node, "doc").map(ToString::to_string),
+            node: self.attr(node, "node").map(ToString::to_string),
+            node_group: self.attr(node, "nodegroup").map(ToString::to_string),
+            inherit: self.attr(node, "inherit").map(ToString::to_string),
+            type_name: self.attr(node, "type").map(ToString::to_string),
+            version: self.attr(node, "version").map(ToString::to_string),
+            is_default_version: self.attr(node, "isdefaultversion") == Some("true"),
+            target: self.attr(node, "target").map(ToString::to_string),
+            doc: self.attr(node, "doc").map(ToString::to_string),
             color_space: ctx.color_space,
-            internal_geom_props: attr(node, "internalgeomprops").map(ToString::to_string),
+            internal_geom_props: self
+                .attr(node, "internalgeomprops")
+                .map(ToString::to_string),
             inputs,
             outputs,
             source_uri: None,
@@ -386,20 +826,20 @@ impl<'a, 'input> XmlParser<'a, 'input> {
     }
 
     fn parse_nodegraph(
-        &mut self,
-        node: Node<'a, 'input>,
+        &self,
+        node: At<'t, 'input>,
         parent_ctx: &ScopeContext,
         depth: usize,
     ) -> Result<NodeGraph, MtlxError> {
         let name = self.require_attr(node, "name")?;
-        let ctx = parent_ctx.child(node);
+        let ctx = parent_ctx.child(self, node);
         let mut inputs = Vec::new();
         let mut nodes = Vec::new();
         let mut outputs = Vec::new();
 
-        for child in node.children().filter(Node::is_element) {
+        for child in self.children(node) {
             self.enter_element(child, depth + 1)?;
-            match child.tag_name().name() {
+            match self.category(child) {
                 "input" => inputs.push(self.parse_input(child, &ctx)?),
                 "output" => outputs.push(self.parse_output(child)?),
                 "backdrop" => {}
@@ -409,51 +849,55 @@ impl<'a, 'input> XmlParser<'a, 'input> {
 
         Ok(NodeGraph {
             name,
-            node_def: attr(node, "nodedef").map(ToString::to_string),
+            node_def: self.attr(node, "nodedef").map(ToString::to_string),
             file_prefix: ctx.file_prefix,
             color_space: ctx.color_space,
-            doc: attr(node, "doc").map(ToString::to_string),
+            doc: self.attr(node, "doc").map(ToString::to_string),
             inputs,
             nodes,
             outputs,
         })
     }
 
-    fn parse_implementation(&self, node: Node<'a, 'input>) -> Result<Implementation, MtlxError> {
+    fn parse_implementation(&self, node: At<'t, 'input>) -> Result<Implementation, MtlxError> {
         let name = self.require_attr(node, "name")?;
         // `NodeDef::getImplementation` reads an `<implementation>` naming
         // a node graph as that graph (`Implementation::hasNodeGraph`).
-        let source = match attr(node, "nodegraph").filter(|graph| !graph.is_empty()) {
+        let source = match self
+            .attr(node, "nodegraph")
+            .filter(|graph| !graph.is_empty())
+        {
             Some(graph) => ImplementationSource::LinkedNodeGraph(graph.to_string()),
             None => ImplementationSource::Code {
-                file: attr(node, "file").map(ToString::to_string),
-                function: attr(node, "function").map(ToString::to_string),
+                file: self.attr(node, "file").map(ToString::to_string),
+                function: self.attr(node, "function").map(ToString::to_string),
             },
         };
         Ok(Implementation {
             name,
-            node_def: attr(node, "nodedef")
+            node_def: self
+                .attr(node, "nodedef")
                 .filter(|name| !name.is_empty())
                 .map(ToString::to_string),
-            target: attr(node, "target").map(ToString::to_string),
+            target: self.attr(node, "target").map(ToString::to_string),
             source,
         })
     }
 
     fn parse_shader_node(
-        &mut self,
-        node: Node<'a, 'input>,
+        &self,
+        node: At<'t, 'input>,
         parent_ctx: &ScopeContext,
         depth: usize,
     ) -> Result<ShaderNode, MtlxError> {
         let name = self.require_attr(node, "name")?;
-        let ctx = parent_ctx.child(node);
+        let ctx = parent_ctx.child(self, node);
         let mut inputs = Vec::new();
         let mut outputs = Vec::new();
 
-        for child in node.children().filter(Node::is_element) {
+        for child in self.children(node) {
             self.enter_element(child, depth + 1)?;
-            match child.tag_name().name() {
+            match self.category(child) {
                 "input" => inputs.push(self.parse_input(child, &ctx)?),
                 "output" => outputs.push(self.parse_output(child)?),
                 _ => {}
@@ -461,15 +905,15 @@ impl<'a, 'input> XmlParser<'a, 'input> {
         }
 
         Ok(ShaderNode {
-            category: node.tag_name().name().to_string(),
+            category: self.category(node).to_string(),
             name,
-            type_name: attr(node, "type").map(ToString::to_string),
-            node_def: attr(node, "nodedef").map(ToString::to_string),
-            version: attr(node, "version").map(ToString::to_string),
-            target: attr(node, "target").map(ToString::to_string),
+            type_name: self.attr(node, "type").map(ToString::to_string),
+            node_def: self.attr(node, "nodedef").map(ToString::to_string),
+            version: self.attr(node, "version").map(ToString::to_string),
+            target: self.attr(node, "target").map(ToString::to_string),
             file_prefix: ctx.file_prefix,
             color_space: ctx.color_space,
-            doc: attr(node, "doc").map(ToString::to_string),
+            doc: self.attr(node, "doc").map(ToString::to_string),
             inputs,
             outputs,
         })
@@ -477,75 +921,75 @@ impl<'a, 'input> XmlParser<'a, 'input> {
 
     fn parse_input(
         &self,
-        node: Node<'a, 'input>,
+        node: At<'t, 'input>,
         parent_ctx: &ScopeContext,
     ) -> Result<PortInput, MtlxError> {
         let name = self.require_attr(node, "name")?;
-        let ctx = parent_ctx.child(node);
-        let explicit_color_space = attr(node, "colorspace").map(ToString::to_string);
+        let ctx = parent_ctx.child(self, node);
+        let explicit_color_space = self.attr(node, "colorspace").map(ToString::to_string);
         Ok(PortInput {
             name,
-            type_name: attr(node, "type").map(ToString::to_string),
-            value: attr(node, "value").map(ToString::to_string),
-            node_name: attr(node, "nodename").map(ToString::to_string),
-            node_graph: attr(node, "nodegraph").map(ToString::to_string),
-            interface_name: attr(node, "interfacename").map(ToString::to_string),
-            output: attr(node, "output").map(ToString::to_string),
-            channels: attr(node, "channels").map(ToString::to_string),
+            type_name: self.attr(node, "type").map(ToString::to_string),
+            value: self.attr(node, "value").map(ToString::to_string),
+            node_name: self.attr(node, "nodename").map(ToString::to_string),
+            node_graph: self.attr(node, "nodegraph").map(ToString::to_string),
+            interface_name: self.attr(node, "interfacename").map(ToString::to_string),
+            output: self.attr(node, "output").map(ToString::to_string),
+            channels: self.attr(node, "channels").map(ToString::to_string),
             color_space: ctx.color_space,
             explicit_color_space,
             file_prefix: ctx.file_prefix,
-            unit: attr(node, "unit").map(ToString::to_string),
-            unit_type: attr(node, "unittype").map(ToString::to_string),
-            default_geom_prop: attr(node, "defaultgeomprop").map(ToString::to_string),
-            uniform: matches!(attr(node, "uniform"), Some("true" | "1")),
-            ui_name: attr(node, "uiname").map(ToString::to_string),
-            doc: attr(node, "doc").map(ToString::to_string),
-            help_text: attr(node, "helptext").map(ToString::to_string),
-            ui_folder: attr(node, "uifolder").map(ToString::to_string),
+            unit: self.attr(node, "unit").map(ToString::to_string),
+            unit_type: self.attr(node, "unittype").map(ToString::to_string),
+            default_geom_prop: self.attr(node, "defaultgeomprop").map(ToString::to_string),
+            uniform: matches!(self.attr(node, "uniform"), Some("true" | "1")),
+            ui_name: self.attr(node, "uiname").map(ToString::to_string),
+            doc: self.attr(node, "doc").map(ToString::to_string),
+            help_text: self.attr(node, "helptext").map(ToString::to_string),
+            ui_folder: self.attr(node, "uifolder").map(ToString::to_string),
             ui_range: UiRange {
-                min: attr(node, "uimin").map(ToString::to_string),
-                max: attr(node, "uimax").map(ToString::to_string),
-                soft_min: attr(node, "uisoftmin").map(ToString::to_string),
-                soft_max: attr(node, "uisoftmax").map(ToString::to_string),
-                step: attr(node, "uistep").map(ToString::to_string),
+                min: self.attr(node, "uimin").map(ToString::to_string),
+                max: self.attr(node, "uimax").map(ToString::to_string),
+                soft_min: self.attr(node, "uisoftmin").map(ToString::to_string),
+                soft_max: self.attr(node, "uisoftmax").map(ToString::to_string),
+                step: self.attr(node, "uistep").map(ToString::to_string),
             },
-            enum_names: attr(node, "enum").map(ToString::to_string),
-            enum_values: attr(node, "enumvalues").map(ToString::to_string),
-            target: attr(node, "target").map(ToString::to_string),
+            enum_names: self.attr(node, "enum").map(ToString::to_string),
+            enum_values: self.attr(node, "enumvalues").map(ToString::to_string),
+            target: self.attr(node, "target").map(ToString::to_string),
         })
     }
 
-    fn parse_output(&self, node: Node<'a, 'input>) -> Result<PortOutput, MtlxError> {
+    fn parse_output(&self, node: At<'t, 'input>) -> Result<PortOutput, MtlxError> {
         let name = self.require_attr(node, "name")?;
         Ok(PortOutput {
             name,
-            type_name: attr(node, "type").map(ToString::to_string),
-            value: attr(node, "value").map(ToString::to_string),
-            default: attr(node, "default").map(ToString::to_string),
-            default_input: attr(node, "defaultinput").map(ToString::to_string),
-            node_name: attr(node, "nodename").map(ToString::to_string),
-            node_graph: attr(node, "nodegraph").map(ToString::to_string),
-            interface_name: attr(node, "interfacename").map(ToString::to_string),
-            output: attr(node, "output").map(ToString::to_string),
-            channels: attr(node, "channels").map(ToString::to_string),
-            explicit_color_space: attr(node, "colorspace").map(ToString::to_string),
-            doc: attr(node, "doc").map(ToString::to_string),
+            type_name: self.attr(node, "type").map(ToString::to_string),
+            value: self.attr(node, "value").map(ToString::to_string),
+            default: self.attr(node, "default").map(ToString::to_string),
+            default_input: self.attr(node, "defaultinput").map(ToString::to_string),
+            node_name: self.attr(node, "nodename").map(ToString::to_string),
+            node_graph: self.attr(node, "nodegraph").map(ToString::to_string),
+            interface_name: self.attr(node, "interfacename").map(ToString::to_string),
+            output: self.attr(node, "output").map(ToString::to_string),
+            channels: self.attr(node, "channels").map(ToString::to_string),
+            explicit_color_space: self.attr(node, "colorspace").map(ToString::to_string),
+            doc: self.attr(node, "doc").map(ToString::to_string),
         })
     }
 
-    fn parse_look(&mut self, node: Node<'a, 'input>, depth: usize) -> Result<Look, MtlxError> {
+    fn parse_look(&self, node: At<'t, 'input>, depth: usize) -> Result<Look, MtlxError> {
         let name = self.require_attr(node, "name")?;
         let mut material_assigns = Vec::new();
-        for child in node.children().filter(Node::is_element) {
+        for child in self.children(node) {
             self.enter_element(child, depth + 1)?;
-            if child.tag_name().name() == "materialassign" {
+            if self.category(child) == "materialassign" {
                 let assign_name = self.require_attr(child, "name")?;
                 let material = self.require_attr(child, "material")?;
                 let mut variant_assigns = Vec::new();
-                for vchild in child.children().filter(Node::is_element) {
+                for vchild in self.children(child) {
                     self.enter_element(vchild, depth + 2)?;
-                    if vchild.tag_name().name() == "variantassign" {
+                    if self.category(vchild) == "variantassign" {
                         let va_name = self.require_attr(vchild, "name")?;
                         let variant_set = self.require_attr(vchild, "variantset")?;
                         let variant = self.require_attr(vchild, "variant")?;
@@ -559,49 +1003,51 @@ impl<'a, 'input> XmlParser<'a, 'input> {
                 material_assigns.push(MaterialAssign {
                     name: assign_name,
                     material,
-                    geom: attr(child, "geom").map(ToString::to_string),
-                    collection: attr(child, "collection").map(ToString::to_string),
-                    exclusive: matches!(attr(child, "exclusive"), Some("true" | "1")),
-                    doc: attr(child, "doc").map(ToString::to_string),
+                    geom: self.attr(child, "geom").map(ToString::to_string),
+                    collection: self.attr(child, "collection").map(ToString::to_string),
+                    exclusive: matches!(self.attr(child, "exclusive"), Some("true" | "1")),
+                    doc: self.attr(child, "doc").map(ToString::to_string),
                     variant_assigns,
                 });
             }
         }
         Ok(Look {
             name,
-            inherit: attr(node, "inherit").map(ToString::to_string),
-            doc: attr(node, "doc").map(ToString::to_string),
+            inherit: self.attr(node, "inherit").map(ToString::to_string),
+            doc: self.attr(node, "doc").map(ToString::to_string),
             material_assigns,
         })
     }
 
-    fn parse_collection(&self, node: Node<'a, 'input>) -> Result<Collection, MtlxError> {
+    fn parse_collection(&self, node: At<'t, 'input>) -> Result<Collection, MtlxError> {
         let name = self.require_attr(node, "name")?;
         Ok(Collection {
             name,
-            include_geom: attr(node, "includegeom").map(ToString::to_string),
-            exclude_geom: attr(node, "excludegeom").map(ToString::to_string),
-            include_collection: attr(node, "includecollection").map(ToString::to_string),
-            doc: attr(node, "doc").map(ToString::to_string),
+            include_geom: self.attr(node, "includegeom").map(ToString::to_string),
+            exclude_geom: self.attr(node, "excludegeom").map(ToString::to_string),
+            include_collection: self
+                .attr(node, "includecollection")
+                .map(ToString::to_string),
+            doc: self.attr(node, "doc").map(ToString::to_string),
         })
     }
 
     fn parse_propertyset(
-        &mut self,
-        node: Node<'a, 'input>,
+        &self,
+        node: At<'t, 'input>,
         depth: usize,
     ) -> Result<PropertySet, MtlxError> {
         let name = self.require_attr(node, "name")?;
         let mut properties = Vec::new();
-        for child in node.children().filter(Node::is_element) {
+        for child in self.children(node) {
             self.enter_element(child, depth + 1)?;
-            if child.tag_name().name() == "property" {
+            if self.category(child) == "property" {
                 let prop_name = self.require_attr(child, "name")?;
                 properties.push(MtlxProperty {
                     name: prop_name,
-                    target: attr(child, "target").map(ToString::to_string),
-                    type_name: attr(child, "type").map(ToString::to_string),
-                    value: attr(child, "value").map(ToString::to_string),
+                    target: self.attr(child, "target").map(ToString::to_string),
+                    type_name: self.attr(child, "type").map(ToString::to_string),
+                    value: self.attr(child, "value").map(ToString::to_string),
                 });
             }
         }
@@ -609,23 +1055,23 @@ impl<'a, 'input> XmlParser<'a, 'input> {
     }
 
     fn parse_variantset(
-        &mut self,
-        node: Node<'a, 'input>,
+        &self,
+        node: At<'t, 'input>,
         parent_ctx: &ScopeContext,
         depth: usize,
     ) -> Result<VariantSet, MtlxError> {
         let name = self.require_attr(node, "name")?;
-        let ctx = parent_ctx.child(node);
+        let ctx = parent_ctx.child(self, node);
         let mut variants = Vec::new();
-        for child in node.children().filter(Node::is_element) {
+        for child in self.children(node) {
             self.enter_element(child, depth + 1)?;
-            if child.tag_name().name() == "variant" {
+            if self.category(child) == "variant" {
                 let var_name = self.require_attr(child, "name")?;
-                let vctx = ctx.child(child);
+                let vctx = ctx.child(self, child);
                 let mut inputs = Vec::new();
-                for vchild in child.children().filter(Node::is_element) {
+                for vchild in self.children(child) {
                     self.enter_element(vchild, depth + 2)?;
-                    if vchild.tag_name().name() == "input" {
+                    if self.category(vchild) == "input" {
                         inputs.push(self.parse_input(vchild, &vctx)?);
                     }
                 }
@@ -637,8 +1083,4 @@ impl<'a, 'input> XmlParser<'a, 'input> {
         }
         Ok(VariantSet { name, variants })
     }
-}
-
-fn attr<'a>(node: Node<'a, 'a>, name: &str) -> Option<&'a str> {
-    node.attribute(name)
 }

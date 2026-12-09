@@ -456,7 +456,7 @@ export class Layerstack {
   /** Wraps an initialized module, refusing one of another ABI (`module.abi`). */
   constructor(module: NativeModule) {
     this.#module = module;
-    const [crate, revision, abi] = module.nativeVersion() as [string, string, number];
+    const [crate, revision, abi] = this.call("loadLayerstack", () => module.nativeVersion()) as [string, string, number];
     if (abi !== ABI) {
       throw new LayerstackError(
         "module.abi",
@@ -767,7 +767,7 @@ export class Layerstack {
     return this.#module.memory;
   }
 
-  /** @internal Whether the underlying Wasm instance has trapped. */
+  /** Whether this instance has trapped and must be replaced. Call \`loadLayerstack()\` to recover. */
   trapped(): boolean {
     return this.#trapped !== undefined;
   }

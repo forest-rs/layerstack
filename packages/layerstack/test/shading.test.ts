@@ -10,12 +10,17 @@ import { describe, it } from "node:test";
 
 import { ArrayCopy, LayerstackError, Material, Shader, loadLayerstack } from "../dist/index.js";
 import type { Edit, Layerstack, Stage } from "../dist/index.js";
-import type { NativeModule } from "../dist/native.js";
-import * as glue from "../wasm/layerstack.js";
+import { createBindings } from "../wasm/layerstack.js";
 import { mockSource } from "./fixtures.ts";
 
 const layerstack: Layerstack = await loadLayerstack();
 const text = new TextEncoder();
+
+async function freshLayerstack(): Promise<Layerstack> {
+  const glue = createBindings();
+  const { memory } = await glue.init({ module_or_path: readFileSync(new URL("../wasm/layerstack_bg.wasm", import.meta.url)) });
+  return loadLayerstack({ ...glue, memory });
+}
 
 /** A rock bound to stone through its parent, a moss face subset, a lamp bound to nothing that exists, and a projector space. */
 export const shaded = `#usda 1.0
@@ -1068,8 +1073,8 @@ describe("shader nodes", () => {
   });
 
   it("read the library's attributes from the file beside the module, or from where they are given", async () => {
-    // A wrapper of its own over the same module, which has not read the file.
-    const own: Layerstack = await loadLayerstack(glue as unknown as NativeModule);
+    // A fresh instance that has not read the file.
+    const own: Layerstack = await freshLayerstack();
     using registry = own.createShaderNodeRegistry();
     const file = new URL("../wasm/materialx_attributes.txt", import.meta.url);
     await assert.rejects(registry.registerMaterialXStandardLibrary({ source: new URL("missing.txt", file) }), (error: LayerstackError) => {
@@ -1093,7 +1098,7 @@ describe("shader nodes", () => {
   });
 
   it("refuse another build's attribute table", async () => {
-    const own: Layerstack = await loadLayerstack(glue as unknown as NativeModule);
+    const own: Layerstack = await freshLayerstack();
     using registry = own.createShaderNodeRegistry();
     const bytes = readFileSync(new URL("../wasm/materialx_attributes.txt", import.meta.url));
     const other = Buffer.concat([Buffer.from("layerstack-materialx-attributes 1 0123456789abcdef"), bytes.subarray(bytes.indexOf(10))]);

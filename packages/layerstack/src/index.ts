@@ -25,20 +25,7 @@
  * @module
  */
 
-import init, {
-  EditBatch as GlueEditBatch,
-  ShaderNodeRegistry as GlueShaderNodeRegistry,
-  Stage as GlueStage,
-  blackbodyTemperatureRgb,
-  materialxAuthoringSignatures,
-  materialxDocumentShaderNodes,
-  nativeVersion,
-  skinNormals,
-  skinPoints,
-  skinTransform,
-  trapCause,
-  valueTypes,
-} from "../wasm/layerstack.js";
+import { createBindings } from "../wasm/layerstack.js";
 import { readFileUrl } from "./assets.js";
 import { LayerstackError } from "./errors.js";
 import { Layerstack } from "./stage.js";
@@ -98,7 +85,8 @@ export {
 } from "./stage.js";
 export type * from "./types.js";
 
-let own: Promise<Layerstack> | undefined;
+type ModuleSource = URL | string | BufferSource | WebAssembly.Module;
+let own: { source: ModuleSource | undefined; pending: Promise<Layerstack> } | undefined;
 
 /**
  * Loads the native module and returns its {@link Layerstack}.
@@ -110,65 +98,50 @@ let own: Promise<Layerstack> | undefined;
  * - A `NativeModule` (`@forest-rs/layerstack/native`): an initialized
  *   module built by another crate that links `layerstack_wasm`.
  *
- * This package's module is instantiated once per JavaScript realm: every
- * call without a {@link NativeModule} returns the same instance.
+ * Calls share this package's live instance. After it traps, the next call
+ * starts a fresh instance with empty state and fresh linear memory. By
+ * default it uses the same module source as before. Reopen stages on it.
+ * A caller supplying a \`NativeModule\` owns its initialization and recovery.
  *
  * Throws `module.load` when the module cannot be read or instantiated,
  * `module.abi` when it speaks another ABI.
  */
-export function loadLayerstack(
-  source?: URL | string | BufferSource | WebAssembly.Module | NativeModule,
-): Promise<Layerstack> {
-  if (isNativeModule(source)) {
-    return Promise.resolve(new Layerstack(source));
+export async function loadLayerstack(source?: ModuleSource | NativeModule): Promise<Layerstack> {
+  if (isNativeModule(source)) return new Layerstack(source);
+
+  const cached = own;
+  if (cached !== undefined) {
+    const instance = await cached.pending;
+    if (!instance.trapped()) return instance;
+    if (own === cached) own = undefined;
+    return loadLayerstack(source ?? cached.source);
   }
-  if (own !== undefined) {
-    return own.then((instance) => {
-      if (instance.trapped()) {
-        own = instantiate(source);
-        return own;
-      }
-      return instance;
-    });
+  const pending = instantiate(source);
+  const next = { source, pending };
+  own = next;
+  try {
+    return await pending;
+  } catch (error) {
+    if (own === next) own = undefined;
+    throw error;
   }
-  own = instantiate(source);
-  return own;
 }
 
-async function instantiate(source: URL | string | BufferSource | WebAssembly.Module | undefined): Promise<Layerstack> {
-  let input: URL | string | BufferSource | WebAssembly.Module = source ?? new URL("../wasm/layerstack_bg.wasm", import.meta.url);
+async function instantiate(source: ModuleSource | undefined): Promise<Layerstack> {
+  const bindings = createBindings();
+  let input = source ?? new URL("../wasm/layerstack_bg.wasm", import.meta.url);
   let memory: WebAssembly.Memory;
   try {
     if (input instanceof URL && input.protocol === "file:") {
       input = await readFileUrl(input);
     }
-    ({ memory } = await init({ module_or_path: input }));
+    ({ memory } = await bindings.init({ module_or_path: input }));
   } catch (error) {
-    own = undefined;
-    throw new LayerstackError("module.load", "loadLayerstack", `could not instantiate the module: ${String(error)}`, {
+    throw new LayerstackError("module.load", "loadLayerstack", \`could not instantiate the module: \${String(error)}\`, {
       cause: error,
     });
   }
-  try {
-    return new Layerstack({
-      Stage: GlueStage,
-      EditBatch: GlueEditBatch,
-      ShaderNodeRegistry: GlueShaderNodeRegistry,
-      nativeVersion,
-      skinPoints,
-      skinNormals,
-      skinTransform,
-      blackbodyTemperatureRgb,
-      trapCause,
-      valueTypes,
-      materialxAuthoringSignatures,
-      materialxDocumentShaderNodes,
-      memory,
-    });
-  } catch (error) {
-    own = undefined;
-    throw error;
-  }
+  return new Layerstack({ ...bindings, memory });
 }
 
 function isNativeModule(source: unknown): source is NativeModule {

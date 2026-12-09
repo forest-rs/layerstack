@@ -65,7 +65,11 @@
 //! [`LoadOptions::formats`] registers host [`FileFormat`]s, such as procedural
 //! generators, by extension. Format arguments in an asset path
 //! (`terrain.grid:SDF_FORMAT_ARGS:rows=4`) are part of the layer's identity
-//! and reach the format; see the [`format`] module.
+//! and reach the format; see the [`format`] module. A format reads the
+//! other files its source names through the document
+//! ([`FormatSource::read_asset`]), which records them as the layer's
+//! dependencies ([`StageDocument::external_asset_dependencies`]) and reads
+//! the layer again on reload when one changed.
 //!
 //! [`StageDocument::reload`] reads only the sources whose version
 //! ([`Storage::version`]) changed and publishes only what they changed, as
@@ -156,8 +160,8 @@ pub use locations::{FlattenFailure, LayerLocations};
 mod muting;
 mod read_error;
 pub use format::{
-    FORMAT_ARGS_DELIMITER, FileFormat, FileFormats, FormatArgs, FormatRegistrationError,
-    FormatSource,
+    AssetAnchor, ExternalAssetDependency, FORMAT_ARGS_DELIMITER, FileFormat, FileFormats,
+    FormatArgs, FormatAsset, FormatRegistrationError, FormatSource, FormatTarget,
 };
 pub use read_error::LayerReadError;
 mod freshness;
@@ -584,7 +588,9 @@ pub trait Storage: layerstack::MaybeSync {
     /// and [`IoErrorKind::Unavailable`] makes the document ask for the
     /// source again ([`StageDocument::unavailable_assets`]). Called after
     /// each successful read of a layer from storage, never after a failed
-    /// one, nor for [`StageDocument::read_asset_bytes`], and again once
+    /// one, nor for [`StageDocument::read_asset_bytes`] or the other
+    /// assets a registered format reads ([`FormatSource::read_asset`]),
+    /// which several layers may share, and again once
     /// [`StageDocument::release_unused_layers`] releases the layer, whose
     /// views of the bytes are then gone. The default keeps everything.
     /// AOUSD Core §9 (host asset transport).
@@ -933,14 +939,29 @@ fn strict_rejects(diagnostic: &MemberDiagnostic) -> bool {
 pub struct UnavailableAsset {
     /// The source to supply, as [`Storage::identify`] named it for
     /// `asset_path` anchored to `anchor`: the key a host fetches and
-    /// supplies bytes under. Several entries may share it.
+    /// supplies bytes under. Several entries may share it. When the
+    /// registered format reading that source asked for other assets
+    /// storage cannot supply yet ([`FormatSource::read_asset`]), such as
+    /// files it includes, one entry for each of them, with the arc's
+    /// `anchor` and `asset_path`: once they are supplied, the next load
+    /// reads the source again, which may ask for more.
     pub identifier: String,
     /// The layer authoring the arc or sublayer, which a relative
-    /// `asset_path` is anchored to ([`StageDocument::identifier`] names it).
+    /// `asset_path` is anchored to ([`StageDocument::identifier`] names it);
+    /// for a [`AssetUse::Dependency`], the resident layer whose format asked
+    /// for it.
     pub anchor: LayerId,
-    /// The asset path as authored.
+    /// The asset path as authored; for a [`AssetUse::Dependency`], the
+    /// path the format asked for, anchored as its
+    /// [`ExternalAssetDependency`] would record it.
     pub asset_path: String,
-    /// What uses it: a sublayer, a reference or a payload.
+    /// What uses it: a sublayer, a reference or a payload; or
+    /// [`AssetUse::Dependency`] for an asset the format of a resident layer
+    /// asked for to read it again: the empty stand-in of a root or session
+    /// layer opened before it ([`StageDocument::open`]), or a layer a
+    /// reload could not read again, which keeps its content. Once every
+    /// such asset of the layer is supplied,
+    /// [`StageDocument::load_requested_assets`] reads it again.
     pub used_by: AssetUse,
     /// The composed prims composed without it, each once, in the order the
     /// stage lists its requests ([`layerstack::AssetRequest::prim`]): the
@@ -1168,6 +1189,10 @@ struct LayerRecord {
     /// How a reload tells whether the layer's source changed since it was
     /// read: the version storage reported, or the bytes' digest.
     freshness: Option<Freshness>,
+    /// The other assets the layer's registered format read to build it
+    /// ([`FormatSource::read_asset`]), with their freshness, as of its
+    /// last successful read.
+    dependencies: Vec<ExternalAssetDependency>,
 }
 impl Catalog {
     /// The record of `layer`, if the catalog knows it.
@@ -1185,6 +1210,11 @@ impl Catalog {
     fn record_mut(&mut self, layer: LayerId) -> &mut LayerRecord {
         self.remember_record(layer);
         self.layers.entry(layer).or_default()
+    }
+    /// The other assets `layer`'s registered format read to build it.
+    fn dependencies(&self, layer: LayerId) -> &[ExternalAssetDependency] {
+        self.record(layer)
+            .map_or(&[][..], |record| &record.dependencies)
     }
     /// Where `layer` is read from.
     fn source(&self, layer: LayerId) -> Option<&Source> {
@@ -1360,13 +1390,20 @@ pub struct StageDocument<B> {
     /// The layers [`StageDocument::read_requested_assets`] read since the
     /// document last synchronized its stage, if it read or failed any.
     uncomposed_reads: Option<usize>,
+    /// The resident layers to read again once storage supplies the assets
+    /// their formats asked for, as `(identifier, asset path)`, those still
+    /// unavailable: a root or session layer opened empty
+    /// ([`Reader::stand_in`]), and a layer a reload could not read again,
+    /// which keeps its content ([`StageDocument::load_requested_assets`]).
+    rereads: SortedMap<LayerId, Vec<(String, String)>>,
 }
 /// The assets the stage asked for that storage could not supply yet
 /// ([`IoErrorKind::Unavailable`]), by anchor layer and authored asset path,
-/// with the identifier storage gave each. Kept as the [`ReadFailure`] it
-/// is, so this map and [`Catalog::failures`] compile to one map's code,
-/// hashed: both are looked up by request, not listed.
-type Unavailable = HashMap<(LayerId, String), ReadFailure>;
+/// with the identifiers each waits on: the one storage gave its source,
+/// or those of the assets the format reading the source asked for that
+/// storage cannot supply yet ([`FormatSource::read_asset`]). Hashed: looked
+/// up by request, not listed.
+type Unavailable = HashMap<(LayerId, String), Vec<String>>;
 impl<B: core::fmt::Debug> core::fmt::Debug for StageDocument<B> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("StageDocument")
@@ -1446,6 +1483,7 @@ impl<B: Storage> StageDocument<B> {
         store.set_layer_read_only(root, catalog.source(root).expect("source").read_only());
         store.insert_layer(Layer::new(root));
         let mut report = LoadReport::default();
+        let mut stand_ins = Vec::new();
         if let Some(session) = &session_layer {
             let mut reader = Reader::new(
                 &mut storage,
@@ -1467,6 +1505,7 @@ impl<B: Storage> StageDocument<B> {
                     session: Some(session),
                 },
             )?;
+            stand_ins = core::mem::take(&mut reader.stand_ins);
             report = reader.commit(&mut store);
             options.session_layer = Some(session);
         }
@@ -1491,7 +1530,9 @@ impl<B: Storage> StageDocument<B> {
             waiting: SortedMap::new(),
             waiting_revision: 0,
             uncomposed_reads: None,
+            rereads: SortedMap::new(),
         };
+        document.stand_in(stand_ins);
         // The session layer's sublayers by asset path a host-owned one
         // authors load with the new stage, as `UsdStage::CreateNew` opens
         // them.
@@ -1609,6 +1650,7 @@ impl<B: Storage> StageDocument<B> {
             },
         )?;
         let start = timing::composition_start(loading.clock.as_ref());
+        let stand_ins = core::mem::take(&mut reader.stand_ins);
         let mut report = reader.commit(&mut store);
         let stage = LiveStage::compose(&mut store, root, options);
         let composition = timing::composition(loading.clock.as_ref(), start, report.layers.len());
@@ -1630,7 +1672,9 @@ impl<B: Storage> StageDocument<B> {
             waiting: SortedMap::new(),
             waiting_revision: 0,
             uncomposed_reads: None,
+            rereads: SortedMap::new(),
         };
+        document.stand_in(stand_ins);
         let requested = document.load_requested_assets()?;
         document.load_report.merge(requested);
         Ok(document)
@@ -1700,14 +1744,77 @@ impl<B: Storage> StageDocument<B> {
             let composition = timing::composition(self.clock.as_ref(), start, layers);
             report.compositions.push(composition);
         }
-        while let Some(read) = self.read_round(&mut attempted, report_failures)? {
-            let start = timing::composition_start(self.clock.as_ref());
-            self.synchronize();
-            let composition = timing::composition(self.clock.as_ref(), start, read.layers.len());
-            report.merge(read);
-            report.compositions.push(composition);
+        loop {
+            while let Some(read) = self.read_round(&mut attempted, report_failures)? {
+                let start = timing::composition_start(self.clock.as_ref());
+                self.synchronize();
+                let composition =
+                    timing::composition(self.clock.as_ref(), start, read.layers.len());
+                report.merge(read);
+                report.compositions.push(composition);
+            }
+            // A layer read again may name assets of its own.
+            match self.read_again()? {
+                Some(read) => report.merge(read),
+                None => return Ok(report),
+            }
         }
-        Ok(report)
+    }
+    /// Opens `stand_ins`, the root or session layers whose format waits on
+    /// assets storage cannot supply yet, empty and read-only until they
+    /// are read again ([`Self::load_requested_assets`]), so that saving one
+    /// cannot replace its source with nothing. One edited meanwhile keeps
+    /// its edits and is not read again.
+    fn stand_in(&mut self, stand_ins: Vec<(LayerId, Vec<(String, String)>)>) {
+        for (id, wanted) in stand_ins {
+            self.store
+                .set_layer_read_only(id, Some(ReadOnlyReason::AwaitingAssets));
+            self.rereads.insert(id, wanted);
+        }
+    }
+    /// Forgets the assets the layers in `rereads` wait on that storage now
+    /// supplies, or knows missing.
+    fn refresh_rereads(&mut self) {
+        let storage = &self.storage;
+        for wanted in self.rereads.values_mut() {
+            wanted.retain(|(identifier, _)| {
+                matches!(
+                    storage.read_encoded(identifier),
+                    Err(error) if error.kind == IoErrorKind::Unavailable
+                )
+            });
+        }
+    }
+    /// Reads again, as [`Self::force_reload_layers`] does, the resident
+    /// layers whose formats waited on assets storage now supplies
+    /// (`rereads`); `None` when none is ready. A layer edited since keeps
+    /// its edits and is no longer read again. One that still waits, on
+    /// assets the new read asked for, waits again.
+    fn read_again(&mut self) -> Result<Option<LoadReport>, IoError> {
+        self.refresh_rereads();
+        let ready: Vec<LayerId> = self
+            .rereads
+            .iter()
+            .filter(|(_, wanted)| wanted.is_empty())
+            .map(|(id, _)| *id)
+            .collect();
+        if ready.is_empty() {
+            return Ok(None);
+        }
+        for id in &ready {
+            self.rereads.remove(id);
+        }
+        let ready: Vec<LayerId> = ready
+            .into_iter()
+            .filter(|&id| self.store.contains_layer(id) && !self.is_dirty(id))
+            .collect();
+        if ready.is_empty() {
+            return Ok(None);
+        }
+        let report = self
+            .prepare_force_reload_layers(&ready, ReloadPolicy::PreserveDirty)?
+            .commit();
+        Ok(Some(report))
     }
     /// Reads what storage now supplies of the assets
     /// [`Self::unavailable_assets`] lists, and the layers they reach that
@@ -1755,6 +1862,7 @@ impl<B: Storage> StageDocument<B> {
         self.read_requested_assets_impl(true)
     }
     fn read_requested_assets_impl(&mut self, report_failures: bool) -> Result<LoadReport, IoError> {
+        self.refresh_rereads();
         let Some(read) = self.read_round(&mut HashSet::new(), report_failures)? else {
             return Ok(LoadReport::default());
         };
@@ -1836,12 +1944,8 @@ impl<B: Storage> StageDocument<B> {
                 // Not supplied yet: left unbound, so the stage keeps
                 // asking for it and a later call reads it again.
                 Err(error) if error.kind == IoErrorKind::Unavailable => {
-                    let identifier = error.identifier.unwrap_or_else(|| key.1.clone());
-                    let failure = ReadFailure {
-                        identifier: Some(identifier),
-                        kind: IoErrorKind::Unavailable,
-                    };
-                    self.unavailable.insert(key, failure);
+                    let wanted = reader.take_wanted(&error, &key.1);
+                    self.unavailable.insert(key, wanted);
                 }
                 Err(error) => {
                     settled.push(key.clone());
@@ -1885,22 +1989,24 @@ impl<B: Storage> StageDocument<B> {
         }
         self.waiting_revision = self.stage.revision();
         let mut still_waiting = Vec::with_capacity(waiting.len());
+        // What each asset waits on now replaces what it waited on.
+        let mut wanted: HashMap<(LayerId, String), Vec<String>> = HashMap::new();
         for (anchor, asset, identifier) in waiting {
-            let used_by = self
-                .store
-                .layer(anchor)
-                .map_or(AssetUse::Reference, |layer| asset_use(layer, &asset));
             let key = (anchor, asset);
-            attempted.insert(key.clone());
-            self.unavailable.insert(
-                key.clone(),
-                ReadFailure {
-                    identifier: Some(identifier),
-                    kind: IoErrorKind::Unavailable,
-                },
-            );
-            still_waiting.push((key, used_by));
+            let identifiers = wanted.entry(key.clone()).or_default();
+            if identifiers.is_empty() {
+                let used_by = self
+                    .store
+                    .layer(anchor)
+                    .map_or(AssetUse::Reference, |layer| asset_use(layer, &key.1));
+                attempted.insert(key.clone());
+                still_waiting.push((key, used_by));
+            }
+            if !identifiers.contains(&identifier) {
+                identifiers.push(identifier);
+            }
         }
+        self.unavailable.extend(wanted);
         self.waiting.extend(still_waiting);
         Ok(Some(report))
     }
@@ -2104,28 +2210,33 @@ impl<B: Storage> StageDocument<B> {
         let mut assets: Vec<UnavailableAsset> = Vec::new();
         for request in self.stage.stage().asset_requests() {
             let key = (request.anchor, request.asset_path.clone());
-            let Some(identifier) = self
-                .unavailable
-                .get(&key)
-                .and_then(|failure| failure.identifier.as_ref())
-            else {
+            let Some(identifiers) = self.unavailable.get(&key) else {
                 continue;
             };
-            if let Some(last) = assets.last_mut().filter(|last| {
-                last.anchor == request.anchor && last.asset_path == request.asset_path
-            }) {
-                if !last.prims.contains(&request.prim) {
-                    last.prims.push(request.prim);
+            // One entry per identifier the request waits on, the prims of
+            // its requests, which the stage lists together, on each.
+            let first = assets.len().saturating_sub(identifiers.len());
+            let mut listed = false;
+            for entry in &mut assets[first..] {
+                if entry.anchor == request.anchor && entry.asset_path == request.asset_path {
+                    listed = true;
+                    if !entry.prims.contains(&request.prim) {
+                        entry.prims.push(request.prim);
+                    }
                 }
+            }
+            if listed {
                 continue;
             }
-            assets.push(UnavailableAsset {
-                identifier: identifier.clone(),
-                anchor: request.anchor,
-                asset_path: request.asset_path.clone(),
-                used_by: request.used_by,
-                prims: alloc::vec![request.prim],
-            });
+            for identifier in identifiers {
+                assets.push(UnavailableAsset {
+                    identifier: identifier.clone(),
+                    anchor: request.anchor,
+                    asset_path: request.asset_path.clone(),
+                    used_by: request.used_by,
+                    prims: alloc::vec![request.prim],
+                });
+            }
         }
         let waiting = if self.stage.revision() == self.waiting_revision {
             &self.waiting
@@ -2134,11 +2245,7 @@ impl<B: Storage> StageDocument<B> {
         };
         for ((anchor, asset_path), &used_by) in waiting {
             let key = (*anchor, asset_path.clone());
-            let Some(identifier) = self
-                .unavailable
-                .get(&key)
-                .and_then(|failure| failure.identifier.as_ref())
-            else {
+            let Some(identifiers) = self.unavailable.get(&key) else {
                 continue;
             };
             if assets
@@ -2147,13 +2254,26 @@ impl<B: Storage> StageDocument<B> {
             {
                 continue;
             }
-            assets.push(UnavailableAsset {
-                identifier: identifier.clone(),
-                anchor: *anchor,
-                asset_path: asset_path.clone(),
-                used_by,
-                prims: Vec::new(),
-            });
+            for identifier in identifiers {
+                assets.push(UnavailableAsset {
+                    identifier: identifier.clone(),
+                    anchor: *anchor,
+                    asset_path: asset_path.clone(),
+                    used_by,
+                    prims: Vec::new(),
+                });
+            }
+        }
+        for (&layer, wanted) in &self.rereads {
+            for (identifier, asset_path) in wanted {
+                assets.push(UnavailableAsset {
+                    identifier: identifier.clone(),
+                    anchor: layer,
+                    asset_path: asset_path.clone(),
+                    used_by: AssetUse::Dependency,
+                    prims: Vec::new(),
+                });
+            }
         }
         assets
     }
@@ -2218,6 +2338,26 @@ impl<B: Storage> StageDocument<B> {
     /// Identifier of a loaded layer. Package members use `package[member]`.
     pub fn identifier(&self, layer: LayerId) -> Option<&str> {
         self.catalog.source(layer).map(|s| &*s.identifier)
+    }
+    /// The other assets the registered format reading `layer` asked for
+    /// to build it ([`FormatSource::read_asset`]), such as the files its
+    /// source includes, each path and anchor once, in the order it asked,
+    /// whether storage read it or not, as of the layer's last read; empty
+    /// for a layer read from its source alone, such as every USDA, USDC
+    /// and USDZ layer, and for one the document did not read or released.
+    ///
+    /// They are part of the layer, not layers of their own: no edit
+    /// reaches them and saving does not write them. A reload that selects
+    /// the layer resolves each path again and reads the layer again when
+    /// one resolves elsewhere, changed, went away or, not read before
+    /// ([`ExternalAssetDependency::error`]), reads now ([`Self::reload`]).
+    ///
+    /// OpenUSD: `SdfLayer::GetExternalAssetDependencies`
+    /// (`pxr/usd/sdf/layer.h`).
+    #[doc(alias = "GetExternalAssetDependencies")]
+    #[must_use]
+    pub fn external_asset_dependencies(&self, layer: LayerId) -> &[ExternalAssetDependency] {
+        self.catalog.dependencies(layer)
     }
     /// Whether a layer has changed since import, its last successful save
     /// or, for an anonymous layer never saved (one with no identifier,
@@ -2414,7 +2554,9 @@ impl<B: Storage> StageDocument<B> {
             .map_err(|e| e.at(&identifier))
     }
     /// Reloads resident used sources, excluding anonymous/session layers:
-    /// reads those whose source changed since they were read (and, under
+    /// reads those whose source, or an asset their format read to build
+    /// them ([`Self::external_asset_dependencies`]), changed since they
+    /// were read (and, under
     /// [`ReloadPolicy::DiscardDirty`], the dirty ones), and publishes only
     /// what they changed. With nothing changed it reads nothing and sends
     /// no notice. A layer that cannot be read or parsed again keeps its
@@ -2479,6 +2621,49 @@ impl<B: Storage> StageDocument<B> {
             .write(identifier, &bytes)
             .map_err(|e| e.at(identifier))
     }
+    /// Writes `layer` with the registered format `index`, handing it the
+    /// source it read the layer from when that read asked for other
+    /// assets ([`FormatTarget::source`]), read again from storage.
+    fn write_custom(&self, index: usize, layer: &Layer) -> Result<Vec<u8>, IoError> {
+        let format = self.formats.get(index);
+        let (tokens, paths) = (self.store.tokens(), self.store.paths());
+        let id = layer.id();
+        let source = self
+            .catalog
+            .source(id)
+            .filter(|source| source.format == Format::Custom(index))
+            .filter(|_| !self.catalog.dependencies(id).is_empty());
+        let Some(source) = source else {
+            return format.write(&FormatTarget::new(layer, tokens, paths));
+        };
+        let identifier = &*source.identifier;
+        let (outer, args) = format::split_args(identifier)?;
+        let bytes = if format.reads_source() {
+            Some(
+                self.storage
+                    .read_encoded(outer)
+                    .map_err(|error| error.at(outer))?,
+            )
+        } else {
+            None
+        };
+        let assets = format::FormatAssets::new(&self.storage, identifier);
+        let source = FormatSource {
+            identifier,
+            layer: id,
+            bytes: bytes.as_deref(),
+            args: &args,
+            tokens,
+            paths,
+            assets: &assets,
+        };
+        format.write(&FormatTarget {
+            layer,
+            tokens,
+            paths,
+            source: Some(&source),
+        })
+    }
     /// Encodes `layer` in `format` into `sink`, with the store's interners.
     fn encode(
         &self,
@@ -2501,7 +2686,7 @@ impl<B: Storage> StageDocument<B> {
                     "package export requires an explicit localization plan",
                 ));
             }
-            Format::Custom(index) => self.formats.get(index).write(layer, tokens, paths)?,
+            Format::Custom(index) => self.write_custom(index, layer)?,
         };
         sink.write_bytes(&bytes)
     }
@@ -2600,6 +2785,15 @@ struct Reader<'a, B> {
     /// length and digest they were read with: bytes the same are not
     /// decoded, and the layer is left as it is.
     unchanged: HashMap<LayerId, Freshness>,
+    /// What the last registered-format read that storage could not
+    /// supply an asset for waits on ([`Reader::take_wanted`]).
+    wanted: Waits,
+    /// The sources read, to release once the operation is done
+    /// ([`Storage::release_source`], [`Reader::finish`]).
+    releases: Vec<String>,
+    /// The root or session layers opened empty, as their format waits on
+    /// these assets ([`Reader::stand_in`]).
+    stand_ins: Vec<(LayerId, Vec<(String, String)>)>,
 }
 impl<'a, B: Storage> Reader<'a, B> {
     fn new(
@@ -2631,6 +2825,9 @@ impl<'a, B: Storage> Reader<'a, B> {
             log: ReadLog::default(),
             waiting: Vec::new(),
             unchanged: HashMap::new(),
+            wanted: Waits::default(),
+            releases: Vec::new(),
+            stand_ins: Vec::new(),
         }
     }
     /// Reads the root layer `asset` and every layer it reaches, on the
@@ -2642,12 +2839,60 @@ impl<'a, B: Storage> Reader<'a, B> {
         let threaded: Option<Result<ResolvedAsset, IoError>> = None;
         let resolved = match threaded {
             Some(resolved) => resolved?,
-            None => self.load(asset, None, store.tokens(), store.paths())?,
+            None => match self.load(asset, None, store.tokens(), store.paths()) {
+                Err(error) if error.kind == IoErrorKind::Unavailable => self.stand_in(&error)?,
+                resolved => resolved?,
+            },
         };
         if let Some(layer) = resolved.layer {
             self.pending.push(layer);
         }
         Ok(resolved.layer_id)
+    }
+    /// The root or session layer whose read failed with `error` because
+    /// its format asked for assets storage cannot supply yet, opened empty
+    /// in its place, to be read again once they are supplied
+    /// ([`StageDocument::unavailable_assets`]): a stage composes what it
+    /// has and asks for the rest. The `error` of any other read.
+    fn stand_in(&mut self, error: &IoError) -> Result<ResolvedAsset, IoError> {
+        let waits = core::mem::take(&mut self.wanted);
+        let Some(id) = waits.layer.filter(|_| {
+            waits
+                .assets
+                .first()
+                .map(|(identifier, _)| identifier.as_str())
+                == error.identifier.as_deref()
+        }) else {
+            return Err(error.clone());
+        };
+        self.catalog.set_state(id, State::Loaded);
+        self.catalog.record_mut(id).dependencies = waits.dependencies;
+        self.stand_ins.push((id, waits.assets));
+        let identifier = Arc::clone(&self.catalog.source(id).expect("read source").identifier);
+        Ok(ResolvedAsset {
+            layer_id: id,
+            resolved_path: identifier,
+            layer: Some(Layer::new(id)),
+        })
+    }
+    /// The identifiers an [`IoErrorKind::Unavailable`] `error` loading
+    /// `asset_path` waits on: the assets the format reading its source
+    /// asked for that storage cannot supply yet, or the source itself.
+    fn take_wanted(&mut self, error: &IoError, asset_path: &str) -> Vec<String> {
+        let waits = core::mem::take(&mut self.wanted);
+        match waits.assets.first() {
+            Some((first, _)) if error.identifier.as_deref() == Some(first.as_str()) => waits
+                .assets
+                .into_iter()
+                .map(|(identifier, _)| identifier)
+                .collect(),
+            _ => alloc::vec![
+                error
+                    .identifier
+                    .clone()
+                    .unwrap_or_else(|| asset_path.into())
+            ],
+        }
     }
     /// Reads the session layer `asset` ([`OpenOptions::session_layer`])
     /// and every layer it reaches, as the root is read, and returns its
@@ -2781,14 +3026,17 @@ impl<'a, B: Storage> Reader<'a, B> {
     /// them with, to publish later ([`ReadBatch::commit`]).
     fn finish(self) -> (ReadBatch, &'a mut Catalog) {
         let Self {
+            storage,
             catalog,
             pending,
             bindings,
             failures,
             diagnostics,
             log,
+            releases,
             ..
         } = self;
+        release_sources(&mut *storage, catalog, releases);
         let batch = ReadBatch {
             pending,
             bindings,
@@ -2939,10 +3187,35 @@ impl<B: Storage> Reader<'_, B> {
         let first_diagnostic = self.diagnostics.len();
         let first_failure = self.failures.len();
         let layer = match format {
-            Format::Usda | Format::Usdc | Format::Custom(_) => {
+            Format::Custom(index) => {
+                let formats = self.formats.clone();
+                let read = read_custom(
+                    formats.get(index),
+                    &data,
+                    identifier,
+                    id,
+                    tokens,
+                    paths,
+                    &*self.storage,
+                );
+                if !read.wanted.is_empty() {
+                    self.wanted = Waits {
+                        layer: Some(id),
+                        assets: read.wanted,
+                        dependencies: read.dependencies,
+                    };
+                    return read.layer;
+                }
+                let mut layer = read.layer?;
+                let mut resolved = Vec::new();
+                resolve_custom_sublayers(&mut layer, tokens, paths, self, &mut resolved);
+                self.pending.extend(resolved);
+                self.catalog.record_mut(id).dependencies = read.dependencies;
+                layer
+            }
+            Format::Usda | Format::Usdc => {
                 let schemas = self.schemas.clone();
                 let usdc_options = self.usdc_options;
-                let formats = self.formats.clone();
                 let read = read_loose(
                     format,
                     &data,
@@ -2953,7 +3226,6 @@ impl<B: Storage> Reader<'_, B> {
                     self,
                     schemas.as_deref(),
                     usdc_options,
-                    &formats,
                     &Threads::new(1),
                 );
                 self.pending.extend(read.resolved_layers);
@@ -2962,7 +3234,11 @@ impl<B: Storage> Reader<'_, B> {
                 if let Some(values) = read.retained {
                     self.catalog.retain_values(id, values);
                 }
-                read.layer?
+                let layer = read.layer?;
+                // Read from its source alone, whatever an earlier read of
+                // the id was built from.
+                self.catalog.record_mut(id).dependencies = Vec::new();
+                layer
             }
             Format::Usdz => {
                 if self.reachable_only {
@@ -3126,20 +3402,25 @@ impl<B: Storage> Reader<'_, B> {
         Ok(layer)
     }
 }
-/// What reading one USDA or USDC layer found: the layer, or the error
-/// rejecting it, with its diagnostics and the layers its arcs resolved to
-/// (a rejected text layer keeps both, a rejected binary layer neither).
+/// What reading one USDA, USDC or registered-format layer found: the
+/// layer, or the error rejecting it, with its diagnostics and the layers
+/// its arcs resolved to (a rejected text layer keeps both, a rejected
+/// binary layer neither).
 struct LooseRead {
     layer: Result<Layer, IoError>,
     resolved_layers: Vec<Layer>,
     diagnostics: Vec<MemberDiagnostic>,
     #[cfg(feature = "std")]
     retained: Option<usdc::RetainedValues>,
+    /// The other assets a registered format read to build the layer, for
+    /// a read on threads to record ([`Reader::load_on_threads`]).
+    #[cfg(feature = "std")]
+    dependencies: Vec<ExternalAssetDependency>,
 }
 
-/// Reads the USDA, USDC or registered-format layer `data`, `identifier`
-/// read as `id`, resolving its arcs through `resolver`, a USDC layer on the
-/// calling thread and the threads `threads` spares.
+/// Reads the USDA or USDC layer `data`, `identifier` read as `id`,
+/// resolving its arcs through `resolver`, a USDC layer on the calling
+/// thread and the threads `threads` spares.
 #[expect(
     clippy::too_many_arguments,
     reason = "one reader's inputs, passed through"
@@ -3154,7 +3435,6 @@ fn read_loose(
     resolver: &mut dyn AssetResolver,
     schemas: Option<&layerstack::SchemaRegistry>,
     usdc_options: UsdcReadOptions,
-    formats: &FileFormats,
     threads: &Threads,
 ) -> LooseRead {
     let mut read = LooseRead {
@@ -3163,21 +3443,10 @@ fn read_loose(
         diagnostics: Vec::new(),
         #[cfg(feature = "std")]
         retained: None,
+        #[cfg(feature = "std")]
+        dependencies: Vec::new(),
     };
     let member = |diagnostic| MemberDiagnostic::new(Arc::from(identifier), id, diagnostic);
-    if let Format::Custom(index) = format {
-        read.layer = read_custom(
-            formats.get(index),
-            data,
-            identifier,
-            id,
-            tokens,
-            paths,
-            resolver,
-            &mut read.resolved_layers,
-        );
-        return read;
-    }
     if format == Format::Usda {
         // OpenUSD 26.11 refuses a `.usda` asset that begins with a byte
         // order mark before parsing it, naming the mark
@@ -3463,7 +3732,7 @@ impl<B: Storage> Reader<'_, B> {
         let fresh = reads_source.then(|| Freshness::of(version, &bytes));
         if fresh.is_some() && fresh.as_ref() == self.unchanged.get(&id) {
             self.catalog.set_state(id, State::Loaded);
-            self.storage.release_source(&outer);
+            self.releases.push(outer);
             return Ok(ResolvedAsset {
                 layer_id: id,
                 resolved_path: identifier,
@@ -3478,7 +3747,7 @@ impl<B: Storage> Reader<'_, B> {
                 // The read dropped its view of the bytes; the layer (or
                 // its package) holds any it keeps.
                 if reads_source {
-                    self.storage.release_source(&outer);
+                    self.releases.push(outer);
                 }
                 Ok(ResolvedAsset {
                     layer_id: id,
@@ -3520,9 +3789,11 @@ impl<B: Storage> AssetResolver for Reader<'_, B> {
         if let Err(error) = &result
             && error.kind == IoErrorKind::Unavailable
         {
+            let wanted = self.take_wanted(error, asset);
             if let Some(anchor) = anchor {
-                let identifier = error.identifier.clone().unwrap_or_else(|| asset.into());
-                self.waiting.push((anchor, asset.into(), identifier));
+                for identifier in wanted {
+                    self.waiting.push((anchor, asset.into(), identifier));
+                }
             }
             return Err(AssetResolveError::Unavailable);
         }
@@ -3808,12 +4079,62 @@ fn source_identifier(
     format::canonical_args(args, format).identifier(&base)
 }
 
+/// Releases the sources an operation read ([`Storage::release_source`]),
+/// once it is done, so that a source one read takes as a layer stays for
+/// another that takes it as an asset its format reads. Keeps the assets a
+/// resident layer's format read, and that layer's source, which a change
+/// to one of them reads again; in a host releasing sources after reading
+/// them, a dependency or such a source the host supplied stays until the
+/// layer is released.
+fn release_sources<B: Storage>(storage: &mut B, catalog: &Catalog, releases: Vec<String>) {
+    if releases.is_empty() {
+        return;
+    }
+    let mut kept: HashSet<&str> = HashSet::new();
+    for (id, record) in &catalog.layers {
+        if record.dependencies.is_empty() {
+            continue;
+        }
+        if let Some(source) = catalog.source(*id) {
+            kept.insert(FormatArgs::strip(&source.identifier));
+        }
+        kept.extend(
+            record
+                .dependencies
+                .iter()
+                .filter_map(|dependency| dependency.identifier.as_deref()),
+        );
+    }
+    for identifier in &releases {
+        if !kept.contains(identifier.as_str()) {
+            storage.release_source(identifier);
+        }
+    }
+}
+/// What a registered-format read of a layer waits on: the assets storage
+/// could not supply yet, as `(identifier, asset path)`, and what it asked
+/// for besides.
+#[derive(Debug, Default)]
+struct Waits {
+    layer: Option<LayerId>,
+    assets: Vec<(String, String)>,
+    dependencies: Vec<ExternalAssetDependency>,
+}
+/// What a registered format built: the layer, or the error rejecting it,
+/// and the other assets it read.
+struct CustomRead {
+    layer: Result<Layer, IoError>,
+    dependencies: Vec<ExternalAssetDependency>,
+    /// The assets storage could not supply yet, as `(identifier, asset
+    /// path)`; when any, `layer` is the [`IoErrorKind::Unavailable`] error
+    /// of the first.
+    wanted: Vec<(String, String)>,
+}
+
 /// Builds the layer `identifier` names with the registered `format`,
-/// resolving the sublayers it authors by asset path through `resolver`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "one reader's inputs, passed through"
-)]
+/// reading the other assets it asks for from `storage`
+/// ([`FormatSource::read_asset`]). The sublayers it authors by asset path
+/// are left for [`resolve_custom_sublayers`].
 fn read_custom(
     format: &dyn FileFormat,
     data: &EncodedBytes,
@@ -3821,10 +4142,19 @@ fn read_custom(
     id: LayerId,
     tokens: &TokenInterner,
     paths: &PathInterner,
-    resolver: &mut dyn AssetResolver,
-    resolved_layers: &mut Vec<Layer>,
-) -> Result<Layer, IoError> {
-    let (_, args) = format::split_args(identifier)?;
+    storage: &dyn Storage,
+) -> CustomRead {
+    let args = match format::split_args(identifier) {
+        Ok((_, args)) => args,
+        Err(error) => {
+            return CustomRead {
+                layer: Err(error),
+                dependencies: Vec::new(),
+                wanted: Vec::new(),
+            };
+        }
+    };
+    let assets = format::FormatAssets::new(storage, identifier);
     let source = FormatSource {
         identifier,
         layer: id,
@@ -3832,16 +4162,67 @@ fn read_custom(
         args: &args,
         tokens,
         paths,
+        assets: &assets,
     };
-    let mut layer = format.read(&source)?;
-    if layer.id() != id {
-        return Err(source.rejected(alloc::format!(
-            "the {} format built layer {}, not layer {}",
-            format.name(),
-            layer.id().0,
-            id.0
-        )));
+    let layer = format.read(&source).and_then(|layer| {
+        if layer.id() == id {
+            Ok(layer)
+        } else {
+            Err(source.rejected(alloc::format!(
+                "the {} format built layer {}, not layer {}",
+                format.name(),
+                layer.id().0,
+                id.0
+            )))
+        }
+    });
+    // An asset storage cannot supply yet makes the read wait for it,
+    // whatever the format made of its absence.
+    let reads = assets.finish();
+    let wanted: Vec<(String, String)> = reads
+        .wanted
+        .into_iter()
+        .map(|identifier| {
+            let asset_path = reads
+                .dependencies
+                .iter()
+                .find(|dependency| dependency.identifier.as_deref() == Some(identifier.as_str()))
+                .map_or_else(
+                    || identifier.clone(),
+                    |dependency| dependency.asset_path.clone(),
+                );
+            (identifier, asset_path)
+        })
+        .collect();
+    let layer = match wanted.first() {
+        Some((asset, _)) => Err(IoError::new(
+            IoErrorKind::Unavailable,
+            alloc::format!(
+                "the {} format reading `{identifier}` needs `{asset}`, which storage cannot supply yet",
+                format.name(),
+            ),
+        )
+        .at(asset)),
+        None => layer,
+    };
+    CustomRead {
+        layer,
+        dependencies: reads.dependencies,
+        wanted,
     }
+}
+
+/// Resolves the sublayers a registered format's layer `layer` authors by
+/// asset path through `resolver`, adding the layers read to
+/// `resolved_layers`.
+fn resolve_custom_sublayers(
+    layer: &mut Layer,
+    tokens: &TokenInterner,
+    paths: &PathInterner,
+    resolver: &mut dyn AssetResolver,
+    resolved_layers: &mut Vec<Layer>,
+) {
+    let id = layer.id();
     for entry in layer.sublayers_mut() {
         if entry.layer != LayerId::UNRESOLVED || entry.is_expression() {
             continue;
@@ -3854,7 +4235,6 @@ fn read_custom(
             resolved_layers.extend(resolved.layer);
         }
     }
-    Ok(layer)
 }
 
 fn package_member_path(identifier: &str) -> Option<String> {

@@ -142,17 +142,22 @@ pub enum AssetUse {
     Reference,
     /// A payload arc.
     Payload,
+    /// An asset the registered format reading a layer asks for to build
+    /// it, such as a file its source includes: part of that layer, not a
+    /// layer of its own.
+    Dependency,
 }
 
 impl AssetUse {
-    /// The use in `snake_case`: `sublayer`, `reference` or `payload`, as
-    /// bindings spell it. A new variant brings a new name.
+    /// The use in `snake_case`: `sublayer`, `reference`, `payload` or
+    /// `dependency`, as bindings spell it. A new variant brings a new name.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
             Self::Sublayer => "sublayer",
             Self::Reference => "reference",
             Self::Payload => "payload",
+            Self::Dependency => "dependency",
         }
     }
     /// The use of the asset an arc of `kind` names: [`Self::Reference`] for

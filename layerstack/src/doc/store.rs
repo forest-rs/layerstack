@@ -44,15 +44,22 @@ pub enum ReadOnlyReason {
     /// carries ([`crate::asset::FORMAT_ARGS_DELIMITER`]), such as a
     /// dynamic payload's: it has no source of its own to write back to.
     FormatArguments,
+    /// A layer opened empty in place of the source its file format cannot
+    /// read yet, for assets it reads that the host has not supplied
+    /// (`layerstack_io`'s `StageDocument::unavailable_assets`): writing it
+    /// would replace its source with nothing. It is read once they are
+    /// supplied.
+    AwaitingAssets,
 }
 
 /// The reason in words: "a package member", "built from file format
-/// arguments".
+/// arguments", "waiting on the assets its format reads".
 impl fmt::Display for ReadOnlyReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::PackageMember => "a package member",
             Self::FormatArguments => "built from file format arguments",
+            Self::AwaitingAssets => "waiting on the assets its format reads",
         })
     }
 }

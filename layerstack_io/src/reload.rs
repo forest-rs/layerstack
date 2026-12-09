@@ -54,6 +54,10 @@ pub struct PreparedReload<'a, B> {
     /// The assets recorded missing that now resolve: anchor, asset path,
     /// layer.
     found: Vec<(LayerId, Arc<str>, LayerId)>,
+    /// The layers that kept their content because their format asked for
+    /// assets storage cannot supply yet, with those assets as
+    /// `(identifier, asset path)`: read again once they are supplied.
+    deferred: Vec<(LayerId, Vec<(String, String)>)>,
     report: LoadReport,
     /// The composition [`Self::candidate`] made, on first request.
     candidate: Option<(InMemoryStore, LiveStage)>,
@@ -122,6 +126,13 @@ impl<B> PreparedReload<'_, B> {
     pub fn identifier(&self, layer: LayerId) -> Option<&str> {
         self.catalog.source(layer).map(|s| &*s.identifier)
     }
+    /// The other assets a registered format read to build `layer`, as the
+    /// reload read it or, not read again, as the document holds it
+    /// ([`StageDocument::external_asset_dependencies`]).
+    #[must_use]
+    pub fn external_asset_dependencies(&self, layer: LayerId) -> &[ExternalAssetDependency] {
+        self.catalog.dependencies(layer)
+    }
     /// Candidate retained-array statistics without materializing numeric data.
     #[cfg(feature = "std")]
     pub fn retained_values(&self, layer: LayerId) -> Option<&usdc::RetainedValues> {
@@ -170,10 +181,23 @@ impl<B> PreparedReload<'_, B> {
             marked,
             rebound_only,
             found,
+            deferred,
             report,
             candidate: _,
         } = self;
         document.catalog = catalog;
+        // A layer read again no longer waits; one that could not be, for
+        // assets storage cannot supply yet, waits on them.
+        for id in &reloaded {
+            document.rereads.remove(id);
+            if document.store.layer_read_only(*id) == Some(ReadOnlyReason::AwaitingAssets) {
+                let read_only = document.catalog.source(*id).and_then(Source::read_only);
+                document.store.set_layer_read_only(*id, read_only);
+            }
+        }
+        for (id, wanted) in deferred {
+            document.rereads.insert(id, wanted);
+        }
         // The layers read again leave the batch; the rest are new.
         let mut again: Vec<Layer> = Vec::new();
         let mut seen = HashSet::new();
@@ -274,8 +298,10 @@ impl<B: Storage> StageDocument<B> {
     /// it mutes, so that unmuting one composes its source as it is now;
     /// synchronize direct authored edits first if they change its used
     /// layers. A clean layer whose source is unchanged ([`Storage::version`])
-    /// is not read. Preparation itself publishes no notices. Drop the
-    /// returned value to reject, or call its explicit `commit`.
+    /// is not read, unless an asset its format read to build it changed
+    /// ([`StageDocument::external_asset_dependencies`]). Preparation itself
+    /// publishes no notices. Drop the returned value to reject, or call its
+    /// explicit `commit`.
     ///
     /// OpenUSD: `UsdStage::Reload` reloads the layers its composition uses
     /// (`PcpCache::Reload`, `pxr/usd/pcp/cache.cpp`), session layers aside,
@@ -304,8 +330,9 @@ impl<B: Storage> StageDocument<B> {
     /// Prepares a selected reload without publishing its layers or source catalog.
     ///
     /// Selecting a package member reloads its whole package; dirty protection
-    /// covers every resident member. A clean selected layer whose source is
-    /// unchanged is not read; [`Self::prepare_force_reload_layers`] reads
+    /// covers every resident member. A clean selected layer whose source,
+    /// and every asset its format read to build it, is unchanged is not
+    /// read; [`Self::prepare_force_reload_layers`] reads
     /// it anyway. A layer that fails to read or parse again keeps its
     /// content, dirty state and recorded version, and the failure is in
     /// [`PreparedReload::load_report`]'s `asset_failures` (with no anchor),
@@ -464,6 +491,17 @@ impl<B: Storage> StageDocument<B> {
                 .is_none_or(FileFormat::reads_source);
             let freshness = catalog.record(root).and_then(|r| r.freshness.as_ref());
             let forced = reading == Reading::Forced || dirty;
+            // Built from other assets too: one that changed reads the layer
+            // again, its source changed or not, as `SdfLayer::Reload`
+            // compares the modification times of the layer's external
+            // asset dependencies (`pxr/usd/sdf/layer.cpp`).
+            if !forced
+                && freshness::dependencies_changed(&self.storage, outer, catalog.dependencies(root))
+            {
+                marked.insert(root);
+                read.insert(root);
+                continue;
+            }
             match freshness {
                 _ if forced => {
                     marked.insert(root);
@@ -611,6 +649,7 @@ impl<B: Storage> StageDocument<B> {
         // others reload, as `SdfLayer::ReloadLayers` reloads each layer
         // apart (`pxr/usd/sdf/layer.cpp`); the failure is reported.
         let mut failed: Vec<(LayerId, Arc<str>, IoError)> = Vec::new();
+        let mut deferred = Vec::new();
         for &id in read.iter().chain(&again) {
             let identifier = reader
                 .catalog
@@ -625,6 +664,15 @@ impl<B: Storage> StageDocument<B> {
                     }
                 }
                 Err(error) if !root_closure && self.store.contains_layer(id) => {
+                    // Its format asked for assets storage cannot supply
+                    // yet: read again once they are supplied
+                    // (`StageDocument::load_requested_assets`).
+                    if error.kind == IoErrorKind::Unavailable {
+                        let waits = core::mem::take(&mut reader.wanted);
+                        if waits.layer == Some(id) {
+                            deferred.push((id, waits.assets));
+                        }
+                    }
                     failed.push((id, identifier, error));
                 }
                 Err(error) => return Err(error),
@@ -674,6 +722,7 @@ impl<B: Storage> StageDocument<B> {
             read_catalog.set_state(id, State::Loaded);
             let freshness = self.catalog.record(id).and_then(|r| r.freshness.clone());
             read_catalog.record_mut(id).freshness = freshness;
+            read_catalog.record_mut(id).dependencies = self.catalog.dependencies(id).to_vec();
             #[cfg(feature = "std")]
             if let Some(values) = self.catalog.retained_values.get(&id) {
                 read_catalog.retained_values.insert(id, values.clone());
@@ -751,6 +800,7 @@ impl<B: Storage> StageDocument<B> {
             marked,
             rebound_only,
             found,
+            deferred,
             report,
             candidate: None,
         })

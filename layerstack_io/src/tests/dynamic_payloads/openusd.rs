@@ -173,6 +173,8 @@ fn test_file_format() {
             let path = format!("{dir}/{file}");
             let bytes = std::fs::read(&path).unwrap();
             let identifier = args.identifier(&path);
+            let storage = MemoryStorage::new();
+            let assets = format::FormatAssets::new(&storage, &identifier);
             let source = FormatSource {
                 identifier: &identifier,
                 layer: LayerId(1),
@@ -180,6 +182,7 @@ fn test_file_format() {
                 args,
                 tokens: store.tokens(),
                 paths: store.paths(),
+                assets: &assets,
             };
             let layer = format.read(&source).unwrap();
             usda::save_usda(&layer, store.tokens(), store.paths()).unwrap()

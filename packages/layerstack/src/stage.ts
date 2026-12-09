@@ -2043,7 +2043,9 @@ export class Stage implements Disposable {
    * `UsdStage::GetMetadata` reads it: the session layer's opinion over the
    * root layer's, else the field's fallback (`upAxis` reads `Y`,
    * `metersPerUnit` `0.01`); `null` for a field with neither. Sublayers'
-   * metadata does not take part; asset paths are as authored.
+   * metadata does not take part. `subLayers` lists the root layer's
+   * authored sublayer paths. Use {@link Stage.sublayers} for offsets or
+   * for a specific layer. Asset paths are as authored.
    *
    * ```ts
    * stage.metadata("upAxis"); // { kind: "scalar", type: "token", value: "Z" }

@@ -1794,6 +1794,27 @@ impl Stage {
     /// `value.decode` for a value this build cannot encode.
     pub(crate) fn stage_metadata(&self, key: &str) -> Result<Wire, Error> {
         let store = self.document.store();
+        if key == "subLayers" {
+            // AOUSD Core §7.6.1: this field belongs to a single authored
+            // layer. The stage query exposes its root's sublayer paths.
+            let paths = store
+                .layer(self.document.root_layer())
+                .into_iter()
+                .flat_map(Layer::sublayers)
+                .map(|entry| {
+                    let asset = entry
+                        .asset_path
+                        .as_deref()
+                        .or_else(|| self.document.identifier(entry.layer))
+                        .unwrap_or_default();
+                    Value::Asset(Arc::from(asset))
+                })
+                .collect();
+            return Ok(
+                value::encode(&Value::Array(paths), Some("asset[]"), store.tokens())?
+                    .unwrap_or(Wire::Null),
+            );
+        }
         let key = store.tokens().intern(key);
         let Some(value) = self.document.stage().stage().layer_metadata(key, store) else {
             return Ok(Wire::Null);

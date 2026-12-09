@@ -1,0 +1,54 @@
+<?xml version="1.0"?>
+<materialx version="1.39">
+  <dielectric_bsdf name="coat" type="BSDF">
+    <input name="ior" type="float" value="1.4" />
+    <input name="thinfilm_thickness" type="float" value="550" />
+    <input name="thinfilm_ior" type="float" value="1.5" />
+  </dielectric_bsdf>
+  <dielectric_bsdf name="transmit" type="BSDF">
+    <input name="scatter_mode" type="string" value="T" />
+  </dielectric_bsdf>
+  <conductor_bsdf name="metal" type="BSDF">
+    <input name="thinfilm_thickness" type="float" value="550" />
+    <input name="thinfilm_ior" type="float" value="1.5" />
+  </conductor_bsdf>
+  <generalized_schlick_bsdf name="schlick" type="BSDF">
+    <input name="scatter_mode" type="string" value="RT" />
+    <input name="thinfilm_thickness" type="float" value="550" />
+    <input name="thinfilm_ior" type="float" value="1.5" />
+  </generalized_schlick_bsdf>
+  <oren_nayar_diffuse_bsdf name="diffuse" type="BSDF" />
+  <mix name="mix1" type="BSDF">
+    <input name="fg" type="BSDF" nodename="coat" />
+    <input name="bg" type="BSDF" nodename="transmit" />
+    <input name="mix" type="float" value="0.5" />
+  </mix>
+  <mix name="mix2" type="BSDF">
+    <input name="fg" type="BSDF" nodename="mix1" />
+    <input name="bg" type="BSDF" nodename="metal" />
+  </mix>
+  <mix name="mix3" type="BSDF">
+    <input name="fg" type="BSDF" nodename="mix2" />
+    <input name="bg" type="BSDF" nodename="schlick" />
+  </mix>
+  <layer name="plain" type="BSDF">
+    <input name="top" type="BSDF" nodename="coat" />
+    <input name="base" type="BSDF" nodename="diffuse" />
+  </layer>
+  <surface name="surf" type="surfaceshader">
+    <input name="bsdf" type="BSDF" nodename="mix3" />
+  </surface>
+  <surface name="surf2" type="surfaceshader">
+    <input name="bsdf" type="BSDF" nodename="plain" />
+  </surface>
+  <surfacematerial name="M" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="surf" />
+  </surfacematerial>
+  <nodegraph name="NG">
+    <input name="thick" type="float" value="400" />
+    <conductor_bsdf name="metal" type="BSDF">
+      <input name="thinfilm_thickness" type="float" interfacename="thick" />
+    </conductor_bsdf>
+    <output name="out" type="BSDF" nodename="metal" />
+  </nodegraph>
+</materialx>

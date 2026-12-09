@@ -1,0 +1,104 @@
+<?xml version="1.0"?>
+<materialx version="1.39">
+  <nodegraph name="NG">
+    <input name="tint" type="color4" value="1, 0.5, 0.25, 1" />
+    <constant name="swizzle" type="color3">
+      <input name="value" type="color3" value="0.1, 0.2, 0.3" />
+    </constant>
+    <constant name="c4" type="color4">
+      <input name="value" type="color4" value="0.1, 0.2, 0.3, 0.4" />
+    </constant>
+    <separate3 name="separate" type="multioutput">
+      <input name="in" type="color3" nodename="swizzle" />
+    </separate3>
+    <combine3 name="swizzle2" type="color3">
+      <input name="in1" type="float" nodename="separate" output="outr" />
+      <input name="in2" type="float" nodename="separate" output="outg" />
+      <input name="in3" type="float" nodename="separate" output="outb" />
+    </combine3>
+    <separate3 name="sep" type="multioutput">
+      <input name="in" type="color3" nodename="swizzle2" />
+    </separate3>
+    <extract name="swizzle3" type="float">
+      <input name="in" type="color4" nodename="c4" />
+      <input name="index" type="integer" value="3" />
+    </extract>
+    <extract name="swizzle4" type="float">
+      <input name="in" type="color3" nodename="sep" output="outr" />
+      <input name="index" type="integer" value="0" />
+    </extract>
+    <multiply name="m1" type="float">
+      <input name="in1" type="float" nodename="swizzle3" />
+      <input name="in2" type="float" nodename="swizzle4" />
+    </multiply>
+    <separate3 name="separate2" type="multioutput">
+      <input name="in" type="vector3" interfacename="tint" />
+    </separate3>
+    <combine3 name="swizzle5" type="vector3">
+      <input name="in1" type="float" nodename="separate2" output="outx" />
+      <input name="in2" type="float" nodename="separate2" output="outy" />
+      <input name="in3" type="float" nodename="separate2" output="outz" />
+    </combine3>
+    <convert name="swizzle6" type="vector3">
+      <input name="in" type="float" nodename="sep" output="outg" />
+    </convert>
+    <add name="a1" type="vector3">
+      <input name="in1" type="vector3" nodename="swizzle5" />
+      <input name="in2" type="vector3" nodename="swizzle6" />
+    </add>
+    <convert name="swizzle7" type="color3">
+      <input name="in" type="float" nodename="m1" />
+    </convert>
+    <separate4 name="separate3" type="multioutput">
+      <input name="in" type="color4" interfacename="tint" />
+    </separate4>
+    <combine3 name="swizzle8" type="color3">
+      <input name="in1" type="float" nodename="separate3" output="outb" />
+      <input name="in2" type="float" nodename="separate3" output="outg" />
+      <input name="in3" type="float" nodename="separate3" output="outr" />
+    </combine3>
+    <multiply name="m2" type="color3">
+      <input name="in1" type="color3" nodename="swizzle7" />
+      <input name="in2" type="color3" nodename="swizzle8" />
+    </multiply>
+    <convert name="swizzle9" type="color3">
+      <input name="in" type="color4" nodename="c4" />
+    </convert>
+    <output name="o1" type="color3" nodename="swizzle9" />
+    <output name="o2" type="float" nodename="m1" />
+  </nodegraph>
+  <nodegraph name="Lib">
+    <constant name="k" type="vector2">
+      <input name="value" type="vector2" value="0.25, 0.75" />
+    </constant>
+    <output name="out" type="vector2" nodename="k" />
+  </nodegraph>
+  <constant name="top" type="color4">
+    <input name="value" type="color4" value="1, 2, 3, 4" />
+  </constant>
+  <convert name="swizzle" type="color3">
+    <input name="in" type="color4" nodename="top" />
+  </convert>
+  <separate2 name="separate" type="multioutput">
+    <input name="in" type="vector2" nodegraph="Lib" output="out" />
+  </separate2>
+  <combine3 name="swizzle2" type="color3">
+    <input name="in1" type="float" nodename="separate" output="outx" />
+    <input name="in2" type="float" nodename="separate" output="outx" />
+    <input name="in3" type="float" nodename="separate" output="outy" />
+  </combine3>
+  <multiply name="use" type="color3">
+    <input name="in1" type="color3" nodename="swizzle" />
+    <input name="in2" type="color3" nodename="swizzle2" />
+  </multiply>
+  <image name="img" type="color3">
+    <input name="file" type="filename" value="a.png" />
+  </image>
+  <extract name="swizzle3" type="float">
+    <input name="in" type="color3" nodename="img" />
+    <input name="index" type="integer" value="1" />
+  </extract>
+  <dot name="dot1" type="float">
+    <input name="in" type="float" nodename="swizzle3" />
+  </dot>
+</materialx>

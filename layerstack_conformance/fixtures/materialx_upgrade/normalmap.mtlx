@@ -1,0 +1,37 @@
+<?xml version="1.0"?>
+<materialx version="1.38">
+  <nodegraph name="NG">
+    <input name="n" type="vector3" value="0, 0, 1" />
+    <image name="tex" type="vector3">
+      <input name="file" type="filename" value="n.png" />
+    </image>
+    <multiply name="multiply" type="float" />
+    <normalmap name="object" type="vector3" nodedef="ND_normalmap">
+      <input name="in" type="vector3" nodename="tex" />
+      <input name="space" type="string" value="object" />
+      <input name="scale" type="float" value="0.5" />
+    </normalmap>
+    <normalmap name="tangent" type="vector3" nodedef="ND_normalmap">
+      <input name="in" type="vector3" nodename="tex" />
+      <input name="space" type="string" value="tangent" />
+      <input name="normal" type="vector3" interfacename="n" />
+      <input name="tangent" type="vector3" value="1, 0, 0" />
+    </normalmap>
+    <normalmap name="only_normal" type="vector3">
+      <input name="normal" type="vector3" value="0, 1, 0" />
+    </normalmap>
+    <normalmap name="has_bitangent" type="vector3">
+      <input name="tangent" type="vector3" value="1, 0, 0" />
+      <input name="bitangent" type="vector3" value="0, 1, 0" />
+    </normalmap>
+    <normalmap name="bare" type="vector3" nodedef="ND_normalmap_vector2">
+      <input name="in" type="vector3" nodename="tex" />
+    </normalmap>
+    <output name="o1" type="vector3" nodename="object" />
+    <output name="o2" type="vector3" nodename="tangent" />
+  </nodegraph>
+  <normalmap name="top" type="vector3">
+    <input name="in" type="vector3" value="0.5, 0.5, 1" />
+    <input name="space" type="string" value="object" />
+  </normalmap>
+</materialx>

@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<!-- MaterialX's 1.38 rules reach the included 1.39 ten-input switch
+     and reset its `which` to 0; layerstack_mtlx leaves included elements
+     as they are. A recorded divergence. -->
+<materialx version="1.38" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <xi:include href="includes/switch10.mtlx" />
+  <dot name="d" type="float">
+    <input name="in" type="float" nodename="sw" />
+  </dot>
+</materialx>

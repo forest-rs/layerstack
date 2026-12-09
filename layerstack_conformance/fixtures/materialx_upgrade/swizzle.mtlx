@@ -1,0 +1,87 @@
+<?xml version="1.0"?>
+<materialx version="1.38">
+  <nodegraph name="NG">
+    <input name="f" type="float" value="0.5" />
+    <constant name="c3" type="color3">
+      <input name="value" type="color3" value="0.1, 0.2, 0.3" />
+    </constant>
+    <constant name="c4" type="color4">
+      <input name="value" type="color4" value="0.1, 0.2, 0.3, 0.4" />
+    </constant>
+    <constant name="v2" type="vector2">
+      <input name="value" type="vector2" value="0.1, 0.2" />
+    </constant>
+    <swizzle name="const_in" type="vector3" nodedef="ND_swizzle_color3_vector3">
+      <input name="in" type="color3" value="1, 2, 3" />
+      <input name="channels" type="string" value="b1r" />
+    </swizzle>
+    <swizzle name="const_short" type="color4">
+      <input name="in" type="vector2" value="4, 5" />
+      <input name="channels" type="string" value="yq" />
+    </swizzle>
+    <swizzle name="const_channels" type="vector2">
+      <input name="in" type="color3" nodename="c3" />
+      <input name="channels" type="string" value="01" />
+    </swizzle>
+    <swizzle name="no_in" type="color3">
+      <input name="channels" type="string" value="rrr" />
+    </swizzle>
+    <swizzle name="both" type="float">
+      <input name="in" type="color3" nodename="c3" value="1, 1, 1" />
+      <input name="channels" type="string" value="g" />
+    </swizzle>
+    <swizzle name="extract_b" type="float" nodedef="ND_swizzle_color3_float">
+      <input name="in" type="color3" nodename="c3" />
+      <input name="channels" type="string" value="b" />
+    </swizzle>
+    <swizzle name="extract_bad" type="float">
+      <input name="in" type="color3" nodename="c3" />
+      <input name="channels" type="string" value="q" />
+    </swizzle>
+    <swizzle name="to_rgb" type="color3" nodedef="ND_swizzle_color4_color3">
+      <input name="in" type="color4" nodename="c4" />
+      <input name="channels" type="string" value="rgb" />
+    </swizzle>
+    <swizzle name="broadcast" type="vector3">
+      <input name="in" type="float" interfacename="f" />
+      <input name="channels" type="string" value="xxx" />
+    </swizzle>
+    <swizzle name="same_type" type="color3">
+      <input name="in" type="color3" nodename="c3" />
+      <input name="channels" type="string" value="rgb" />
+    </swizzle>
+    <swizzle name="from_float" type="color4" nodedef="ND_swizzle_float_color4">
+      <input name="in" type="float" interfacename="f" />
+      <input name="channels" type="string" value="r0r1" />
+    </swizzle>
+    <swizzle name="reorder" type="vector3" nodedef="ND_swizzle_color4_vector3">
+      <input name="in" type="color4" nodename="c4" />
+      <input name="channels" type="string" value="ab0" />
+    </swizzle>
+    <swizzle name="missing" type="vector4">
+      <input name="in" type="vector2" nodename="v2" />
+      <input name="channels" type="string" value="y1" />
+    </swizzle>
+    <swizzle name="invalid" type="color3">
+      <input name="in" type="color3" nodename="c3" />
+      <input name="channels" type="string" value="b?g" />
+    </swizzle>
+    <swizzle name="unknown_type" type="matrix33">
+      <input name="in" type="color3" nodename="c3" />
+      <input name="channels" type="string" value="rgb" />
+    </swizzle>
+    <output name="o1" type="vector3" nodename="reorder" />
+    <output name="o2" type="color3" nodename="invalid" />
+  </nodegraph>
+  <swizzle name="top_level" type="color3">
+    <input name="in" type="vector3" value="1, 2, 3" />
+    <input name="channels" type="string" value="zyx" />
+  </swizzle>
+  <constant name="separate3" type="vector3">
+    <input name="value" type="vector3" value="1, 2, 3" />
+  </constant>
+  <swizzle name="top_split" type="vector2">
+    <input name="in" type="vector3" nodename="separate3" />
+    <input name="channels" type="string" value="zx" />
+  </swizzle>
+</materialx>

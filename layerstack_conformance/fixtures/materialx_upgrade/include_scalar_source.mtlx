@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<!-- The `channels` reads an included scalar node: MaterialX imports the
+     include before the upgrade, which then drops the scalar-to-scalar
+     `channels` rather than adding a swizzle. -->
+<materialx version="1.38" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <xi:include href="includes/scalars.mtlx" />
+  <absval name="a" type="float">
+    <input name="in" type="float" nodename="f" channels="r" />
+  </absval>
+</materialx>

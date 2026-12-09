@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<materialx version="1.38">
+  <thin_film_bsdf name="film" type="BSDF" />
+  <mix name="a" type="BSDF">
+    <input name="fg" type="BSDF" nodename="b" />
+  </mix>
+  <mix name="b" type="BSDF">
+    <input name="fg" type="BSDF" nodename="a" />
+  </mix>
+  <layer name="filmed" type="BSDF">
+    <input name="top" type="BSDF" nodename="film" />
+    <input name="base" type="BSDF" nodename="a" />
+  </layer>
+</materialx>

@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<materialx version="1.39">
+  <nodegraph name="NG">
+    <atan2 name="both" type="float">
+      <input name="iny" type="float" value="1" />
+      <input name="inx" type="float" value="2" />
+    </atan2>
+    <atan2 name="first" type="vector3">
+      <input name="iny" type="vector3" value="1, 2, 3" />
+    </atan2>
+    <atan2 name="none" type="float" />
+    <output name="out" type="float" nodename="both" />
+  </nodegraph>
+</materialx>

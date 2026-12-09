@@ -44,4 +44,7 @@ extend-exclude = [
     "layerstack_conformance/fixtures/path_expression/selection_glob_divergences.json",
     # Minimized fuzz inputs: mutated bytes, misspellings included.
     "fuzz/regressions/",
+    # MaterialX test documents as published upstream, misspellings included.
+    "layerstack_conformance/fixtures/materialx_upgrade/materialx_*.mtlx",
+    "layerstack_conformance/fixtures/materialx_upgrade/upgraded/materialx_*.mtlx",
 ]

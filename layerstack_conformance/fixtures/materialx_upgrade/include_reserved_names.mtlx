@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<!-- New nodes take the first name free of the included elements too, and
+     an element named as an included one is skipped. -->
+<materialx version="1.38" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <xi:include href="includes/names.mtlx" />
+  <constant name="k" type="color3">
+    <input name="value" type="color3" value="1, 0, 0" />
+  </constant>
+  <constant name="c" type="color3">
+    <input name="value" type="color3" value="0, 1, 0" />
+  </constant>
+  <dot name="d" type="float">
+    <input name="in" type="float" nodename="c" channels="g" />
+  </dot>
+</materialx>

@@ -1088,3 +1088,108 @@ impl<'t, 'input: 't> Lowering<'t, 'input> {
         Ok(VariantSet { name, variants })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+
+    use alloc::{
+        format,
+        string::{String, ToString},
+        vec::Vec,
+    };
+    use std::fs;
+
+    use roxmltree::{Document, ParsingOptions};
+
+    use super::TreeReader;
+    use crate::{
+        MtlxOptions,
+        tree::{ElementId, Tree},
+        upgrade,
+    };
+
+    /// The upgrade oracle's fixtures (`layerstack_conformance`).
+    const FIXTURES: &str = "../layerstack_conformance/fixtures/materialx_upgrade";
+
+    /// The element tree of `xml`, upgraded when `upgrade`, as one line per
+    /// element: its category, name and attributes as written, in order,
+    /// indented by depth.
+    fn tree_lines(xml: &str, upgrade: bool) -> Vec<String> {
+        let options = MtlxOptions::default();
+        let doc = Document::parse_with_options(xml, ParsingOptions::default()).expect("parse");
+        let mut reader = TreeReader {
+            doc: &doc,
+            options: &options,
+            element_count: 1,
+        };
+        let root = doc.root_element();
+        let mut tree = Tree::new(TreeReader::attributes(&doc, root).1, root.range().start);
+        reader
+            .read_children(&mut tree, Tree::ROOT, root, 1)
+            .expect("read");
+        if upgrade {
+            upgrade::upgrade_version(&mut tree).expect("upgrade");
+        }
+        let mut lines = Vec::new();
+        push_lines(&tree, Tree::ROOT, 0, &mut lines);
+        lines
+    }
+
+    fn push_lines(tree: &Tree<'_>, id: ElementId, depth: usize, lines: &mut Vec<String>) {
+        let mut line = format!(
+            "{:indent$}<{} {}",
+            "",
+            tree.category(id),
+            tree.name(id),
+            indent = depth * 2
+        );
+        for (key, value) in tree.attributes(id) {
+            line.push_str(&format!(" {key}={value:?}"));
+        }
+        lines.push(line);
+        for &child in tree.children(id) {
+            push_lines(tree, child, depth + 1, lines);
+        }
+    }
+
+    #[test]
+    fn upgraded_trees_match_materialx_element_for_element() {
+        // The oracle's documents, as `MaterialX` 1.39.5 writes them: every
+        // element, attribute and child in order. Typed reading drops what
+        // the translation does not use; this does not.
+        let mut names: Vec<_> = fs::read_dir(FIXTURES)
+            .expect("fixtures")
+            .map(|entry| {
+                entry
+                    .expect("entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .to_string()
+            })
+            .filter(|name| name.ends_with(".mtlx"))
+            .collect();
+        names.sort();
+        let mut compared = 0;
+        for name in names {
+            let source = fs::read_to_string(format!("{FIXTURES}/{name}")).expect("fixture");
+            let oracle = fs::read_to_string(format!("{FIXTURES}/upgraded/{name}")).expect("oracle");
+            // Included elements are compared typed, by the conformance
+            // test, which reads them.
+            if oracle.starts_with("UPGRADE FAILED") || source.contains("xi:include") {
+                continue;
+            }
+            let ours = tree_lines(&source, true);
+            let theirs = tree_lines(&oracle, false);
+            let first = ours.iter().zip(&theirs).position(|(a, b)| a != b);
+            assert!(
+                first.is_none() && ours.len() == theirs.len(),
+                "{name}: at element {first:?}:\n ours   {:?}\n theirs {:?}",
+                first.map(|at| &ours[at]),
+                first.map(|at| &theirs[at]),
+            );
+            compared += 1;
+        }
+        assert!(compared > 10, "only {compared} fixtures compared");
+    }
+}

@@ -11,6 +11,7 @@ use layerstack_conformance::{usda_real::load_entry_usda, workspace_root};
 use layerstack_schemas::{
     Scene,
     bounds::{BoundingBox, BoundsCache, BoundsError, BoundsOptions},
+    point_instancer::PointInstancerError,
     usd_geom::ImageablePurpose,
 };
 use serde::Deserialize;
@@ -21,7 +22,17 @@ struct Oracle {
     openusd_version: String,
     models: Vec<ModelRecord>,
     records: Vec<Record>,
+    instancers: Vec<InstancerRecord>,
+    instance_cases: Vec<InstanceCase>,
     cases: BTreeMap<String, Case>,
+}
+/// Per-instance world bounds in `instance_validation.usda`; `None` where
+/// OpenUSD raises.
+#[derive(Deserialize)]
+struct InstanceCase {
+    instancer: String,
+    indices: Vec<usize>,
+    world: Option<Vec<BoxRecord>>,
 }
 /// A small stage of its own, `<name>.usda` beside the scene.
 #[derive(Deserialize)]
@@ -29,6 +40,16 @@ struct Case {
     /// Whether OpenUSD crashed computing it.
     crashed: bool,
     records: Vec<Record>,
+}
+#[derive(Deserialize)]
+struct InstancerRecord {
+    instancer: String,
+    indices: Vec<usize>,
+    purposes: Vec<String>,
+    time: Option<f64>,
+    /// By space (`world`, `local`, `untransformed`, `relative:<path>` and
+    /// OpenUSD's own `relative_cpp:<path>`); `None` where OpenUSD fails.
+    bounds: Option<BTreeMap<String, Vec<BoxRecord>>>,
 }
 #[derive(Deserialize)]
 struct ModelRecord {
@@ -439,4 +460,177 @@ def PointInstancer "Scatter" {
     // that edited the asset would.
     cache.invalidate(&Scene::new(live.stage(), &store), store.path("/A/Cube"));
     assert_eq!(bound(&mut cache, &live, &store).max, [5.0; 3]);
+}
+
+#[test]
+fn point_instance_bounds_match_cpp() {
+    let oracle: Oracle =
+        serde_json::from_str(include_str!("../../fixtures/instance_bounds/oracle.json")).unwrap();
+    let mut loaded = load_entry_usda(
+        &workspace_root().join("layerstack_conformance/fixtures/instance_bounds/scene.usda"),
+    );
+    let stage_options = StageOptions {
+        schemas: Some(Arc::new(layerstack_schemas::openusd(loaded.store.tokens()))),
+        ..StageOptions::default()
+    };
+    let stage = Stage::compose(&mut loaded.store, loaded.root_layer, stage_options);
+    let instancers: Vec<_> = oracle
+        .instancers
+        .iter()
+        .map(|r| loaded.store.path(&r.instancer))
+        .collect();
+    let ancestors = [
+        ("/World", loaded.store.path("/World")),
+        ("/", loaded.store.path("/")),
+    ];
+    let scene = Scene::new(&stage, &loaded.store);
+    let mut wrong_side = 0;
+    for (record, instancer) in oracle.instancers.iter().zip(instancers) {
+        let options = BoundsOptions {
+            included_purposes: record
+                .purposes
+                .iter()
+                .map(|p| ImageablePurpose::from_token(p))
+                .collect(),
+            ..BoundsOptions::default()
+        };
+        let mut cache = BoundsCache::new(record.time.map_or(Time::Default, Time::at), options);
+        let indices = &record.indices;
+        let Some(bounds) = &record.bounds else {
+            // OpenUSD refuses an instancer whose prototype indices are out
+            // of range: so does every space here.
+            for result in [
+                cache.point_instance_world_bounds(&scene, instancer, indices),
+                cache.point_instance_local_bounds(&scene, instancer, indices),
+                cache.point_instance_untransformed_bounds(&scene, instancer, indices),
+                cache.point_instance_relative_bounds(&scene, instancer, indices, ancestors[0].1),
+            ] {
+                assert!(
+                    matches!(
+                        result,
+                        Err(BoundsError::InvalidPointInstancer {
+                            source: PointInstancerError::InvalidPrototypeIndex { .. },
+                            ..
+                        })
+                    ),
+                    "{result:?}"
+                );
+            }
+            continue;
+        };
+        for (space, expected) in bounds {
+            let actual = match space.as_str() {
+                "world" => cache.point_instance_world_bounds(&scene, instancer, indices),
+                "local" => cache.point_instance_local_bounds(&scene, instancer, indices),
+                "untransformed" => {
+                    cache.point_instance_untransformed_bounds(&scene, instancer, indices)
+                }
+                _ => {
+                    let (kind, ancestor) = space.split_once(':').unwrap();
+                    let target = ancestors.iter().find(|(p, _)| *p == ancestor).unwrap().1;
+                    let actual =
+                        cache.point_instance_relative_bounds(&scene, instancer, indices, target);
+                    if kind == "relative_cpp" {
+                        // OpenUSD multiplies the ancestor's inverse on the
+                        // wrong side; that differs where the transforms do
+                        // not commute, as under `/World`'s rotation.
+                        let actual = actual.unwrap();
+                        wrong_side += usize::from(
+                            actual
+                                .iter()
+                                .zip(expected)
+                                .any(|(a, e)| (a.matrix[3][0] - e.matrix[3][0]).abs() > 1e-6),
+                        );
+                        continue;
+                    }
+                    actual
+                }
+            }
+            .unwrap();
+            assert_eq!(actual.len(), expected.len());
+            for (i, (actual, expected)) in actual.into_iter().zip(expected).enumerate() {
+                let context = format!(
+                    "{} {space} #{i} of {indices:?} time={:?} {:?}",
+                    record.instancer, record.time, record.purposes
+                );
+                compare(actual, expected, &context);
+            }
+        }
+    }
+    assert!(wrong_side > 0, "the oracle shows OpenUSD's relative bounds");
+}
+
+#[test]
+fn point_instance_queries_refuse_what_they_cannot_place() {
+    let mut loaded = load_entry_usda(
+        &workspace_root().join("layerstack_conformance/fixtures/instance_bounds/scene.usda"),
+    );
+    let stage_options = StageOptions {
+        schemas: Some(Arc::new(layerstack_schemas::openusd(loaded.store.tokens()))),
+        ..StageOptions::default()
+    };
+    let instancer = loaded.store.path("/World/PI");
+    let world = loaded.store.path("/World");
+    let missing = loaded.store.path("/World/Missing");
+    let stage = Stage::compose(&mut loaded.store, loaded.root_layer, stage_options);
+    let scene = Scene::new(&stage, &loaded.store);
+    let mut cache = BoundsCache::new(Time::Default, BoundsOptions::default());
+    // OpenUSD reads past the end of `protoIndices` here.
+    assert_eq!(
+        cache.point_instance_world_bounds(&scene, instancer, &[0, 6]),
+        Err(BoundsError::InstanceOutOfRange {
+            instancer,
+            instance: 6,
+            count: 6
+        })
+    );
+    assert_eq!(
+        cache.point_instance_world_bounds(&scene, world, &[0]),
+        Err(BoundsError::NotPointInstancer(world))
+    );
+    assert_eq!(
+        cache.point_instance_world_bounds(&scene, missing, &[0]),
+        Err(BoundsError::MissingPrim(missing))
+    );
+    assert_eq!(
+        cache.point_instance_relative_bounds(&scene, instancer, &[0], missing),
+        Err(BoundsError::MissingPrim(missing))
+    );
+    // Each prototype's bound is computed once, whatever the instance count;
+    // asking again computes nothing.
+    let all: Vec<usize> = (0..6).chain(0..6).collect();
+    cache
+        .point_instance_world_bounds(&scene, instancer, &all)
+        .unwrap();
+    let computed = cache.stats().computed;
+    cache
+        .point_instance_untransformed_bounds(&scene, instancer, &all)
+        .unwrap();
+    assert_eq!(cache.stats().computed, computed);
+}
+
+/// Per-instance bounds read only what places the requested instances, as
+/// OpenUSD's do: `ids` of another length, or a prototype target that is a
+/// property or names no prim, refuse only the instances that use it.
+#[test]
+fn point_instance_queries_read_only_what_they_place() {
+    let oracle = oracle();
+    let (loaded, stage) = load_case("instance_validation");
+    let scene = Scene::new(&stage, &loaded.store);
+    let mut cache = BoundsCache::new(Time::Default, BoundsOptions::default());
+    for case in &oracle.instance_cases {
+        let instancer = loaded.store.path(&case.instancer);
+        let context = format!("{} {:?}", case.instancer, case.indices);
+        let actual = cache.point_instance_world_bounds(&scene, instancer, &case.indices);
+        match &case.world {
+            Some(expected) => {
+                let actual = actual.unwrap_or_else(|error| panic!("{context}: {error:?}"));
+                assert_eq!(actual.len(), expected.len(), "{context}");
+                for (actual, expected) in actual.into_iter().zip(expected) {
+                    compare(actual, expected, &context);
+                }
+            }
+            None => assert!(actual.is_err(), "{context}: {actual:?}"),
+        }
+    }
 }

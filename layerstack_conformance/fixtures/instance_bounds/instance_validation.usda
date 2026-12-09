@@ -1,0 +1,41 @@
+#usda 1.0
+
+def PointInstancer "Ids"
+{
+    int64[] ids = [7, 8]
+    point3f[] positions = [(3, 0, 0)]
+    int[] protoIndices = [0]
+    rel prototypes = </Ids/P>
+
+    def Cube "P"
+    {
+    }
+}
+
+def PointInstancer "Extra"
+{
+    point3f[] positions = [(3, 0, 0), (5, 0, 0)]
+    int[] protoIndices = [0, 1]
+    rel prototypes = [
+        </Extra/P>,
+        </Extra/P.size>,
+    ]
+
+    def Cube "P"
+    {
+    }
+}
+
+def PointInstancer "Missing"
+{
+    point3f[] positions = [(3, 0, 0), (5, 0, 0)]
+    int[] protoIndices = [0, 1]
+    rel prototypes = [
+        </Missing/P>,
+        </Missing/Gone>,
+    ]
+
+    def Cube "P"
+    {
+    }
+}

@@ -156,6 +156,18 @@ pub enum BoundsError {
     },
     /// Prototype bounds revisit an active instancer or exceed 64 nested instancers.
     PointInstancerCycle(PathId),
+    /// A point-instance query names a prim that is not a `PointInstancer`.
+    NotPointInstancer(PathId),
+    /// A point-instance query names an instance past the instancer's
+    /// `protoIndices`.
+    InstanceOutOfRange {
+        /// The instancer path.
+        instancer: PathId,
+        /// The requested position in the instancer's arrays.
+        instance: usize,
+        /// The number of instances the instancer has.
+        count: usize,
+    },
     /// Component-space conversion requires an invertible world transform.
     SingularTransform(PathId),
 }
@@ -191,6 +203,18 @@ impl Describe for BoundsError {
                 "the point instancer {} reaches an instancer it is inside, or nests more than 64 \
                  instancers",
                 names.path(*prim)
+            ),
+            Self::NotPointInstancer(prim) => {
+                write!(f, "{} is not a point instancer", names.path(*prim))
+            }
+            Self::InstanceOutOfRange {
+                instancer,
+                instance,
+                count,
+            } => write!(
+                f,
+                "the point instancer {} has {count} instances, none at {instance}",
+                names.path(*instancer)
             ),
             Self::SingularTransform(prim) => write!(
                 f,
@@ -1030,6 +1054,169 @@ impl BoundsCache {
         let bbox = self.untransformed_bound(scene, path)?;
         let inverse = self.inverse_world(scene, relative_to)?;
         Ok(bbox.transformed(&gf::mul(&self.world(scene, path)?, &inverse)))
+    }
+
+    /// The bound of each instance of the point instancer at `instancer`
+    /// that `instances` names, in the instancer's own space: its prototype's
+    /// untransformed bound ([`Self::untransformed_bound`], with this cache's
+    /// purposes and policies) placed by the instance's transform at the
+    /// cache's time, the prototype's own transform included.
+    ///
+    /// `instances` are positions in the instancer's arrays
+    /// ([`InstanceTransform::index`](crate::point_instancer::InstanceTransform::index)),
+    /// not authored `ids`, in any order, repeats allowed; the result has one
+    /// bound for each. Instances that `inactiveIds` or `invisibleIds` mask
+    /// have bounds like any other: as in OpenUSD, the mask
+    /// ([`PointInstancer::compute_mask`](crate::usd_geom::PointInstancer::compute_mask))
+    /// is the caller's to apply, and `ids`, which only the mask reads, are
+    /// not read. Each prototype's bound is computed once however many
+    /// instances use it, and cached as every prim bound is.
+    ///
+    /// # Errors
+    /// [`BoundsError::MissingPrim`] or [`BoundsError::NotPointInstancer`]
+    /// for `instancer`; [`BoundsError::InvalidPointInstancer`] for invalid
+    /// instance data (a missing or invalid prototype index, mismatched
+    /// arrays, a property target as the prototype of a requested instance);
+    /// [`BoundsError::InstanceOutOfRange`] for a position past the
+    /// instancer's instances, where OpenUSD reads out of bounds; and the
+    /// bounds errors of the prototypes used ([`BoundsError::MissingPrim`]
+    /// for one that names no prim).
+    ///
+    /// OpenUSD: `UsdGeomBBoxCache::ComputePointInstanceUntransformedBounds`
+    /// and its single-instance form.
+    #[doc(alias = "UsdGeomBBoxCache::ComputePointInstanceUntransformedBounds")]
+    #[doc(alias = "ComputePointInstanceUntransformedBounds")]
+    #[doc(alias = "ComputePointInstanceUntransformedBound")]
+    pub fn point_instance_untransformed_bounds(
+        &mut self,
+        scene: &Scene<'_>,
+        instancer: PathId,
+        instances: &[usize],
+    ) -> Result<Vec<BoundingBox>, BoundsError> {
+        self.point_instance_bounds(scene, instancer, instances, &gf::IDENTITY)
+    }
+    /// [`Self::point_instance_untransformed_bounds`] in the space of the
+    /// instancer's parent: with the instancer's local transform applied
+    /// (even when it resets the transform stack).
+    ///
+    /// # Errors
+    /// As [`Self::point_instance_untransformed_bounds`].
+    ///
+    /// OpenUSD: `UsdGeomBBoxCache::ComputePointInstanceLocalBounds`.
+    #[doc(alias = "UsdGeomBBoxCache::ComputePointInstanceLocalBounds")]
+    #[doc(alias = "ComputePointInstanceLocalBounds")]
+    #[doc(alias = "ComputePointInstanceLocalBound")]
+    pub fn point_instance_local_bounds(
+        &mut self,
+        scene: &Scene<'_>,
+        instancer: PathId,
+        instances: &[usize],
+    ) -> Result<Vec<BoundingBox>, BoundsError> {
+        let local = self
+            .transforms
+            .local_transform(scene, instancer)
+            .ok_or(BoundsError::MissingPrim(instancer))?
+            .matrix;
+        self.point_instance_bounds(scene, instancer, instances, &local)
+    }
+    /// [`Self::point_instance_untransformed_bounds`] in world space.
+    ///
+    /// # Errors
+    /// As [`Self::point_instance_untransformed_bounds`].
+    ///
+    /// OpenUSD: `UsdGeomBBoxCache::ComputePointInstanceWorldBounds`.
+    #[doc(alias = "UsdGeomBBoxCache::ComputePointInstanceWorldBounds")]
+    #[doc(alias = "ComputePointInstanceWorldBounds")]
+    #[doc(alias = "ComputePointInstanceWorldBound")]
+    pub fn point_instance_world_bounds(
+        &mut self,
+        scene: &Scene<'_>,
+        instancer: PathId,
+        instances: &[usize],
+    ) -> Result<Vec<BoundingBox>, BoundsError> {
+        let world = self.world(scene, instancer)?;
+        self.point_instance_bounds(scene, instancer, instances, &world)
+    }
+    /// [`Self::point_instance_untransformed_bounds`] in `relative_to`'s
+    /// space, as [`Self::relative_bound`] expresses a prim's: the
+    /// instancer's world transform, then the inverse of `relative_to`'s.
+    ///
+    /// OpenUSD 26.11 multiplies that inverse on the wrong side
+    /// (`ancestorCtm.GetInverse() * primCtm` in bboxCache.cpp), which is
+    /// right only when the two transforms commute; this places the
+    /// instance's world bound in `relative_to`'s frame, as
+    /// `ComputeRelativeBound` places a prim's.
+    ///
+    /// # Errors
+    /// As [`Self::point_instance_untransformed_bounds`], and
+    /// [`BoundsError::MissingPrim`] or [`BoundsError::SingularTransform`]
+    /// for `relative_to`.
+    ///
+    /// OpenUSD: `UsdGeomBBoxCache::ComputePointInstanceRelativeBounds`.
+    #[doc(alias = "UsdGeomBBoxCache::ComputePointInstanceRelativeBounds")]
+    #[doc(alias = "ComputePointInstanceRelativeBounds")]
+    #[doc(alias = "ComputePointInstanceRelativeBound")]
+    pub fn point_instance_relative_bounds(
+        &mut self,
+        scene: &Scene<'_>,
+        instancer: PathId,
+        instances: &[usize],
+        relative_to: PathId,
+    ) -> Result<Vec<BoundingBox>, BoundsError> {
+        let world = self.world(scene, instancer)?;
+        let inverse = self.inverse_world(scene, relative_to)?;
+        self.point_instance_bounds(scene, instancer, instances, &gf::mul(&world, &inverse))
+    }
+    // bboxCache.cpp `_ComputePointInstanceBoundsHelper`: every instance's
+    // transform, unmasked, then each requested one's prototype bound.
+    fn point_instance_bounds(
+        &mut self,
+        scene: &Scene<'_>,
+        instancer: PathId,
+        instances: &[usize],
+        frame: &gf::Matrix4,
+    ) -> Result<Vec<BoundingBox>, BoundsError> {
+        if scene.prim(instancer).is_none() {
+            return Err(BoundsError::MissingPrim(instancer));
+        }
+        let view = crate::usd_geom::PointInstancer::get(scene, instancer)
+            .ok_or(BoundsError::NotPointInstancer(instancer))?;
+        let invalid = |source| BoundsError::InvalidPointInstancer {
+            prim: instancer,
+            source,
+        };
+        let transforms = view
+            .prepare_unmasked_transforms(self.time)
+            .map_err(invalid)?;
+        // Preparing has checked there are some, and every instance's index.
+        let prototypes = view.prototypes();
+        let mut prototype_bounds: Vec<Option<BoundingBox>> = vec![None; prototypes.len()];
+        let mut result = Vec::with_capacity(instances.len());
+        for &instance in instances {
+            let placed = transforms
+                .get(instance)
+                .ok_or(BoundsError::InstanceOutOfRange {
+                    instancer,
+                    instance,
+                    count: transforms.source_len(),
+                })?;
+            let index = placed.prototype_index;
+            let bound = match prototype_bounds[index] {
+                Some(bound) => bound,
+                None => {
+                    // Only a prototype an instance uses must be a prim: a
+                    // property target names none, so it has no bound.
+                    let layerstack::TargetPath::Prim(prototype) = prototypes[index] else {
+                        return Err(invalid(
+                            crate::point_instancer::PointInstancerError::InvalidPrototypes,
+                        ));
+                    };
+                    *prototype_bounds[index].insert(self.untransformed_bound(scene, prototype)?)
+                }
+            };
+            result.push(bound.transformed(&gf::mul(&placed.matrix, frame)));
+        }
+        Ok(result)
     }
 
     // The transform to the world; in a prototype, to the prototype's root,

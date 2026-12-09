@@ -1579,7 +1579,7 @@ export class Stage implements Disposable {
     }
   }
 
-  /** Every layer the stage holds, read or anonymous. */
+  /** Every layer the stage holds, read or anonymous, with the root first. */
   layers(): Layer[] {
     const [root, , rows, editLayer] = this.#call("layers", (native) => native.layers()) as [
       bigint,

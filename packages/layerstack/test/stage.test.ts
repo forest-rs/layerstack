@@ -323,6 +323,7 @@ def "Model" (
       ["set/outside.usda"],
     );
     assert.deepEqual(stage.attribute("/Model.height")?.get(), { kind: "scalar", type: "float", value: 3 });
+    assert.equal(stage.layers()[0], stage.root);
     const packaged = stage.layers().filter((layer) => layer.identifier?.startsWith("set/model.usdz"));
     assert.deepEqual(packaged.map((layer) => [layer.identifier, layer.format]).sort(), [
       ["set/model.usdz", "usda"],

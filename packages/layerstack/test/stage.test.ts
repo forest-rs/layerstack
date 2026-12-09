@@ -778,3 +778,13 @@ it("reports recovery diagnostics for the root and for later reads", async () => 
     ({ identifier, severity }) => identifier === "bad.usda" && severity === "error",
   ));
 });
+
+
+it("names missing archive members in unresolved asset status", () => {
+  const pack = usdz([["root.usda", '#usda 1.0\ndef "Main" (prepend references = @./missing.usda@</Part>) {}\n']]);
+  using stage = layerstack.open({ identifier: "set/model.usdz", bytes: pack });
+  const [missing] = stage.status().unresolved;
+  assert.equal(missing?.identifier, "set/model.usdz[missing.usda]");
+  assert.equal(missing?.reason, "io.not_found");
+  assert.deepEqual(missing?.prims, ["/Main"]);
+});

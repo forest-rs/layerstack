@@ -117,7 +117,8 @@ use crate::wire::Wire;
 ///   `bounds.instancer_cycle`, `bounds.singular`, and `bounds.invalid`
 ///   for a case this module does not know.
 /// - `instancer.*`: `instancer.not_instancer` (the prim is not a
-///   `PointInstancer`), and the cases of
+///   `PointInstancer`), `instancer.instance_range` (a point-instance
+///   bounds query names a position past the instances), and the cases of
 ///   `layerstack_schemas::point_instancer::PointInstancerError`:
 ///   `instancer.missing_attribute`, `instancer.length`,
 ///   `instancer.prototypes`, `instancer.prototype_index`, `instancer.time`

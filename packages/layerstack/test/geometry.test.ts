@@ -523,6 +523,42 @@ describe("point instancers", () => {
     }
   });
 
+  it("bound chosen instances as OpenUSD does", async () => {
+    const stage = await openFixture("instance_bounds/", "scene.usda");
+    const { instancers } = oracle("instance_bounds/oracle.json");
+    let checked = 0;
+    for (const record of instancers) {
+      const options = { ...at(record.time ?? undefined), purposes: record.purposes };
+      const spaces: Record<string, () => BoundingBoxes> = {
+        world: () => stage.pointInstanceWorldBounds(record.instancer, record.indices, options),
+        local: () => stage.pointInstanceLocalBounds(record.instancer, record.indices, options),
+        untransformed: () => stage.pointInstanceUntransformedBounds(record.instancer, record.indices, options),
+        "relative:/World": () => stage.pointInstanceRelativeBounds(record.instancer, record.indices, "/World", options),
+      };
+      for (const [space, read] of Object.entries(spaces)) {
+        if (record.bounds === null) {
+          // OpenUSD refuses an instancer whose prototype indices are out of range.
+          assert.equal(failure(read).code, "bounds.instancer");
+          continue;
+        }
+        const expected = record.bounds[space];
+        const got = read();
+        assert.equal(got.count, expected.length);
+        expected.forEach((want: { min: number[]; max: number[]; matrix: number[][] }, i: number) => {
+          const label = `${record.instancer} ${space} #${i} ${JSON.stringify(options)}`;
+          const { range, matrix } = box(got, i);
+          assert.ok(close(range, [...want.min, ...want.max], 1e-12), `${label}: ${range}`);
+          assert.ok(close(matrix, want.matrix.flat(), 1e-12), `${label}: ${matrix}`);
+          checked += 1;
+        });
+      }
+    }
+    assert.ok(checked > 50, `${checked} instance bounds checked`);
+    assert.equal(failure(() => stage.pointInstanceWorldBounds("/World/PI", [6])).code, "instancer.instance_range");
+    assert.equal(failure(() => stage.pointInstanceWorldBounds("/World/PI", [-1])).code, "argument.invalid");
+    assert.equal(failure(() => stage.pointInstanceWorldBounds("/World", [0])).code, "instancer.not_instancer");
+  });
+
   it("report prototypes, indices, ids and the mask", () => {
     const stage = layerstack.open({
       identifier: "rocks.usda",

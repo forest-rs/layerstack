@@ -390,8 +390,10 @@ impl Stage {
     /// each `[identifier, assetPath, anchor, usedBy, prims]`
     /// ([`StageDocument::unavailable_assets`]): the identifier to supply,
     /// the asset path as authored, the anchor layer's id,
-    /// `"sublayer"`, `"reference"` or `"payload"` ([`layerstack::AssetUse::name`])
-    /// and the paths of the prims composed without it.
+    /// `"sublayer"`, `"reference"`, `"payload"` or, for an asset a layer's
+    /// format reads to build it, `"dependency"`
+    /// ([`layerstack::AssetUse::name`]), and the paths of the prims
+    /// composed without it.
     #[must_use]
     pub(crate) fn unavailable(&self) -> Wire {
         Wire::List(
@@ -805,6 +807,43 @@ impl Stage {
         Ok(store
             .layer(layer)
             .map_or(Wire::List(Vec::new()), |layer| self.sublayer_rows(layer)))
+    }
+
+    /// The other files the registered format reading layer `id` read to
+    /// build it, such as the `<xi:include>`s of a `.mtlx` document, each
+    /// `[identifier, assetPath, anchor, error]`: where storage found it
+    /// (`null` when the path did not resolve), the path the format asked
+    /// for, the identifier of the file it was anchored to (`null` for the
+    /// layer's own source), and the code of the error reading it (`null`
+    /// when it was read; `io.not_found` when it is absent)
+    /// ([`StageDocument::external_asset_dependencies`]). Empty for a USD
+    /// layer. A reload resolves each path again, and reads the layer again
+    /// when one finds another file or the host supplies one anew.
+    ///
+    /// OpenUSD: `SdfLayer::GetExternalAssetDependencies`.
+    ///
+    /// # Errors
+    ///
+    /// `layer.unknown` when the document has no such layer.
+    pub(crate) fn layer_dependencies(&self, id: u64) -> Result<Wire, Error> {
+        let layer = LayerId(id);
+        self.check_layer(layer)?;
+        Ok(Wire::List(
+            self.document
+                .external_asset_dependencies(layer)
+                .iter()
+                .map(|dependency| {
+                    Wire::List(vec![
+                        Wire::text_or_null(dependency.identifier.as_deref()),
+                        Wire::text(&dependency.asset_path),
+                        Wire::text_or_null(dependency.anchor.as_deref()),
+                        dependency
+                            .error
+                            .map_or(Wire::Null, |kind| Wire::text(kind.code())),
+                    ])
+                })
+                .collect(),
+        ))
     }
 
     /// The rows of [`Self::layer_sublayers`] for `layer`.
@@ -3263,6 +3302,12 @@ impl Stage {
         Ok(self.layer_sublayers(id)?.into())
     }
 
+    /// The record `layer_dependencies` builds, as documented in `stage.rs`.
+    #[wasm_bindgen(js_name = layerDependencies)]
+    pub fn js_layer_dependencies(&self, id: u64) -> Result<JsValue, JsValue> {
+        Ok(self.layer_dependencies(id)?.into())
+    }
+
     /// The record `layer_spec` builds, as documented in `layer_spec.rs`.
     #[wasm_bindgen(js_name = layerSpec)]
     pub fn js_layer_spec(&self, id: u64, path: &str) -> Result<JsValue, JsValue> {
@@ -4268,7 +4313,10 @@ fn clip_eval_code(error: ClipEvalError) -> &'static str {
     }
 }
 
-/// `[loaded, failures]` for a load's report.
+/// `[loaded, failures]` for a load's report, each failure `[assetPath,
+/// anchor, code, message, identifier]`: the identifier is that of the
+/// asset that could not be read, such as an include the layer's format
+/// needs, or `null`.
 fn load_result(report: &LoadReport) -> Wire {
     let loaded = report
         .layers
@@ -4810,6 +4858,62 @@ def "Ball" {
         let status = stage.status();
         let status = status.as_list().unwrap();
         assert_eq!(status[1], Wire::List(Vec::new()), "no composition errors");
+    }
+
+    /// A `.mtlx` look's `<xi:include>` the host has not supplied is wanted
+    /// under its own identifier, for the arc naming the look; supplied,
+    /// the look is read again with it, and lists it as a dependency.
+    #[test]
+    fn an_include_not_supplied_is_wanted_and_read_with_its_look() {
+        const SCENE: &str =
+            "#usda 1.0\ndef \"Looks\" (prepend references = @looks/look.mtlx@) {}\n";
+        const LOOK: &str = r#"<materialx version="1.39" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <xi:include href="lib/defs.mtlx" />
+  <surfacematerial name="M" type="material" />
+</materialx>"#;
+        const DEFS: &str = r#"<materialx version="1.39">
+  <standard_surface name="SR" type="surfaceshader" />
+</materialx>"#;
+        let mut stage = Stage::open(
+            "scene.usda",
+            SCENE.as_bytes().to_vec(),
+            false,
+            false,
+            BROWSER_LIMITS,
+        )
+        .unwrap();
+        assert_eq!(identifiers(&stage.unavailable()), ["looks/look.mtlx"]);
+        let storage = stage.document_mut().storage_mut();
+        storage.supply("looks/look.mtlx", LOOK.as_bytes().to_vec());
+        stage.load_supplied().unwrap();
+        // The look waits for its include, named as the host supplies it,
+        // with the asset path of the reference that wants the look.
+        let wanted = stage.unavailable();
+        assert_eq!(identifiers(&wanted), ["looks/lib/defs.mtlx"]);
+        let row = wanted.as_list().unwrap()[0].as_list().unwrap();
+        assert_eq!(row[1], Wire::text("looks/look.mtlx"));
+        assert!(stage.prim("/Looks/Materials/M").unwrap() == Wire::Null);
+        let storage = stage.document_mut().storage_mut();
+        storage.supply("looks/lib/defs.mtlx", DEFS.as_bytes().to_vec());
+        stage.load_supplied().unwrap();
+        assert!(stage.unavailable().as_list().unwrap().is_empty());
+        assert!(stage.prim("/Looks/Materials/M").unwrap() != Wire::Null);
+        let look = stage
+            .document()
+            .store()
+            .layer_ids()
+            .into_iter()
+            .find(|&id| stage.document().identifier(id) == Some("looks/look.mtlx"))
+            .unwrap();
+        assert_eq!(
+            stage.layer_dependencies(look.0).unwrap(),
+            Wire::List(vec![Wire::List(vec![
+                Wire::text("looks/lib/defs.mtlx"),
+                Wire::text("lib/defs.mtlx"),
+                Wire::Null,
+                Wire::Null,
+            ])])
+        );
     }
 
     #[test]

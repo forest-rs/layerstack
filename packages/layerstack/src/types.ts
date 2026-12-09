@@ -25,8 +25,15 @@ export type ArcKind =
  */
 export type EditTargetKind = "layer" | "variant" | "arc";
 
-/** What uses an asset: a sublayer, a reference or a payload. */
-export type AssetUse = "sublayer" | "reference" | "payload";
+/**
+ * What uses an asset: a sublayer, a reference or a payload, or, for a
+ * file a layer's format reads to build that layer (an `<xi:include>` of a
+ * `.mtlx` document, {@link Stage.externalAssetDependencies}), the layer
+ * itself, when it was read already: the root or session layer, opened
+ * empty and read-only until its files arrive, or one a reload found
+ * needing a file not supplied yet, which keeps its content until then.
+ */
+export type AssetUse = "sublayer" | "reference" | "payload" | "dependency";
 
 /**
  * An asset the stage, or a layer read since it last composed, asks for
@@ -77,7 +84,11 @@ export interface UnresolvedAsset {
 
 /** An asset a load could not read. */
 export interface AssetFailure {
-  /** The source identifier the failed read addressed, if known. */
+  /**
+   * The source identifier the failed read addressed, if known: for a layer
+   * whose format reads other files, the file it needed (supply it under
+   * this identifier).
+   */
   readonly identifier: string | null;
   /** The asset path as authored. */
   readonly assetPath: string;
@@ -1041,6 +1052,28 @@ export interface PropertyFieldChange {
   readonly field: "default" | "animation" | "timeSamples" | "targets" | "metadata" | "other";
   /** The metadata field's name, for `field` `"metadata"`; `null` otherwise. */
   readonly metadata: string | null;
+}
+
+/**
+ * A file a registered format read to build a layer besides the layer's
+ * own source ({@link Stage.externalAssetDependencies}), such as an
+ * `<xi:include>` of a `.mtlx` document, as OpenUSD's
+ * `SdfLayer::GetExternalAssetDependencies` lists it. It is part of the
+ * layer, not a layer of its own.
+ */
+export interface ExternalAssetDependency {
+  /** Where it was found: the key the host supplies it under ({@link Stage.supply}); `null` when the path did not resolve. */
+  readonly identifier: string | null;
+  /** The path the format asked for, as authored. */
+  readonly assetPath: string;
+  /** The identifier of the file it was anchored to; `null` for the layer's own source. */
+  readonly anchor: string | null;
+  /**
+   * The code of the error reading it, `null` when it was read:
+   * `io.not_found` when it was confirmed absent, `io.unavailable` when the
+   * host has not supplied it yet.
+   */
+  readonly error: string | null;
 }
 
 /**

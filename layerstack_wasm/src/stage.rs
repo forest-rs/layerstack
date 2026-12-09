@@ -3837,6 +3837,37 @@ impl Stage {
             .into())
     }
 
+    /// The record `point_instance_bounds` builds, as documented in `geom.rs`.
+    #[wasm_bindgen(js_name = pointInstanceBounds)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the arguments of `point_instance_bounds`"
+    )]
+    pub fn js_point_instance_bounds(
+        &mut self,
+        path: &str,
+        instances: Vec<u32>,
+        time: Option<f64>,
+        purposes: Vec<String>,
+        hints: bool,
+        ignore_visibility: bool,
+        space: &str,
+        relative_to: Option<String>,
+    ) -> Result<JsValue, JsValue> {
+        Ok(self
+            .point_instance_bounds(
+                path,
+                &instances,
+                time,
+                &purposes,
+                hints,
+                ignore_visibility,
+                space,
+                relative_to.as_deref(),
+            )?
+            .into())
+    }
+
     /// The extents `extents_hint` computes, as documented in `geom.rs`.
     #[wasm_bindgen(js_name = extentsHint)]
     pub fn js_extents_hint(

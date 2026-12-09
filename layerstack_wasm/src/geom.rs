@@ -232,6 +232,8 @@ fn bounds_code(error: &BoundsError) -> &'static str {
         BoundsError::InvalidPointInstancer { .. } => "bounds.instancer",
         BoundsError::PointInstancerCycle(_) => "bounds.instancer_cycle",
         BoundsError::SingularTransform(_) => "bounds.singular",
+        BoundsError::NotPointInstancer(_) => "instancer.not_instancer",
+        BoundsError::InstanceOutOfRange { .. } => "instancer.instance_range",
         // A failure this build does not name.
         _ => "bounds.invalid",
     }
@@ -929,6 +931,91 @@ impl Stage {
         ]))
     }
 
+    /// The bound of each instance of the point instancer at `path` that
+    /// `instances` names, at `time`, with the options of [`Self::bounds`],
+    /// in `space`: `untransformed` (the instancer's own space), `local`
+    /// (its parent's), `world`, or `relative` to the prim at
+    /// `relative_to`. Laid out as [`Self::bounds`] lays out prims' bounds.
+    /// Instances are positions in the instancer's arrays, not authored ids,
+    /// and masked ones have bounds as any other; each prototype's bound is
+    /// computed once.
+    ///
+    /// OpenUSD: `UsdGeomBBoxCache::ComputePointInstanceWorldBounds`,
+    /// `ComputePointInstanceLocalBounds`,
+    /// `ComputePointInstanceUntransformedBounds`,
+    /// `ComputePointInstanceRelativeBounds` (whose 26.11 inverse is on the
+    /// wrong side; see `BoundsCache::point_instance_relative_bounds`).
+    ///
+    /// # Errors
+    ///
+    /// `path.invalid`, `prim.not_found` (for `path` or `relative_to`);
+    /// `argument.invalid` for another space, or `relative` without
+    /// `relative_to` (or `relative_to` with another space);
+    /// `instancer.not_instancer`; `instancer.instance_range` for a position
+    /// past the instances; `bounds.instancer` for invalid instance data, and
+    /// the `bounds.*` codes of the prototypes' bounds.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the options of `bounds`, an instancer, its instances and a frame"
+    )]
+    pub(crate) fn point_instance_bounds(
+        &mut self,
+        path: &str,
+        instances: &[u32],
+        time: Option<f64>,
+        purposes: &[String],
+        hints: bool,
+        ignore_visibility: bool,
+        space: &str,
+        relative_to: Option<&str>,
+    ) -> Result<Wire, Error> {
+        let instancer = self.existing_prim(path)?.path();
+        let target = match (space, relative_to) {
+            ("world" | "local" | "untransformed", None) => None,
+            ("relative", Some(target)) => Some(self.existing_prim(target)?.path()),
+            _ => {
+                return Err(Error::new(
+                    "argument.invalid",
+                    format!(
+                        "`{space}` is not a point-instance bounds space: world, local, \
+                         untransformed, or relative with a prim to be relative to"
+                    ),
+                ));
+            }
+        };
+        let instances: Vec<usize> = instances.iter().map(|&i| i as usize).collect();
+        let (document, geom) = self.document_and_geom();
+        let store = document.store();
+        let live = document.stage();
+        let key = bounds_key(purposes, hints, ignore_visibility);
+        let cache = geom.bounds_at(live, store, key, time_of(time));
+        let scene = Scene::new(live.stage(), store);
+        let bounds = match (space, target) {
+            (_, Some(target)) => {
+                cache.point_instance_relative_bounds(&scene, instancer, &instances, target)
+            }
+            ("world", _) => cache.point_instance_world_bounds(&scene, instancer, &instances),
+            ("local", _) => cache.point_instance_local_bounds(&scene, instancer, &instances),
+            _ => cache.point_instance_untransformed_bounds(&scene, instancer, &instances),
+        }
+        .map_err(|error| {
+            Error::new(bounds_code(&error), error.display(store).to_string()).at_path(path)
+        })?;
+        let mut ranges = Vec::with_capacity(6 * bounds.len());
+        let mut matrices = Vec::with_capacity(16 * bounds.len());
+        let mut aligned = Vec::with_capacity(6 * bounds.len());
+        for bound in &bounds {
+            push_range(&mut ranges, &bound.range);
+            push_matrix(&mut matrices, &bound.matrix);
+            push_range(&mut aligned, &bound.aligned_range());
+        }
+        Ok(Wire::List(vec![
+            Wire::Floats(ranges),
+            Wire::Floats(matrices),
+            Wire::Floats(aligned),
+        ]))
+    }
+
     /// The `extentsHint` OpenUSD computes for the prim at `path` at
     /// `time` with a bounds cache of these options (as in
     /// [`Self::bounds`]): one extent per purpose, in default, render,
@@ -1335,6 +1422,98 @@ def PointInstancer "Rocks" {
                 .bounds(&paths, None, &[], false, false, "sideways")
                 .unwrap_err()
                 .code,
+            "argument.invalid"
+        );
+    }
+
+    #[test]
+    fn point_instances_have_bounds_masked_or_not() {
+        let mut stage = open(SCENE);
+        // The second rock is invisible: it has a bound all the same, as in
+        // OpenUSD; the third is placed twice.
+        let bounds = stage
+            .point_instance_bounds("/Rocks", &[1, 2, 2], None, &[], false, false, "world", None)
+            .unwrap();
+        let text = show(&bounds);
+        assert!(
+            text.starts_with("[[-0.5, -0.5, -0.5, 0.5, 0.5, 0.5, -0.5"),
+            "{text}"
+        );
+        assert!(
+            text.ends_with(
+                "[1.5, -0.5, -0.5, 2.5, 0.5, 0.5, 3.5, -0.5, -0.5, 4.5, 0.5, 0.5, 3.5, \
+                 -0.5, -0.5, 4.5, 0.5, 0.5]]"
+            ),
+            "{text}"
+        );
+        let relative = stage
+            .point_instance_bounds(
+                "/Rocks",
+                &[1],
+                None,
+                &[],
+                false,
+                false,
+                "relative",
+                Some("/Robot"),
+            )
+            .unwrap();
+        assert!(
+            show(&relative).ends_with("[0.5, -2.5, -3.5, 1.5, -1.5, -2.5]]"),
+            "{}",
+            show(&relative)
+        );
+        let code = |result: Result<Wire, Error>| result.unwrap_err().code;
+        assert_eq!(
+            code(stage.point_instance_bounds(
+                "/Rocks",
+                &[3],
+                None,
+                &[],
+                false,
+                false,
+                "world",
+                None
+            )),
+            "instancer.instance_range"
+        );
+        assert_eq!(
+            code(stage.point_instance_bounds(
+                "/Robot",
+                &[0],
+                None,
+                &[],
+                false,
+                false,
+                "world",
+                None
+            )),
+            "instancer.not_instancer"
+        );
+        assert_eq!(
+            code(stage.point_instance_bounds(
+                "/Rocks",
+                &[0],
+                None,
+                &[],
+                false,
+                false,
+                "relative",
+                None
+            )),
+            "argument.invalid"
+        );
+        assert_eq!(
+            code(stage.point_instance_bounds(
+                "/Rocks",
+                &[0],
+                None,
+                &[],
+                false,
+                false,
+                "world",
+                Some("/Robot")
+            )),
             "argument.invalid"
         );
     }

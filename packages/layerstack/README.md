@@ -543,6 +543,7 @@ JS-owned typed array.
 | `stage.extentsHint(path, options)` | `Float64Array`: the `extentsHint` OpenUSD computes, 6 numbers per purpose |
 | `stage.pointInstances(path, { time?, baseTime?, includePrototypeTransform?, applyMask? })` | `PointInstances`: `prototypes`, `matrices` (16 per instance), `prototypeIndices`, `ids`, `indices` |
 | `stage.instanceMask(path, { time? })` | `Uint8Array`: 1 per drawn instance, 0 per inactive or invisible one; empty when all are drawn |
+| `stage.pointInstanceWorldBounds(path, instances, options)`, `pointInstanceLocalBounds`, `pointInstanceUntransformedBounds`, `pointInstanceRelativeBounds(path, instances, relativeTo, options)` | `BoundingBoxes`, one per entry of `instances` (positions in the instancer's arrays, masked ones included): each prototype's bound placed by its instance's transform, with the options of `worldBounds` |
 | `stage.transformCache()`, `stage.boundsCache()` | `TransformCacheStats`, `BoundsCacheStats`: what the retained caches computed, reused, invalidated and hold |
 
 **A renderer drawing a frame.** At load it lists the prims to draw, and
@@ -554,11 +555,12 @@ ancestor included) and bound material. Each frame it makes one
 purpose, and frames the camera on `stage.worldBounds([root]).alignedRanges`.
 A point instancer's instances come from `stage.pointInstances(path, { time })`,
 in the instancer's space: each matrix times the instancer's world
-transform. The stage keeps one native transform cache and a bounds cache
-per set of bounds options (at most four), which hear the stage's edits
-before each read and invalidate only what they touch: a frame after an
-edit recomputes the edited prim's transform and its descendants' world
-transforms, and nothing else. `stage.transformCache()` and
+transform; `stage.pointInstanceWorldBounds(path, indices)` bounds them for
+culling and picking. The stage keeps one native transform cache and a
+bounds cache per set of bounds options (at most four), which hear the
+stage's edits before each read and invalidate only what they touch: a
+frame after an edit recomputes the edited prim's transform and its
+descendants' world transforms, and nothing else. `stage.transformCache()` and
 `stage.boundsCache()` report what each frame computed and reused.
 
 Transforms are authored as `UsdGeomXformCommonAPI` authors them:
@@ -800,7 +802,7 @@ const report = stage.validate({ validators: ["usdShadeValidators:ShaderSdrCompli
 | `skel.*` | A skinning read or computation that cannot be made: `skel.unbound` (nothing skins the prim), `skel.influences` (influences not shaped as their element size and interpolation need, read or passed in), `skel.deformation_length` (offsets or normals that do not fit the points), `skel.deformation_index` (a joint or point index out of range), `skel.non_finite`, `skel.transform_cache_time`, `skel.input`, `skel.array_length`, `skel.target`, `skel.topology`, `skel.primvar`, `skel.method`, `skel.singular`; `skel.invalid` for a case the package does not know yet. |
 | `primvar.*` | `primvar.not_found` (the prim declares no such primvar), `primvar.indices` (an indexed primvar without readable indices), `primvar.index` (an index past the values). |
 | `bounds.*` | A bound that cannot be computed: `bounds.extent` (a boundable without a valid extent nor geometry to compute one from), `bounds.extent_provider`, `bounds.instancer`, `bounds.instancer_cycle`, `bounds.singular`; `bounds.invalid` for a case the package does not know yet. |
-| `instancer.*` | `instancer.not_instancer` (the prim is not a `PointInstancer`), `instancer.length` (an array of another length than the instances), `instancer.prototype_index`, `instancer.prototypes`, `instancer.missing_attribute`, `instancer.time` (a time that is not finite, or not of the base time's kind: the default time with a numeric base time, or the reverse), `instancer.time_codes_per_second` (the stage's rate is not finite and positive), `instancer.motion`; `instancer.invalid` for a case the package does not know yet. |
+| `instancer.*` | `instancer.not_instancer` (the prim is not a `PointInstancer`), `instancer.instance_range` (a point-instance bound of a position past the instances), `instancer.length` (an array of another length than the instances), `instancer.prototype_index`, `instancer.prototypes`, `instancer.missing_attribute`, `instancer.time` (a time that is not finite, or not of the base time's kind: the default time with a numeric base time, or the reverse), `instancer.time_codes_per_second` (the stage's rate is not finite and positive), `instancer.motion`; `instancer.invalid` for a case the package does not know yet. |
 | `camera.invalid` | A camera whose parameters or transform make no camera: an unknown projection, an aperture or clipping range that makes no frustum, a singular transform. |
 | `io.*` | A read, import or export failed: `io.rejected` (does not parse, or cannot be written as it stands), `io.unsupported` (valid content the format cannot hold), `io.limit_exceeded` (a read or package budget), `io.not_found`, `io.unavailable`, ... |
 | `composition.*` | In `status().compositionErrors`: `composition.unresolved_asset`, `composition.arc_cycle`, ... |

@@ -184,6 +184,8 @@
  *   a case this package does not know yet.
  * - `instancer.*`: a point instancer read that cannot be made:
  *   `instancer.not_instancer` (the prim is not a `PointInstancer`),
+ *   `instancer.instance_range` (a point-instance bound of a position past
+ *   the instances),
  *   `instancer.length` (an array of another length than the instances),
  *   `instancer.prototype_index`, `instancer.prototypes` (no prototypes),
  *   `instancer.missing_attribute`, `instancer.time` (a time that is not
@@ -363,6 +365,7 @@ export type ErrorCode =
   | "bounds.instancer_cycle"
   | "bounds.invalid"
   | "bounds.singular"
+  | "instancer.instance_range"
   | "instancer.invalid"
   | "instancer.length"
   | "instancer.missing_attribute"

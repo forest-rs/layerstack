@@ -310,6 +310,16 @@ export interface NativeStage extends Disposable {
     hints: boolean,
     ignoreVisibility: boolean,
   ): Float64Array;
+  pointInstanceBounds(
+    path: string,
+    instances: Uint32Array,
+    time: number | null | undefined,
+    purposes: string[],
+    hints: boolean,
+    ignoreVisibility: boolean,
+    space: string,
+    relativeTo: string | null | undefined,
+  ): unknown;
   instanceTransforms(
     path: string,
     time: number | null | undefined,
@@ -2441,6 +2451,58 @@ export class Stage implements Disposable {
   }
 
   /**
+   * The bound of each instance of the point instancer at `path` that
+   * `instances` names, in world space: its prototype's bound for the
+   * included purposes, placed by the instance's transform at `time`
+   * (`UsdGeomBBoxCache::ComputePointInstanceWorldBounds`). One box per
+   * entry of `instances`, in order ({@link BoundingBoxes}).
+   *
+   * `instances` are positions in the instancer's arrays (the `indices` of
+   * {@link Stage.pointInstances}), not authored `ids`; repeats are allowed.
+   * Masked instances have bounds like any other, as in OpenUSD: apply
+   * {@link Stage.instanceMask} to leave them out. Each prototype's bound
+   * is computed once however many instances use it.
+   *
+   * Throws `prim.not_found`, `instancer.not_instancer`,
+   * `instancer.instance_range` for a position past the instances,
+   * `argument.invalid` for an entry that is not a position (a negative or
+   * fractional number), `bounds.instancer` for invalid instance data, and
+   * the `bounds.*` codes of the prototypes' bounds.
+   */
+  pointInstanceWorldBounds(path: string, instances: readonly number[], options: BoundsOptions = {}): BoundingBoxes {
+    return this.#pointInstanceBounds("pointInstanceWorldBounds", path, instances, options, "world");
+  }
+
+  /** {@link Stage.pointInstanceWorldBounds} in the space of the instancer's parent: with only the instancer's local transform applied (`UsdGeomBBoxCache::ComputePointInstanceLocalBounds`). */
+  pointInstanceLocalBounds(path: string, instances: readonly number[], options: BoundsOptions = {}): BoundingBoxes {
+    return this.#pointInstanceBounds("pointInstanceLocalBounds", path, instances, options, "local");
+  }
+
+  /** {@link Stage.pointInstanceWorldBounds} in the instancer's own space: the instances' transforms alone (`UsdGeomBBoxCache::ComputePointInstanceUntransformedBounds`). */
+  pointInstanceUntransformedBounds(path: string, instances: readonly number[], options: BoundsOptions = {}): BoundingBoxes {
+    return this.#pointInstanceBounds("pointInstanceUntransformedBounds", path, instances, options, "untransformed");
+  }
+
+  /**
+   * {@link Stage.pointInstanceWorldBounds} in the space of the prim at
+   * `relativeTo`: the instances' world bounds with the inverse of its world
+   * transform applied (`UsdGeomBBoxCache::ComputePointInstanceRelativeBounds`,
+   * whose OpenUSD 26.11 inverse is on the wrong side, right only when the
+   * two transforms commute).
+   *
+   * Throws as {@link Stage.pointInstanceWorldBounds}, and `prim.not_found`
+   * or `bounds.singular` for `relativeTo`.
+   */
+  pointInstanceRelativeBounds(
+    path: string,
+    instances: readonly number[],
+    relativeTo: string,
+    options: BoundsOptions = {},
+  ): BoundingBoxes {
+    return this.#pointInstanceBounds("pointInstanceRelativeBounds", path, instances, options, "relative", relativeTo);
+  }
+
+  /**
    * The `extentsHint` OpenUSD computes for the model at `path`: one extent
    * per purpose in default, render, proxy, guide order, 6 numbers each
    * (`[minX, minY, minZ, maxX, maxY, maxZ]`), trailing empty ones dropped
@@ -2523,6 +2585,34 @@ export class Stage implements Disposable {
         options.useExtentsHint ?? false,
         options.ignoreVisibility ?? false,
         space,
+      ),
+    ) as Row;
+    return decodeBounds(row);
+  }
+
+  #pointInstanceBounds(
+    operation: string,
+    path: string,
+    instances: readonly number[],
+    options: BoundsOptions,
+    space: string,
+    relativeTo?: string,
+  ): BoundingBoxes {
+    for (const instance of instances) {
+      if (!Number.isInteger(instance) || instance < 0 || instance > 0xffffffff) {
+        throw new LayerstackError("argument.invalid", operation, `${instance} is not an instance position`);
+      }
+    }
+    const row = this.#call(operation, (native) =>
+      native.pointInstanceBounds(
+        path,
+        Uint32Array.from(instances),
+        options.time,
+        [...(options.purposes ?? [])],
+        options.useExtentsHint ?? false,
+        options.ignoreVisibility ?? false,
+        space,
+        relativeTo,
       ),
     ) as Row;
     return decodeBounds(row);

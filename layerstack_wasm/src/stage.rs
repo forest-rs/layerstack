@@ -5113,6 +5113,7 @@ def "Kit" {
                 Wire::List(vec![Wire::text("/World.out")]),
                 Wire::Bool(true),
                 Wire::List(vec![]),
+                Wire::List(vec![]),
             ])
         );
         let forwarded = stage.relationship_targets("/World.hop", true).unwrap();

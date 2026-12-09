@@ -38,7 +38,7 @@ Usage: layerstack COMMAND [OPTIONS]
   explain       Trace a composed property to its source layers
   inspect       Browse prims and their authored properties
   material      Trace the winning material binding and its surface shader
-  optimize      Prepare and save geometry edits on selected meshes
+  optimize      Analyze meshes and prepare geometry edits
   stats         Summarize populated prims, layers and instances
   stitch        Merge authored layers and their time samples
   stitch-clips  Build a value-clip bundle

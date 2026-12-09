@@ -337,3 +337,35 @@ one value per face corner. Edges above `--sharp-angle` (default 60 degrees)
 are hard. Choose `--weighting angle`, `area` or `angle-area` (default).
 The report gives point, face and corner counts and phase timings. Use `--json`
 for scriptable results and errors. A refused edit exits with status 2.
+
+## Compute mesh extents
+
+```sh
+layerstack optimize compute-extents --prim /World/Mesh --dry-run scene.usda
+layerstack optimize compute-extents --prim /World/Mesh --out extents.usdc scene.usda
+```
+
+Compute the minimum and maximum local-space corners from each selected mesh's
+composed points. Repeat `--prim` for multiple meshes. The operation replaces
+stale `extent` opinions and supports both polygonal and subdivision meshes.
+It requires finite, nonempty points on leaf meshes with static points and
+extents. Bounds consumers may skip child geometry when a prim has an authored
+extent, so a mesh with children is refused.
+
+A dry run reports the corners. An override writes only the extent opinions and
+can be opened as a session layer over the original stage. Layerstack reopens
+the stage with that override to verify the saved bounds.
+
+## Count mesh vertices
+
+```sh
+layerstack optimize count-vertices --min-vertices 100000 --json scene.usda
+layerstack optimize count-vertices --root /World/Props --time 24 scene.usda
+```
+
+Report the length of each composed mesh's `points` array, ordered from
+largest to smallest. Counts include unused points and each native instance
+occurrence. Stage totals cover the selected subtree before the threshold
+filter. Without `--time` the command reads USD default values. A mesh without
+a points value at the requested time contributes zero. Both commands support
+`--json` for report records and errors.

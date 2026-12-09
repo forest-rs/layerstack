@@ -4,11 +4,12 @@
 use alloc::{collections::BTreeSet, string::String, sync::Arc, vec::Vec};
 use core::fmt;
 use layerstack::{
-    ChangeCursor, EditTarget, LayerId, LayerStore, LiveStage, PathId, PropertyType, StoreIdentity,
-    Time, Transaction, TypedArray, Value,
+    LayerId, LayerStore, LiveStage, PathId, PropertyType, Time, Transaction, TypedArray, Value,
 };
 use layerstack_schemas::primvar::Primvar;
 use layerstack_schemas::{PrimEdit, Scene, SchemaEdit, usd_geom::Mesh};
+
+use crate::edit::{GuardedEdit, writable_target};
 
 mod geometry;
 
@@ -156,9 +157,7 @@ pub struct PreparedNormals {
     target: LayerId,
     options: NormalOptions,
     meshes: Vec<MeshNormals>,
-    transaction: Transaction,
-    cursor: ChangeCursor,
-    store: StoreIdentity,
+    edit: GuardedEdit,
 }
 
 impl PreparedNormals {
@@ -194,17 +193,13 @@ impl PreparedNormals {
         live: &LiveStage,
         store: &dyn LayerStore,
     ) -> Result<&Transaction, NormalError> {
-        if store.identity() != self.store
-            || live.revision() != self.cursor.revision()
-            || live.changes_since(&mut self.cursor.clone()).is_err()
-        {
-            return Err(NormalError::new(
+        self.edit.transaction_for(live, store).ok_or_else(|| {
+            NormalError::new(
                 NormalIssue::Stale,
                 None,
                 "the composed stage changed; prepare the normals again",
-            ));
-        }
-        Ok(&self.transaction)
+            )
+        })
     }
 }
 
@@ -250,15 +245,13 @@ pub fn prepare_normals(
     }
     live.synchronize(store);
     let stage = live.stage();
-    let edit_target = EditTarget::for_local_layer(stage, store, target)
-        .filter(|_| store.layer(target).is_some() && store.layer_read_only(target).is_none())
-        .ok_or_else(|| {
-            NormalError::new(
-                NormalIssue::InvalidTarget,
-                None,
-                "the target must be a writable local stage layer",
-            )
-        })?;
+    let edit_target = writable_target(live, store, target).ok_or_else(|| {
+        NormalError::new(
+            NormalIssue::InvalidTarget,
+            None,
+            "the target must be a writable local stage layer",
+        )
+    })?;
 
     let mut seen = BTreeSet::new();
     let scene = Scene::new(stage, store);
@@ -301,23 +294,12 @@ pub fn prepare_normals(
         )
         .map_err(|e| authoring(alloc::format!("{e}")))?;
     }
-    let mut transaction = edit.finish();
-    // Guard both referenced inputs and the local opinions that compose above
-    // them. Synchronization catches composition changes such as load rules.
-    let mut sources = stage.used_layers(true);
-    sources.insert(target);
-    for layer in sources {
-        if let Some(source) = store.layer(layer) {
-            transaction.expect_generation(layer, source.generation());
-        }
-    }
+    let transaction = edit.finish();
     Ok(PreparedNormals {
         target,
         options,
         meshes,
-        transaction,
-        cursor: live.change_cursor(),
-        store: store.identity(),
+        edit: GuardedEdit::new(live, store, target, transaction),
     })
 }
 

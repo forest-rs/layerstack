@@ -3,7 +3,7 @@
 
 use std::{ffi::OsString, fs, io::Write, path::Path, time::Instant};
 
-use layerstack::AssetResolver;
+use layerstack::{AssetResolver, LayerId, PathId, Transaction};
 use layerstack_io::{Storage, UsdcArrayLoading};
 use layerstack_optimize::{NormalOptions, NormalWeighting, PreparedNormals, prepare_normals};
 use layerstack_schemas::Scene;
@@ -14,11 +14,17 @@ use super::{
     stage::{self, Document, QueryError},
 };
 
-const HELP: &str = "\
-Usage: layerstack optimize normals [OPTIONS] STAGE
+mod extents;
+mod vertices;
 
-Replace normals on selected static polygonal USD meshes.
-Run 'layerstack optimize normals --help' for options.
+const HELP: &str = "\
+Usage: layerstack optimize OPERATION [OPTIONS] STAGE
+
+  normals          Generate normals for selected static polygonal meshes.
+  compute-extents  Bake local-space bounds for selected static leaf meshes.
+  count-vertices   Report mesh vertex counts for a stage or subtree.
+
+Run 'layerstack optimize OPERATION --help' for options.
 ";
 
 const NORMALS_HELP: &str = "\
@@ -39,28 +45,54 @@ pub(super) fn run(
     mut args: impl Iterator<Item = OsString>,
     out: &mut impl Write,
 ) -> Result<u8, String> {
-    match args.next() {
-        Some(operation) if operation == "normals" => query::run_report(
-            args,
-            out,
-            NORMALS_HELP,
-            &["--prim", "--out", "--sharp-angle", "--weighting"],
-            &["--dry-run"],
-            optimize_normals,
-            |out, records, json| {
-                query::report(out, records, json)?;
-                Ok(0)
-            },
-        ),
-        Some(operation) if !is_help(&operation) => Err(format!(
-            "unknown optimization {operation:?}. See 'layerstack optimize --help'"
-        )),
-        _ => out
-            .write_all(HELP.as_bytes())
-            .and_then(|()| out.flush())
-            .map(|()| 0)
-            .map_err(|e| e.to_string()),
-    }
+    type Operation = fn(Arguments) -> Result<Vec<Record>, QueryError>;
+    let operation = args.next();
+    let (help, options, switches, execute): (&str, &[_], &[_], Operation) =
+        match operation.as_deref().and_then(|name| name.to_str()) {
+            Some("normals") => (
+                NORMALS_HELP,
+                &["--prim", "--out", "--sharp-angle", "--weighting"],
+                &["--dry-run"],
+                optimize_normals,
+            ),
+            Some("compute-extents") => (
+                extents::HELP,
+                &["--prim", "--out"],
+                &["--dry-run"],
+                extents::run,
+            ),
+            Some("count-vertices") => (
+                vertices::HELP,
+                &["--root", "--time", "--min-vertices"],
+                &[],
+                vertices::run,
+            ),
+            _ if operation.as_ref().is_none_or(|name| is_help(name)) => {
+                return out
+                    .write_all(HELP.as_bytes())
+                    .and_then(|()| out.flush())
+                    .map(|()| 0)
+                    .map_err(|e| e.to_string());
+            }
+            _ => {
+                return Err(format!(
+                    "unknown optimization {:?}. See 'layerstack optimize --help'",
+                    operation.expect("operation is present")
+                ));
+            }
+        };
+    query::run_report(
+        args,
+        out,
+        help,
+        options,
+        switches,
+        execute,
+        |out, records, json| {
+            query::report(out, records, json)?;
+            Ok(0)
+        },
+    )
 }
 
 #[derive(Debug)]
@@ -111,19 +143,7 @@ fn parse(args: Arguments) -> Result<NormalsCommand, QueryError> {
     if paths.is_empty() {
         return Err(usage("select at least one mesh with --prim PATH"));
     }
-    let destination = match (output, args.switches.as_slice()) {
-        (Some(path), [])
-            if matches!(
-                Path::new(&path).extension().and_then(|ext| ext.to_str()),
-                Some("usd" | "usda" | "usdc")
-            ) =>
-        {
-            Destination::Overlay(path)
-        }
-        (Some(_), []) => return Err(usage("--out expects a .usda, .usd or .usdc path")),
-        (None, [switch]) if switch == "--dry-run" => Destination::DryRun,
-        _ => return Err(usage("choose either --dry-run or --out LAYER")),
-    };
+    let destination = destination(output, &args.switches)?;
     let options = NormalOptions {
         sharp_angle_degrees: angle.unwrap_or(NormalOptions::default().sharp_angle_degrees),
         weighting: weighting.unwrap_or_default(),
@@ -134,6 +154,36 @@ fn parse(args: Arguments) -> Result<NormalsCommand, QueryError> {
         destination,
         options,
     })
+}
+
+fn destination(output: Option<String>, switches: &[String]) -> Result<Destination, QueryError> {
+    match (output, switches) {
+        (Some(path), [])
+            if matches!(
+                Path::new(&path).extension().and_then(|ext| ext.to_str()),
+                Some("usd" | "usda" | "usdc")
+            ) =>
+        {
+            Ok(Destination::Overlay(path))
+        }
+        (Some(_), []) => Err(usage("--out expects a .usda, .usd or .usdc path")),
+        (None, [switch]) if switch == "--dry-run" => Ok(Destination::DryRun),
+        _ => Err(usage("choose either --dry-run or --out LAYER")),
+    }
+}
+
+fn selected_ids(doc: &Document, paths: &[String]) -> Result<Vec<PathId>, QueryError> {
+    paths.iter().map(|path| path_id(doc, path)).collect()
+}
+
+fn path_id(doc: &Document, path: &str) -> Result<PathId, QueryError> {
+    doc.store()
+        .try_path(path)
+        .map_err(|e| QueryError("invalid_path", format!("{path}: {e}")))
+}
+
+fn display_path(doc: &Document, path: PathId) -> String {
+    doc.store().paths().display(path, doc.store().tokens())
 }
 
 fn optimize_normals(args: Arguments) -> Result<Vec<Record>, QueryError> {
@@ -151,24 +201,14 @@ fn optimize_normals(args: Arguments) -> Result<Vec<Record>, QueryError> {
         reject_source_output(&doc, path)?;
     }
     let target = attach_session(&mut doc)?;
-    let ids = paths
-        .iter()
-        .map(|path| {
-            doc.store()
-                .try_path(path)
-                .map_err(|e| QueryError("invalid_path", format!("{path}: {e}")))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let ids = selected_ids(&doc, &paths)?;
     let prepared = {
         let (store, live) = doc.parts_mut();
         prepare_normals(live, store, target, &ids, options, Some(&clock))
     }
     .map_err(|error| {
         let message = match error.prim {
-            Some(path) => format!(
-                "{}: {error}",
-                doc.store().paths().display(path, doc.store().tokens())
-            ),
+            Some(path) => format!("{}: {error}", display_path(&doc, path)),
             None => error.to_string(),
         };
         use layerstack_optimize::NormalIssue;
@@ -190,10 +230,7 @@ fn optimize_normals(args: Arguments) -> Result<Vec<Record>, QueryError> {
     let mut records = Vec::new();
     let mut selected = Vec::new();
     for result in prepared.meshes() {
-        let path = doc
-            .store()
-            .paths()
-            .display(result.prim, doc.store().tokens());
+        let path = display_path(&doc, result.prim);
         selected.push(path.clone());
         let timing = result.timings.expect("clock supplied");
         records.push(Record {
@@ -213,23 +250,10 @@ fn optimize_normals(args: Arguments) -> Result<Vec<Record>, QueryError> {
         let txn = prepared
             .transaction_for(doc.stage(), doc.store())
             .map_err(|e| QueryError("stale_edit", e.to_string()))?;
-        doc.apply(txn)
-            .map_err(|e| QueryError("apply", e.to_string()))?;
-        verify(&doc, &prepared, &selected)?;
-        let before_save = clock();
-        doc.export_layer(target, &path)
-            .map_err(|e| QueryError("save", e.to_string()))?;
-        let saved = clock();
-        drop(doc);
-        open(&root, Some(path.clone()))
-            .and_then(|doc| verify(&doc, &prepared, &selected))
-            .map_err(|e| {
-                QueryError(
-                    "verify_saved",
-                    format!("wrote {path}, but could not verify it: {}", e.1),
-                )
-            })?;
-        ("overlay", Some(path), saved - before_save, clock() - saved)
+        let (save_ns, verify_ns) = save_overlay(doc, &root, &path, target, txn, |doc| {
+            verify(doc, &prepared, &selected)
+        })?;
+        ("overlay", Some(path), save_ns, verify_ns)
     } else {
         ("dry-run", None, 0, 0)
     };
@@ -264,6 +288,36 @@ fn optimize_normals(args: Arguments) -> Result<Vec<Record>, QueryError> {
     Ok(records)
 }
 
+fn save_overlay(
+    mut doc: Document,
+    root: &str,
+    path: &str,
+    target: LayerId,
+    transaction: &Transaction,
+    verify: impl Fn(&Document) -> Result<(), QueryError>,
+) -> Result<(u64, u64), QueryError> {
+    doc.apply(transaction)
+        .map_err(|e| QueryError("apply", e.to_string()))?;
+    verify(&doc)?;
+    let before_save = Instant::now();
+    doc.export_layer(target, path)
+        .map_err(|e| QueryError("save", e.to_string()))?;
+    let saved = Instant::now();
+    drop(doc);
+    open(root, Some(path.to_owned()))
+        .and_then(|doc| verify(&doc))
+        .map_err(|e| {
+            QueryError(
+                "verify_saved",
+                format!("wrote {path}, but could not verify it: {}", e.1),
+            )
+        })?;
+    Ok((
+        u64::try_from((saved - before_save).as_nanos()).unwrap_or(u64::MAX),
+        u64::try_from(saved.elapsed().as_nanos()).unwrap_or(u64::MAX),
+    ))
+}
+
 fn open(root: &str, session: Option<String>) -> Result<Document, QueryError> {
     let mut options = stage::schema_options();
     options.session_layer = session;
@@ -271,7 +325,7 @@ fn open(root: &str, session: Option<String>) -> Result<Document, QueryError> {
     stage::open_with(root, options)
 }
 
-fn attach_session(doc: &mut Document) -> Result<layerstack::LayerId, QueryError> {
+fn attach_session(doc: &mut Document) -> Result<LayerId, QueryError> {
     let layer = doc
         .create_anonymous_layer()
         .map_err(|e| QueryError("session_layer", e.to_string()))?;

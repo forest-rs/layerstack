@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use super::*;
-use layerstack::{InMemoryStore, Layer, StageOptions};
+use layerstack::{EditTarget, InMemoryStore, Layer, StageOptions};
 use layerstack_schemas::usd_geom::MeshSubdivisionScheme;
 
 fn setup() -> (InMemoryStore, LiveStage, LayerId, PathId) {

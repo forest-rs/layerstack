@@ -7,7 +7,7 @@
 
 use layerstack::{InMemoryStore, StageOptions, Time, TypedArray, Value};
 use layerstack_io::{Filesystem, OpenOptions, StageDocument};
-use layerstack_schemas::{Scene, primvar::Primvar};
+use layerstack_schemas::{Scene, primvar::Primvar, usd_geom::Mesh};
 use std::{
     fs,
     path::PathBuf,
@@ -48,15 +48,19 @@ impl Fixture {
     }
 
     fn run(&self, args: &[&str]) -> Output {
+        self.optimize("normals", args)
+    }
+
+    fn optimize(&self, operation: &str, args: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_layerstack"))
-            .args(["optimize", "normals", "--json"])
+            .args(["optimize", operation, "--json"])
             .args(args)
             .current_dir(&self.0)
             .output()
             .unwrap()
     }
 
-    fn normals(&self, root: &str, session: Option<&str>, path: &str) -> Vec<[f32; 3]> {
+    fn open(&self, root: &str, session: Option<&str>) -> StageDocument<Filesystem> {
         let store = InMemoryStore::default();
         let registry = layerstack_schemas::openusd(store.tokens());
         let fs = Filesystem::new(&self.0, []).unwrap();
@@ -69,7 +73,11 @@ impl Fixture {
             session_layer: session.map(str::to_owned),
             ..OpenOptions::default()
         };
-        let doc = StageDocument::open(fs, root, open).unwrap();
+        StageDocument::open(fs, root, open).unwrap()
+    }
+
+    fn normals(&self, root: &str, session: Option<&str>, path: &str) -> Vec<[f32; 3]> {
+        let doc = self.open(root, session);
         let scene = Scene::new(doc.stage().stage(), doc.store());
         let id = doc.store().path(path);
         let normals = Primvar::new(&scene, id, "normals").unwrap();
@@ -260,4 +268,187 @@ def Mesh "Fold" {
             }
         }
     }
+}
+
+#[test]
+fn compute_extents_overrides_stale_bounds_in_the_composed_namespace() {
+    let fixture = Fixture::new();
+    let source = r#"#usda 1.0
+def Mesh "Source"
+{
+    point3f[] points = [(-2, 1, 0), (1, 0, 0), (0, 5, 4)]
+    float3[] extent = [(0, 0, 0), (0, 0, 0)]
+}
+"#;
+    let root = r#"#usda 1.0
+def "Fold" ( references = @./source.usda@</Source> )
+{
+    double3 xformOp:translate = (100, 0, 0)
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+}
+"#;
+    fixture.write("source.usda", source);
+    fixture.write("stage.usda", root);
+
+    let preview = fixture.optimize(
+        "compute-extents",
+        &[
+            "stage.usda",
+            "--prim",
+            "/Fold",
+            "--prim",
+            "/Fold",
+            "--dry-run",
+        ],
+    );
+    let report = String::from_utf8(preview.stdout).unwrap();
+    assert!(preview.status.success(), "{report}");
+    assert!(report.contains(r#""mesh_count":"1""#), "{report}");
+    assert!(report.contains(r#""min":"[-2.0, 0.0, 0.0]""#), "{report}");
+    assert!(report.contains(r#""max":"[1.0, 5.0, 4.0]""#), "{report}");
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 2);
+
+    let saved = fixture.optimize(
+        "compute-extents",
+        &["stage.usda", "--prim", "/Fold", "--out", "extent.usdc"],
+    );
+    assert!(
+        saved.status.success(),
+        "{}",
+        String::from_utf8_lossy(&saved.stdout)
+    );
+    for (session, expected) in [
+        (None, [[0.0; 3]; 2]),
+        (Some("extent.usdc"), [[-2.0, 0.0, 0.0], [1.0, 5.0, 4.0]]),
+    ] {
+        let doc = fixture.open("stage.usda", session);
+        let scene = Scene::new(doc.stage().stage(), doc.store());
+        let mesh = Mesh::get(&scene, doc.store().path("/Fold")).unwrap();
+        assert_eq!(mesh.extent().unwrap().as_slice(), expected);
+    }
+    assert_eq!(
+        fs::read_to_string(fixture.0.join("stage.usda")).unwrap(),
+        root
+    );
+    assert_eq!(
+        fs::read_to_string(fixture.0.join("source.usda")).unwrap(),
+        source
+    );
+}
+
+#[test]
+fn compute_extents_refuses_animated_bounds_and_mesh_hierarchies() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "stage.usda",
+        r#"#usda 1.0
+def Mesh "Valid"
+{
+    point3f[] points = [(0, 0, 0), (1, 1, 1)]
+}
+def Mesh "AnimatedPoints"
+{
+    point3f[] points.timeSamples = { 1: [(1, 1, 1)] }
+}
+def Mesh "AnimatedExtent"
+{
+    point3f[] points = [(0, 0, 0), (1, 1, 1)]
+    float3[] extent.timeSamples = { 1: [(0, 0, 0), (1, 1, 1)] }
+}
+def Mesh "Parent"
+{
+    point3f[] points = [(0, 0, 0), (1, 1, 1)]
+    def Cube "Child" {}
+}
+def Mesh "Nonfinite"
+{
+    point3f[] points = [(nan, 0, 0)]
+}
+"#,
+    );
+    for (path, code) in [
+        ("/AnimatedPoints", "animated_mesh"),
+        ("/AnimatedExtent", "animated_mesh"),
+        ("/Parent", "mesh_has_children"),
+        ("/Nonfinite", "invalid_points"),
+    ] {
+        let result = fixture.optimize(
+            "compute-extents",
+            &[
+                "stage.usda",
+                "--prim",
+                "/Valid",
+                "--prim",
+                path,
+                "--out",
+                "extent.usda",
+            ],
+        );
+        let report = String::from_utf8(result.stdout).unwrap();
+        assert_eq!(result.status.code(), Some(2), "{report}");
+        assert!(report.contains(&format!(r#""code":"{code}""#)), "{report}");
+        assert!(report.contains(path), "{report}");
+        assert!(!fixture.0.join("extent.usda").exists());
+    }
+}
+
+#[test]
+fn count_vertices_samples_and_filters_composed_mesh_occurrences() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "stage.usda",
+        r#"#usda 1.0
+def Xform "Source"
+{
+    def Mesh "Animated"
+    {
+        point3f[] points.timeSamples = { 1: [(0, 0, 0), (1, 1, 1), (2, 2, 2)] }
+    }
+    def Mesh "Static"
+    {
+        point3f[] points = [(0, 0, 0), (1, 1, 1)]
+    }
+    def Mesh "Inactive" ( active = false )
+    {
+        point3f[] points = [(0, 0, 0)]
+    }
+}
+def "Instance" (
+    references = </Source>
+    instanceable = true
+) {}
+"#,
+    );
+    let result = fixture.optimize(
+        "count-vertices",
+        &["stage.usda", "--time", "1", "--min-vertices", "3"],
+    );
+    let report = String::from_utf8(result.stdout).unwrap();
+    assert!(result.status.success(), "{report}");
+    assert!(
+        report.contains(r#""path":"/Source/Animated","vertices":"3""#),
+        "{report}"
+    );
+    assert!(
+        report.contains(r#""path":"/Instance/Animated","vertices":"3""#),
+        "{report}"
+    );
+    assert!(!report.contains("/Static"), "{report}");
+    assert!(!report.contains("/Inactive"), "{report}");
+    assert!(report.contains(r#""mesh_count":"4""#), "{report}");
+    assert!(report.contains(r#""reported_mesh_count":"2""#), "{report}");
+    assert!(report.contains(r#""total_vertices":"10""#), "{report}");
+
+    let result = fixture.optimize("count-vertices", &["stage.usda", "--root", "/Instance"]);
+    let report = String::from_utf8(result.stdout).unwrap();
+    assert!(result.status.success(), "{report}");
+    let largest = report
+        .find(r#""path":"/Instance/Static","vertices":"2""#)
+        .unwrap();
+    let smallest = report
+        .find(r#""path":"/Instance/Animated","vertices":"0""#)
+        .unwrap();
+    assert!(largest < smallest, "{report}");
+    assert!(report.contains(r#""total_vertices":"2""#), "{report}");
+    assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 1);
 }

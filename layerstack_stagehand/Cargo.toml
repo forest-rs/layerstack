@@ -9,8 +9,6 @@ repository.workspace = true
 readme = "README.md"
 keywords = ["usd", "mesh", "triangulation", "rendering", "no-std"]
 categories = ["graphics", "rendering"]
-# Not published while `exedra_triangulate` is a Git dependency, which
-# crates.io refuses.
 publish = false
 
 [features]
@@ -23,12 +21,11 @@ stage = ["dep:layerstack", "dep:layerstack_schemas"]
 [dependencies]
 # Curve geometry: cubic bases, de Boor, rotation-minimizing frames,
 # tubes and ribbons. `no_std` (through `exedra_math`'s `libm` backend),
-# depends only on `exedra_math`. Pinned to a commit until it is published.
-exedra_curves = { default-features = false, features = ["libm"], git = "https://github.com/forest-rs/exedra", rev = "4c6294a5a9946d44fae30e7149f892767a2e8c36" }
+# depends only on `exedra_math`.
+exedra_curves = { default-features = false, features = ["libm"], version = "0.1.0" }
 # Ear clipping of concave faces: deterministic, `no_std`, depends only on
-# `exedra_math`. Pinned to `exedra_curves`' commit, so the two share one
 # `exedra_math`.
-exedra_triangulate = { default-features = false, git = "https://github.com/forest-rs/exedra", rev = "4c6294a5a9946d44fae30e7149f892767a2e8c36" }
+exedra_triangulate = { default-features = false, version = "0.1.0" }
 # The vertex split's corner keys.
 hashbrown = { workspace = true }
 layerstack = { optional = true, workspace = true }

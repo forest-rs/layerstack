@@ -284,6 +284,9 @@ await stage.resolve(source);
   reload (`io.dirty_reload`) unless `{ discardDirty: true }`, OpenUSD's
   only behaviour. A layer that does not parse keeps its content and is
   among the result's `failures` while the others reload, as in OpenUSD.
+- **Recovery reports what was lost.** Open with `importPolicy: "recover"`
+  to keep what the reader could decode. Inspect `stage.importDiagnostics()`
+  for the initial import and `result.diagnostics` after loading or reloading.
 - **USDZ archive discovery.** `stage.packageMembers(layer?)` lists the
   paths in the resident archive that contains the layer (the root by
   default). Use `packageMember(identifier)` to read a selected member.

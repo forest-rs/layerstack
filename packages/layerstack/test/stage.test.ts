@@ -753,3 +753,24 @@ def "Good" (prepend references = @./good.usda@</Part>) {}
   assert.ok(stage.attribute("/Good.count"));
   assert.equal(stage.attribute("/Bad.count"), null);
 });
+
+
+it("reports recovery diagnostics for the root and for later reads", async () => {
+  const text = new TextEncoder();
+  const invalid = text.encode("not a USD layer");
+  using recovered = layerstack.open(
+    { identifier: "garbage.usda", bytes: invalid },
+    { importPolicy: "recover" },
+  );
+  assert.ok(recovered.importDiagnostics().some(
+    ({ identifier, severity }) => identifier === "garbage.usda" && severity === "error",
+  ));
+  using stage = layerstack.open({
+    identifier: "root.usda",
+    bytes: text.encode('#usda 1.0\ndef "Model" (prepend references = @./bad.usda@</Part>) {}\n'),
+  }, { importPolicy: "recover" });
+  const report = await stage.resolve({ async fetch() { return invalid; } });
+  assert.ok(report.diagnostics.some(
+    ({ identifier, severity }) => identifier === "bad.usda" && severity === "error",
+  ));
+});

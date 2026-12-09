@@ -90,6 +90,7 @@ import type {
   LoadPolicy,
   LoadRule,
   LoadRules,
+  ImportDiagnostic,
   LayerRead,
   Composition,
   MaterialBinding,
@@ -145,11 +146,14 @@ export const PACKAGE_VERSION = "0.1.0";
 export const ABI = 11;
 
 /** The record `loadSupplied` and `readSupplied` return: `[loaded, failures, reads, compositions]`. */
+type DiagnosticRow = [string | null, string, ImportDiagnostic["severity"], string];
+
 type LoadRecord = [
   bigint[],
   Row[],
   [bigint, string | null, number, number, number | null, number | null, number | null][],
   [number, number | null, number | null][],
+  DiagnosticRow[],
 ];
 
 /** The native stage the generated glue exports (`layerstack_wasm::Stage`). Borrowed only by same-module extensions. */
@@ -163,6 +167,7 @@ export interface NativeStage extends Disposable {
   confirmAbsent(identifier: string): void;
   loadSupplied(): unknown;
   readSupplied(): unknown;
+  importDiagnostics(): unknown;
   releaseUnusedLayers(keep: BigUint64Array): unknown;
   reload(discardDirty: boolean): unknown;
   reloadLayers(ids: BigUint64Array, discardDirty: boolean, force: boolean): unknown;
@@ -1324,12 +1329,20 @@ export class Stage implements Disposable {
     return this.#loadResult(this.#call("readSupplied", (native) => native.readSupplied()) as LoadRecord);
   }
 
+  /** Recovery diagnostics recorded when the stage opened. Later reads
+   * report their own diagnostics in {@link LoadResult}. */
+  importDiagnostics(): ImportDiagnostic[] {
+    const rows = this.#call("importDiagnostics", (native) => native.importDiagnostics()) as DiagnosticRow[];
+    return rows.map(([identifier, member, severity, message]) => ({ identifier, member, severity, message }));
+  }
+
   /** The {@link LoadResult} of a `loadSupplied` or `readSupplied` record. */
-  #loadResult([loaded, failures, reads, compositions]: LoadRecord): LoadResult {
+  #loadResult([loaded, failures, reads, compositions, diagnostics]: LoadRecord): LoadResult {
     const kept = new Set(loaded);
     return {
       loaded: loaded.map((id) => this.#layer(id)),
       failures: failures.map(([asset, anchor, code, message, identifier]) => this.#failure(asset, anchor, code, message, identifier)),
+      diagnostics: diagnostics.map(([identifier, member, severity, message]) => ({ identifier, member, severity, message })),
       reads: reads.map(([id, identifier, bytes, prims, start, end, own]) => ({
         layer: kept.has(id) ? this.#layer(id) : null,
         identifier,
@@ -1360,6 +1373,7 @@ export class Stage implements Disposable {
     const { signal, maxRounds = 100 } = options;
     const loaded: Layer[] = [];
     const failures: AssetFailure[] = [];
+    const diagnostics: ImportDiagnostic[] = [];
     const reads: LayerRead[] = [];
     const compositions: Composition[] = [];
     const supplied = new Set<string>();
@@ -1372,6 +1386,7 @@ export class Stage implements Disposable {
       const result = this.loadSupplied();
       loaded.push(...result.loaded);
       failures.push(...result.failures);
+      diagnostics.push(...result.diagnostics);
       reads.push(...result.reads);
       compositions.push(...result.compositions);
     };
@@ -1422,6 +1437,7 @@ export class Stage implements Disposable {
         const result = this.readSupplied();
         loaded.push(...result.loaded);
         failures.push(...result.failures);
+        diagnostics.push(...result.diagnostics);
         reads.push(...result.reads);
         if (failed !== null) throw failed;
       }
@@ -1437,7 +1453,7 @@ export class Stage implements Disposable {
       }
       throw error;
     }
-    return { loaded, failures, reads, compositions, rounds, fetched: supplied.size, bytes };
+    return { loaded, failures, diagnostics, reads, compositions, rounds, fetched: supplied.size, bytes };
   }
 
   /**

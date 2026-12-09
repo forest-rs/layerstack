@@ -18,8 +18,27 @@ const body = source.replace(tail, "").replace(/^export (class|function) (\w+)/gm
 if (!tail.test(source) || /^(?:import|export)\s/m.test(body) || !classes.includes("Stage")) {
   throw new Error("unexpected wasm-bindgen web glue");
 }
-const members = ["init: __wbg_init", "initSync", ...exported];
-writeFileSync(js, "export function createBindings() {\n" + body + "\nreturn { " + members.join(", ") + " };\n}\n");
+// Copying arguments calls the bindgen allocator directly. Its allocation
+// failure executes unreachable without entering Rust's panic handler.
+const scoped = body.replaceAll("wasm.__wbindgen_malloc", "argumentMalloc")
+  .replaceAll("wasm.__wbindgen_realloc", "argumentRealloc");
+const allocation = `
+let allocationTrapped = false;
+function allocate(name, args) {
+    try {
+        return wasm[name](...args);
+    } catch (error) {
+        allocationTrapped = error instanceof WebAssembly.RuntimeError;
+        throw error;
+    }
+}
+const argumentMalloc = (...args) => allocate("__wbindgen_malloc", args);
+const argumentRealloc = (...args) => allocate("__wbindgen_realloc", args);
+`;
+const members = ["init: __wbg_init", "initSync", ...exported.map((name) =>
+  name === "trapCause" ? "trapCause: () => allocationTrapped ? 2 : trapCause()" : name)];
+writeFileSync(js, "export function createBindings() {\n" + scoped + allocation +
+  "\nreturn { " + members.join(", ") + " };\n}\n");
 
 const types = readFileSync(declarations, "utf8")
   .replace(/^export default function /gm, "declare function ")

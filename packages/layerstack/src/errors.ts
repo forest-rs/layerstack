@@ -8,7 +8,7 @@
  * Codes from the wrapper:
  * - `module.load`: the Wasm module could not be fetched or instantiated.
  * - `module.abi`: the module speaks another ABI than this package.
- * - `module.trapped`: the module trapped (a panic); the instance is dead
+ * - `module.trapped`: the module trapped without evidence of allocation failure; the instance is dead
  *   and every later call fails with this code. Load a new instance.
  * - `module.out_of_memory`: the module trapped because an allocation
  *   failed: the work needed more memory than the module could get (a

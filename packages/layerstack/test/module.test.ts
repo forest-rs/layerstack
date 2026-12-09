@@ -15,7 +15,10 @@ it("shares a fresh instance after a trap and leaves old handles invalid", async 
   assert.ok(ArrayBuffer.isView(originalMemory));
   assert.equal(first.trapped(), false);
   const trap = new WebAssembly.RuntimeError("unreachable");
-  assert.throws(() => old.withNative("test.trap", () => { throw trap; }), LayerstackError);
+  assert.throws(
+    () => old.withNative("test.trap", () => { throw trap; }),
+    (error) => error instanceof LayerstackError && error.code === "module.trapped" && error.cause === trap,
+  );
   assert.equal(first.trapped(), true);
 
   const [next, concurrent] = await Promise.all([loadLayerstack(), loadLayerstack()]);

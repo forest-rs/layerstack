@@ -1457,8 +1457,8 @@ export class Stage implements Disposable {
         }
         checkAbort();
         if (maxBytes === bytes) {
-          budgetExhausted = true;
           if (read) compose();
+          budgetExhausted = this.unavailable().length > 0;
           break;
         }
         rounds += 1;
@@ -1491,6 +1491,7 @@ export class Stage implements Disposable {
         if (read) record(this.readSupplied());
         if (budgetExhausted) {
           if (read) compose();
+          budgetExhausted = this.unavailable().length > 0;
           break;
         }
       }

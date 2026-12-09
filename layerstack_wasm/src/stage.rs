@@ -1767,13 +1767,11 @@ impl Stage {
                     .map(|target| target.display(store.paths(), store.tokens()))
                     .collect(),
             ))),
-            ResolvedValue::Dictionary(entries) => value::encode(
-                &layerstack::Value::Dictionary(entries),
-                None,
-                store.tokens(),
-            ),
+            ResolvedValue::Dictionary(entries) => {
+                value::encode(&Value::Dictionary(entries), None, store.tokens())
+            }
             ResolvedValue::ValueList(items) => {
-                value::encode(&layerstack::Value::Array(items), None, store.tokens())
+                value::encode(&Value::Array(items), None, store.tokens())
             }
             // A resolved form this build does not encode reads as opaque.
             _ => Ok(Some(value::opaque("unknown"))),
@@ -4715,7 +4713,7 @@ def "Ball" {
             let resolved = attribute
                 .read(Time::Default, |value| Some(value.clone()))
                 .unwrap();
-            assert_eq!(resolved.value, layerstack::Value::Double(2.0));
+            assert_eq!(resolved.value, Value::Double(2.0));
             assert_eq!(resolved.provenance.is_some(), provenance);
             if let Some(source) = resolved.provenance {
                 assert_eq!(source.layer, document.root_layer());

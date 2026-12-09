@@ -350,15 +350,14 @@ pub(crate) fn references(
                 })
                 .collect()
         };
-        let op = ListOp {
-            explicit: op.explicit.as_deref().map(|items| anchored(items, true)),
-            add: anchored(&op.add, true),
-            prepend: anchored(&op.prepend, true),
-            append: anchored(&op.append, true),
-            reorder: anchored(&op.reorder, true),
-            delete: anchored(&op.delete, false),
-        };
-        op.apply_in_place(&mut result);
+        let mut composed = ListOp::new();
+        composed.explicit = op.explicit.as_deref().map(|items| anchored(items, true));
+        composed.add = anchored(&op.add, true);
+        composed.prepend = anchored(&op.prepend, true);
+        composed.append = anchored(&op.append, true);
+        composed.reorder = anchored(&op.reorder, true);
+        composed.delete = anchored(&op.delete, false);
+        composed.apply_in_place(&mut result);
     }
     result
         .into_iter()

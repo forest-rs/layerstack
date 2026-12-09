@@ -8,16 +8,13 @@
 //!
 //! The reference and payload resolvers take an `anchor` naming the root layer
 //! of the layer stack containing the site whose arcs they resolve. Each internal
-//! arc they return targets that layer stack (see [`anchor_internal_arcs`]).
+//! arc they return targets that layer stack (see [`anchor_arc`]).
 //!
 //! Spec: AOUSD Core §10 (composition arcs), including variants (§10.5) and references.
-
-use alloc::vec::Vec;
 
 use crate::{
     doc::{LayerId, LayerStore, PrimSpec, Reference},
     expression_variables::ArcAnchor,
-    listop::ListOp,
 };
 
 /// Conservative absence proof for composition arcs and variant opinions.
@@ -79,9 +76,8 @@ fn anchored_asset(reference: Reference) -> Reference {
     }
 }
 
-/// Returns the references or payloads `op`, authored in `layer`, with each
-/// internal arc anchored to `anchor`: the root layer of the layer stack that
-/// contains the site the arcs are authored at.
+/// Anchors a reference or payload for list editing. Keep the original
+/// item's path separately when reporting provenance.
 ///
 /// An internal arc targets that whole layer stack, not the layer that
 /// authors it, so a `</Prim>` authored in a sublayer reads every layer of the
@@ -107,22 +103,6 @@ fn anchored_asset(reference: Reference) -> Reference {
 /// empty asset path targets `node.GetLayerStack()` and its root layer);
 /// `_PcpComposeSiteReferencesOrPayloads` in `pxr/usd/pcp/composeSite.cpp`
 /// evaluates and anchors each item in its layer's list-op callback.
-pub(crate) fn anchor_internal_arcs(
-    store: &dyn LayerStore,
-    op: &ListOp<Reference>,
-    layer: LayerId,
-    anchor: ArcAnchor<'_>,
-) -> ListOp<Reference> {
-    op.map_lists(|items| {
-        items
-            .iter()
-            .filter_map(|item| anchor_arc(store, item, layer, anchor))
-            .collect()
-    })
-}
-
-/// Anchors one item for list editing. The caller can keep its authored
-/// asset alongside the canonical item for later inspection.
 pub(crate) fn anchor_arc(
     store: &dyn LayerStore,
     reference: &Reference,

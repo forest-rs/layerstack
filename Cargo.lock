@@ -210,15 +210,16 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 [[package]]
 name = "exedra_curves"
 version = "0.1.0"
-source = "git+https://github.com/forest-rs/exedra?rev=875e5b0ba52a00f3f1e2d3b963c33aa3bfea2511#875e5b0ba52a00f3f1e2d3b963c33aa3bfea2511"
+source = "git+https://github.com/forest-rs/exedra?rev=4c6294a5a9946d44fae30e7149f892767a2e8c36#4c6294a5a9946d44fae30e7149f892767a2e8c36"
 dependencies = [
  "exedra_math",
+ "libm",
 ]
 
 [[package]]
 name = "exedra_math"
 version = "0.1.0"
-source = "git+https://github.com/forest-rs/exedra?rev=875e5b0ba52a00f3f1e2d3b963c33aa3bfea2511#875e5b0ba52a00f3f1e2d3b963c33aa3bfea2511"
+source = "git+https://github.com/forest-rs/exedra?rev=4c6294a5a9946d44fae30e7149f892767a2e8c36#4c6294a5a9946d44fae30e7149f892767a2e8c36"
 dependencies = [
  "libm",
 ]
@@ -226,7 +227,7 @@ dependencies = [
 [[package]]
 name = "exedra_triangulate"
 version = "0.1.0"
-source = "git+https://github.com/forest-rs/exedra?rev=875e5b0ba52a00f3f1e2d3b963c33aa3bfea2511#875e5b0ba52a00f3f1e2d3b963c33aa3bfea2511"
+source = "git+https://github.com/forest-rs/exedra?rev=4c6294a5a9946d44fae30e7149f892767a2e8c36#4c6294a5a9946d44fae30e7149f892767a2e8c36"
 dependencies = [
  "exedra_math",
 ]

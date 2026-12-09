@@ -90,6 +90,7 @@ mod implied_classes;
 mod inactive_children;
 mod incremental_edge_cases;
 mod inner_loops;
+mod instance_bounds;
 mod instance_proxies;
 mod instanceability;
 mod instanced_references;

@@ -246,7 +246,8 @@ impl Default for BoundsOptions {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BoundsStats {
-    /// Prim bounds evaluated.
+    /// Prim bounds evaluated. A native instance's prototype children count
+    /// once for all the instances that share them.
     pub computed: usize,
     /// Prim bounds reused.
     pub hits: usize,
@@ -264,6 +265,39 @@ struct Children {
     tracked: HashSet<PathId>,
     concrete: Option<bool>,
     purpose: Option<PurposeInfo>,
+}
+
+// A cache that resolves prototypes for native instances: the prototype
+// roots it resolves children of, each the first instance of its prototype
+// (or an instance of its own, when its prototype cannot be shared), and the
+// inheritable purpose of the instances it resolves them for.
+#[derive(Clone, Debug, Default)]
+struct PrototypeContext {
+    purpose: Option<ImageablePurpose>,
+    roots: HashSet<PathId>,
+    // Roots with an evicted descendant, whose instances the owner evicts.
+    evicted: Vec<PathId>,
+    // Whether each root's bounds may be shared by its prototype's instances.
+    shared: HashMap<PathId, bool>,
+    // The point-instancer prototypes each root's bounds consulted.
+    dependencies: HashMap<PathId, Vec<PathId>>,
+    // The instancers with prototype edges, by the root they are under.
+    instancers: HashMap<Option<PathId>, HashSet<PathId>>,
+}
+impl PrototypeContext {
+    // `root`, or a prim above it, changed: what was derived from it goes.
+    fn evict(&mut self, root: PathId) {
+        self.evicted.push(root);
+        self.shared.remove(&root);
+        self.dependencies.remove(&root);
+    }
+}
+
+// The prototype children of instances whose inheritable purpose is `purpose`.
+#[derive(Clone, Debug)]
+struct PrototypeScope {
+    purpose: Option<ImageablePurpose>,
+    cache: Box<BoundsCache>,
 }
 
 #[derive(Clone, Debug)]
@@ -300,6 +334,26 @@ impl<T> Entry<T> {
 /// Child inclusion follows OpenUSD's defined, non-abstract, imageable/unknown
 /// type traversal and local visibility. A query includes its root even when
 /// invisible. Authored boundable extents and model hints prune descendants.
+///
+/// Native instances share their prototype's bounds, as OpenUSD's cache does
+/// (AOUSD Core §11.3.3): the prototype's children are resolved once, in the
+/// prototype's own frame, for all instances whose inheritable purpose (the
+/// purpose they pass to the prototype's children, authored on them or above
+/// them) is the same; each instance then places them with its transform.
+/// 200 instances of a 50-prim prototype under one prim compute 251 prim
+/// bounds ([`BoundsStats::computed`]), not 10,201. The prototype's children
+/// are those of its first instance ([`layerstack::stage::Prototype::instances`]),
+/// and inside it models, purposes, transform resets and component spaces
+/// are the prototype's: an instance proxy queried directly is resolved in
+/// its own namespace instead, as OpenUSD resolves it. A prototype holding a
+/// prim whose host extent provider does not declare its extent the same for
+/// every instance
+/// ([`ExtentProvider::same_for_every_instance`](crate::extent::ExtentProvider::same_for_every_instance))
+/// is resolved from each instance, with the same prototype rules. Point
+/// instancer cycles and the 64-instancer limit span prototypes: an
+/// instancer placing an instance of its own prototype is
+/// [`BoundsError::PointInstancerCycle`], where OpenUSD recurses until it
+/// crashes.
 #[derive(Clone, Debug)]
 #[doc(alias = "UsdGeomBBoxCache")]
 pub struct BoundsCache {
@@ -318,6 +372,15 @@ pub struct BoundsCache {
     active_instancers: HashSet<PathId>,
     // The intrinsic provider has fixed policies, independent of its caller.
     prototype_cache: Option<Box<Self>>,
+    // Native instances' prototype children, one cache per inheritable
+    // instance purpose (OpenUSD `UsdGeomBBoxCache::_PrimContext`).
+    scopes: Vec<PrototypeScope>,
+    // In a scope's cache: what it resolves prototypes in.
+    context: Option<PrototypeContext>,
+    // The instances whose bounds place each prototype root's children,
+    // and the root each such instance's bound places.
+    instance_users: HashMap<PathId, HashSet<PathId>>,
+    occurrences: HashMap<PathId, PathId>,
     stats: BoundsStats,
     epoch: u64,
     extent_providers: crate::extent::ExtentProviders,
@@ -341,6 +404,10 @@ impl BoundsCache {
             instancer_prototypes: HashMap::new(),
             active_instancers: HashSet::new(),
             prototype_cache: None,
+            scopes: Vec::new(),
+            context: None,
+            instance_users: HashMap::new(),
+            occurrences: HashMap::new(),
             stats: BoundsStats::default(),
             epoch: 1,
             extent_providers: crate::extent::ExtentProviders::default(),
@@ -388,12 +455,21 @@ impl BoundsCache {
         self.extent_dependencies
             .get(&path)
             .or_else(|| self.prototype_cache.as_ref()?.extent_dependencies(path))
+            .or_else(|| {
+                self.scopes
+                    .iter()
+                    .find_map(|scope| scope.cache.extent_dependencies(path))
+            })
     }
     /// Work counters since construction or clearing.
     #[must_use]
     pub fn stats(&self) -> BoundsStats {
         let mut stats = self.stats;
-        if let Some(cache) = &self.prototype_cache {
+        let inner = self
+            .prototype_cache
+            .iter()
+            .chain(self.scopes.iter().map(|scope| &scope.cache));
+        for cache in inner {
             let inner = cache.stats();
             stats.computed += inner.computed;
             stats.hits += inner.hits;
@@ -406,7 +482,11 @@ impl BoundsCache {
     }
     pub(crate) fn transform_stats(&self) -> crate::XformCacheStats {
         let mut stats = self.transforms.stats();
-        if let Some(cache) = &self.prototype_cache {
+        let inner = self
+            .prototype_cache
+            .iter()
+            .chain(self.scopes.iter().map(|scope| &scope.cache));
+        for cache in inner {
             let inner = cache.transform_stats();
             stats.local_computed += inner.local_computed;
             stats.world_computed += inner.world_computed;
@@ -417,7 +497,13 @@ impl BoundsCache {
     /// Number of cached prim bounds.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.entries.len() + self.prototype_cache.as_ref().map_or(0, |cache| cache.len())
+        self.entries.len()
+            + self.prototype_cache.as_ref().map_or(0, |cache| cache.len())
+            + self
+                .scopes
+                .iter()
+                .map(|scope| scope.cache.len())
+                .sum::<usize>()
     }
     /// Whether no prim bounds are cached.
     #[must_use]
@@ -430,6 +516,15 @@ impl BoundsCache {
     pub fn clear(&mut self) {
         self.extent_dependencies.clear();
         self.prototype_cache = None;
+        self.scopes.clear();
+        self.instance_users.clear();
+        self.occurrences.clear();
+        if let Some(context) = &mut self.context {
+            *context = PrototypeContext {
+                purpose: context.purpose.clone(),
+                ..PrototypeContext::default()
+            };
+        }
         self.instancer_prototypes.clear();
         self.active_instancers.clear();
         self.entries.clear();
@@ -460,6 +555,9 @@ impl BoundsCache {
             if let Some(cache) = &mut self.prototype_cache {
                 cache.set_time(time);
             }
+            for scope in &mut self.scopes {
+                scope.cache.set_time(time);
+            }
         }
     }
     /// Invalidate `path`, cached descendants, and ancestors whose bounds include it.
@@ -473,11 +571,16 @@ impl BoundsCache {
     pub fn invalidate(&mut self, scene: &Scene<'_>, path: PathId) {
         if let Some(cache) = &mut self.prototype_cache {
             cache.invalidate(scene, path);
+            cache.drop_evictions();
+        }
+        for scope in &mut self.scopes {
+            scope.cache.invalidate(scene, path);
         }
         self.transforms.invalidate(scene, path);
         self.invalidate_extent_dependents(scene, path);
         self.invalidate_prototypes(scene, path);
         self.invalidate_bounds(scene, path);
+        self.invalidate_instances(scene);
     }
 
     /// Applies a complete successful live change report against the resulting
@@ -487,6 +590,10 @@ impl BoundsCache {
     pub fn apply_changes(&mut self, scene: &Scene<'_>, changes: &layerstack::Changes) {
         if let Some(cache) = &mut self.prototype_cache {
             cache.apply_changes(scene, changes);
+            cache.drop_evictions();
+        }
+        for scope in &mut self.scopes {
+            scope.cache.apply_changes(scene, changes);
         }
         self.transforms.apply_changes(scene, changes);
         // Resync roots cover removals too. Retained reduction dependencies
@@ -523,6 +630,60 @@ impl BoundsCache {
                 self.invalidate_prototypes(scene, path);
                 self.invalidate_bounds(scene, path);
             }
+        }
+        self.invalidate_instances(scene);
+    }
+
+    // Evict the instances placing the children of each prototype root a
+    // scope evicted a descendant of (the scope keeps its other children),
+    // then the point instancers those instances are prototypes of, through
+    // one worklist (`affected_instancers`).
+    fn invalidate_instances(&mut self, scene: &Scene<'_>) {
+        let mut roots = Vec::new();
+        for scope in &mut self.scopes {
+            if let Some(context) = &mut scope.cache.context {
+                roots.append(&mut context.evicted);
+            }
+        }
+        let mut instances = Vec::new();
+        for root in roots {
+            for instance in self.instance_users.remove(&root).unwrap_or_default() {
+                self.occurrences.remove(&instance);
+                instances.push(instance);
+            }
+        }
+        if instances.is_empty() {
+            return;
+        }
+        for &instance in &instances {
+            self.invalidate_bounds(scene, instance);
+        }
+        for instancer in self.affected_instancers(scene, &instances) {
+            self.invalidate_bounds(scene, instancer);
+        }
+    }
+
+    // A cache's own evictions concern only an owner that reads them.
+    fn drop_evictions(&mut self) {
+        if let Some(context) = &mut self.context {
+            context.evicted.clear();
+        }
+    }
+
+    // The bound of `instance` no longer places its root's children: unlink
+    // it, and once the instance is gone, the prototype edges it held.
+    fn forget_occurrence(&mut self, scene: &Scene<'_>, instance: PathId) {
+        let Some(root) = self.occurrences.remove(&instance) else {
+            return;
+        };
+        if let Some(users) = self.instance_users.get_mut(&root) {
+            users.remove(&instance);
+            if users.is_empty() {
+                self.instance_users.remove(&root);
+            }
+        }
+        if scene.prim(instance).is_none() {
+            self.instancer_prototypes.remove(&instance);
         }
     }
 
@@ -571,30 +732,60 @@ impl BoundsCache {
         )
     }
 
-    fn affected_instancers(&self, scene: &Scene<'_>, path: PathId) -> Vec<PathId> {
+    // The instancers whose prototypes are at, above or under a changed
+    // path, and transitively those whose prototypes hold such an
+    // instancer. One pass over the edges per level of nesting, however
+    // many paths changed.
+    fn affected_instancers(&self, scene: &Scene<'_>, changed: &[PathId]) -> Vec<PathId> {
         let mut affected = Vec::new();
-        let mut pending = vec![path];
-        let mut visited = HashSet::new();
-        while let Some(changed) = pending.pop() {
-            if !visited.insert(changed) {
-                continue;
-            }
-            for (&instancer, prototypes) in self.prototype_edges() {
-                let changed_path = scene.store().paths().resolve(changed);
-                if prototypes.iter().any(|&prototype| {
-                    let prototype = scene.store().paths().resolve(prototype);
-                    changed_path.is_prefix_of(prototype) || prototype.is_prefix_of(changed_path)
-                }) && !visited.contains(&instancer)
-                {
-                    affected.push(instancer);
-                    pending.push(instancer);
+        let mut seen: HashSet<PathId> = changed.iter().copied().collect();
+        let mut frontier = seen.clone();
+        while !frontier.is_empty() {
+            // The frontier and every prim above it: a prototype among them
+            // holds a changed path.
+            let mut above = HashSet::new();
+            for &path in &frontier {
+                let mut at = Some(path);
+                while let Some(prim) = at {
+                    if !above.insert(prim) {
+                        break;
+                    }
+                    at = scene.parent(prim);
                 }
             }
+            let mut next = HashSet::new();
+            for (&instancer, prototypes) in self.prototype_edges() {
+                if seen.contains(&instancer) {
+                    continue;
+                }
+                let overlaps = prototypes.iter().any(|&prototype| {
+                    if above.contains(&prototype) {
+                        return true;
+                    }
+                    // A changed path at or above the prototype.
+                    let mut at = Some(prototype);
+                    while let Some(prim) = at {
+                        if frontier.contains(&prim) {
+                            return true;
+                        }
+                        at = scene.parent(prim);
+                    }
+                    false
+                });
+                if overlaps {
+                    next.insert(instancer);
+                }
+            }
+            for &instancer in &next {
+                seen.insert(instancer);
+                affected.push(instancer);
+            }
+            frontier = next;
         }
         affected
     }
     fn invalidate_prototypes(&mut self, scene: &Scene<'_>, path: PathId) {
-        for instancer in self.affected_instancers(scene, path) {
+        for instancer in self.affected_instancers(scene, &[path]) {
             self.invalidate_bounds(scene, instancer);
         }
     }
@@ -639,7 +830,7 @@ impl BoundsCache {
         root: PathId,
         changed: PathId,
     ) -> bool {
-        self.affected_instancers(scene, changed)
+        self.affected_instancers(scene, &[changed])
             .iter()
             .any(|&instancer| {
                 scene
@@ -653,6 +844,14 @@ impl BoundsCache {
     fn invalidate_bounds(&mut self, scene: &Scene<'_>, path: PathId) {
         let mut pending = vec![path];
         while let Some(at) = pending.pop() {
+            if let Some(context) = &mut self.context
+                && context.roots.remove(&at)
+            {
+                // The prototype's root, or an ancestor of it, changed: its
+                // whole subtree goes, and it may no longer be a root.
+                context.evict(at);
+            }
+            self.forget_occurrence(scene, at);
             self.stats.invalidated += usize::from(self.entries.remove(&at).is_some());
             self.inclusions.remove(&at);
             self.reductions.remove(&at);
@@ -668,6 +867,12 @@ impl BoundsCache {
         }
         let mut child = path;
         while let Some(parent) = scene.parent(child) {
+            if let Some(context) = &mut self.context
+                && context.roots.contains(&parent)
+            {
+                context.evict(parent);
+            }
+            self.forget_occurrence(scene, parent);
             self.stats.invalidated += usize::from(self.entries.remove(&parent).is_some());
             let count = scene.prim(parent).map_or(0, |prim| prim.children().len());
             let retained = self
@@ -827,10 +1032,46 @@ impl BoundsCache {
         Ok(bbox.transformed(&gf::mul(&self.world(scene, path)?, &inverse)))
     }
 
+    // The transform to the world; in a prototype, to the prototype's root,
+    // which is the world of its children (OpenUSD resolves a prototype with
+    // an identity component transform: bboxCache.cpp
+    // `_PrototypeBBoxResolver::_ExecuteTaskForPrototype`).
     fn world(&mut self, scene: &Scene<'_>, path: PathId) -> Result<gf::Matrix4, BoundsError> {
+        if let Some(root) = self.prototype_root_above(scene, path) {
+            return self
+                .transforms
+                .relative_transform(scene, path, root)
+                .map(|relative| relative.matrix)
+                .ok_or(BoundsError::MissingPrim(path));
+        }
         self.transforms
             .local_to_world(scene, path)
             .ok_or(BoundsError::MissingPrim(path))
+    }
+    // Whether `world` might differ at another time; call it after `world`.
+    fn world_might_vary(&mut self, scene: &Scene<'_>, path: PathId) -> bool {
+        match self.prototype_root_above(scene, path) {
+            Some(root) => self
+                .transforms
+                .relative_transform_varying(scene, path, root)
+                .is_some_and(|(_, varying)| varying),
+            None => self.transforms.world_might_vary(path),
+        }
+    }
+    // In a prototype scope's cache, the prototype root at or above `path`.
+    fn prototype_root_above(&self, scene: &Scene<'_>, path: PathId) -> Option<PathId> {
+        let context = self.context.as_ref()?;
+        if context.roots.is_empty() {
+            return None;
+        }
+        let mut at = Some(path);
+        while let Some(prim) = at {
+            if context.roots.contains(&prim) {
+                return Some(prim);
+            }
+            at = scene.parent(prim);
+        }
+        None
     }
     fn inverse_world(
         &mut self,
@@ -863,6 +1104,15 @@ impl BoundsCache {
         self.ancestry.clear();
         let mut at = path;
         let concrete = loop {
+            // A prototype root is defined and not abstract, wherever its
+            // first instance is (`Usd_PrimData::_ComposeAndCacheFlags`).
+            if self
+                .context
+                .as_ref()
+                .is_some_and(|context| context.roots.contains(&at))
+            {
+                break true;
+            }
             if let Some(concrete) = self.children.get(&at).and_then(|entry| entry.concrete) {
                 break concrete;
             }
@@ -886,9 +1136,23 @@ impl BoundsCache {
     }
 
     fn purpose(&mut self, scene: &Scene<'_>, path: PathId) -> ImageablePurpose {
+        self.purpose_info(scene, path).purpose
+    }
+    fn purpose_info(&mut self, scene: &Scene<'_>, path: PathId) -> PurposeInfo {
         self.ancestry.clear();
         let mut at = path;
         let mut info = loop {
+            // A prototype root has its instances' inheritable purpose
+            // (bboxCache.cpp `_ComputePurposeInfo`).
+            if let Some(context) = &self.context
+                && context.roots.contains(&at)
+            {
+                break Some(PurposeInfo {
+                    purpose: context.purpose.clone().unwrap_or(ImageablePurpose::Default),
+                    inheritable: context.purpose.is_some(),
+                    authored_on: None,
+                });
+            }
             if let Some(info) = self
                 .children
                 .get(&at)
@@ -914,7 +1178,11 @@ impl BoundsCache {
             }
             info = Some(current);
         }
-        info.map_or(ImageablePurpose::Default, |info| info.purpose)
+        info.unwrap_or(PurposeInfo {
+            purpose: ImageablePurpose::Default,
+            inheritable: false,
+            authored_on: None,
+        })
     }
     fn resolve(&mut self, scene: &Scene<'_>, path: PathId) -> Result<(), BoundsError> {
         if scene.prim(path).is_none() {
@@ -955,6 +1223,9 @@ impl BoundsCache {
             } else {
                 self.track(scene, current);
                 if let Some((bounds, varying)) = self.direct_bounds(scene, current)? {
+                    (bounds, hint_varying || varying)
+                } else if let Some(root) = prototype_root(scene, current) {
+                    let (bounds, varying) = self.instance_bounds(scene, current, root)?;
                     (bounds, hint_varying || varying)
                 } else {
                     let candidates: Vec<_> = if let Some(reduction) = self.reductions.get(&current)
@@ -1149,39 +1420,38 @@ impl BoundsCache {
             None
         };
         if scene.is_a(path, "PointInstancer") && extent.is_none() {
-            if self.options.ignore_visibility || self.options.use_extents_hint {
-                // UsdGeomPointInstancer::_ComputeExtent uses a separate
-                // BBoxCache with fixed policies; caller hints and visibility
-                // must not alter intrinsic prototype geometry (AOUSD Core §12.3).
-                let time = self.time;
-                let providers = self.extent_providers.clone();
-                let revision = self.extent_revision;
-                return self
-                    .prototype_cache
-                    .get_or_insert_with(|| {
-                        let mut cache = Self::with_extent_providers(
-                            time,
-                            BoundsOptions {
-                                included_purposes: vec![
-                                    ImageablePurpose::Default,
-                                    ImageablePurpose::Proxy,
-                                    ImageablePurpose::Render,
-                                ],
-                                ..BoundsOptions::default()
-                            },
-                            providers,
-                        );
-                        cache.extent_revision = revision;
-                        Box::new(cache)
-                    })
-                    .direct_bounds(scene, path);
-            }
-            if self.active_instancers.len() >= 64 || !self.active_instancers.insert(path) {
-                return Err(BoundsError::PointInstancerCycle(path));
-            }
-            let result = self.instancer_bounds(scene, path);
-            self.active_instancers.remove(&path);
-            return result.map(Some);
+            // UsdGeomPointInstancer::_ComputeExtent uses a separate
+            // BBoxCache with fixed policies; caller hints and visibility
+            // must not alter intrinsic prototype geometry (AOUSD Core §12.3).
+            // Nor does an instance's purpose: in a prototype the extent is
+            // computed as if no instance gave one. The extent is then filed
+            // under the instancer's own purpose, the instance's included.
+            let fixed = !self.options.ignore_visibility
+                && !self.options.use_extents_hint
+                && self
+                    .context
+                    .as_ref()
+                    .is_none_or(|context| context.purpose.is_none());
+            let (range, varying) = if fixed {
+                self.instancer_extent(scene, path)?
+            } else {
+                let mut active = core::mem::take(&mut self.active_instancers);
+                let result = lend_active(&mut active, self.fixed_cache(), |cache| {
+                    cache.instancer_extent(scene, path)
+                });
+                self.active_instancers = active;
+                result?
+            };
+            return Ok(Some((
+                Box::new([(
+                    self.purpose(scene, path),
+                    BoundingBox {
+                        range,
+                        matrix: gf::IDENTITY,
+                    },
+                )]),
+                varying,
+            )));
         }
         if scene.is_a(path, "Boundable") {
             let (range, varying) = extent.ok_or(BoundsError::ExtentUnavailable(path))?;
@@ -1199,8 +1469,81 @@ impl BoundsCache {
         }
         Ok(None)
     }
+    // The cache with fixed policies that computes point-instancer extents:
+    // OpenUSD's purposes, ordinary visibility, no hints, and in a prototype
+    // the same roots with no instance's purpose.
+    fn fixed_cache(&mut self) -> &mut Self {
+        let time = self.time;
+        let providers = self.extent_providers.clone();
+        let revision = self.extent_revision;
+        let roots = self.context.as_ref().map(|context| context.roots.clone());
+        self.prototype_cache.get_or_insert_with(|| {
+            let mut cache = Self::with_extent_providers(
+                time,
+                BoundsOptions {
+                    included_purposes: vec![
+                        ImageablePurpose::Default,
+                        ImageablePurpose::Proxy,
+                        ImageablePurpose::Render,
+                    ],
+                    ..BoundsOptions::default()
+                },
+                providers,
+            );
+            cache.extent_revision = revision;
+            cache.context = roots.map(|roots| PrototypeContext {
+                roots,
+                ..PrototypeContext::default()
+            });
+            Box::new(cache)
+        })
+    }
+
+    // Resolve prototype children from `root`, here and in the cache that
+    // computes point-instancer extents.
+    fn add_root(&mut self, root: PathId) {
+        if let Some(context) = &mut self.context {
+            context.roots.insert(root);
+        }
+        if let Some(cache) = &mut self.prototype_cache {
+            cache.add_root(root);
+        }
+    }
+
+    // A point instancer's intrinsic extent, refusing a cycle or more than
+    // 64 nested instancers; the active instancers are shared with every
+    // cache this one lends them to (`lend_active`).
+    fn instancer_extent(
+        &mut self,
+        scene: &Scene<'_>,
+        path: PathId,
+    ) -> Result<(Range3d, bool), BoundsError> {
+        if self.active_instancers.len() >= 64 || !self.active_instancers.insert(path) {
+            return Err(BoundsError::PointInstancerCycle(path));
+        }
+        let result = self.instancer_bounds(scene, path);
+        self.active_instancers.remove(&path);
+        result
+    }
+
+    // Retain an instancer's prototype edges, indexed in a prototype scope
+    // by the root the instancer is under.
+    fn record_edges(&mut self, scene: &Scene<'_>, instancer: PathId, prototypes: Vec<PathId>) {
+        if self.context.is_some() {
+            let root = self.prototype_root_above(scene, instancer);
+            if let Some(context) = &mut self.context {
+                context
+                    .instancers
+                    .entry(root)
+                    .or_default()
+                    .insert(instancer);
+            }
+        }
+        self.instancer_prototypes.insert(instancer, prototypes);
+    }
+
     // UsdGeomPointInstancer extent provider unions default/proxy/render
-    // prototype bounds, then publishes one float3 extent under its own purpose.
+    // prototype bounds into one float3 extent.
     #[allow(
         clippy::cast_possible_truncation,
         reason = "USD extent providers publish float3[]"
@@ -1209,7 +1552,7 @@ impl BoundsCache {
         &mut self,
         scene: &Scene<'_>,
         path: PathId,
-    ) -> Result<(PurposeBounds, bool), BoundsError> {
+    ) -> Result<(Range3d, bool), BoundsError> {
         let instancer = crate::usd_geom::PointInstancer::get(scene, path)
             .ok_or(BoundsError::MissingPrim(path))?;
         // UsdGeomBBoxCache refuses the invalid prim a property target names.
@@ -1224,7 +1567,7 @@ impl BoundsCache {
                 }),
             })
             .collect::<Result<Vec<_>, _>>()?;
-        self.instancer_prototypes.insert(path, prototypes.clone());
+        self.record_edges(scene, path, prototypes.clone());
         let transforms = instancer
             .compute_instance_transforms(
                 self.time,
@@ -1272,32 +1615,28 @@ impl BoundsCache {
             range.min = range.min.map(|value| f64::from(value as f32));
             range.max = range.max.map(|value| f64::from(value as f32));
         }
-        Ok((
-            Box::new([(
-                self.purpose(scene, path),
-                BoundingBox {
-                    range,
-                    matrix: gf::IDENTITY,
-                },
-            )]),
-            varying,
-        ))
+        Ok((range, varying))
     }
 
-    fn compute(
+    // OpenUSD bboxCache.cpp _ResolvePrim: accumulate in nearest component
+    // or subcomponent space, then retain the component-to-local matrix. In a
+    // prototype the root's frame is the outermost: the prototype has no
+    // kind and the world of its children.
+    fn component_frame(
         &mut self,
         scene: &Scene<'_>,
         path: PathId,
-        children: &[PathId],
-    ) -> Result<(PurposeBounds, bool), BoundsError> {
-        // OpenUSD bboxCache.cpp _ResolvePrim: accumulate in nearest component
-        // or subcomponent space, then retain the component-to-local matrix.
+    ) -> Result<ComponentFrame, BoundsError> {
         let mut component = path;
         loop {
             if scene.kind(component).is_some_and(|kind| {
                 scene.kinds().is_a(kind, crate::kind::COMPONENT)
                     || scene.kinds().is_a(kind, crate::kind::SUBCOMPONENT)
-            }) {
+            }) || self
+                .context
+                .as_ref()
+                .is_some_and(|context| context.roots.contains(&component))
+            {
                 break;
             }
             match scene.parent(component) {
@@ -1311,8 +1650,234 @@ impl BoundsCache {
         if determinant == 0.0 {
             return Err(BoundsError::SingularTransform(path));
         }
-        let mut varying =
-            self.transforms.world_might_vary(component) || self.transforms.world_might_vary(path);
+        let varying = self.world_might_vary(scene, component) || self.world_might_vary(scene, path);
+        Ok(ComponentFrame {
+            inverse_component,
+            local_to_component,
+            component_to_local,
+            varying,
+        })
+    }
+
+    /// A native instance's bound: its prototype's children, resolved once
+    /// for every instance with the same inheritable purpose, each placed
+    /// with its local transform and the instance's frame.
+    ///
+    /// OpenUSD: bboxCache.cpp `_ResolvePrim` for an instance prim, whose
+    /// children are the prototype's in the `_PrimContext` of the instance's
+    /// inheritable purpose; `_Resolve` resolves those prototypes first.
+    /// Spec: AOUSD Core §11.3.3 (instances share their prototype).
+    fn instance_bounds(
+        &mut self,
+        scene: &Scene<'_>,
+        path: PathId,
+        root: PathId,
+    ) -> Result<(PurposeBounds, bool), BoundsError> {
+        let ComponentFrame {
+            local_to_component,
+            component_to_local,
+            mut varying,
+            ..
+        } = self.component_frame(scene, path)?;
+        // The prototype's children inherit the instance's purpose when it
+        // is inheritable. A `default` one gives what no purpose gives, so
+        // those instances share with the instances of no purpose.
+        let info = self.purpose_info(scene, path);
+        let purpose =
+            (info.inheritable && info.purpose != ImageablePurpose::Default).then_some(info.purpose);
+        let scope = match self
+            .scopes
+            .iter()
+            .position(|scope| scope.purpose == purpose)
+        {
+            Some(scope) => scope,
+            None => {
+                let mut cache = Self::with_extent_providers(
+                    self.time,
+                    self.options.clone(),
+                    self.extent_providers.clone(),
+                );
+                cache.extent_revision = self.extent_revision;
+                cache.context = Some(PrototypeContext {
+                    purpose: purpose.clone(),
+                    ..PrototypeContext::default()
+                });
+                self.scopes.push(PrototypeScope {
+                    purpose,
+                    cache: Box::new(cache),
+                });
+                self.scopes.len() - 1
+            }
+        };
+        let cache = &mut self.scopes[scope].cache;
+        // A prototype holding a prim whose host extent may differ between
+        // instances is resolved from each instance instead.
+        let root = if cache.shares_prototype(scene, root) {
+            root
+        } else {
+            path
+        };
+        cache.add_root(root);
+        let mut result: Vec<(ImageablePurpose, BoundingBox)> = Vec::new();
+        for child in child_paths(scene, root) {
+            let included = cache.include_child(scene, child);
+            varying |= cache.inclusions[&child].varying;
+            if !included {
+                continue;
+            }
+            lend_active(&mut self.active_instancers, cache, |cache| {
+                cache.resolve(scene, child)
+            })?;
+            // OpenUSD places a prototype child by its local transform,
+            // whether or not that resets the transform stack.
+            let (local, local_varying) = cache
+                .transforms
+                .relative_transform_varying(scene, child, root)
+                .ok_or(BoundsError::MissingPrim(child))?;
+            let entry = &cache.entries[&child];
+            varying |= local_varying || entry.varying;
+            let child_to_component = gf::mul(&local.matrix, &local_to_component);
+            for (purpose, bbox) in &entry.value {
+                let range = bbox.transformed(&child_to_component).aligned_range();
+                if let Some((_, held)) = result.iter_mut().find(|(p, _)| p == purpose) {
+                    held.range.union_with(range);
+                } else {
+                    result.push((
+                        purpose.clone(),
+                        BoundingBox {
+                            range,
+                            matrix: component_to_local,
+                        },
+                    ));
+                }
+            }
+        }
+        // Point-instancer prototypes inside the prototype are this
+        // instance's, so that edits of them reach it.
+        let prototypes = cache.root_dependencies(scene, root);
+        if prototypes.is_empty() {
+            self.instancer_prototypes.remove(&path);
+        } else {
+            self.record_edges(scene, path, prototypes);
+        }
+        self.instance_users.entry(root).or_default().insert(path);
+        self.occurrences.insert(path, root);
+        Ok((result.into_boxed_slice(), varying))
+    }
+
+    // In a prototype scope: whether the bounds resolved from `root` hold
+    // for every instance of its prototype, which they do unless a host
+    // extent provider that does not say so covers a prim under it
+    // (`ExtentProvider::same_for_every_instance`). Remembered until the
+    // root is evicted.
+    fn shares_prototype(&mut self, scene: &Scene<'_>, root: PathId) -> bool {
+        if self.extent_providers.is_empty() {
+            return true;
+        }
+        if let Some(&shared) = self
+            .context
+            .as_ref()
+            .and_then(|context| context.shared.get(&root))
+        {
+            return shared;
+        }
+        let mut pending = child_paths(scene, root);
+        let mut shared = true;
+        while let Some(prim) = pending.pop() {
+            if self
+                .extent_providers
+                .select(scene, prim)
+                .is_some_and(|(_, provider)| !provider.same_for_every_instance())
+            {
+                shared = false;
+                break;
+            }
+            pending.extend(child_paths(scene, prim));
+        }
+        if let Some(context) = &mut self.context {
+            context.shared.insert(root, shared);
+        }
+        shared
+    }
+
+    // In a prototype scope: the point-instancer prototypes the bounds
+    // resolved from `root` consulted, transitively, found through the
+    // instancers indexed under each root rather than every edge, and
+    // remembered until the root is evicted.
+    fn root_dependencies(&mut self, scene: &Scene<'_>, root: PathId) -> Vec<PathId> {
+        if let Some(dependencies) = self
+            .context
+            .as_ref()
+            .and_then(|context| context.dependencies.get(&root))
+        {
+            return dependencies.clone();
+        }
+        let caches: Vec<&Self> = core::iter::once(&*self)
+            .chain(self.prototype_cache.as_deref())
+            .collect();
+        let under = |key: Option<PathId>, prefix: Option<PathId>| -> Vec<PathId> {
+            let mut found = Vec::new();
+            for cache in &caches {
+                let Some(instancers) = cache
+                    .context
+                    .as_ref()
+                    .and_then(|context| context.instancers.get(&key))
+                else {
+                    continue;
+                };
+                found.extend(instancers.iter().copied().filter(|&instancer| {
+                    prefix.is_none_or(|prefix| {
+                        scene
+                            .store()
+                            .paths()
+                            .resolve(prefix)
+                            .is_prefix_of(scene.store().paths().resolve(instancer))
+                    })
+                }));
+            }
+            found
+        };
+        let mut pending = under(Some(root), None);
+        let mut visited = HashSet::new();
+        let mut result = HashSet::new();
+        while let Some(instancer) = pending.pop() {
+            if !visited.insert(instancer) {
+                continue;
+            }
+            let prototypes = caches
+                .iter()
+                .filter_map(|cache| cache.instancer_prototypes.get(&instancer))
+                .flatten();
+            for &prototype in prototypes {
+                if !result.insert(prototype) {
+                    continue;
+                }
+                // Instancers under the root are pending already.
+                let above = self.prototype_root_above(scene, prototype);
+                if above != Some(root) {
+                    pending.extend(under(above, Some(prototype)));
+                }
+            }
+        }
+        let result: Vec<_> = result.into_iter().collect();
+        if let Some(context) = &mut self.context {
+            context.dependencies.insert(root, result.clone());
+        }
+        result
+    }
+
+    fn compute(
+        &mut self,
+        scene: &Scene<'_>,
+        path: PathId,
+        children: &[PathId],
+    ) -> Result<(PurposeBounds, bool), BoundsError> {
+        let ComponentFrame {
+            inverse_component,
+            component_to_local,
+            mut varying,
+            ..
+        } = self.component_frame(scene, path)?;
         let retained = self.reductions.remove(&path);
         let incremental = retained.is_some();
         let mut reduction = retained.or_else(|| {
@@ -1329,7 +1894,7 @@ impl BoundsCache {
         for &child in children {
             self.stats.hits += 1;
             let child_to_component = gf::mul(&self.world(scene, child)?, &inverse_component);
-            varying |= self.transforms.world_might_vary(child) || self.entries[&child].varying;
+            varying |= self.world_might_vary(scene, child) || self.entries[&child].varying;
             for (purpose, bbox) in &self.entries[&child].value {
                 let range = bbox.transformed(&child_to_component).aligned_range();
                 if let Some(reduction) = &mut reduction {
@@ -1380,6 +1945,15 @@ impl BoundsCache {
         Ok((result.into_boxed_slice(), varying))
     }
 }
+// The frame a prim accumulates its children's bounds in.
+struct ComponentFrame {
+    inverse_component: gf::Matrix4,
+    local_to_component: gf::Matrix4,
+    component_to_local: gf::Matrix4,
+    // Whether the prim's or the component's transform might vary.
+    varying: bool,
+}
+
 fn vectors(
     prim: &PrimView<'_>,
     name: &str,
@@ -1455,6 +2029,33 @@ pub(crate) fn bounds_property(name: &str) -> bool {
         )
 }
 
+/// The root of the prototype the prim at `path` is an instance of: the
+/// prototype's first instance, whose children the cache resolves for all of
+/// them. `None` when the prim is not a native instance.
+fn prototype_root(scene: &Scene<'_>, path: PathId) -> Option<PathId> {
+    let prototype = scene.prim(path)?.prototype()?;
+    scene
+        .stage()
+        .prototype(prototype)?
+        .instances()
+        .first()
+        .copied()
+}
+
+/// Runs `f` on `child` with `active`, the instancers being resolved, so that
+/// cycle detection and the nesting limit span every cache a query reaches
+/// (a prototype scope, a cache with fixed policies), and gives them back.
+fn lend_active<R>(
+    active: &mut HashSet<PathId>,
+    child: &mut BoundsCache,
+    f: impl FnOnce(&mut BoundsCache) -> R,
+) -> R {
+    core::mem::swap(active, &mut child.active_instancers);
+    let result = f(child);
+    core::mem::swap(active, &mut child.active_instancers);
+    result
+}
+
 /// The paths of the active children of the prim at `path`, in composed
 /// order; empty when the stage does not compose it.
 fn child_paths(scene: &Scene<'_>, path: PathId) -> Vec<PathId> {
@@ -1471,6 +2072,67 @@ mod tests {
     use layerstack::{
         InMemoryStore, Layer, LayerId, PrimSpec, PropertySpec, Stage, StageOptions, Value,
     };
+
+    /// Instances that come and go leave nothing behind: the cache holds no
+    /// record of an occurrence whose bound it evicted, while the instance
+    /// its prototype is resolved from stays.
+    #[test]
+    fn removed_instances_leave_no_users_behind() {
+        use layerstack::{EditTarget, LiveStage, Reference, Transaction};
+        let mut store = InMemoryStore::default();
+        let asset = store.path("/Asset");
+        let first = store.path("/A");
+        let cube = store.tokens().intern("Cube");
+        let mut layer = Layer::new(LayerId(1));
+        layer.insert_prim(asset, PrimSpec::def());
+        layer.insert_prim(
+            store.path("/Asset/Cube"),
+            PrimSpec::def().with_type_name(cube),
+        );
+        let siblings: Vec<_> = (0..20)
+            .map(|i| store.path(&alloc::format!("/S{i}")))
+            .collect();
+        for &path in core::iter::once(&first).chain(&siblings) {
+            layer.insert_prim(
+                path,
+                PrimSpec::def()
+                    .with_instanceable(true)
+                    .with_reference(Reference::new(LayerId(1), asset)),
+            );
+        }
+        store.insert_layer(layer);
+        let options = StageOptions {
+            schemas: Some(Arc::new(crate::openusd(store.tokens()))),
+            ..StageOptions::default()
+        };
+        let mut live = LiveStage::compose(&mut store, LayerId(1), options);
+        let target = EditTarget::for_layer(LayerId(1));
+        let mut cache = BoundsCache::new(Time::Default, BoundsOptions::default());
+        let held = |cache: &BoundsCache| {
+            cache
+                .instance_users
+                .values()
+                .map(HashSet::len)
+                .sum::<usize>()
+        };
+        cache
+            .world_bound(&Scene::new(live.stage(), &store), first)
+            .unwrap();
+        for sibling in siblings {
+            let scene = Scene::new(live.stage(), &store);
+            assert_eq!(
+                scene.prim(sibling).and_then(layerstack::Prim::prototype),
+                scene.prim(first).and_then(layerstack::Prim::prototype)
+            );
+            cache.world_bound(&scene, sibling).unwrap();
+            assert_eq!(held(&cache), 2);
+            let mut edit = Transaction::new();
+            edit.remove_spec(target.prim(sibling));
+            let report = live.apply(&mut store, &edit).unwrap();
+            cache.apply_changes(&Scene::new(live.stage(), &store), &report.changes);
+            assert_eq!(held(&cache), 1);
+        }
+    }
 
     #[test]
     fn parent_inputs_retire_with_changed_subtrees() {

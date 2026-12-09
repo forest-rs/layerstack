@@ -343,6 +343,13 @@ impl Stage {
     pub(crate) fn instance_prototype(&self, instance: PathId) -> Option<PrototypeId> {
         self.prototypes.instances.get(&instance).copied()
     }
+    /// The prototype `id` names in this snapshot, as
+    /// [`Prim::prototype`](crate::Prim::prototype) gives it; `None` for an
+    /// id of another snapshot that this one does not have.
+    pub fn prototype(&self, id: PrototypeId) -> Option<Prototype<'_>> {
+        let record = self.prototypes.records.get(id.0)?;
+        Some(Prototype { id, record })
+    }
     /// Iterates snapshot-owned prototypes in first-instance traversal order.
     pub fn prototypes(&self) -> impl Iterator<Item = Prototype<'_>> {
         self.prototypes

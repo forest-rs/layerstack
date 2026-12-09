@@ -1,0 +1,30 @@
+#usda 1.0
+
+def Xform "Asset"
+{
+    def PointInstancer "PI"
+    {
+        point3f[] positions = [(10, 0, 0)]
+        int[] protoIndices = [0]
+        rel prototypes = </Asset/PI/Cube>
+
+        def Cube "Cube"
+        {
+        }
+    }
+}
+
+def Xform "A" (
+    instanceable = true
+    references = </Asset>
+)
+{
+}
+
+def Xform "B" (
+    instanceable = true
+    references = </Asset>
+)
+{
+    uniform token purpose = "guide"
+}

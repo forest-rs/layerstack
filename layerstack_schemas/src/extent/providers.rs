@@ -135,6 +135,20 @@ impl core::error::Error for ExtentRegistrationError {}
 pub trait ExtentProvider: core::fmt::Debug + Send + Sync {
     /// Compute a complete local range or explain why evaluation failed.
     fn compute_extent(&self, context: &mut ExtentContext<'_>) -> Result<Range3d, ExtentError>;
+
+    /// Whether the extent of a prim inside a native instance is the same
+    /// for every instance of its prototype: true when the provider reads
+    /// only the prim's own inputs, or others inside the prototype, which
+    /// every instance shares.
+    ///
+    /// `BoundsCache` shares a prototype's bounds among its instances. When
+    /// a provider that returns false (the default) covers a prim of the
+    /// prototype, each instance's prims are evaluated in that instance's
+    /// own namespace instead, so a provider may read what differs between
+    /// instances, such as a property of the instance prim.
+    fn same_for_every_instance(&self) -> bool {
+        false
+    }
 }
 
 /// Caller-owned provider dispatch; no discovery, plugin loading or global state.
@@ -144,6 +158,12 @@ pub trait ExtentProvider: core::fmt::Debug + Send + Sync {
 /// displace a nearer built-in provider. A valid authored `extent` always wins.
 /// AOUSD Core §13.3.1 (single inheritance); OpenUSD
 /// `boundableComputeExtent.cpp::_FunctionRegistry::GetComputeFunction`.
+///
+/// Native instances share their prototype's bounds, computed from one of
+/// them. A provider may read what differs between instances, so a
+/// prototype holding a prim a provider covers is resolved from each
+/// instance instead, unless the provider declares its extent the same for
+/// every instance ([`ExtentProvider::same_for_every_instance`]).
 #[derive(Clone, Debug, Default)]
 pub struct ExtentProviders {
     providers: HashMap<TokenId, Arc<dyn ExtentProvider>>,
@@ -167,6 +187,11 @@ impl ExtentProviders {
         }
         self.providers.insert(schema, provider);
         Ok(())
+    }
+
+    /// Whether no provider is registered.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.providers.is_empty()
     }
 
     /// Whether a provider is explicitly registered for this exact schema.
@@ -220,6 +245,12 @@ pub struct ExtentDependencies {
 }
 
 /// Inputs and dependency tracking for one provider invocation.
+///
+/// For a prim inside a native instance, [`Self::prim`] is the prim in the
+/// instance being resolved, so reads relative to it see that instance's
+/// values; such results are shared with the prototype's other instances
+/// only when the provider is
+/// [`same_for_every_instance`](ExtentProvider::same_for_every_instance).
 #[derive(Debug)]
 pub struct ExtentContext<'a> {
     scene: Scene<'a>,
@@ -452,6 +483,110 @@ mod tests {
         fn edit(&mut self, cache: &mut BoundsCache, transaction: &Transaction) {
             let report = self.live.apply(&mut self.store, transaction).unwrap();
             cache.apply_changes(&Scene::new(self.live.stage(), &self.store), &report.changes);
+        }
+    }
+
+    /// Reads `hostRadius` from the boundable's parent: from each instance
+    /// prim, for a boundable in a prototype.
+    #[derive(Debug)]
+    struct ParentRadius {
+        shared: bool,
+        calls: Arc<AtomicUsize>,
+    }
+    impl ExtentProvider for ParentRadius {
+        fn compute_extent(&self, context: &mut ExtentContext<'_>) -> Result<Range3d, ExtentError> {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            let parent = context.scene().parent(context.prim()).unwrap();
+            let radius = context
+                .read_value(parent, "hostRadius", crate::value::read_double)?
+                .unwrap_or(0.);
+            Ok(Range3d {
+                min: [-radius; 3],
+                max: [radius; 3],
+            })
+        }
+        fn same_for_every_instance(&self) -> bool {
+            self.shared
+        }
+    }
+
+    /// A provider that may read what differs between instances is
+    /// evaluated in each instance, whichever instance is queried first; one
+    /// that declares its extent the same for every instance is shared.
+    #[test]
+    fn instances_share_host_extents_only_when_the_provider_says_so() {
+        let mut store = InMemoryStore::default();
+        let host = store.tokens().intern("HostBoundable");
+        let radius = store.tokens().intern("hostRadius");
+        let mut builder = SchemaRegistry::builder();
+        crate::register(&mut builder, &[crate::Domain::UsdGeom], store.tokens()).unwrap();
+        let boundable = store.tokens().lookup("Boundable").unwrap();
+        builder.register(SchemaDefinition::typed(host).with_parent(boundable));
+        let schemas = Arc::new(builder.build(store.tokens()));
+        let asset = store.path("/Asset");
+        let mut layer = Layer::new(LayerId(1));
+        layer.insert_prim(asset, PrimSpec::def());
+        layer.insert_prim(
+            store.path("/Asset/Shape"),
+            PrimSpec::def().with_type_name(host),
+        );
+        let instances = [(store.path("/A"), 1.), (store.path("/B"), 5.)];
+        for (path, value) in instances {
+            layer.insert_prim(
+                path,
+                PrimSpec::def()
+                    .with_instanceable(true)
+                    .with_reference(layerstack::Reference::new(LayerId(1), asset))
+                    .with_property(
+                        radius,
+                        PropertySpec::typed_attribute(PropertyType::parse("double").unwrap())
+                            .with_default(Value::Double(value)),
+                    ),
+            );
+        }
+        store.insert_layer(layer);
+        let stage = layerstack::Stage::compose(
+            &mut store,
+            LayerId(1),
+            StageOptions {
+                schemas: Some(schemas.clone()),
+                ..StageOptions::default()
+            },
+        );
+        let scene = Scene::new(&stage, &store);
+        for shared in [false, true] {
+            for order in [[0, 1], [1, 0]] {
+                let calls = Arc::new(AtomicUsize::new(0));
+                let mut providers = ExtentProviders::default();
+                providers
+                    .register(
+                        &schemas,
+                        store.tokens(),
+                        host,
+                        Arc::new(ParentRadius {
+                            shared,
+                            calls: calls.clone(),
+                        }),
+                    )
+                    .unwrap();
+                let mut cache = BoundsCache::with_extent_providers(
+                    Time::Default,
+                    BoundsOptions::default(),
+                    providers,
+                );
+                for index in order {
+                    let (path, value) = instances[index];
+                    let max = cache.world_bound(&scene, path).unwrap().aligned_range().max;
+                    if !shared {
+                        assert_eq!(max, [value; 3], "{order:?}");
+                    }
+                }
+                assert_eq!(
+                    calls.load(Ordering::Relaxed),
+                    if shared { 1 } else { 2 },
+                    "{order:?}"
+                );
+            }
         }
     }
 

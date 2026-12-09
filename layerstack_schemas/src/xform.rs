@@ -1463,6 +1463,19 @@ impl XformCache {
         path: PathId,
         ancestor: PathId,
     ) -> Option<RelativeTransform> {
+        self.relative_transform_varying(scene, path, ancestor)
+            .map(|(relative, _)| relative)
+    }
+
+    /// [`Self::relative_transform`], with whether it might differ at another
+    /// time: whether a local transform it composes might, as
+    /// [`Self::local_to_world_might_vary`] answers for the whole chain.
+    pub(crate) fn relative_transform_varying(
+        &mut self,
+        scene: &Scene<'_>,
+        path: PathId,
+        ancestor: PathId,
+    ) -> Option<(RelativeTransform, bool)> {
         if scene.prim(path).is_none() || scene.prim(ancestor).is_none() {
             return None;
         }
@@ -1470,8 +1483,9 @@ impl XformCache {
             matrix: gf::IDENTITY,
             resets_xform_stack: false,
         };
+        let mut varying = false;
         if path == ancestor || scene.store().paths().resolve(path).segments().is_empty() {
-            return Some(result);
+            return Some((result, varying));
         }
         let mut at = Some(self.ensure_slot(scene, path));
         while let Some(slot) = at {
@@ -1480,6 +1494,7 @@ impl XformCache {
                 break;
             }
             self.ensure_local(scene, slot);
+            varying |= self.nodes[index].time_dependency == TimeDependency::Varying;
             let local = self.transforms[index].local.as_ref()?;
             result.matrix = gf::mul(&result.matrix, &local.matrix);
             if local.resets_xform_stack {
@@ -1488,7 +1503,7 @@ impl XformCache {
             }
             at = self.parent_slot(scene, slot);
         }
-        Some(result)
+        Some((result, varying))
     }
 
     // Called immediately after a world query. Reuse its already validated

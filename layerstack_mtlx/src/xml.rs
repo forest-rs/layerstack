@@ -15,11 +15,11 @@ use alloc::{
 };
 use core::{cell::Cell, ops::Range};
 use hashbrown::HashSet;
-use roxmltree::{Document, Node, ParsingOptions};
+use roxmltree::{Document, Node, ParsingOptions, TextPos};
 
 use crate::{
     MtlxOptions,
-    error::{MtlxError, MtlxErrorKind},
+    error::{MtlxDiagnostic, MtlxError, MtlxErrorKind},
     model::{
         Collection, Implementation, ImplementationSource, IncludeDirective, Look, MaterialAssign,
         MtlxDocument, MtlxProperty, NodeDef, NodeGraph, PortInput, PortOutput, PropertySet,
@@ -137,25 +137,12 @@ fn parse_document(
         ));
     }
 
-    let nodes_limit = u32::try_from(options.max_elements.saturating_mul(4)).unwrap_or(u32::MAX);
-    let parse_opts = ParsingOptions {
-        allow_dtd: false,
-        nodes_limit,
-        entity_resolver: None,
-    };
-    let doc = Document::parse_with_options(xml, parse_opts).map_err(|err| {
-        let pos = err.pos();
-        let kind = match err {
-            roxmltree::Error::NodesLimitReached => MtlxErrorKind::LimitExceeded,
-            roxmltree::Error::DtdDetected => MtlxErrorKind::Unsupported,
-            _ => MtlxErrorKind::Xml,
-        };
-        MtlxError::new(kind, err.to_string()).at_position(pos.row, pos.col)
-    })?;
+    let mut declared = String::new();
+    let (doc, undeclared) = parse_xml(xml, options, &mut declared)?;
 
     let root = doc.root_element();
     if root.tag_name().name() != "materialx" {
-        let pos = doc.text_pos_at(root.range().start);
+        let pos = undeclared.position(&doc, root.range().start);
         return Err(MtlxError::new(
             MtlxErrorKind::InvalidRoot,
             format!(
@@ -168,6 +155,7 @@ fn parse_document(
 
     let lowering = Lowering {
         doc: &doc,
+        undeclared: &undeclared,
         options,
         element_count: Cell::new(1),
     };
@@ -179,6 +167,7 @@ fn parse_document(
     if version.is_none_or(|version| !upgrade::upgrades(version.value())) {
         // A current document is lowered as it is read.
         let mut document = lowering.parse_root(At::Xml(root))?;
+        document.diagnostics = undeclared.diagnostics();
         if let Some(includes) = includes {
             let children = includes.load_all(&mut document.includes, depth, top)?;
             merge_includes(&mut document, children);
@@ -188,6 +177,7 @@ fn parse_document(
 
     let mut reader = TreeReader {
         doc: &doc,
+        undeclared: &undeclared,
         options,
         element_count: 1,
     };
@@ -208,8 +198,203 @@ fn parse_document(
         document
     };
     document.includes = directives;
+    document.diagnostics = undeclared.diagnostics();
     merge_includes(&mut document, children);
     Ok(document)
+}
+
+/// The namespace URI an undeclared prefix is declared with, the prefix
+/// following it.
+const UNDECLARED_PREFIX_NS: &str = "urn:layerstack-mtlx:undeclared-prefix:";
+
+/// How many undeclared prefixes a document may use: finding each costs a
+/// parse of the document.
+const MAX_UNDECLARED_PREFIXES: usize = 16;
+
+/// The namespace prefixes a document uses without declaring them.
+///
+/// `MaterialX` reads documents with pugixml, which does no namespace
+/// processing: `<npr_test:toon_shade>` is an element whose category is
+/// `npr_test:toon_shade`, as `MaterialX` writes a node of a
+/// namespace-qualified definition (a `<nodedef namespace="npr_test">`),
+/// and no declaration of `npr_test` is needed. `roxmltree` refuses an
+/// undeclared prefix, so such a document is parsed with each one declared
+/// on the root element as [`UNDECLARED_PREFIX_NS`] followed by the prefix,
+/// and the reader names the elements and attributes in that namespace as
+/// written. Each prefix is reported as a warning. Positions are those of
+/// the text as written. A document that declares its prefixes is parsed as
+/// it is, and its prefixed names keep their local names.
+#[derive(Debug, Default)]
+struct UndeclaredPrefixes {
+    /// Each prefix, and where it first appears.
+    prefixes: Vec<(String, TextPos)>,
+    /// Where the declarations were inserted, and how many characters they
+    /// take.
+    inserted: Option<(TextPos, u32)>,
+}
+
+impl UndeclaredPrefixes {
+    /// The text of `xml` with each prefix it uses undeclared declared on
+    /// its root element, and those prefixes.
+    fn declare(
+        xml: &str,
+        options: &MtlxOptions,
+        parse_error: impl Fn(roxmltree::Error) -> MtlxError,
+    ) -> Result<(String, Self), MtlxError> {
+        let Some(at) = root_name_end(xml) else {
+            return Err(MtlxError::new(
+                MtlxErrorKind::Xml,
+                "no root element to declare namespace prefixes on",
+            ));
+        };
+        let mut undeclared = Self {
+            prefixes: Vec::new(),
+            inserted: Some((text_pos(xml, at), 0)),
+        };
+        let mut text = String::from(xml);
+        loop {
+            let err = match Document::parse_with_options(&text, parsing_options(options)) {
+                Ok(_) => return Ok((text, undeclared)),
+                Err(err) => err,
+            };
+            let pos = undeclared.original(err.pos());
+            let roxmltree::Error::UnknownNamespace(prefix, _) = &err else {
+                return Err(parse_error(err).at_position(pos.row, pos.col));
+            };
+            if undeclared.prefixes.len() >= MAX_UNDECLARED_PREFIXES
+                || undeclared.prefixes.iter().any(|(known, _)| known == prefix)
+            {
+                return Err(parse_error(err).at_position(pos.row, pos.col));
+            }
+            let declaration = format!(" xmlns:{prefix}=\"{UNDECLARED_PREFIX_NS}{prefix}\"");
+            text.insert_str(at, &declaration);
+            let chars = u32::try_from(declaration.chars().count()).unwrap_or(u32::MAX);
+            if let Some((_, inserted)) = &mut undeclared.inserted {
+                *inserted = inserted.saturating_add(chars);
+            }
+            undeclared.prefixes.push((prefix.clone(), pos));
+        }
+    }
+
+    /// Whether the document declares every prefix it uses.
+    fn is_empty(&self) -> bool {
+        self.prefixes.is_empty()
+    }
+
+    /// The prefix a namespace URI declares undeclared.
+    fn prefix_of(uri: &str) -> Option<&str> {
+        uri.strip_prefix(UNDECLARED_PREFIX_NS)
+    }
+
+    /// A position in the parsed text, as a position in the text as written.
+    fn original(&self, pos: TextPos) -> TextPos {
+        match self.inserted {
+            Some((at, chars)) if pos.row == at.row && pos.col > at.col => {
+                TextPos::new(pos.row, pos.col.saturating_sub(chars).max(at.col))
+            }
+            _ => pos,
+        }
+    }
+
+    /// The position of `offset` in the parsed `doc`, in the text as
+    /// written.
+    fn position(&self, doc: &Document<'_>, offset: usize) -> TextPos {
+        self.original(doc.text_pos_at(offset))
+    }
+
+    /// A warning for each undeclared prefix, in document order.
+    fn diagnostics(&self) -> Vec<MtlxDiagnostic> {
+        let mut prefixes: Vec<_> = self.prefixes.iter().collect();
+        prefixes.sort_by_key(|(_, pos)| (pos.row, pos.col));
+        prefixes
+            .into_iter()
+            .map(|(prefix, pos)| {
+                MtlxDiagnostic::warning(
+                    None,
+                    format!(
+                        "namespace prefix `{prefix}` is used without a declaration, first \
+                         at {}:{}; its names are read as written (`{prefix}:...`), as \
+                         MaterialX reads them",
+                        pos.row, pos.col
+                    ),
+                )
+            })
+            .collect()
+    }
+}
+
+/// The `roxmltree` options `options` asks for: no DTD, and a node limit
+/// (elements with their attributes and text) of four per element.
+fn parsing_options<'input>(options: &MtlxOptions) -> ParsingOptions<'input> {
+    ParsingOptions {
+        allow_dtd: false,
+        nodes_limit: u32::try_from(options.max_elements.saturating_mul(4)).unwrap_or(u32::MAX),
+        entity_resolver: None,
+    }
+}
+
+/// The byte offset just past the root element's name in `xml`, skipping
+/// the XML declaration, processing instructions and comments before it.
+fn root_name_end(xml: &str) -> Option<usize> {
+    let mut from = 0;
+    loop {
+        let start = from + xml[from..].find('<')?;
+        let rest = &xml[start..];
+        if rest.starts_with("<?") {
+            from = start + rest.find("?>")? + 2;
+        } else if rest.starts_with("<!--") {
+            from = start + rest.find("-->")? + 3;
+        } else if rest.starts_with("<!") {
+            return None;
+        } else {
+            let name = rest[1..].find(|c: char| c.is_whitespace() || c == '/' || c == '>')?;
+            return Some(start + 1 + name);
+        }
+    }
+}
+
+/// The row and column (in characters) of byte `offset` in `text`, as
+/// `roxmltree` counts them.
+fn text_pos(text: &str, offset: usize) -> TextPos {
+    let before = &text[..offset];
+    let row = before.bytes().filter(|&b| b == b'\n').count() + 1;
+    let line = before
+        .rfind('\n')
+        .map_or(before, |newline| &before[newline + 1..]);
+    let col = line.chars().count() + 1;
+    TextPos::new(
+        u32::try_from(row).unwrap_or(u32::MAX),
+        u32::try_from(col).unwrap_or(u32::MAX),
+    )
+}
+
+/// Parses `xml`: as written when it declares its namespace prefixes, else
+/// as `declared` holds it, with them declared (`UndeclaredPrefixes`).
+fn parse_xml<'d>(
+    xml: &'d str,
+    options: &MtlxOptions,
+    declared: &'d mut String,
+) -> Result<(Document<'d>, UndeclaredPrefixes), MtlxError> {
+    let parse_error = |err: roxmltree::Error| {
+        let pos = err.pos();
+        let kind = match err {
+            roxmltree::Error::NodesLimitReached => MtlxErrorKind::LimitExceeded,
+            roxmltree::Error::DtdDetected => MtlxErrorKind::Unsupported,
+            _ => MtlxErrorKind::Xml,
+        };
+        MtlxError::new(kind, err.to_string()).at_position(pos.row, pos.col)
+    };
+    match Document::parse_with_options(xml, parsing_options(options)) {
+        Ok(doc) => Ok((doc, UndeclaredPrefixes::default())),
+        Err(roxmltree::Error::UnknownNamespace(..)) => {
+            let (text, undeclared) = UndeclaredPrefixes::declare(xml, options, parse_error)?;
+            *declared = text;
+            let doc = Document::parse_with_options(declared, parsing_options(options))
+                .map_err(parse_error)?;
+            Ok((doc, undeclared))
+        }
+        Err(err) => Err(parse_error(err)),
+    }
 }
 
 /// Reads a 1.38 document into an element [`Tree`] for its upgrade,
@@ -218,42 +403,65 @@ fn parse_document(
 /// ([`crate::tree`]).
 struct TreeReader<'a, 'input> {
     doc: &'a Document<'input>,
+    undeclared: &'a UndeclaredPrefixes,
     options: &'a MtlxOptions,
     element_count: usize,
 }
 
-/// Whether `node` is an `<xi:include>` (or an unqualified `<include>`).
+/// Whether `node` is an `<xi:include>` (or an unqualified `<include>`);
+/// `xi` undeclared names it too, as `MaterialX` names it.
 fn is_include(node: Node<'_, '_>) -> bool {
     let tag = node.tag_name();
-    tag.name() == "include" && (tag.namespace() == Some(XINCLUDE_NS) || tag.namespace().is_none())
+    tag.name() == "include"
+        && (tag.namespace() == Some(XINCLUDE_NS)
+            || tag.namespace().is_none()
+            || tag.namespace().and_then(UndeclaredPrefixes::prefix_of) == Some("xi"))
+}
+
+/// The tag of `node` as written, after `<`.
+fn written_tag<'a>(doc: &'a Document<'_>, node: Node<'_, '_>) -> (Range<usize>, &'a str) {
+    let start = node.range().start + 1;
+    let text: &'a str = doc.input_text();
+    let len = text
+        .get(start..)
+        .and_then(|rest| rest.find(|c: char| c.is_ascii_whitespace() || c == '/' || c == '>'))
+        .unwrap_or(0);
+    (start..start + len, &text[start..start + len])
 }
 
 impl<'a, 'input: 'a> TreeReader<'a, 'input> {
     fn error_at(&self, node: Node<'a, 'input>, kind: MtlxErrorKind, message: String) -> MtlxError {
-        let pos = self.doc.text_pos_at(node.range().start);
+        let pos = self.undeclared.position(self.doc, node.range().start);
         MtlxError::new(kind, message).at_position(pos.row, pos.col)
     }
 
-    /// A name as written, at `range` of the text, whose local part is
-    /// `local`.
-    fn name(doc: &'a Document<'input>, range: Range<usize>, local: &'a str) -> Name<'a> {
+    /// A name as written, at `range` of the text, in namespace
+    /// `namespace` and of local part `local`: the lowering reads it by
+    /// that local part, as by its written name when the prefix is
+    /// undeclared.
+    fn name(
+        doc: &'a Document<'input>,
+        range: Range<usize>,
+        namespace: Option<&str>,
+        local: &'a str,
+    ) -> Name<'a> {
         let text: &'a str = doc.input_text();
         let written = text.get(range).unwrap_or(local);
+        let local = if namespace.and_then(UndeclaredPrefixes::prefix_of).is_some() {
+            0
+        } else {
+            written.len().saturating_sub(local.len())
+        };
         Name {
             written: Cow::Borrowed(written),
-            local: written.len().saturating_sub(local.len()),
+            local,
         }
     }
 
     /// The element's category as written: the tag after `<`.
     fn category(doc: &'a Document<'input>, node: Node<'a, 'input>) -> Name<'a> {
-        let start = node.range().start + 1;
-        let text = doc.input_text();
-        let len = text
-            .get(start..)
-            .and_then(|rest| rest.find(|c: char| c.is_ascii_whitespace() || c == '/' || c == '>'))
-            .unwrap_or(0);
-        Self::name(doc, start..start + len, node.tag_name().name())
+        let tag = node.tag_name();
+        Self::name(doc, written_tag(doc, node).0, tag.namespace(), tag.name())
     }
 
     /// The element's attributes as written, its `name` apart, and where
@@ -265,7 +473,12 @@ impl<'a, 'input: 'a> TreeReader<'a, 'input> {
         let mut name = None;
         let mut attributes = Vec::new();
         for attribute in node.attributes() {
-            let written = Self::name(doc, attribute.range_qname(), attribute.name());
+            let written = Self::name(
+                doc,
+                attribute.range_qname(),
+                attribute.namespace(),
+                attribute.name(),
+            );
             if written.written == "name" {
                 name = Some((Name::plain(attribute.value()), attributes.len()));
             } else {
@@ -630,6 +843,7 @@ impl<'t, 'input> Iterator for Children<'t, 'input> {
 /// them. Either way categories and attributes are looked up by local name.
 struct Lowering<'t, 'input> {
     doc: &'t Document<'input>,
+    undeclared: &'t UndeclaredPrefixes,
     options: &'t MtlxOptions,
     element_count: Cell<usize>,
 }
@@ -642,18 +856,68 @@ impl<'t, 'input: 't> Lowering<'t, 'input> {
         }
     }
 
+    /// The category: the local name, or the name as written under an
+    /// undeclared prefix.
     fn category(&self, at: At<'t, 'input>) -> &'t str {
         match at {
+            At::Xml(node)
+                if node
+                    .tag_name()
+                    .namespace()
+                    .and_then(UndeclaredPrefixes::prefix_of)
+                    .is_some() =>
+            {
+                written_tag(self.doc, node).1
+            }
             At::Xml(node) => node.tag_name().name(),
             At::Tree(tree, id) => tree.local_category(id),
         }
     }
 
+    /// The first attribute of local name `key`; one under an undeclared
+    /// prefix goes by its name as written.
     fn attr(&self, at: At<'t, 'input>, key: &str) -> Option<&'t str> {
         match at {
-            At::Xml(node) => node.attribute(key),
+            At::Xml(node) if self.undeclared.is_empty() => node.attribute(key),
+            At::Xml(node) => node
+                .attributes()
+                .find(|attribute| {
+                    attribute.name() == key
+                        && attribute
+                            .namespace()
+                            .and_then(UndeclaredPrefixes::prefix_of)
+                            .is_none()
+                })
+                .map(|attribute| attribute.value()),
             At::Tree(tree, id) => tree.local_attribute(id, key),
         }
+    }
+
+    /// `Element::getNamespace` at or above `at`: the nearest non-empty
+    /// `namespace`.
+    fn namespace_in_scope(&self, at: At<'t, 'input>) -> Option<String> {
+        let namespace = match at {
+            At::Xml(node) => node.ancestors().filter(Node::is_element).find_map(|node| {
+                self.attr(At::Xml(node), "namespace")
+                    .filter(|ns| !ns.is_empty())
+            }),
+            At::Tree(tree, id) => {
+                let mut current = Some(id);
+                let mut found = None;
+                while let Some(element) = current {
+                    if let Some(namespace) = tree
+                        .local_attribute(element, "namespace")
+                        .filter(|ns| !ns.is_empty())
+                    {
+                        found = Some(namespace);
+                        break;
+                    }
+                    current = tree.parent(element);
+                }
+                found
+            }
+        };
+        namespace.map(ToString::to_string)
     }
 
     fn error_at(
@@ -666,7 +930,7 @@ impl<'t, 'input: 't> Lowering<'t, 'input> {
             At::Xml(node) => node.range().start,
             At::Tree(tree, id) => tree.offset(id),
         };
-        let pos = self.doc.text_pos_at(offset);
+        let pos = self.undeclared.position(self.doc, offset);
         MtlxError::new(kind, message).at_position(pos.row, pos.col)
     }
 
@@ -817,6 +1081,7 @@ impl<'t, 'input: 't> Lowering<'t, 'input> {
             type_name: self.attr(node, "type").map(ToString::to_string),
             version: self.attr(node, "version").map(ToString::to_string),
             is_default_version: self.attr(node, "isdefaultversion") == Some("true"),
+            namespace: self.namespace_in_scope(node),
             target: self.attr(node, "target").map(ToString::to_string),
             doc: self.attr(node, "doc").map(ToString::to_string),
             color_space: ctx.color_space,
@@ -910,6 +1175,7 @@ impl<'t, 'input: 't> Lowering<'t, 'input> {
 
         Ok(ShaderNode {
             category: self.category(node).to_string(),
+            namespace: self.namespace_in_scope(node),
             name,
             type_name: self.attr(node, "type").map(ToString::to_string),
             node_def: self.attr(node, "nodedef").map(ToString::to_string),
@@ -1100,9 +1366,7 @@ mod tests {
     };
     use std::fs;
 
-    use roxmltree::{Document, ParsingOptions};
-
-    use super::TreeReader;
+    use super::{TreeReader, parse_xml};
     use crate::{
         MtlxOptions,
         tree::{ElementId, Tree},
@@ -1117,9 +1381,11 @@ mod tests {
     /// indented by depth.
     fn tree_lines(xml: &str, upgrade: bool) -> Vec<String> {
         let options = MtlxOptions::default();
-        let doc = Document::parse_with_options(xml, ParsingOptions::default()).expect("parse");
+        let mut declared = String::new();
+        let (doc, undeclared) = parse_xml(xml, &options, &mut declared).expect("parse");
         let mut reader = TreeReader {
             doc: &doc,
+            undeclared: &undeclared,
             options: &options,
             element_count: 1,
         };

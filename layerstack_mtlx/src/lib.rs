@@ -65,6 +65,10 @@
 //!   attributes, `swizzle`, thin-film `layer`, `subsurface_bsdf`,
 //!   `switch`, `atan2` and `normalmap` nodes take their 1.39 forms
 //!   ([`MtlxDocument::upgraded_from`]).
+//! - A namespace prefix used without a declaration is read as part of the
+//!   name, as `MaterialX`'s reader (pugixml) reads it, with a warning
+//!   ([`MtlxDocument::diagnostics`]); a node's category is matched to
+//!   definitions by qualified node ([`NodeDef::namespace`]).
 //! - `<xi:include>` and `filename` texture paths reported explicitly in
 //!   [`ExternalDependencies`].
 //!

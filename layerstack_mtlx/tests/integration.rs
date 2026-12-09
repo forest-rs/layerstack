@@ -2624,3 +2624,122 @@ fn connected_material_inputs_carry_their_documentation() {
     let documented = usda.matches("doc = \"Base weight\"").count();
     assert_eq!(documented, 2, "{usda}");
 }
+
+#[test]
+fn undeclared_namespace_prefixes_are_read_as_materialx_reads_them() {
+    // `MaterialX` reads XML without namespace processing (pugixml), so
+    // `<npr_test:toon_shade>` is a node of category `npr_test:toon_shade`,
+    // which a definition of `node="toon_shade"` in namespace `npr_test`
+    // defines (`DocumentCache::rebuild` keys definitions by qualified node;
+    // OpenUSD's `_GetShaderId` names the definition found).
+    let xml = r#"<materialx version="1.39">
+  <nodedef name="ND_toon" node="toon_shade" namespace="npr_test">
+    <input name="gain" type="float" value="1"/>
+    <output name="out" type="color3"/>
+  </nodedef>
+  <nodegraph name="NG_toon" namespace="npr_test" nodedef="ND_toon">
+    <constant name="c" type="color3"/>
+    <output name="out" type="color3" nodename="c"/>
+  </nodegraph>
+  <npr_test:toon_shade name="toon1" type="color3" ext:note="kept">
+    <input name="gain" type="float" value="0.5"/>
+  </npr_test:toon_shade>
+  <npr_test:toon_shade name="toon2" type="color3"/>
+  <surface_unlit name="unlit" type="surfaceshader">
+    <input name="emission_color" type="color3" nodename="toon1"/>
+  </surface_unlit>
+  <surfacematerial name="M" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="unlit"/>
+  </surfacematerial>
+</materialx>"#;
+    let document = parse_mtlx(xml).expect("parse");
+    let categories: Vec<_> = document.nodes.iter().map(|n| n.category.as_str()).collect();
+    assert_eq!(
+        categories,
+        [
+            "npr_test:toon_shade",
+            "npr_test:toon_shade",
+            "surface_unlit",
+            "surfacematerial"
+        ]
+    );
+    // One warning per prefix, where it first appears, as written.
+    let messages: Vec<_> = document
+        .diagnostics
+        .iter()
+        .map(|diagnostic| diagnostic.message.as_str())
+        .collect();
+    assert_eq!(messages.len(), 2, "{messages:?}");
+    assert!(messages[0].contains("`npr_test`") && messages[0].contains("at 10:4"));
+    assert!(messages[1].contains("`ext`") && messages[1].contains("at 10:51"));
+    // A 1.38 document, read through the upgrade's element tree, reads the
+    // same.
+    let upgraded = parse_mtlx(&xml.replace("1.39", "1.38")).expect("parse");
+    assert_eq!(upgraded.nodes, document.nodes);
+    assert_eq!(upgraded.diagnostics, document.diagnostics);
+
+    let (mut store, result, usda) = translate_and_save(xml, &MtlxOptions::default());
+    assert_eq!(result.diagnostics.len(), 2, "{:?}", result.diagnostics);
+    store.insert_layer(result.layer);
+    let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
+    let view = stage.view(&store);
+    assert_eq!(
+        info_id(&store, &view, "/MaterialX/NodeGraphs/toon1").as_deref(),
+        Some("ND_toon"),
+        "{usda}"
+    );
+
+    // A document that declares its prefix keeps reading local names.
+    let declared = r#"<materialx version="1.39" xmlns:npr_test="urn:example">
+  <npr_test:toon_shade name="toon1" type="color3"/>
+</materialx>"#;
+    let document = parse_mtlx(declared).expect("parse");
+    assert_eq!(document.nodes[0].category, "toon_shade");
+    assert!(document.diagnostics.is_empty());
+
+    // An undeclared `xi:include` is an include, as `MaterialX` names it.
+    let include = r#"<materialx version="1.39"><xi:include href="defs.mtlx"/></materialx>"#;
+    let document = parse_mtlx(include).expect("parse");
+    assert_eq!(document.includes[0].href, "defs.mtlx");
+    assert_eq!(document.diagnostics.len(), 1);
+
+    // Errors after the root tag keep their columns as written.
+    let error = parse_mtlx(r#"<materialx version="1.39"><p:a name="a"/><nodedef/></materialx>"#)
+        .expect_err("a nodedef needs a name");
+    assert_eq!((error.line, error.column), (Some(1), Some(42)), "{error}");
+}
+
+#[test]
+fn nodes_find_definitions_in_their_namespace() {
+    // `Node::getNodeDef` looks a category up qualified with the node's
+    // namespace (its own, its graph's or the document's), then as written.
+    let xml = r#"<materialx version="1.39">
+  <nodedef name="ND_tint" node="tint" namespace="ns">
+    <input name="in" type="color3"/>
+    <output name="out" type="color3"/>
+  </nodedef>
+  <nodegraph name="G" namespace="ns">
+    <tint name="t" type="color3"/>
+    <output name="out" type="color3" nodename="t"/>
+  </nodegraph>
+  <nodegraph name="Plain">
+    <tint name="t" type="color3"/>
+    <output name="out" type="color3" nodename="t"/>
+  </nodegraph>
+</materialx>"#;
+    let (mut store, result, usda) = translate_and_save(xml, &MtlxOptions::default());
+    store.insert_layer(result.layer);
+    let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
+    let view = stage.view(&store);
+    assert_eq!(
+        info_id(&store, &view, "/MaterialX/NodeGraphs/G/t").as_deref(),
+        Some("ND_tint"),
+        "{usda}"
+    );
+    // Outside the namespace, `tint` names no definition.
+    assert_eq!(
+        info_id(&store, &view, "/MaterialX/NodeGraphs/Plain/t"),
+        None,
+        "{usda}"
+    );
+}

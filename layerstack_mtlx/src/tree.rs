@@ -597,24 +597,24 @@ impl<'a> Tree<'a> {
         None
     }
 
-    /// `Element::getQualifiedName`: `name` in the namespace of the nearest
-    /// element at or above `id` that declares one.
-    pub(crate) fn qualified_name(&self, id: ElementId, name: &str) -> String {
+    /// `Element::getNamespace` at or above `id`: the nearest non-empty
+    /// `namespace`, which `Element::getQualifiedName` qualifies names with.
+    pub(crate) fn namespace_in_scope(&self, id: ElementId) -> Option<&str> {
         let mut current = Some(id);
         while let Some(element) = current {
             let namespace = self.attr(element, "namespace");
             if !namespace.is_empty() {
-                if name
-                    .split_once(':')
-                    .is_some_and(|(prefix, _)| prefix == namespace)
-                {
-                    return name.to_string();
-                }
-                return format!("{namespace}:{name}");
+                return Some(namespace);
             }
             current = self.parent(element);
         }
-        name.to_string()
+        None
+    }
+
+    /// `Element::getQualifiedName`: `name` in the namespace of the nearest
+    /// element at or above `id` that declares one.
+    pub(crate) fn qualified_name(&self, id: ElementId, name: &str) -> String {
+        qualify(self.namespace_in_scope(id), name).into_owned()
     }
 
     /// `Element::resolveNameReference<T>`: the child of `scope` (the root
@@ -653,6 +653,22 @@ impl<'a> Tree<'a> {
         }
         names.reverse();
         names.join("/")
+    }
+}
+
+/// `Element::getQualifiedName` with `namespace` in scope: `namespace:name`,
+/// or `name` when it is already qualified with `namespace` or there is
+/// none.
+pub(crate) fn qualify<'n>(namespace: Option<&str>, name: &'n str) -> Cow<'n, str> {
+    match namespace.filter(|namespace| !namespace.is_empty()) {
+        Some(namespace)
+            if name
+                .split_once(':')
+                .is_none_or(|(prefix, _)| prefix != namespace) =>
+        {
+            Cow::Owned(format!("{namespace}:{name}"))
+        }
+        _ => Cow::Borrowed(name),
     }
 }
 

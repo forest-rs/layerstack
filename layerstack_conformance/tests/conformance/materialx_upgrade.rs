@@ -15,7 +15,7 @@
 
 use std::path::{Path, PathBuf};
 
-use layerstack_mtlx::{MtlxOptions, parse_mtlx, parse_mtlx_with_includes};
+use layerstack_mtlx::{MtlxDocument, MtlxOptions, parse_mtlx, parse_mtlx_with_includes};
 
 /// The fixtures `layerstack_mtlx` reads otherwise than `MaterialX`, and
 /// why: they must keep differing.
@@ -75,7 +75,15 @@ fn mismatches(dir: &Path) -> Vec<String> {
         ours.upgraded_from = None;
         // The oracle writes the included elements inline.
         ours.includes.clear();
-        let theirs = parse_mtlx(&oracle).unwrap();
+        let mut theirs = parse_mtlx(&oracle).unwrap();
+        // Read warnings name positions, which differ between the fixture
+        // and MaterialX's rewriting of it.
+        let warnings = |document: &MtlxDocument| document.diagnostics.len();
+        if warnings(&ours) != warnings(&theirs) {
+            failures.push(format!("{name}: warnings differ"));
+        }
+        ours.diagnostics.clear();
+        theirs.diagnostics.clear();
         let divergent = DIVERGENT.iter().find(|(divergent, _)| *divergent == name);
         if let Some((_, why)) = divergent {
             if ours == theirs {

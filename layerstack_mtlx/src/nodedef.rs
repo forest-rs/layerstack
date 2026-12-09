@@ -21,6 +21,7 @@
 //! (`pxr/usd/usdMtlx/reader.cpp`, `_Context::_AddShaderOutput`).
 
 use alloc::{
+    borrow::Cow,
     format,
     string::{String, ToString},
     vec::Vec,
@@ -31,6 +32,7 @@ use layerstack_schemas::materialx::{MaterialXNodeDef, standard_node_def, standar
 use crate::{
     error::{MtlxError, MtlxErrorKind},
     model::{MtlxDocument, NodeDef, PortInput, PortOutput, ShaderNode},
+    tree::qualify,
     types::MtlxType,
 };
 
@@ -176,12 +178,15 @@ impl NodeDefIndex {
         // Candidates in document order, each name once.
         let mut listed = HashSet::new();
         for def in &doc.node_defs {
-            if let Some(node) = index.by_name.get(&def.name).and_then(|d| d.node.clone())
+            if let Some(node) = index.by_name.get(&def.name).and_then(|d| d.node.as_deref())
                 && listed.insert(def.name.as_str())
             {
+                // `MaterialX` indexes a definition by its qualified node
+                // (`DocumentCache::rebuild`).
+                let category = qualify(def.namespace.as_deref(), node).into_owned();
                 index
                     .by_category
-                    .entry(node)
+                    .entry(category)
                     .or_default()
                     .push(def.name.clone());
             }
@@ -231,19 +236,35 @@ impl NodeDefIndex {
     /// 4. `_FindMatchingNodeDef` over the standard library.
     pub(crate) fn resolve(&self, node: &ShaderNode, lookup: Lookup) -> Option<NodeDefMatch<'_>> {
         let document = |name: &String| self.document_match(name);
-        let candidates = self
-            .by_category
-            .get(node.category.as_str())
-            .map_or(&[][..], Vec::as_slice);
+        let in_category = |category: &str| {
+            self.by_category
+                .get(category)
+                .map_or(&[][..], Vec::as_slice)
+        };
+        let candidates = in_category(&node.category);
 
         if let Some(explicit) = &node.node_def {
             if let Some(found) = self.document_match(explicit) {
                 return Some(found);
             }
-        } else if let Some(found) = candidates.iter().filter_map(document).find(|found| {
-            node_get_node_def_accepts(found.def, node) && found.def.has_exact_input_match(node)
-        }) {
-            return Some(found);
+        } else {
+            // `Node::getNodeDef`: the definitions of the category qualified
+            // with the node's namespace, then of the category as written.
+            let qualified = match qualify(node.namespace.as_deref(), &node.category) {
+                Cow::Owned(qualified) => in_category(qualified.as_str()),
+                Cow::Borrowed(_) => &[][..],
+            };
+            if let Some(found) = qualified
+                .iter()
+                .chain(candidates)
+                .filter_map(document)
+                .find(|found| {
+                    node_get_node_def_accepts(found.def, node)
+                        && found.def.has_exact_input_match(node)
+                })
+            {
+                return Some(found);
+            }
         }
 
         // `_GetNodeDef` matches the four shader types by category alone.

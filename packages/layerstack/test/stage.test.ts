@@ -49,6 +49,7 @@ describe("loading the module", () => {
       EditBatch: class {} as unknown as NativeModule["EditBatch"],
       ShaderNodeRegistry: class {} as unknown as NativeModule["ShaderNodeRegistry"],
       nativeVersion: () => ["9.9.9", "other", ABI + 1],
+      pathKind: () => assert.fail("never classified"),
       skinPoints: () => assert.fail("never skinned"),
       skinNormals: () => assert.fail("never skinned"),
       skinTransform: () => assert.fail("never skinned"),
@@ -815,4 +816,14 @@ it("keeps the typed layout of empty schema-fallback arrays", () => {
   assert.equal(ops?.type, "token[]");
   assert.equal(ops.scalar, "string", "token elements use JS string storage");
   assert.deepEqual(ops.view(), []);
+});
+
+
+it("classifies concrete absolute scene paths without an open stage", () => {
+  assert.equal(layerstack.pathKind("/"), "prim");
+  assert.equal(layerstack.pathKind("/Root/Child"), "prim");
+  assert.equal(layerstack.pathKind("/Root/Child.inputs:color"), "property");
+  for (const path of ["Root", "/Root//Child", "/Root.", "/Root.inputs:", "/Root{v=x}", "/Root.r[/Target]"]) {
+    assert.equal(layerstack.pathKind(path), null, path);
+  }
 });

@@ -387,6 +387,8 @@ export interface NativeModule {
   readonly EditBatch: new () => NativeEditBatch;
   readonly ShaderNodeRegistry: new () => NativeShaderNodeRegistry;
   nativeVersion(): unknown;
+  /** The syntax class of an absolute scene path. */
+  pathKind(path: string): number;
   /** The skinning functions over the caller's arrays ({@link Layerstack.skinPoints}). */
   skinPoints(
     method: string,
@@ -472,6 +474,17 @@ export class Layerstack {
       );
     }
     this.version = Object.freeze({ package: PACKAGE_VERSION, crate, revision, abi });
+  }
+
+  /**
+   * Classifies an absolute USD scene path without querying a stage.
+   * Returns `null` for invalid, relative, variant or target path text.
+   * The pseudo-root `/` is classified as a prim path.
+   */
+  pathKind(path: string): "prim" | "property" | null {
+    if (typeof path !== "string") return null;
+    const kind = this.call("pathKind", () => this.#module.pathKind(path));
+    return kind === 1 ? "prim" : kind === 2 ? "property" : null;
   }
 
   /**

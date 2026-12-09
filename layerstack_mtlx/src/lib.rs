@@ -29,7 +29,7 @@
 //!   A node no definition matches gets no `info:id` and no outputs, and a
 //!   material's shader none matches is not translated; both are reported in
 //!   [`MtlxReadResult::diagnostics`]. A document with `<xi:include>`s it has
-//!   not merged ([`IncludeDirective::merged`]), as [`MtlxFileFormat`] reads
+//!   not merged ([`IncludeDirective::merged`]), as [`read_mtlx`] reads
 //!   them, or still older than 1.39 may use definitions it cannot show: its
 //!   unmatched nodes are kept, without an `info:id`, with an `out` of the
 //!   node's type, and reported. Like OpenUSD, a node whose
@@ -156,7 +156,10 @@ pub use sdr::{shader_node_for, shader_nodes, standard_shader_nodes_with};
 pub use translate::translate_document;
 pub use types::{MtlxType, apply_file_prefix, parse_mtlx_value, sanitize_usd_identifier};
 pub use writer::{MtlxWriteOptions, write_mtlx, write_mtlx_with_options};
-pub use xml::{parse_mtlx_with_includes, parse_mtlx_with_options, resolve_includes_with};
+pub use xml::{
+    IncludeRequest, Included, parse_mtlx_with_includes, parse_mtlx_with_options,
+    resolve_includes_with,
+};
 
 /// Configuration and explicit resource limits for reading `.mtlx` documents.
 #[derive(Clone, Debug, PartialEq, Eq)]

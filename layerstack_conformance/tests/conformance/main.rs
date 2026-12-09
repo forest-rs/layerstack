@@ -120,6 +120,7 @@ mod make_visible;
 mod mass;
 mod material_subsets;
 mod materialx;
+mod materialx_includes;
 mod materialx_upgrade;
 mod membership_cache;
 mod membership_index;

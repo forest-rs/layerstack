@@ -78,12 +78,62 @@ pub fn parse_mtlx_with_options(
     xml: &str,
     options: &MtlxOptions,
 ) -> Result<MtlxDocument, MtlxError> {
-    parse_document(xml, options, None, 0, None)
+    parse_document(xml, options, None, Nesting::ROOT)
+}
+
+/// An `<xi:include>` a loader is asked to read ([`parse_mtlx_with_includes`],
+/// [`resolve_includes_with`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct IncludeRequest<'a> {
+    /// The `href` as authored.
+    pub href: &'a str,
+    /// Where the document authoring the include was read from: the
+    /// [`Included::location`] the loader gave it, or `None` for the
+    /// document the read began with. A loader reading through an asset
+    /// resolver anchors a relative `href` to it, as OpenUSD's `usdMtlx`
+    /// does for a document it reads from an asset (`_ReadFromAsset`,
+    /// `pxr/usd/usdMtlx/utils.cpp`).
+    pub parent: Option<&'a str>,
+    /// Where the include of the document the read began with that this
+    /// one is nested in was read from: `None` for an include that
+    /// document authors. A loader reading loose files searches as
+    /// `MaterialX`'s `readFromXmlFile` does, and as `usdMtlx` reads a file
+    /// on disk: the directory of `top`, then that of the document the read
+    /// began with, never that of a deeper `parent`
+    /// (`source/MaterialXFormat/XmlIo.cpp`, `xmlDocumentFromFile`
+    /// prepending each top-level include's directory to the search path).
+    pub top: Option<&'a str>,
+}
+
+/// A document a loader read for an `<xi:include>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Included {
+    /// Where it was read from, as the loader names locations: the
+    /// [`IncludeRequest::parent`] of the includes it authors, and the key
+    /// an include cycle, and a document included twice, are found by. A
+    /// loader with no locations of its own gives the `href`.
+    pub location: String,
+    /// Its text.
+    pub text: String,
+}
+
+impl Included {
+    /// The document `text`, read from `location`.
+    #[must_use]
+    pub fn new(location: impl Into<String>, text: impl Into<String>) -> Self {
+        Self {
+            location: location.into(),
+            text: text.into(),
+        }
+    }
 }
 
 /// Parses a `.mtlx` XML string and the documents its `<xi:include>`s name,
 /// transitively, as `MaterialX`'s `readFromXmlString` does: `load` gives
-/// the text an `href` names, or `None` to leave it unread, as
+/// the document an include names, read where its parent document anchors
+/// it ([`IncludeRequest`]), or `None` to leave it unread, as
 /// [`resolve_includes_with`] takes it.
 ///
 /// The included documents are read first, as `documentFromXml` imports
@@ -105,7 +155,7 @@ pub fn parse_mtlx_with_includes<F>(
     mut load: F,
 ) -> Result<MtlxDocument, MtlxError>
 where
-    F: FnMut(&str) -> Result<Option<String>, MtlxError>,
+    F: FnMut(IncludeRequest<'_>) -> Result<Option<Included>, MtlxError>,
 {
     let mut includes = Includes {
         options,
@@ -113,18 +163,37 @@ where
         loaded: HashSet::new(),
         load: &mut load,
     };
-    parse_document(xml, options, Some(&mut includes), 0, None)
+    parse_document(xml, options, Some(&mut includes), Nesting::ROOT)
+}
+
+/// Where a document sits among the includes of the read.
+#[derive(Clone, Copy)]
+struct Nesting<'a> {
+    /// How deeply it is included: `0` for the document the read began with.
+    depth: usize,
+    /// The `href` and location of the include of the outermost document it
+    /// came through.
+    top: Option<(&'a str, &'a str)>,
+    /// Where the loader read it.
+    location: Option<&'a str>,
+}
+
+impl Nesting<'_> {
+    /// The document the read began with.
+    const ROOT: Self = Self {
+        depth: 0,
+        top: None,
+        location: None,
+    };
 }
 
 /// Reads one document, with its includes when `includes` loads them, at
-/// include depth `depth`; `top` is the `href` of the include in the
-/// outermost document it came through.
+/// `nesting`.
 fn parse_document(
     xml: &str,
     options: &MtlxOptions,
     includes: Option<&mut Includes<'_, '_>>,
-    depth: usize,
-    top: Option<&str>,
+    nesting: Nesting<'_>,
 ) -> Result<MtlxDocument, MtlxError> {
     if xml.len() > options.max_bytes {
         return Err(MtlxError::new(
@@ -169,7 +238,7 @@ fn parse_document(
         let mut document = lowering.parse_root(At::Xml(root))?;
         document.diagnostics = undeclared.diagnostics();
         if let Some(includes) = includes {
-            let children = includes.load_all(&mut document.includes, depth, top)?;
+            let children = includes.load_all(&mut document.includes, nesting)?;
             merge_includes(&mut document, children);
         }
         return Ok(document);
@@ -183,7 +252,7 @@ fn parse_document(
     };
     let mut directives = reader.include_directives(root)?;
     let children = match includes {
-        Some(includes) => includes.load_all(&mut directives, depth, top)?,
+        Some(includes) => includes.load_all(&mut directives, nesting)?,
         None => Vec::new(),
     };
     let mut document = {
@@ -688,7 +757,10 @@ fn graft_output<'a>(tree: &mut Tree<'a>, parent: ElementId, output: &'a PortOutp
 /// the included document's own directives
 /// ([`IncludeDirective::includes`]).
 ///
-/// Detects include cycles using the normalized `href` key and enforces
+/// `load` is given each include with the location of the document
+/// authoring it ([`IncludeRequest`]), and names where it read the included
+/// document ([`Included::location`]). Detects include cycles, and documents
+/// included twice, by that location, and enforces
 /// `options.max_include_depth`. Each included document's
 /// [`MtlxDocument::source_uri`] is the `href` of the include in `doc` it
 /// came through, as authored, however deeply it is nested: `MaterialX`'s
@@ -711,7 +783,7 @@ pub fn resolve_includes_with<F>(
     mut load: F,
 ) -> Result<(), MtlxError>
 where
-    F: FnMut(&str) -> Result<Option<String>, MtlxError>,
+    F: FnMut(IncludeRequest<'_>) -> Result<Option<Included>, MtlxError>,
 {
     let mut includes = Includes {
         options,
@@ -719,17 +791,17 @@ where
         loaded: HashSet::new(),
         load: &mut load,
     };
-    let children = includes.load_all(&mut doc.includes, 0, None)?;
+    let children = includes.load_all(&mut doc.includes, Nesting::ROOT)?;
     merge_includes(doc, children);
     Ok(())
 }
 
 /// The loader of [`resolve_includes_with`], taken as `dyn` so that the
 /// traversal compiles once however many loaders call it.
-type Loader<'l> = dyn FnMut(&str) -> Result<Option<String>, MtlxError> + 'l;
+type Loader<'l> = dyn FnMut(IncludeRequest<'_>) -> Result<Option<Included>, MtlxError> + 'l;
 
-/// The include traversal: the loader, and the documents being read and
-/// read already.
+/// The include traversal: the loader, and the locations of the documents
+/// being read and read already.
 struct Includes<'o, 'l> {
     options: &'o MtlxOptions,
     active: HashSet<String>,
@@ -739,14 +811,13 @@ struct Includes<'o, 'l> {
 
 impl Includes<'_, '_> {
     /// Reads each document `includes` name that `load` supplies, with its
-    /// own includes, for a document at include depth `depth`; marks the
-    /// directives.
+    /// own includes, for the document at `nesting`; marks the directives.
     fn load_all(
         &mut self,
         includes: &mut [IncludeDirective],
-        depth: usize,
-        top: Option<&str>,
+        nesting: Nesting<'_>,
     ) -> Result<Vec<MtlxDocument>, MtlxError> {
+        let depth = nesting.depth;
         let mut children = Vec::new();
         if includes.is_empty() {
             return Ok(children);
@@ -762,36 +833,50 @@ impl Includes<'_, '_> {
         }
         for include in includes {
             let href = include.href.clone();
-            if self.active.contains(&href) {
+            let request = IncludeRequest {
+                href: &href,
+                parent: nesting.location,
+                top: nesting.top.map(|(_, location)| location),
+            };
+            let Some(Included {
+                location,
+                text: xml,
+            }) = (self.load)(request)?
+            else {
+                continue;
+            };
+            if self.active.contains(&location) {
                 return Err(MtlxError::new(
                     MtlxErrorKind::CyclicReference,
-                    format!("cyclic `xi:include` involving `{href}`"),
+                    format!("cyclic `xi:include` involving `{location}`"),
                 )
                 .at_element(&href));
             }
-            if self.loaded.contains(&href) {
+            if self.loaded.contains(&location) {
                 include.merged = true;
                 continue;
             }
-            let Some(xml) = (self.load)(&href)? else {
-                continue;
-            };
             // A nested document takes the source of the top-level include
             // it came through.
-            let source = if depth == 0 {
-                Some(href.clone())
-            } else {
-                top.map(ToString::to_string)
-            };
-            self.active.insert(href.clone());
+            let top = nesting.top.unwrap_or((&href, &location));
+            let source = String::from(top.0);
+            self.active.insert(location.clone());
             let options = self.options;
-            let mut child =
-                parse_document(&xml, options, Some(self), depth + 1, source.as_deref())?;
-            child.source_uri = source;
-            self.active.remove(&href);
+            let mut child = parse_document(
+                &xml,
+                options,
+                Some(self),
+                Nesting {
+                    depth: depth + 1,
+                    top: Some(top),
+                    location: Some(&location),
+                },
+            )?;
+            child.source_uri = Some(source);
+            self.active.remove(&location);
             include.merged = child.includes.iter().all(|include| include.merged);
             include.includes = core::mem::take(&mut child.includes);
-            self.loaded.insert(href);
+            self.loaded.insert(location);
             children.push(child);
         }
         Ok(children)
@@ -801,10 +886,98 @@ impl Includes<'_, '_> {
 /// `MaterialX` imports the included documents in order, ahead of the
 /// document's own elements (`documentFromXml`): merging the last first
 /// leaves them in that order.
-fn merge_includes(doc: &mut MtlxDocument, children: Vec<MtlxDocument>) {
+///
+/// The children of a document share one namespace, and the first element
+/// of a name wins: `importLibrary` skips an element named as one the
+/// document has already, so an earlier include's beats a later one's, and
+/// an include's beats the document's own, whatever their categories
+/// (`source/MaterialXCore/Document.cpp`, `Document::importLibrary`;
+/// `XmlIo.cpp`, `elementFromXml` skipping a duplicate name). An included
+/// element with no `fileprefix` of its own nor its document's takes the
+/// including document's, as `importLibrary` copies only the library's
+/// own `fileprefix` onto each element it imports.
+fn merge_includes(doc: &mut MtlxDocument, mut children: Vec<MtlxDocument>) {
+    if children.is_empty() {
+        return;
+    }
+    let mut seen: HashSet<String> = HashSet::new();
+    for child in &mut children {
+        retain_named(child, &|name| !seen.contains(name));
+        each_name(child, &mut |name| {
+            seen.insert(String::from(name));
+        });
+        if let Some(prefix) = &doc.file_prefix {
+            inherit_file_prefix(child, prefix);
+        }
+    }
+    retain_named(doc, &|name| !seen.contains(name));
     for child in children.into_iter().rev() {
         doc.merge_include(child);
     }
+}
+
+/// Keeps the children of `doc` whose names `keep`.
+pub(crate) fn retain_named(doc: &mut MtlxDocument, keep: &dyn Fn(&str) -> bool) {
+    doc.type_defs.retain(|element| keep(&element.name));
+    doc.node_defs.retain(|element| keep(&element.name));
+    doc.node_graphs.retain(|element| keep(&element.name));
+    doc.implementations.retain(|element| keep(&element.name));
+    doc.nodes.retain(|element| keep(&element.name));
+    doc.outputs.retain(|element| keep(&element.name));
+    doc.looks.retain(|element| keep(&element.name));
+    doc.collections.retain(|element| keep(&element.name));
+    doc.property_sets.retain(|element| keep(&element.name));
+    doc.variant_sets.retain(|element| keep(&element.name));
+}
+
+/// Calls `visit` with the name of each child of `doc`.
+pub(crate) fn each_name(doc: &MtlxDocument, visit: &mut dyn FnMut(&str)) {
+    doc.type_defs
+        .iter()
+        .for_each(|element| visit(&element.name));
+    doc.node_defs
+        .iter()
+        .for_each(|element| visit(&element.name));
+    doc.node_graphs
+        .iter()
+        .for_each(|element| visit(&element.name));
+    doc.implementations
+        .iter()
+        .for_each(|element| visit(&element.name));
+    doc.nodes.iter().for_each(|element| visit(&element.name));
+    doc.outputs.iter().for_each(|element| visit(&element.name));
+    doc.looks.iter().for_each(|element| visit(&element.name));
+    doc.collections
+        .iter()
+        .for_each(|element| visit(&element.name));
+    doc.property_sets
+        .iter()
+        .for_each(|element| visit(&element.name));
+    doc.variant_sets
+        .iter()
+        .for_each(|element| visit(&element.name));
+}
+
+/// Gives each element of `doc` with no active `fileprefix` `prefix`.
+fn inherit_file_prefix(doc: &mut MtlxDocument, prefix: &str) {
+    let inherit = |active: &mut Option<String>| {
+        active.get_or_insert_with(|| String::from(prefix));
+    };
+    let inputs = |inputs: &mut [PortInput]| {
+        for input in inputs {
+            inherit(&mut input.file_prefix);
+        }
+    };
+    let node = |node: &mut ShaderNode| {
+        inherit(&mut node.file_prefix);
+        inputs(&mut node.inputs);
+    };
+    for graph in &mut doc.node_graphs {
+        inherit(&mut graph.file_prefix);
+        inputs(&mut graph.inputs);
+        graph.nodes.iter_mut().for_each(node);
+    }
+    doc.nodes.iter_mut().for_each(node);
 }
 
 /// An element the lowering reads: one of the parsed XML, for a document

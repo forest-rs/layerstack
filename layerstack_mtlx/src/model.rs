@@ -82,8 +82,11 @@ impl MtlxDocument {
     ///
     /// Included `<typedef>`, `<nodedef>`, `<nodegraph>`, `<implementation>`,
     /// node, `<output>`, `<look>`, `<collection>`,
-    /// `<propertyset>`, and `<variantset>` entries are prepended so that
-    /// definitions in the including document take precedence on lookup.
+    /// `<propertyset>`, and `<variantset>` entries are prepended, as
+    /// `MaterialX` imports a document's includes ahead of its own elements.
+    /// Both are kept: reading a document with its includes
+    /// ([`crate::parse_mtlx_with_includes`]) drops an element named as one
+    /// read before it, as `MaterialX`'s `importLibrary` does.
     /// Included `<nodedef>`s without a [`NodeDef::source_uri`] take the
     /// included document's [`MtlxDocument::source_uri`], as `MaterialX`'s
     /// `Document::importLibrary` keeps each element's source.

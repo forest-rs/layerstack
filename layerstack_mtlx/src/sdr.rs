@@ -1259,7 +1259,7 @@ mod tests {
     use super::{
         DocumentNodeIssue, ShaderNodeOptions, UnresolvedInclude, shader_node_for, shader_nodes,
     };
-    use crate::{MtlxDocument, MtlxOptions, parse_mtlx, resolve_includes_with};
+    use crate::{Included, MtlxDocument, MtlxOptions, parse_mtlx, resolve_includes_with};
 
     fn find<'a>(nodes: &'a [ShaderNode], identifier: &str) -> &'a ShaderNode {
         nodes
@@ -1757,11 +1757,11 @@ mod tests {
     fn with_includes(document: &str, uri: &str, files: &[(&str, &str)]) -> MtlxDocument {
         let mut document = parse_mtlx(document).expect("a document");
         document.source_uri = Some(String::from(uri));
-        resolve_includes_with(&mut document, &MtlxOptions::default(), |href| {
+        resolve_includes_with(&mut document, &MtlxOptions::default(), |include| {
             Ok(files
                 .iter()
-                .find(|(name, _)| *name == href)
-                .map(|(_, text)| String::from(*text)))
+                .find(|(name, _)| *name == include.href)
+                .map(|(name, text)| Included::new(*name, *text)))
         })
         .expect("includes");
         document

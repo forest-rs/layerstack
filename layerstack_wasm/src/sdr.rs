@@ -768,11 +768,12 @@ fn read_document(
         |error: layerstack_mtlx::MtlxError| Error::new("argument.invalid", error.to_string());
     let mut document = layerstack_mtlx::parse_mtlx(text).map_err(invalid)?;
     document.source_uri = Some(uri.to_string());
-    layerstack_mtlx::resolve_includes_with(&mut document, &MtlxOptions::default(), |href| {
+    layerstack_mtlx::resolve_includes_with(&mut document, &MtlxOptions::default(), |include| {
         Ok(hrefs
             .iter()
-            .position(|given| given == href)
-            .and_then(|at| includes.get(at).cloned()))
+            .position(|given| given == include.href)
+            .and_then(|at| includes.get(at))
+            .map(|text| layerstack_mtlx::Included::new(include.href, text.as_str())))
     })
     .map_err(invalid)?;
     Ok(document)

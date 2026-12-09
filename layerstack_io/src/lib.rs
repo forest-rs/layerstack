@@ -967,6 +967,9 @@ pub struct UnresolvedAsset {
     pub asset_path: String,
     /// What uses it: a sublayer, a reference or a payload.
     pub used_by: AssetUse,
+    /// Distinct composed prims affected by this arc. Empty for a sublayer
+    /// error reported at layer-stack scope.
+    pub prims: Vec<PathId>,
     /// The source a read of it addressed ([`IoError::identifier`]), when
     /// the document read it and storage named one.
     pub identifier: Option<String>,
@@ -2177,11 +2180,16 @@ impl<B: Storage> StageDocument<B> {
                 }
                 _ => continue,
             };
-            if unresolved.iter().any(|asset| {
+            if let Some(existing) = unresolved.iter_mut().find(|asset| {
                 asset.anchor == anchor
                     && asset.asset_path == *asset_path
                     && asset.used_by == used_by
             }) {
+                if let Some(prim) = error.prim()
+                    && !existing.prims.contains(&prim)
+                {
+                    existing.prims.push(prim);
+                }
                 continue;
             }
             let failure = self.catalog.failures.get(&(anchor, asset_path.clone()));
@@ -2189,6 +2197,7 @@ impl<B: Storage> StageDocument<B> {
                 anchor,
                 asset_path: asset_path.clone(),
                 used_by,
+                prims: error.prim().into_iter().collect(),
                 identifier: failure.and_then(|failure| failure.identifier.clone()),
                 reason: failure.map(|failure| failure.kind),
             });

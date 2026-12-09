@@ -980,6 +980,8 @@ export class EditTarget {
  * {@link CompositionArc.editTarget} to author through it.
  */
 export class CompositionArc {
+  /** The normalized authored asset path of an external reference or payload, or null. */
+  readonly assetPath: string | null;
   /** The arc kind: `local` for the prim's own opinions, else the arc that reaches the node. */
   readonly arc: ArcKind;
   /** The spec path the arc reads in its layer stack (`/Robot`, `/World/Robot{finish=painted}`). */
@@ -1002,7 +1004,8 @@ export class CompositionArc {
 
   /** @internal Use {@link Prim.compositionArcs}. */
   constructor(stage: Stage, prim: string, row: Row) {
-    const [arc, site, layerStack, layers, implied, parent, kind, mapsOutside] = row;
+    const [arc, site, layerStack, layers, implied, parent, kind, mapsOutside, assetPath] = row;
+    this.assetPath = assetPath as string | null;
     const entries = layers as [bigint, number, number, EditTargetKind | null][];
     this.arc = arc as ArcKind;
     this.site = site as string;
@@ -2083,12 +2086,13 @@ export class Stage implements Disposable {
   status(): StageStatus {
     const [prims, errors, rows] = this.#call("status", (native) => native.status()) as [number, Row[], Row[]];
     const unavailable = this.unavailable();
-    const unresolved: UnresolvedAsset[] = rows.map(([anchor, assetPath, usedBy, identifier, reason]) => ({
+    const unresolved: UnresolvedAsset[] = rows.map(([anchor, assetPath, usedBy, identifier, reason, prims]) => ({
       assetPath: assetPath as string,
       anchor: this.#layer(anchor as bigint),
       usedBy: usedBy as AssetUse,
       identifier: identifier as string | null,
       reason: reason as string | null,
+      prims: prims as string[],
     }));
     return {
       prims,

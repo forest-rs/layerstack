@@ -20,6 +20,7 @@ use crate::{
     path::{PathId, PathInterner},
     prim_index::ArcKind,
     spec_path::SpecPath,
+    TokenId,
 };
 
 use super::{layer_stacks::StackId, map_function::MapFunction};
@@ -116,6 +117,8 @@ pub(crate) struct Node {
     /// For a reference or payload node, the layer that authors the arc,
     /// whose offset in its stack retimes the node.
     pub(crate) authoring_layer: Option<crate::doc::LayerId>,
+    /// Asset path of an external reference or payload, in the store's tokens.
+    pub(crate) asset_path: Option<TokenId>,
 }
 
 impl Node {
@@ -308,6 +311,7 @@ impl Graph {
                 transitive_ancestral: false,
                 from_parent_prim: false,
                 authoring_layer: None,
+                asset_path: None,
             }],
             has_payloads: false,
             instanceable: false,

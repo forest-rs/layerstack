@@ -135,6 +135,7 @@ describe("edit targets", () => {
       ?.compositionArcs()
       .find((arc) => arc.arc === "references");
     assert.ok(reference instanceof CompositionArc);
+    assert.equal(reference.assetPath, "./robot.usda");
     assert.equal(reference.editTarget(), height, "the arc's target is the opinion's");
 
     const color = stage.attribute("/World/Robot.color")?.explain()?.opinions[0]?.editTarget;

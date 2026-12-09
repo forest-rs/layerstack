@@ -3,6 +3,7 @@
 
 import { ArrayCopy, ArrayHandle } from "./arrays.js";
 import { readBytes } from "./assets.js";
+import type { PortOptions } from "./schemas.js";
 import type { NativeArrayHandle } from "./arrays.js";
 import { lowerEdits } from "./edits.js";
 import type { NativeEditBatch } from "./edits.js";
@@ -3721,13 +3722,13 @@ export class Prim {
   }
 
   /** Its shading inputs (`inputs:*`), schema-defined and authored, in property order: a shader's parameters, a material's or node graph's interface. */
-  inputs(): ShaderPort[] {
-    return readPorts(this.stage, this.path, "input");
+  inputs(options: PortOptions = {}): ShaderPort[] {
+    return readPorts(this.stage, this.path, "input", options);
   }
 
   /** Its shading outputs (`outputs:*`), in property order. */
-  outputs(): ShaderPort[] {
-    return readPorts(this.stage, this.path, "output");
+  outputs(options: PortOptions = {}): ShaderPort[] {
+    return readPorts(this.stage, this.path, "output", options);
   }
 
   /**

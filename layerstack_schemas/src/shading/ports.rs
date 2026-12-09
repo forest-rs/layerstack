@@ -82,6 +82,14 @@ impl<'a> Port<'a> {
     pub fn name(&self) -> &'a str {
         &self.scene.store().tokens().resolve(self.path.property())[self.kind.prefix().len()..]
     }
+    /// Whether any contributing spec authors this port. A schema
+    /// declaration by itself does not make it authored.
+    #[must_use]
+    pub fn is_authored(&self) -> bool {
+        self.scene
+            .property(self.path)
+            .is_some_and(|property| property.is_authored())
+    }
     /// Its composed declared type, including array and role information.
     #[must_use]
     pub fn property_type(&self) -> Option<PropertyType> {

@@ -37,6 +37,7 @@ export { decodeHalf, formatValue } from "./display-value.js";
 export { UndoHistory } from "./history.js";
 export type { HistoryMark, HistoryStep, Recorded, UndoHistoryOptions } from "./history.js";
 export { Material, Shader, ShaderPort } from "./schemas.js";
+export type { PortOptions } from "./schemas.js";
 export { ShaderNode, ShaderNodeRegistry } from "./sdr.js";
 export type {
   DuplicateNode,

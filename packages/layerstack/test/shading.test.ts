@@ -1112,3 +1112,16 @@ describe("shader nodes", () => {
     assert.equal(reused.added.length, update.added.length, "the bytes are read once per module instance");
   });
 });
+
+
+it("distinguishes authored shading ports from schema outputs", () => {
+  using stage = layerstack.open({
+    identifier: "ports.usda",
+    bytes: new TextEncoder().encode('#usda 1.0\ndef Material "M" {\n    token outputs:surface\n}\n'),
+  });
+  const prim = stage.prim("/M")!;
+  const outputs = prim.outputs();
+  assert.ok(outputs.some((port) => port.name === "surface" && port.authored));
+  assert.ok(outputs.some((port) => port.name === "displacement" && !port.authored));
+  assert.deepEqual(prim.outputs({ authoredOnly: true }).map((port) => port.name), ["surface"]);
+});

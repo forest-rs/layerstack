@@ -45,6 +45,8 @@ export class ShaderPort {
   readonly kind: "input" | "output";
   /** Its declared value type name (`color3f`); `null` when nothing declares one. */
   readonly typeName: string | null;
+  /** Whether a contributing layer authors this port. */
+  readonly authored: boolean;
   /** Its `sdrMetadata` entries, as OpenUSD's `UsdShadeInput::GetSdrMetadata` reads them. */
   readonly sdrMetadata: ReadonlyMap<string, string>;
   /** The attributes it is directly connected to, in composed order (`/Looks/Stone/Texture.outputs:rgb`). */
@@ -54,7 +56,7 @@ export class ShaderPort {
 
   /** @internal */
   constructor(stage: Stage, row: Row) {
-    const [path, kind, typeName, metadata, connections, invalid] = row;
+    const [path, kind, typeName, metadata, connections, invalid, authored] = row;
     this.stage = stage;
     this.path = path as string;
     const dot = this.path.lastIndexOf(".");
@@ -62,6 +64,7 @@ export class ShaderPort {
     this.kind = kind as ShaderPort["kind"];
     this.name = this.path.slice(dot + 1 + (this.kind === "input" ? "inputs:" : "outputs:").length);
     this.typeName = typeName as string | null;
+    this.authored = authored as boolean;
     this.sdrMetadata = new Map(metadata as [string, string][]);
     this.connections = Object.freeze([...(connections as string[])]);
     this.invalidConnections = Object.freeze([...(invalid as string[])]);
@@ -99,10 +102,17 @@ export class ShaderPort {
   }
 }
 
+/** Options for enumerating shading inputs or outputs. */
+export interface PortOptions {
+  /** Include only authored attributes. The default also includes schema ports. */
+  readonly authoredOnly?: boolean;
+}
+
 /** The shading ports of kind `kind` of the prim at `path`, in property order. */
-export function readPorts(stage: Stage, path: string, kind: "input" | "output"): ShaderPort[] {
+export function readPorts(stage: Stage, path: string, kind: "input" | "output", options: PortOptions): ShaderPort[] {
   const rows = stage.native(kind === "input" ? "inputs" : "outputs", (native) => native.ports(path, kind)) as Row[];
-  return rows.map((row) => new ShaderPort(stage, row));
+  const selected = options.authoredOnly ? rows.filter((row) => row[6] === true) : rows;
+  return selected.map((row) => new ShaderPort(stage, row));
 }
 
 /** The shading port at the property path `path`, or `null`. */
@@ -172,13 +182,13 @@ export class Material {
   }
 
   /** Its interface inputs, in property order. */
-  inputs(): ShaderPort[] {
-    return readPorts(this.stage, this.path, "input");
+  inputs(options: PortOptions = {}): ShaderPort[] {
+    return readPorts(this.stage, this.path, "input", options);
   }
 
   /** Its outputs (`surface`, `mtlx:surface`), in property order. */
-  outputs(): ShaderPort[] {
-    return readPorts(this.stage, this.path, "output");
+  outputs(options: PortOptions = {}): ShaderPort[] {
+    return readPorts(this.stage, this.path, "output", options);
   }
 
   /** Its input `name` (`inputs:<name>`), or `null`. */
@@ -217,13 +227,13 @@ export class Shader {
   }
 
   /** Its inputs, schema-defined and authored, in property order. */
-  inputs(): ShaderPort[] {
-    return readPorts(this.stage, this.path, "input");
+  inputs(options: PortOptions = {}): ShaderPort[] {
+    return readPorts(this.stage, this.path, "input", options);
   }
 
   /** Its outputs, in property order. */
-  outputs(): ShaderPort[] {
-    return readPorts(this.stage, this.path, "output");
+  outputs(options: PortOptions = {}): ShaderPort[] {
+    return readPorts(this.stage, this.path, "output", options);
   }
 
   /** Its input `name` (`inputs:<name>`), or `null`. */

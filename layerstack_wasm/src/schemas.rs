@@ -189,6 +189,7 @@ fn port_record(port: &layerstack_schemas::shading::Port<'_>, store: &InMemorySto
                 .map(|target| target_text(store, target))
                 .collect(),
         ),
+        Wire::Bool(port.is_authored()),
     ])
 }
 

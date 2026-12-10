@@ -28,7 +28,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..StageOptions::default()
         },
     );
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(layer));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(layer)).unwrap();
     let world = Xform::define(&mut edit, root)?;
     let tint = world.create_primvar(
         &mut edit,

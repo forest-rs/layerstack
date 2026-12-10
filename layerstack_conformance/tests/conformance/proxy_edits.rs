@@ -329,7 +329,7 @@ fn authoring_routes_agree_with_openusd_on_instance_proxies() {
         };
         let before = text(&loaded, layer);
 
-        let mut edit = SchemaEdit::new(live.stage(), &mut loaded.store, target);
+        let mut edit = SchemaEdit::new(live.stage(), &mut loaded.store, target).unwrap();
         let result = author(route, &mut edit, &site);
         let raised = case["raised"].as_bool().unwrap();
         assert_eq!(result.is_err(), raised, "{name}: {result:?}");

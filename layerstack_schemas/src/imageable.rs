@@ -45,7 +45,7 @@ use layerstack::Time;
 /// let schemas = Arc::new(layerstack_schemas::openusd(store.tokens()));
 /// let mut live = LiveStage::compose(&mut store, layer,
 ///     StageOptions { schemas: Some(schemas), ..Default::default() });
-/// let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(layer));
+/// let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(layer)).unwrap();
 /// Xform::define(&mut edit, parent)?.set_visibility(&mut edit, ImageableVisibility::Invisible);
 /// Xform::define(&mut edit, child)?;
 /// MotionApi::apply(&mut edit, parent)?.set_motion_blur_scale(&mut edit, 0.5);
@@ -544,7 +544,7 @@ mod tests {
         let target = EditTarget::for_layer(LayerId(1));
         let [world, shown, other] =
             ["/World", "/World/Shown", "/World/Other"].map(|p| store.path(p));
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, target.clone());
+        let mut edit = SchemaEdit::new(live.stage(), &mut store, target.clone()).unwrap();
         Xform::define(&mut edit, world)
             .expect("outside any instance")
             .set_visibility(&mut edit, ImageableVisibility::Invisible);
@@ -553,7 +553,7 @@ mod tests {
         let transaction = edit.finish();
         live.apply(&mut store, &transaction).expect("applies");
 
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, target.clone());
+        let mut edit = SchemaEdit::new(live.stage(), &mut store, target.clone()).unwrap();
         let handle = ImageableEdit::new(&edit, shown)
             .expect("outside any instance")
             .expect("a mesh");

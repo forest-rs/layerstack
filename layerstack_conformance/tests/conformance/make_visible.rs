@@ -101,7 +101,8 @@ fn make_visible_agrees_with_openusd_call_by_call() {
                 .iter()
                 .map(|call| loaded.store.path(call["path"].as_str().unwrap()))
                 .collect();
-            let mut edit = SchemaEdit::new(live.stage(), &mut loaded.store, target.clone());
+            let mut edit =
+                SchemaEdit::new(live.stage(), &mut loaded.store, target.clone()).unwrap();
             for (call, &path) in calls.iter().zip(&paths) {
                 let time = time_of(call);
                 match call["call"].as_str().unwrap() {

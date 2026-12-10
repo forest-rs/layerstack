@@ -82,7 +82,8 @@ fn authored_fields_match_generated_edits_and_compose_through_schema_views() {
         live.stage(),
         &mut store,
         EditTarget::for_layer(generated_id),
-    );
+    )
+    .unwrap();
     let mesh = Mesh::define(&mut edit, path).unwrap();
     mesh.set_points_shared(&mut edit, points.clone());
     mesh.set_subdivision_scheme(&mut edit, MeshSubdivisionScheme::None);

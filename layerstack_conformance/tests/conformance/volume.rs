@@ -88,7 +88,7 @@ fn field_edit_results_match_cpp_and_preserve_existing_custom_qualifier() {
     );
     live.apply(&mut store, &setup).unwrap();
     for (i, row) in oracle().edits.into_iter().enumerate() {
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, target.clone());
+        let mut edit = SchemaEdit::new(live.stage(), &mut store, target.clone()).unwrap();
         let handle = layerstack_schemas::usd_vol::VolumeEdit::new(&edit, volume)
             .expect("outside any instance")
             .unwrap();
@@ -150,7 +150,8 @@ fn same_batch_definition_retarget_block_and_undo_are_coherent() {
     let (mut store, mut live) = support::scene("#usda 1.0\n");
     let volume = store.path("/New");
     let field = store.path("/AbsentField");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let handle = Volume::define(&mut edit, volume).expect("outside any instance");
     handle
         .create_field_relationship(&mut edit, "density", TargetPath::Prim(field))
@@ -192,7 +193,8 @@ fn rejected_edits_and_absent_blocks_collect_no_operations() {
     let volume = store.path("/Volume");
     let field = store.path("/Field");
     let root = store.path("/");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let handle = layerstack_schemas::usd_vol::VolumeEdit::new(&edit, volume)
         .expect("outside any instance")
         .unwrap();
@@ -228,7 +230,8 @@ fn weaker_custom_binding_is_blocked_without_losing_declaration_and_restored_by_u
     );
     let path = store.path("/Instance");
     let name = store.tokens().intern("field:density");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let handle = layerstack_schemas::usd_vol::VolumeEdit::new(&edit, path)
         .expect("outside any instance")
         .unwrap();
@@ -281,7 +284,7 @@ fn variant_target_preserves_local_relationship_metadata_and_child_branch_specs()
             .property(PropertyPath::new(path, name))
             .and_then(|p| p.declaration())
             .unwrap();
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, target);
+        let mut edit = SchemaEdit::new(live.stage(), &mut store, target).unwrap();
         let handle = layerstack_schemas::usd_vol::VolumeEdit::new(&edit, path)
             .expect("outside any instance")
             .unwrap();
@@ -335,7 +338,7 @@ fn reference_edit_target_maps_relationship_and_target_paths_and_undo() {
         .unwrap();
     let target = EditTarget::for_node(live.stage(), &store, path, node).unwrap();
     let before = store.layer(LayerId(1)).unwrap().clone();
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, target);
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, target).unwrap();
     let handle = layerstack_schemas::usd_vol::VolumeEdit::new(&edit, path)
         .expect("outside any instance")
         .unwrap();

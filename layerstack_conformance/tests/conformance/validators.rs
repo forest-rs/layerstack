@@ -321,7 +321,8 @@ fn validators_report_what_openusd_reports() {
         let Some(fixed) = &case.fixed else {
             continue;
         };
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         for problem in &problems {
             for fixer in context.fixers(problem) {
                 context.fix(problem, &fixer.name, &mut edit).unwrap();

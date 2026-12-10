@@ -146,7 +146,8 @@ mod tests {
             ..StageOptions::default()
         };
         let live = LiveStage::compose(&mut store, LayerId(1), options);
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         Xform::define(&mut edit, path).expect("outside any instance");
         let model = GeomModelApiEdit::new(&edit, path)
             .expect("outside any instance")

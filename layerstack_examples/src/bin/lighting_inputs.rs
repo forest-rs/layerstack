@@ -70,7 +70,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..StageOptions::default()
         },
     );
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let key = SphereLight::define(&mut edit, light)?;
     key.set_radius(&mut edit, 0.25);
     key.light_api().set_intensity(&mut edit, 10.);
@@ -165,7 +166,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     let link_revision = membership.illumination.revisions.decisions;
 
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     // The edit handle owns a path, so it survives beyond the view used to obtain it.
     key.light_api().set_intensity(&mut edit, 20.);
     let transaction = edit.finish();

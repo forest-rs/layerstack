@@ -124,7 +124,8 @@ fn define_prim_agrees_with_openusd_call_by_call() {
                 .iter()
                 .map(|call| loaded.store.path(call["path"].as_str().unwrap()))
                 .collect();
-            let mut edit = SchemaEdit::new(live.stage(), &mut loaded.store, target.clone());
+            let mut edit =
+                SchemaEdit::new(live.stage(), &mut loaded.store, target.clone()).unwrap();
             let refused: Vec<bool> = calls
                 .iter()
                 .zip(&paths)

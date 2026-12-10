@@ -22,7 +22,7 @@
 //! let schemas = Arc::new(layerstack_schemas::openusd(store.tokens()));
 //! let mut live = LiveStage::compose(&mut store, layer,
 //!     StageOptions { schemas: Some(schemas), ..Default::default() });
-//! let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(layer));
+//! let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(layer)).unwrap();
 //! Xform::define(&mut edit, world)?.create_primvar(&mut edit, "tint",
 //!     PropertyType::parse("float").unwrap())?.set(&mut edit, Value::Float(0.7))?;
 //! Mesh::define(&mut edit, path)?.create_indexed_primvar(&mut edit, "weight",
@@ -1179,7 +1179,7 @@ mod tests {
     #[test]
     fn primvar_creation_can_leave_element_size_unauthored() {
         let (mut store, mut live, target, path) = edit_fixture();
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, target.clone());
+        let mut edit = SchemaEdit::new(live.stage(), &mut store, target.clone()).unwrap();
         let mesh = Mesh::define(&mut edit, path).unwrap();
         let ty = PropertyType::parse("float[]").unwrap();
         let values = || Value::array(vec![Value::Float(1.), Value::Float(2.)]);
@@ -1243,7 +1243,7 @@ mod tests {
     fn authors_normals_interpolation_before_values_on_a_pending_mesh() {
         let (mut store, mut live, target, path) = edit_fixture();
         let normal_array = Arc::new(vec![[0., 0., 1.]; 3]);
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, target.clone());
+        let mut edit = SchemaEdit::new(live.stage(), &mut store, target.clone()).unwrap();
         Mesh::define(&mut edit, path)
             .unwrap()
             .set_normals_interpolation(&mut edit, PrimvarInterpolation::FaceVarying)
@@ -1271,7 +1271,7 @@ mod tests {
         assert_eq!(authored.variability, Variability::Varying);
         assert!(!authored.custom);
 
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, target);
+        let mut edit = SchemaEdit::new(live.stage(), &mut store, target).unwrap();
         MeshEdit::new(&edit, path)
             .unwrap()
             .unwrap()
@@ -1293,7 +1293,7 @@ mod tests {
     fn refuses_normals_interpolation_on_a_relationship_without_adding_edits() {
         let (mut store, live, target, path) = edit_fixture();
         let property = store.property_path("/Mesh.normals");
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, target);
+        let mut edit = SchemaEdit::new(live.stage(), &mut store, target).unwrap();
         let mesh = Mesh::define(&mut edit, path).unwrap();
         assert!(edit.declare_property(
             property,

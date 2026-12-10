@@ -1540,7 +1540,8 @@ def Scope "Looks"
                     live: &mut LiveStage,
                     list: &mut DrawList,
                     author: &dyn Fn(&mut SchemaEdit<'_>)| {
-            let mut edit = SchemaEdit::new(live.stage(), store, EditTarget::for_layer(LayerId(1)));
+            let mut edit =
+                SchemaEdit::new(live.stage(), store, EditTarget::for_layer(LayerId(1))).unwrap();
             author(&mut edit);
             let transaction = edit.finish();
             let applied = live.apply(store, &transaction).unwrap();

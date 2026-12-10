@@ -457,7 +457,8 @@ def Mesh "M" (prepend apiSchemas = ["MaterialBindingAPI"])
     ];
     let mut log = Vec::new();
     for (label, call) in calls {
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let api = MaterialBindingApiEdit::new(&edit, mesh)
             .expect("outside any instance")
             .unwrap();
@@ -578,7 +579,8 @@ def Mesh "M"
 "#,
     );
     let mesh = store.path("/M");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let api = MaterialBindingApiEdit::new(&edit, mesh)
         .expect("outside any instance")
         .unwrap();

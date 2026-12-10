@@ -96,7 +96,8 @@ fn metadata_by_key_matches_cpp_call_by_call() {
         };
         let prim = store.path(prim_text);
         let before = store.layer(LayerId(1)).unwrap().clone();
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let handle = PrimEdit::new(&edit, prim).unwrap().unwrap();
         let (field, key_path) = (call.field.as_str(), call.key_path.as_str());
         let result = match (call.call.as_str(), property) {
@@ -179,7 +180,8 @@ fn by_key_edits_in_one_edit_build_on_each_other() {
     let (mut store, mut live) =
         support::layered_scene(include_str!("../../fixtures/metadata_by_key/weak.usda"));
     let prim = store.path("/Q");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let handle = PrimEdit::new(&edit, prim).unwrap().unwrap();
     handle
         .write_metadata_by_key(&mut edit, "customData", "a:b", Value::Int(1))
@@ -197,7 +199,8 @@ fn by_key_edits_in_one_edit_build_on_each_other() {
         Some(json!({ "a": { "c": 2 } }))
     );
     // A whole-field write earlier in the same edit is where a key starts.
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let whole = Value::Dictionary(vec![(Arc::from("z"), Value::Int(9).into())]);
     handle
         .write_metadata(&mut edit, "customData", whole)

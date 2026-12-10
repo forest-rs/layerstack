@@ -30,7 +30,7 @@ fn authored_and_missing_outputs_connect_in_list_order() {
     let surface_path = store.path("/Surface");
     let first_path = store.path("/First");
     let second_path = store.path("/Second");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
     let surface = OpenPbrSurface::define(&mut edit, surface_path).unwrap();
     let first = ImageColor3::define(&mut edit, first_path).unwrap();
     ImageColor3::define(&mut edit, second_path).unwrap();
@@ -90,7 +90,7 @@ fn rejected_connections_preserve_authored_and_queued_edits() {
     let surface_path = store.path("/Surface");
     let original_path = store.path("/Original");
     let next_path = store.path("/Next");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
     let surface = OpenPbrSurface::define(&mut edit, surface_path).unwrap();
     let original = ImageColor3::define(&mut edit, original_path).unwrap();
     let color = surface.create_base_color_input(&mut edit).unwrap();
@@ -108,7 +108,7 @@ fn rejected_connections_preserve_authored_and_queued_edits() {
     let transaction = edit.finish();
     live.apply(&mut store, &transaction).unwrap();
 
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
     ImageColor3::define(&mut edit, next_path).unwrap();
     let source = ConnectionSource::output(next_path, "out");
     let before = edit.transaction().len();
@@ -194,7 +194,7 @@ fn check_resolves_the_shader_identity_from_the_current_edit() {
     let (mut store, mut live) = stage();
     let surface_path = store.path("/Surface");
     let image_path = store.path("/Image");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
     let surface = OpenPbrSurface::define(&mut edit, surface_path).unwrap();
     let input = surface.create_base_color_input(&mut edit).unwrap();
     let image = ImageColor3::define(&mut edit, image_path).unwrap();
@@ -202,7 +202,7 @@ fn check_resolves_the_shader_identity_from_the_current_edit() {
     let transaction = edit.finish();
     live.apply(&mut store, &transaction).unwrap();
 
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
     image.node_def_api().set_id(&mut edit, CUSTOM_IMAGE.id);
     let before = edit.transaction().len();
     assert_eq!(
@@ -246,7 +246,7 @@ fn declared_usd_type_must_match_the_definition() {
     let surface_path = store.path("/Surface");
     let image_path = store.path("/Image");
     let invalid_path = store.property_path("/Invalid.outputs:out");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
     let surface = OpenPbrSurface::define(&mut edit, surface_path).unwrap();
     let input = surface.create_base_color_input(&mut edit).unwrap();
     let image = ImageColor3::define(&mut edit, image_path).unwrap();
@@ -265,7 +265,7 @@ fn declared_usd_type_must_match_the_definition() {
     ));
     let transaction = edit.finish();
     live.apply(&mut store, &transaction).unwrap();
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
     let before = edit.transaction().len();
     assert_eq!(
         input.connect_to_materialx_source(

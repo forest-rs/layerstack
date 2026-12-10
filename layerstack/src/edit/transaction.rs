@@ -1304,7 +1304,21 @@ impl Transaction {
     /// steps check their slots already.
     /// Addresses the store cannot resolve yet are left for
     /// [`Transaction::apply`] to reject.
-    pub fn expect_unchanged(&mut self, store: &dyn LayerStore) -> &mut Self {
+    ///
+    /// # Errors
+    ///
+    /// [`EditError::ForeignEditTarget`] if a target or inverse belongs to
+    /// another store. The transaction receives no new preconditions.
+    pub fn expect_unchanged(&mut self, store: &dyn LayerStore) -> Result<&mut Self, EditError> {
+        for layer in self
+            .target_bindings()
+            .map(TargetBinding::layer)
+            .chain(self.inverse_layers())
+        {
+            if !layer.belongs_to(store) {
+                return Err(EditError::ForeignEditTarget { layer: layer.id() });
+            }
+        }
         let mut layers: Vec<LayerId> = Vec::new();
         let mut expectations = Vec::new();
         for op in &self.ops {
@@ -1331,7 +1345,7 @@ impl Transaction {
             }
         }
         self.preconditions.extend(expectations);
-        self
+        Ok(self)
     }
 
     /// Requires the composed mapping of `target` at apply time.
@@ -1347,49 +1361,55 @@ impl Transaction {
         self
     }
 
+    fn target_bindings(&self) -> impl Iterator<Item = &TargetBinding> {
+        let preconditions =
+            self.preconditions
+                .iter()
+                .filter_map(|precondition| match precondition {
+                    Precondition::EditTarget(binding) => Some(binding.as_ref()),
+                    Precondition::Authored { at, .. } => at.binding(),
+                    _ => None,
+                });
+        let addresses = self.ops.iter().flat_map(|op| {
+            let destination = op.slot().and_then(|(at, _)| at.binding());
+            let source = match op {
+                Op::CopySpec { from, .. } => from.binding(),
+                _ => None,
+            };
+            [destination, source].into_iter().flatten()
+        });
+        preconditions.chain(addresses)
+    }
+
+    fn inverse_layers(&self) -> impl Iterator<Item = &LayerHandle> {
+        self.preconditions
+            .iter()
+            .filter_map(|precondition| match precondition {
+                Precondition::StoreOfLayer(layer) => Some(layer),
+                _ => None,
+            })
+    }
+
     pub(crate) fn check_edit_targets<'a>(
         &'a self,
         store: &dyn LayerStore,
         stage: Option<&Stage>,
     ) -> Result<Option<&'a LayerHandle>, EditError> {
-        let mut checked = HashSet::new();
         let mut store_layer = None;
-        let mut inverse_layer = None;
-        let mut check = |binding: &'a TargetBinding| -> Result<(), EditError> {
+        for layer in self.inverse_layers() {
+            if !layer.belongs_to(store) {
+                return Err(EditError::ForeignEditTarget { layer: layer.id() });
+            }
+            store_layer = Some(layer);
+        }
+        let mut checked = HashSet::new();
+        for binding in self.target_bindings() {
             if checked.insert(core::ptr::from_ref(binding)) {
                 binding.validate(store, stage)?;
                 store_layer = Some(binding.layer());
             }
-            Ok(())
-        };
-        for precondition in &self.preconditions {
-            match precondition {
-                Precondition::EditTarget(binding) => check(binding)?,
-                Precondition::StoreOfLayer(layer) => {
-                    if !layer.belongs_to(store) {
-                        return Err(EditError::ForeignEditTarget { layer: layer.id() });
-                    }
-                    inverse_layer = Some(layer);
-                }
-                Precondition::Authored { at, .. } => {
-                    if let Some(binding) = at.binding() {
-                        check(binding)?;
-                    }
-                }
-                _ => {}
-            }
         }
-        for op in &self.ops {
-            if let Some(binding) = op.slot().and_then(|(at, _)| at.binding()) {
-                check(binding)?;
-            }
-            if let Op::CopySpec { from, .. } = op
-                && let Some(binding) = from.binding()
-            {
-                check(binding)?;
-            }
-        }
-        Ok(store_layer.or(inverse_layer))
+        Ok(store_layer)
     }
 
     /// Applies the transaction to the layers of `store` and returns its

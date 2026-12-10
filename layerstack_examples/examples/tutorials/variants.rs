@@ -27,7 +27,7 @@ fn main() {
             .view(store)
             .edit_target_for_variant(&root, &branch)
             .unwrap();
-        let mut edit = SchemaEdit::new(live.stage(), store, target);
+        let mut edit = SchemaEdit::new(live.stage(), store, target).unwrap();
         SphereEdit::new(&edit, world)
             .expect("outside any instance")
             .unwrap()

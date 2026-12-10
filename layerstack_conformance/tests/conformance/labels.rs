@@ -187,7 +187,8 @@ fn label_queries_belong_to_one_snapshot() {
         live.stage(),
         &mut loaded.store,
         EditTarget::for_layer(loaded.root_layer),
-    );
+    )
+    .unwrap();
     let handle = SemanticsLabelsApiEdit::new(&edit, root, "kind")
         .expect("outside any instance")
         .expect("the prim");

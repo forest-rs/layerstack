@@ -193,7 +193,8 @@ fn subset_creation_authors_family_types_as_openusd_does() {
             family_type,
         } = call;
         assert_eq!(label, expected.call);
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let create = if unique {
             GeomSubsetEdit::create_unique
         } else {

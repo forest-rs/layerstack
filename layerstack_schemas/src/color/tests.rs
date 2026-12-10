@@ -81,7 +81,8 @@ fn ancestors_custom_named_definition_and_unknown_assignment_stops_inheritance() 
     );
     let parent = store.path("/Parent");
     let child = store.path("/Parent/Child");
-    let mut edit = SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     // Typed is abstract; author ordinary prims through the base edit.
     edit.define_prim(parent, "Scope")
         .expect("outside any instance");
@@ -104,7 +105,8 @@ fn ancestors_custom_named_definition_and_unknown_assignment_stops_inheritance() 
         definition.source,
         Some((parent, Arc::from("definition_instance")))
     );
-    let mut edit = SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     ColorSpaceApi::apply(&mut edit, child)
         .unwrap()
         .set_color_space_name(&mut edit, "unknown-custom");
@@ -160,7 +162,8 @@ fn authored_attribute_metadata_bypasses_name_validation_and_empty_suppresses_inh
             ..StageOptions::default()
         },
     );
-    let mut edit = SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     ColorSpaceApi::apply(&mut edit, path)
         .unwrap()
         .set_color_space_name(&mut edit, "lin_rec709_scene");

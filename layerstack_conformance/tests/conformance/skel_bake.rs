@@ -224,12 +224,12 @@ fn each_binding_writes_to_its_layer() {
         BakeBinding {
             root: character,
             skeleton: None,
-            layer: top,
+            target: EditTarget::for_layer(top),
         },
         BakeBinding {
             root: statue,
             skeleton: None,
-            layer: middle,
+            target: EditTarget::for_layer(middle),
         },
     ];
     let report = bake.bake(&mut live, &mut loaded.store).unwrap();
@@ -471,10 +471,12 @@ fn bakes_refuse_bad_bindings_before_writing() {
     let target = view
         .edit_target_for_layer(&view.root_layer().unwrap())
         .unwrap();
+    let mut bake = SkinningBake::for_root(root, target);
+    bake.extents_target = EditTarget::for_layer(LayerId(1));
+    bake.update_extents = false;
+    bake.update_extents_hints = false;
     assert!(matches!(
-        SkinningBake::for_root(root, target)
-            .bake(&mut live, &mut store)
-            .unwrap_err(),
+        bake.bake(&mut live, &mut store).unwrap_err(),
         SkinningBakeError::Edit(layerstack::EditError::ForeignEditTarget { layer: LayerId(1) })
     ));
     assert_eq!(layer_json::layer(&store, LayerId(1)), before);

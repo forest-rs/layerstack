@@ -622,7 +622,8 @@ def Scope "Recipes" {
             )
             .unwrap();
         live.apply(&mut store, &publication.transaction).unwrap();
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
         let instancer = PointInstancerEdit::new(&edit, scatter)
             .expect("outside any instance")
             .expect("the prim");

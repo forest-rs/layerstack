@@ -323,7 +323,8 @@ fn coord_sys_cache_follows_non_applied_invalidation() {
     assert_eq!(found, Some(space(&store, "/Spaces/B")));
 
     let target = space(&store, "/Spaces/C");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     CoordSysApi::apply(&mut edit, plain, "other")
         .unwrap()
         .bind(&mut edit, target);

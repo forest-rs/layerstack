@@ -932,7 +932,7 @@ impl PreparedCache {
 /// let schemas = Arc::new(layerstack_schemas::openusd(store.tokens()));
 /// let mut live = LiveStage::compose(&mut store, layer,
 ///     StageOptions { schemas: Some(schemas), ..Default::default() });
-/// let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(layer));
+/// let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(layer)).unwrap();
 /// Xform::define(&mut edit, parent).expect("outside any instance").add_translate_op(&mut edit, XformOpPrecision::Double)?
 ///     .set(&mut edit, [10., 0., 0.])?;
 /// let xform = Xform::define(&mut edit, child).expect("outside any instance");
@@ -946,7 +946,7 @@ impl PreparedCache {
 /// let local = cache.local_transform(&scene, child).expect("populated child");
 /// assert!(local.resets_xform_stack && local.problems.is_empty());
 /// assert_eq!(cache.local_to_world(&scene, child).unwrap()[3], [1., 2., 3., 1.]);
-/// let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(layer));
+/// let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(layer)).unwrap();
 /// translation.set(&mut edit, [4., 5., 6.])?;
 /// let transaction = edit.finish();
 /// let applied = live.apply(&mut store, &transaction).expect("valid authored transaction");

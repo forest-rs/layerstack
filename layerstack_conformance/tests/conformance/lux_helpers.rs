@@ -117,7 +117,8 @@ fn contextual_authoring_is_uniform_noncustom_and_reversible() {
     let (mut store, mut live) = support::scene(SCENE);
     let path = store.path("/Light");
     let name = store.tokens().intern("engine:gpu:light:shaderId");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let light = LightApiEdit::new(&edit, path)
         .expect("outside any instance")
         .unwrap();
@@ -157,7 +158,8 @@ fn invalid_shader_id_edits_are_atomic() {
         "#usda 1.0\ndef SphereLight \"Light\" {\n float bad:light:shaderId = 1\n rel rel:light:shaderId\n}\n",
     );
     let path = store.path("/Light");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let light = LightApiEdit::new(&edit, path)
         .expect("outside any instance")
         .unwrap();
@@ -179,7 +181,8 @@ fn dome_orientation_matches_cpp_preserves_reset_and_reports_noop() {
     let reference = oracle();
     let (mut store, mut live) = support::scene(SCENE);
     let path = store.path("/Dome");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let dome = DomeLightEdit::new(&edit, path)
         .expect("outside any instance")
         .unwrap();
@@ -208,7 +211,8 @@ fn dome_orientation_matches_cpp_preserves_reset_and_reports_noop() {
     live.apply(&mut store, &applied.inverse).unwrap();
     let (mut store, live) = support::scene("#usda 1.0\ndef DomeLight \"Dome\" {}\n");
     let path = store.path("/Dome");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     assert_eq!(
         DomeLightEdit::new(&edit, path)
             .expect("outside any instance")
@@ -228,7 +232,8 @@ fn filter_context_authoring_and_existing_declarations_preserve_opinions() {
     let path = store.path("/Filter");
     let existing = store.tokens().intern("existing:lightFilter:shaderId");
     let created = store.tokens().intern("new:lightFilter:shaderId");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let filter = layerstack_schemas::usd_lux::LightFilterEdit::new(&edit, path)
         .expect("outside any instance")
         .unwrap();
@@ -271,7 +276,8 @@ fn dome_orientation_preserves_existing_values_and_rejects_unordered_wrong_types(
         "#usda 1.0\n(upAxis = \"Z\")\ndef DomeLight \"Dome\" {\n float xformOp:rotateX:orientToStageUpAxis = 45\n uniform token[] xformOpOrder = [\"!invert!xformOp:rotateX:orientToStageUpAxis\"]\n}\n",
     );
     let path = store.path("/Dome");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     assert_eq!(
         DomeLightEdit::new(&edit, path)
             .expect("outside any instance")
@@ -285,7 +291,8 @@ fn dome_orientation_preserves_existing_values_and_rejects_unordered_wrong_types(
         "#usda 1.0\n(upAxis = \"Z\")\ndef DomeLight \"Dome\" {\n token xformOp:rotateX:orientToStageUpAxis = \"bad\"\n}\n",
     );
     let path = store.path("/Dome");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     assert_eq!(
         DomeLightEdit::new(&edit, path)
             .expect("outside any instance")
@@ -302,7 +309,8 @@ fn malformed_ordered_dome_operation_is_a_diagnostic_instead_of_a_false_noop() {
         "#usda 1.0\n(upAxis = \"Z\")\ndef DomeLight \"Dome\" {\n uniform token[] xformOpOrder = [\"xformOp:rotateX:orientToStageUpAxis\"]\n}\n",
     );
     let path = store.path("/Dome");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     assert_eq!(
         DomeLightEdit::new(&edit, path)
             .expect("outside any instance")

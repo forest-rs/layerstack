@@ -1702,7 +1702,12 @@ impl Stage {
                 let target = opinion
                     .node
                     .and_then(|_| {
-                        self.node_target_record(prim, opinion.opinion.node(), opinion.layer())
+                        self.node_target_record(
+                            prim,
+                            opinion.opinion.node(),
+                            opinion.layer(),
+                            offset,
+                        )
                     })
                     .unwrap_or(Wire::Null);
                 Wire::List(vec![
@@ -3049,8 +3054,7 @@ impl Stage {
             site,
             arc,
             maps_outside,
-            offset,
-            scale,
+            offset: Some(layerstack::LayerOffset { offset, scale }),
         };
         Ok(self.apply_target(&input, batch)?)
     }
@@ -3111,8 +3115,7 @@ impl Stage {
             site,
             arc,
             maps_outside,
-            offset,
-            scale,
+            offset: Some(layerstack::LayerOffset { offset, scale }),
         };
         Ok(self.map_edit_target(&input, path)?)
     }
@@ -3139,8 +3142,7 @@ impl Stage {
             site,
             arc,
             maps_outside,
-            offset,
-            scale,
+            offset: Some(layerstack::LayerOffset { offset, scale }),
         };
         self.edit_target_composed(&input)
     }
@@ -5431,8 +5433,7 @@ def "World" (
                 site: Some("/Ball".into()),
                 arc: Some("references".into()),
                 maps_outside: false,
-                offset: 0.0,
-                scale: 1.0,
+                offset: Some(layerstack::LayerOffset::IDENTITY),
             };
             stage.resolve_target(&input).map(|_| input).unwrap()
         };

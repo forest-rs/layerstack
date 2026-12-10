@@ -567,7 +567,7 @@ fn animate(generated: &mut support::GeneratedScene) {
         1.,
         "stage time maps through the source sublayer offset"
     );
-    let mut edit = SchemaEdit::new(generated.live.stage(), &mut generated.store, target);
+    let mut edit = SchemaEdit::new(generated.live.stage(), &mut generated.store, target).unwrap();
     let mesh = MeshEdit::new(&edit, generated.source)
         .expect("outside any instance")
         .expect("a mesh");

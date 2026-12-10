@@ -137,7 +137,8 @@ fn computed_bounds_match_cpp_and_follow_external_prototype_edits() {
             .aligned_range();
         assert_eq!(serde_json::json!([bounds.min, bounds.max]), expected[label]);
     }
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let cube = CubeEdit::new(&edit, prototype)
         .expect("outside any instance")
         .expect("the prim");
@@ -182,7 +183,7 @@ fn retained_bounds_route_prototype_changes_outside_the_query_namespace() {
                 QueryAnswer::WorldBound(Ok(_))
             ));
             assert!(!session.poll(query).unwrap().evaluated);
-            let mut edit = session.edit(EditTarget::for_layer(LayerId(1)));
+            let mut edit = session.edit(EditTarget::for_layer(LayerId(1))).unwrap();
             let cube = CubeEdit::new(&edit, prototype)
                 .expect("outside any instance")
                 .expect("a cube");
@@ -260,7 +261,7 @@ fn failed_retained_bounds_recover_when_an_external_prototype_is_created() {
         session.bound_prototype_dependencies(query),
         Some(vec![missing])
     );
-    let mut edit = session.edit(EditTarget::for_layer(LayerId(1)));
+    let mut edit = session.edit(EditTarget::for_layer(LayerId(1))).unwrap();
     Cube::define(&mut edit, missing).expect("outside any instance");
     let transaction = edit.finish();
     session.apply(&transaction).unwrap();
@@ -309,7 +310,7 @@ def Cube "Cube" {}
     let mut expected = vec![inner, cube];
     expected.sort_unstable();
     assert_eq!(deps, expected);
-    let mut edit = session.edit(EditTarget::for_layer(LayerId(1)));
+    let mut edit = session.edit(EditTarget::for_layer(LayerId(1))).unwrap();
     let cube = CubeEdit::new(&edit, cube)
         .expect("outside any instance")
         .expect("a cube");
@@ -350,7 +351,8 @@ fn prototype_extent_policies_are_independent_of_caller_policies() {
                 .aligned_range();
             assert_eq!(serde_json::json!([bounds.min, bounds.max]), *expected);
         }
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let cube = CubeEdit::new(&edit, prototype)
             .expect("outside any instance")
             .expect("the prim");

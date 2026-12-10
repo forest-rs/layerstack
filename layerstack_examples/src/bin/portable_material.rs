@@ -32,7 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut live = LiveStage::compose(&mut store, root, stage_options);
 
     // The importer has already converted its color into the stage working space.
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(root));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(root)).unwrap();
     let mesh = Mesh::define(&mut edit, mesh_path)?;
     mesh.set_points(&mut edit, &[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]);
     mesh.set_face_vertex_counts(&mut edit, &[3]);

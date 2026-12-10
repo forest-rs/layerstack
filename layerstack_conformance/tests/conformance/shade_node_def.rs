@@ -141,7 +141,8 @@ fn setters_match_cpp_call_by_call() {
     for call in &oracle.calls {
         let prim = store.path(&call.prim);
         let before = store.layer(LayerId(1)).unwrap().clone();
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let handle = NodeDefApiEdit::new(&edit, prim).unwrap().unwrap();
         let (value, source_type) = (call.value.as_str(), call.source_type.as_str());
         let result = match call.call.as_str() {
@@ -194,7 +195,8 @@ fn a_mistyped_source_attribute_is_refused_without_edits() {
         "def Shader \"S\" { uniform token info:osl:sourceAsset = \"a.osl\"; }\n",
     ));
     let prim = store.path("/S");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let handle = NodeDefApiEdit::new(&edit, prim).unwrap().unwrap();
     assert_eq!(
         handle.set_source_asset(&mut edit, "a.osl", "osl").err(),

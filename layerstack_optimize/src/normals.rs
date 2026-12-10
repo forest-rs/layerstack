@@ -273,7 +273,9 @@ pub fn prepare_normals(
                 .unwrap_or_else(|| PropertyType::parse("normal3f[]").expect("registered USD type"))
         })
         .collect();
-    let mut edit = SchemaEdit::new(stage, store, edit_target);
+    let mut edit = SchemaEdit::new(stage, store, edit_target).map_err(|error| {
+        NormalError::new(NormalIssue::InvalidTarget, None, alloc::format!("{error}"))
+    })?;
     for (result, ty) in meshes.iter().zip(types) {
         let authoring = |detail| NormalError::new(NormalIssue::Authoring, result.prim, detail);
         let prim = PrimEdit::new(&edit, result.prim)

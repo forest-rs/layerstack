@@ -2867,7 +2867,9 @@ export class Stage implements Disposable {
     const batch = this.#ls.call("apply", () => this.#ls.batch());
     try {
       this.#ls.call("apply", () => lowerEdits(batch, edits, "apply", this.#ls));
-      const native = this.#call("apply", (stage) => stage.applyTarget(...through, batch));
+      const native = this.#call("apply", (stage) =>
+        typeof through === "bigint" ? stage.apply(through, batch) : stage.applyTarget(...through, batch),
+      );
       const receipt = this.#receipt(native);
       this.#notify();
       return receipt;
@@ -3349,7 +3351,7 @@ export class Stage implements Disposable {
   }
 
   /** The target edits go through, as the native module takes it: `target`, else the edit layer. */
-  #target(operation: string, target: Layer | EditTarget | undefined): NativeTarget {
+  #target(operation: string, target: Layer | EditTarget | undefined): NativeTarget | bigint {
     if (target instanceof EditTarget) {
       if (owners.get(target) !== this) {
         throw new LayerstackError("target.affinity", operation, "the edit target belongs to another stage");
@@ -3365,12 +3367,14 @@ export class Stage implements Disposable {
       );
     }
     this.#own(operation, layer);
-    return ["layer", layer.id, null, null, null, true, 0, 1];
+    return layer.id;
   }
 
   /** The layer a namespace edit goes to: a layer target, refusing one through an arc or a variant. */
   #namespaceLayer(operation: string, path: string, target: Layer | EditTarget | undefined): bigint {
-    const [kind, layer] = this.#target(operation, target);
+    const through = this.#target(operation, target);
+    if (typeof through === "bigint") return through;
+    const [kind, layer] = through;
     if (kind !== "layer") {
       throw new LayerstackError(
         "namespace.unmappable",
@@ -3379,6 +3383,7 @@ export class Stage implements Disposable {
         { path },
       );
     }
+    this.#call(operation, (native) => native.mapEditTarget(...through, path));
     return layer;
   }
 

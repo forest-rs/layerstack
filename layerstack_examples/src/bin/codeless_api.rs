@@ -87,7 +87,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (mut store, mut live) = scene();
     let cube = store.path("/Cube");
     let gain = store.property_path("/Cube.pipeline:main:gain");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     edit.apply_api(cube, "PipelineTintAPI", None)?;
     edit.apply_api(cube, "PipelineSlotAPI", Some("main"))?;
     let transaction = edit.finish();

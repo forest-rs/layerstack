@@ -40,7 +40,8 @@ fn authored_id_sequence() -> (layerstack::InMemoryStore, layerstack::LiveStage) 
         FieldValue::Int64ListOp(Box::new(ListOp::added(vec![30, 10]).with_deleted(vec![20]))),
     );
     live.synchronize(&mut store);
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let point = PointInstancerEdit::new(&edit, path)
         .expect("outside any instance")
         .unwrap();
@@ -104,7 +105,8 @@ fn id_edits_preserve_future_weaker_opinions_and_group_rollback() {
         op.add.is_empty() && op.reorder.is_empty(),
         "legacy buckets are canonicalized"
     );
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let point = PointInstancerEdit::new(&edit, path)
         .expect("outside any instance")
         .unwrap();
@@ -137,7 +139,8 @@ fn explicit_inactive_lists_keep_their_cutoff_after_id_edits() {
             FieldValue::Int64ListOp(Box::new(ListOp::explicit(vec![30, 10]))),
         );
     live.synchronize(&mut store);
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let point = PointInstancerEdit::new(&edit, path)
         .expect("outside any instance")
         .unwrap();
@@ -191,7 +194,7 @@ fn variant_id_edits_read_only_the_mapped_target_site() {
     let path = store.path("/P");
     let variant = layerstack::SpecPath::parse("/P{mode=a}", store.tokens(), store.paths()).unwrap();
     let target = EditTarget::for_local_variant(LayerId(1), &variant);
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, target);
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, target).unwrap();
     let point = PointInstancerEdit::new(&edit, path)
         .expect("outside any instance")
         .unwrap();
@@ -248,7 +251,8 @@ fn visibility_edits_preserve_decode_errors_and_prior_collected_operations() {
         ))),
     );
     live.apply(&mut store, &corrupt).unwrap();
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let point = PointInstancerEdit::new(&edit, path)
         .expect("outside any instance")
         .unwrap();

@@ -586,7 +586,8 @@ mod tests {
     #[test]
     fn multiple_setters_preserve_local_hints_and_group_colons() {
         let (mut store, mut live, path, _) = setup();
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let hints = UiHintsEdit::prim(&edit, path).unwrap();
         hints.set_display_name(&mut edit, "Object");
         hints.set_hidden(&mut edit, true);
@@ -611,7 +612,8 @@ mod tests {
     #[test]
     fn labels_apply_and_invalid_setters_are_atomic() {
         let (mut store, mut live, path, attr) = setup();
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let hint = UiHintsEdit::property(&mut edit, attr).unwrap();
         hint.set_value_labels(
             &mut edit,
@@ -633,7 +635,8 @@ mod tests {
             vec!["High", "Bad", "High"]
         );
         assert_eq!(hints.display_group().unwrap(), "Settings");
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let hints = UiHintsEdit::property(&mut edit, attr).unwrap();
         assert!(matches!(
             hints.apply_value_label(&mut edit, "Bad"),
@@ -652,7 +655,8 @@ mod tests {
                 .read_value("value", crate::value::read_float),
             Some(8.)
         );
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let hints = UiHintsEdit::prim(&edit, path).unwrap();
         assert!(
             hints
@@ -685,7 +689,8 @@ mod tests {
                 ..StageOptions::default()
             },
         );
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(2)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(2))).unwrap();
         UiHintsEdit::prim(&edit, path)
             .unwrap()
             .set_hidden(&mut edit, true);
@@ -715,7 +720,8 @@ mod tests {
     #[test]
     fn label_authored_and_applied_in_one_edit() {
         let (mut store, mut live, path, attr) = setup();
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let hints = UiHintsEdit::property(&mut edit, attr).unwrap();
         hints
             .set_value_labels(
@@ -780,7 +786,7 @@ mod tests {
             .unwrap()
             .0;
         let target = EditTarget::for_node(live.stage(), &store, instance, node).unwrap();
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, target);
+        let mut edit = SchemaEdit::new(live.stage(), &mut store, target).unwrap();
         let hints = UiHintsEdit::prim(&edit, instance).unwrap();
         hints.set_display_name(&mut edit, "Reference");
         hints.set_hidden(&mut edit, true);
@@ -826,7 +832,8 @@ mod tests {
         let hints = UiHints::prim(&Scene::new(live.stage(), &store), path).unwrap();
         assert_eq!(hints.display_name(), "Legacy");
         assert!(hints.hidden());
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let hints = UiHintsEdit::prim(&edit, path)
             .unwrap()
             .with_legacy_fields(false);

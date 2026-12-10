@@ -49,7 +49,7 @@ fn textured_material(with_packed_maps: bool) -> (InMemoryStore, LiveStage, PathI
         ]
         .map(|path| store.path(path))
     });
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LAYER));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LAYER)).unwrap();
     let material = Material::define(&mut edit, material_path).unwrap();
     let albedo = ImageColor3::define(&mut edit, albedo_path).unwrap();
     let surface = OpenPbrSurface::define(&mut edit, surface_path).unwrap();
@@ -230,7 +230,8 @@ fn an_empty_port_color_space_and_a_cleared_opinion_are_distinct() {
         (Some(""), ColorSpaceSource::Attribute(file)),
         (None, ColorSpaceSource::Unassigned),
     ] {
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LAYER));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LAYER)).unwrap();
         let port = layerstack_schemas::shading::PortEdit::get(&mut edit, file)
             .unwrap()
             .unwrap();
@@ -265,7 +266,7 @@ fn openusd_reopens_textured_openpbr_usda_and_usdc() {
 fn rgb_tint_modulates_the_base_color_texture() {
     let (mut store, mut live, _, albedo, surface) = textured_material(false);
     let tint_path = store.path("/Paint/Tint");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LAYER));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LAYER)).unwrap();
     let tint = MultiplyColor3::define(&mut edit, tint_path).unwrap();
     tint.set_in2(&mut edit, [0.25, 0.5, 1.0]).unwrap();
     let image = ImageColor3::define(&mut edit, albedo).unwrap();
@@ -295,7 +296,7 @@ fn grayscale_luminance_drives_a_scalar_through_one_channel() {
     let (mut store, mut live, _, albedo, surface) = textured_material(false);
     let luma_path = store.path("/Paint/Luminance");
     let channel_path = store.path("/Paint/Brightness");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LAYER));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LAYER)).unwrap();
     let rgb = ImageColor3::define(&mut edit, albedo)
         .unwrap()
         .create_out_output(&mut edit)
@@ -348,7 +349,7 @@ fn rgba_alpha_drives_surface_opacity() {
     let (mut store, mut live, _, _, surface) = textured_material(false);
     let image_path = store.path("/Paint/Rgba");
     let alpha_path = store.path("/Paint/Alpha");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LAYER));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LAYER)).unwrap();
     let image = ImageColor4::define(&mut edit, image_path).unwrap();
     image.set_file(&mut edit, "cutout.png").unwrap();
     let rgba = image.create_out_output(&mut edit).unwrap();

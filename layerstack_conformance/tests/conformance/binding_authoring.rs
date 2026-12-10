@@ -177,7 +177,8 @@ fn binding_authoring_matches_openusd_call_by_call() {
     assert_eq!(calls.len(), oracle.calls.len());
     for ((label, author), expected) in calls.into_iter().zip(&oracle.calls) {
         assert_eq!(label, expected.call);
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let (on_mesh, on_set) = (
             MaterialBindingApiEdit::new(&edit, mesh)
                 .expect("outside any instance")
@@ -252,7 +253,8 @@ fn binding_strength_reads_earlier_calls_in_the_same_edit() {
     let (mut store, mut live) = support::scene(SCENE);
     let mesh = store.path("/Set/Mesh");
     let a = store.path("/Looks/A");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let api = MaterialBindingApiEdit::new(&edit, mesh)
         .expect("outside any instance")
         .unwrap();
@@ -279,7 +281,8 @@ fn binding_strength_through_property_metadata() {
     let (mut store, mut live) = support::scene(SCENE);
     let mesh = store.path("/Set/Mesh");
     let a = store.path("/Looks/A");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let api = MaterialBindingApiEdit::new(&edit, mesh)
         .expect("outside any instance")
         .unwrap();

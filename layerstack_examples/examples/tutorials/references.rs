@@ -56,7 +56,7 @@ fn main() {
     };
     assert_ne!(asset, root, "the radius is authored in the reference asset");
     let (store, live) = document.parts_mut();
-    let mut edit = SchemaEdit::new(live.stage(), store, target);
+    let mut edit = SchemaEdit::new(live.stage(), store, target).unwrap();
     let sphere = SphereEdit::new(&edit, "/refSphere/world")
         .unwrap()
         .expect("the referenced sphere");
@@ -88,7 +88,7 @@ fn main() {
     // `Sphere` on the stage, so its typed edit handle is had by path.
     let (store, live) = document.parts_mut();
     let red = store.path("/refSphere2/world");
-    let mut edit = SchemaEdit::new(live.stage(), store, at);
+    let mut edit = SchemaEdit::new(live.stage(), store, at).unwrap();
     SphereEdit::new(&edit, red)
         .expect("outside any instance")
         .expect("a Sphere, through the reference")

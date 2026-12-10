@@ -820,7 +820,8 @@ fn metadata_edits_are_checked_and_saved_as_openusd_checks_and_writes_them() {
                 live.stage(),
                 &mut store,
                 layerstack::EditTarget::for_layer(LayerId(1)),
-            );
+            )
+            .unwrap();
             let view = layerstack_schemas::PrimEdit::new(&edit, prim)
                 .expect("outside any instance")
                 .expect("the prim exists");

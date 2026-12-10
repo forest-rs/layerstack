@@ -795,6 +795,23 @@ impl<'a> Prim<'a> {
         crate::EditTarget::for_source(self.stage, self.store, self.path, source)
     }
 
+    /// Selects a layer occurrence at `offset` in this prim's composition
+    /// graph. The same layer can occur at several offsets in one node.
+    /// Returns `None` if the node, layer or offset does not fit this prim.
+    /// Use [`Self::edit_target_for_source`] when starting from an opinion.
+    ///
+    /// Spec: AOUSD Core §10.3.1.1 and §12.3.2.1 (layer offsets).
+    pub fn edit_target_for_occurrence(
+        self,
+        node: NodeId,
+        layer: &crate::LayerHandle,
+        offset: crate::LayerOffset,
+    ) -> Option<crate::EditTarget> {
+        crate::EditTarget::for_node_occurrence(
+            self.stage, self.store, self.path, node, layer, offset,
+        )
+    }
+
     /// The composition graph of the prim: one node per arc expansion that
     /// contributes to it, with its arc kind, layer stack, site and parent.
     /// Every [`OpinionKey::node`] of the prim's opinions and sources names

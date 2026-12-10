@@ -39,7 +39,7 @@ fn fixture() -> Result<PathBuf, Box<dyn std::error::Error>> {
     let (store, live) = document.parts_mut();
     let root = live.stage().root_layer().unwrap();
     let mesh_path = store.path("/Mesh");
-    let mut edit = SchemaEdit::new(live.stage(), store, EditTarget::for_layer(root));
+    let mut edit = SchemaEdit::new(live.stage(), store, EditTarget::for_layer(root)).unwrap();
     let mesh = Mesh::define(&mut edit, mesh_path)?;
     mesh.set_points(
         &mut edit,

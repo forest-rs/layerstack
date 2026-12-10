@@ -27,7 +27,8 @@ fn main() {
             ..StageOptions::default()
         },
     );
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let material = Material::define(&mut edit, material).expect("outside any instance");
     let shader_handle = Shader::define(&mut edit, shader).expect("outside any instance");
     let ty = PropertyType::parse("float").expect("a registered value type");

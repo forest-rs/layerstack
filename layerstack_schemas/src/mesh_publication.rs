@@ -119,7 +119,7 @@ pub enum MeshPublicationError {
         /// Authored index.
         index: i64,
     },
-    /// The target layer is missing or the edit target does not map this prim.
+    /// The target layer is missing, foreign, stale, or does not map this prim.
     InvalidTarget,
     /// A native-instance descendant is a read-only instance proxy.
     InstanceProxy(PathId),
@@ -179,7 +179,7 @@ impl MeshPublicationError {
                 "the primvar index {index} at position {position} is negative or out of bounds"
             ),
             Self::InvalidTarget => {
-                f.write_str("the target layer is missing or the edit target does not map the prim")
+                f.write_str("the edit target does not match a layer and prim in the supplied stage")
             }
             Self::InstanceProxy(path) => write!(
                 f,
@@ -458,6 +458,9 @@ impl GeneratedMesh {
         previous_properties: &[String],
         retained_extent: Option<&Arc<Vec<[f32; 3]>>>,
     ) -> Result<MeshPublication, MeshPublicationError> {
+        target
+            .validate(stage, store)
+            .map_err(|_| MeshPublicationError::InvalidTarget)?;
         let mut ancestor = store.paths().parent(path);
         while let Some(parent) = ancestor {
             if stage
@@ -860,6 +863,16 @@ mod tests {
         );
         let mut foreign = store.snapshot();
         let mut foreign_live = LiveStage::compose(&mut foreign, root, StageOptions::default());
+        assert!(matches!(
+            snapshot.prepare(
+                foreign_live.stage(),
+                &mut foreign,
+                &target,
+                path,
+                &initial.properties
+            ),
+            Err(MeshPublicationError::InvalidTarget)
+        ));
         assert_eq!(
             foreign_live
                 .apply(&mut foreign, &clearing.transaction)

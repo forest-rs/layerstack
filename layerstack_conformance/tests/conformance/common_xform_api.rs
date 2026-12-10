@@ -293,7 +293,8 @@ fn authoring_accepts_and_refuses_as_cpp_and_authors_what_it_authors() {
         let path = store.path(&record.prim);
         let layer = target(&record.call);
         let before = authored(&store, layer, path);
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(layer));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(layer)).unwrap();
         let accepted = make(&mut edit, path, &record.call, oracle.matrix);
         let what = format!("{} {:?}", record.prim, record.call);
         assert_eq!(accepted, record.result == Some(true), "{what}");
@@ -326,7 +327,8 @@ fn guarded_matrix_authoring_accepts_only_where_cpp_does() {
         let (mut store, mut live) = scene();
         let path = store.path(&record.prim);
         let layer = target(&record.call);
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(layer));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(layer)).unwrap();
         let xform = XformableEdit::new(&edit, path)
             .expect("outside any instance")
             .unwrap();

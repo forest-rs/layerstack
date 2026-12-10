@@ -37,7 +37,8 @@ fn captures_scaled_shapes_bodies_scene_defaults_and_graph() {
     let sphere = store.path("/World/Static");
     let joint = store.path("/World/Joint");
     let physics = store.path("/World/Scene");
-    let mut edit = SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     Xform::define(&mut edit, root).expect("outside any instance");
     Xform::define(&mut edit, a).expect("outside any instance");
     Xform::define(&mut edit, b).expect("outside any instance");
@@ -124,7 +125,8 @@ fn scope_exclusions_and_owner_filter_follow_body_for_attached_shapes() {
     let s1 = store.path("/S1");
     let s2 = store.path("/S2");
     let material = store.path("/World/Material");
-    let mut edit = SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     Xform::define(&mut edit, root).expect("outside any instance");
     Xform::define(&mut edit, a).expect("outside any instance");
     Xform::define(&mut edit, b).expect("outside any instance");
@@ -217,7 +219,8 @@ fn unsupported_collisions_and_nested_articulations_retain_errors() {
     let (mut store, mut stage) = setup();
     let root = store.path("/Root");
     let bad = store.path("/Root/Bad");
-    let mut edit = SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     Xform::define(&mut edit, root).expect("outside any instance");
     Xform::define(&mut edit, bad).expect("outside any instance");
     PhysicsCollisionApi::apply(&mut edit, bad).unwrap();
@@ -265,7 +268,8 @@ fn joint_limits_drives_and_descendant_anchor_conversion() {
     let distance = store.path("/Root/Distance");
     let spherical = store.path("/Root/Spherical");
     let d6 = store.path("/Root/D6");
-    let mut edit = SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     Xform::define(&mut edit, root).expect("outside any instance");
     let b = Xform::define(&mut edit, body).expect("outside any instance");
     b.add_scale_op(&mut edit, XformOpPrecision::Double)
@@ -391,7 +395,8 @@ fn mesh_points_group_and_material_capture_are_owned_and_checked() {
     let material = store.path("/Root/Material");
     let group = store.path("/Root/Group");
     let bad = store.path("/Root/BadMesh");
-    let mut edit = SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     Xform::define(&mut edit, root).expect("outside any instance");
     let m = Mesh::define(&mut edit, mesh).expect("outside any instance");
     m.set_points(&mut edit, &[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]);
@@ -500,7 +505,8 @@ fn mixed_material_api_order_matches_native_parser_classification() {
     let (mut store, mut stage) = setup();
     let body_first = store.path("/BodyFirst");
     let material_first = store.path("/MaterialFirst");
-    let mut edit = SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     for path in [body_first, material_first] {
         Sphere::define(&mut edit, path).expect("outside any instance");
         if path == material_first {
@@ -558,7 +564,8 @@ fn world_scaled_shape_dimension_overflow_is_explicit() {
     let cube = store.path("/Cube");
     let capsule = store.path("/Capsule");
     let points = store.path("/Points");
-    let mut edit = SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let s = Sphere::define(&mut edit, sphere).expect("outside any instance");
     s.set_radius(&mut edit, 1e30);
     s.add_scale_op(&mut edit, XformOpPrecision::Double)
@@ -616,7 +623,8 @@ fn large_finite_rotation_and_gravity_are_normalized_without_overflow() {
     let (mut store, mut stage) = setup();
     let physics = store.path("/Scene");
     let joint = store.path("/Joint");
-    let mut edit = SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     PhysicsScene::define(&mut edit, physics)
         .expect("outside any instance")
         .set_gravity_direction(&mut edit, [1e30, 0., 0.]);
@@ -653,7 +661,8 @@ fn large_finite_rotation_and_gravity_are_normalized_without_overflow() {
 fn units_that_underflow_physics_descriptor_precision_are_errors() {
     let (mut store, mut stage) = setup_with_units(1e-100);
     let physics = store.path("/Scene");
-    let mut edit = SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     PhysicsScene::define(&mut edit, physics).expect("outside any instance");
     let transaction = edit.finish();
     stage.apply(&mut store, &transaction).unwrap();
@@ -682,7 +691,8 @@ fn articulation_joint_root_ties_use_lexical_body_order_and_errors_survive_owners
     let jb = store.path("/Root/JB");
     let ja = store.path("/Root/JA");
     let ab = store.path("/Root/AB");
-    let mut edit = SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     Xform::define(&mut edit, root).expect("outside any instance");
     // Namespace traversal encounters B first; C++ ordered map chooses A's joint.
     for path in [b, a] {
@@ -714,7 +724,8 @@ fn articulation_joint_root_ties_use_lexical_body_order_and_errors_survive_owners
         snapshot.articulations[0].descriptor.as_ref().unwrap().roots,
         [ja]
     );
-    let mut edit = SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     PhysicsArticulationRootApi::apply(&mut edit, b).unwrap();
     let transaction = edit.finish();
     stage.apply(&mut store, &transaction).unwrap();
@@ -764,7 +775,8 @@ fn custom_joint_types_are_reported_when_named() {
     let root = store.path("/World");
     let joint = store.path("/World/Hinge");
     let fixed = store.path("/World/Fixed");
-    let mut edit = SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     Xform::define(&mut edit, root).expect("outside any instance");
     edit.define_prim(joint, "HostHingeJoint")
         .expect("outside any instance");
@@ -809,7 +821,8 @@ fn merged_groups_follow_the_native_parser_swap_order() {
     let root = store.path("/World");
     let [p, q, x, y] =
         ["/World/P", "/World/Q", "/World/X", "/World/Y"].map(|path| store.path(path));
-    let mut edit = SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     Xform::define(&mut edit, root).expect("outside any instance");
     for (path, name) in [(p, "m"), (q, "m"), (x, "n"), (y, "n")] {
         let group = PhysicsCollisionGroup::define(&mut edit, path).expect("outside any instance");

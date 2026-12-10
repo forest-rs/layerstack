@@ -219,7 +219,7 @@ fn transaction(
             txn
         }
         _ => {
-            let mut edit = SchemaEdit::new(live.stage(), store, target.clone());
+            let mut edit = SchemaEdit::new(live.stage(), store, target.clone()).unwrap();
             let collection = CollectionApiEdit::new(&edit, prim, "lightLink")
                 .expect("outside any instance")
                 .expect("the prim");

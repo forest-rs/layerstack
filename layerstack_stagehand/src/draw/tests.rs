@@ -118,7 +118,8 @@ impl Fixture {
             self.live.stage(),
             &mut self.store,
             EditTarget::for_layer(LayerId(1)),
-        );
+        )
+        .unwrap();
         author(&mut edit);
         let transaction = edit.finish();
         self.apply(&transaction)
@@ -1145,7 +1146,8 @@ fn curves_and_points_refill_for_values_and_lay_out_again_for_topology() {
         list: &mut DrawList,
         author: &dyn Fn(&mut SchemaEdit<'_>),
     ) -> DrawDiff {
-        let mut edit = SchemaEdit::new(live.stage(), store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), store, EditTarget::for_layer(LayerId(1))).unwrap();
         author(&mut edit);
         let transaction = edit.finish();
         let applied = live.apply(store, &transaction).unwrap();

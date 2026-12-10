@@ -245,7 +245,7 @@ fn author(
         transaction.set_default(target.property(property), value);
         return live.apply(&mut loaded.store, &transaction).is_ok();
     }
-    let mut edit = SchemaEdit::new(live.stage(), &mut loaded.store, target.clone());
+    let mut edit = SchemaEdit::new(live.stage(), &mut loaded.store, target.clone()).unwrap();
     let handle = PrimEdit::new(&edit, prim).unwrap().expect("a prim");
     let accepted = match kind {
         "set" => match call["key"].as_f64() {

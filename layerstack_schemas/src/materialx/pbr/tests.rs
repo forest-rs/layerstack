@@ -30,7 +30,7 @@ fn both_terminals_and_their_shared_inputs_compose() {
     let (mut store, mut live) = stage();
     let path = store.path("/Looks/Paint");
     let target = EditTarget::for_layer(ROOT);
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, target);
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, target).unwrap();
     let handles = define_pbr_material(&mut edit, path, INPUTS).unwrap();
     let transaction = edit.finish();
     live.apply(&mut store, &transaction).unwrap();
@@ -113,7 +113,7 @@ fn both_terminals_and_their_shared_inputs_compose() {
 fn failed_graph_leaves_the_parent_transaction_intact() {
     let (mut store, live) = stage();
     let path = store.path("/Looks/Paint");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
     let material = Material::define(&mut edit, path).unwrap();
     material
         .create_input(&mut edit, "opacity", PropertyType::parse("int").unwrap())
@@ -135,7 +135,7 @@ fn invalid_values_leave_queued_edits_intact() {
     let (mut store, live) = stage();
     let existing_path = store.path("/Existing");
     let path = store.path("/Looks/Paint");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
     Material::define(&mut edit, existing_path).unwrap();
     let baseline = edit.transaction().len();
 

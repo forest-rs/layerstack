@@ -240,7 +240,8 @@ fn sdr_metadata_authoring_matches_openusd_call_by_call() {
     assert_eq!(calls.len(), oracle.calls.len());
     for ((label, author), expected) in calls.into_iter().zip(&oracle.calls) {
         assert_eq!(label, expected.call);
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let api = ShaderEdit::new(&edit, shader)
             .expect("outside any instance")
             .unwrap();
@@ -280,7 +281,8 @@ fn sdr_metadata_authoring_matches_openusd_call_by_call() {
 fn sdr_metadata_setters_refuse_the_empty_key() {
     let (mut store, live) = support::scene(AUTHORING);
     let shader = store.path("/Look/S");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let api = ShaderEdit::new(&edit, shader)
         .expect("outside any instance")
         .unwrap();

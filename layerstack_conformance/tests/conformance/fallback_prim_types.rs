@@ -588,7 +588,8 @@ fn schema_edits_author_against_the_mapped_type() {
     );
     let loop_ = store.tokens().intern("loop");
     let mut calls = Vec::new();
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let defined = edit.define_prim(new, "FutureMesh").unwrap();
     calls.push(("IsA /New Mesh".to_owned(), edit.is_a(new, "Mesh")));
     let set = defined.write_value(&mut edit, "subdivisionScheme", Value::Token(loop_));

@@ -27,7 +27,8 @@ fn inherited_ports_compile_and_author_through_the_public_api() {
     );
     let path = store.path("/Paint");
     let before = store.layer(LayerId(1)).unwrap().clone();
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let node = custom::StudioWetPaint::define(&mut edit, path).expect("outside any instance");
     node.set_tint(&mut edit, custom::StudioWetPaint::tint_default())
         .unwrap();
@@ -71,7 +72,8 @@ fn selected_materialx_interfaces_author_usd_without_loading_implementations() {
     );
     let path = store.path("/MaterialX");
     let rgba = store.path("/Rgba");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     materialx::NdRgba::define(&mut edit, rgba)
         .expect("outside any instance")
         .create_out_output(&mut edit)
@@ -125,7 +127,7 @@ fn checked_connections_use_downstream_generated_materialx_definitions() {
     let source_path = store.path("/Color");
     let rgba_path = store.path("/Rgba");
     let consumer_path = store.path("/Paint");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(root));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(root)).unwrap();
     let source = materialx::NdPaint::define(&mut edit, source_path)
         .unwrap()
         .create_out_output(&mut edit)
@@ -186,7 +188,8 @@ fn user_literals_compile_and_round_trip_without_rust_path_rewriting() {
         },
     );
     let path = store.path("/Literal");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let node = custom::CrateLiteral::define(&mut edit, path).expect("outside any instance");
     node.set_label(&mut edit, &custom::CrateLiteral::label_default())
         .unwrap();

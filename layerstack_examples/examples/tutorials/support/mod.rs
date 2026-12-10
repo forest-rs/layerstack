@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Shared setup keeps each runnable tutorial focused on its workflow.
-use layerstack::{EditTarget, InMemoryStore, StageOptions};
+use layerstack::{InMemoryStore, StageOptions};
 use layerstack_io::{Filesystem, OpenOptions, StageDocument};
 use layerstack_schemas::{
     SchemaEdit, XformOpPrecision,
@@ -41,11 +41,13 @@ pub(crate) fn create(directory: &std::path::Path, name: &str) -> Document {
 }
 pub(crate) fn hello(directory: &std::path::Path) -> Document {
     let mut document = create(directory, "HelloWorld.usda");
+    let view = document.view();
+    let root = view.root_layer().unwrap();
+    let target = view.edit_target_for_layer(&root).unwrap();
     let (store, live) = document.parts_mut();
-    let root = live.stage().root_layer().unwrap();
     let hello = store.path("/hello");
     let world = store.path("/hello/world");
-    let mut edit = SchemaEdit::new(live.stage(), store, EditTarget::for_layer(root));
+    let mut edit = SchemaEdit::new(live.stage(), store, target).unwrap();
     let xform = Xform::define(&mut edit, hello).expect("outside any instance");
     xform
         .add_translate_op(&mut edit, XformOpPrecision::Double)
@@ -61,6 +63,10 @@ pub(crate) fn hello(directory: &std::path::Path) -> Document {
     let name = store.tokens().intern("hello");
     live.set_default_prim(store, Some(name)).unwrap();
     let report = document.save().unwrap();
-    assert_eq!(report.saved, vec![root], "save the newly authored root");
+    assert_eq!(
+        report.saved,
+        vec![root.id()],
+        "save the newly authored root"
+    );
     document
 }

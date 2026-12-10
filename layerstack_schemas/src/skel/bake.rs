@@ -125,17 +125,17 @@ impl Default for BakeDeformations {
 ///
 /// OpenUSD: one `UsdSkelBinding` of `UsdSkelBakeSkinningParms::bindings`,
 /// with its entry of `layers` and `layerIndices`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct BakeBinding {
     /// The `SkelRoot` whose bindings are baked.
     pub root: PathId,
     /// Only the prims bound to this skeleton, or every skeleton's (`None`).
     pub skeleton: Option<PathId>,
-    /// The layer the baked values, and the root's new `Xform` type, are
-    /// written to, at the prims' own paths and with stage times as layer
-    /// times. It should be in the stage's layer stack, as OpenUSD requires,
-    /// or the bake does not change what the stage composes.
-    pub layer: LayerId,
+    /// The layer selection for the baked values and new root `Xform` type.
+    /// As OpenUSD does, the bake writes to the layer at the prims' own
+    /// paths and uses stage times as layer times. The target's binding
+    /// identifies the selected layer independently of the extents target.
+    pub target: EditTarget,
 }
 
 /// A skinning bake: which bindings, which deformations, over which times,
@@ -201,12 +201,11 @@ impl SkinningBake {
     /// bakes into the stage's edit target.
     #[must_use]
     pub fn for_root(root: PathId, target: EditTarget) -> Self {
-        let layer = target.layer();
-        let mut bake = Self::new(target);
+        let mut bake = Self::new(target.clone());
         bake.bindings.push(BakeBinding {
             root,
             skeleton: None,
-            layer,
+            target,
         });
         bake
     }
@@ -219,8 +218,7 @@ impl SkinningBake {
     /// `UsdPrimRange(prim)`.
     #[must_use]
     pub fn for_subtree(scene: &Scene<'_>, prim: PathId, target: EditTarget) -> Self {
-        let layer = target.layer();
-        let mut bake = Self::new(target);
+        let mut bake = Self::new(target.clone());
         bake.bindings = scene
             .stage()
             .prim_range(prim, scene.store(), PrimPredicate::DEFAULT)
@@ -228,7 +226,7 @@ impl SkinningBake {
             .map(|root| BakeBinding {
                 root,
                 skeleton: None,
-                layer,
+                target: target.clone(),
             })
             .collect();
         bake
@@ -616,28 +614,23 @@ impl SkinningBake {
             self.deform(&scene, &names, &mut report)?
         };
         if !transaction.is_empty() {
-            // Deformation writes are lowered to explicit layer-space addresses.
-            // Preserve the target when the bake uses it for any of its writes.
+            // Validate a subsequent extent write before committing deformation.
             if (self.update_extents && !post.extents.is_empty())
                 || (self.update_extents_hints && !post.hints.is_empty())
-                || self
-                    .bindings
-                    .iter()
-                    .any(|binding| binding.layer == self.extents_target.layer())
             {
                 transaction.expect_edit_target(&self.extents_target);
             }
             report.applied.push(live.apply(store, &transaction)?);
         }
         if self.update_extents && !post.extents.is_empty() {
-            let transaction = self.post_extents(live, store, &post, &mut report);
+            let transaction = self.post_extents(live, store, &post, &mut report)?;
             if !transaction.is_empty() {
                 note_layer(&mut report.layers, self.extents_target.layer());
                 report.applied.push(live.apply(store, &transaction)?);
             }
         }
         if self.update_extents_hints && !post.hints.is_empty() {
-            let transaction = self.extents_hints(live, store, &post, &mut report);
+            let transaction = self.extents_hints(live, store, &post, &mut report)?;
             if !transaction.is_empty() {
                 note_layer(&mut report.layers, self.extents_target.layer());
                 report.applied.push(live.apply(store, &transaction)?);
@@ -796,6 +789,8 @@ impl SkinningBake {
         // Validate every binding before anything is written.
         let mut discovered = Vec::with_capacity(self.bindings.len());
         for binding in &self.bindings {
+            binding.target.validate(scene.stage(), scene.store())?;
+            transaction.expect_edit_target(&binding.target);
             let prim = scene
                 .prim(binding.root)
                 .ok_or(SkinningBakeError::NotSkelRoot(binding.root))?;
@@ -804,8 +799,8 @@ impl SkinningBake {
             if prim.is_instance() || prim.is_instance_proxy() {
                 return Err(SkinningBakeError::Instanced(binding.root));
             }
-            if scene.store().layer(binding.layer).is_none() {
-                return Err(SkinningBakeError::MissingLayer(binding.layer));
+            if scene.store().layer(binding.target.layer()).is_none() {
+                return Err(SkinningBakeError::MissingLayer(binding.target.layer()));
             }
             let found = root.bindings();
             for bound in &found.bindings {
@@ -835,7 +830,7 @@ impl SkinningBake {
                     if let Some(root) = nearest_skel_root(scene, bound.geometry) {
                         let retyped = RetypedRoot {
                             root,
-                            layer: binding.layer,
+                            layer: binding.target.layer(),
                         };
                         if !roots.contains(&retyped) {
                             roots.push(retyped);
@@ -871,7 +866,7 @@ impl SkinningBake {
                     bound.geometry,
                     rig,
                     &mut rigs[rig],
-                    binding.layer,
+                    binding.target.layer(),
                     deformations,
                     bound.skinning,
                     bound.blend_shapes,
@@ -1921,7 +1916,8 @@ impl SkinningBake {
         store: &mut dyn LayerStore,
         post: &PostBake,
         report: &mut SkinningBakeReport,
-    ) -> Transaction {
+    ) -> Result<Transaction, EditError> {
+        self.extents_target.validate(live.stage(), store)?;
         let token = store.tokens().intern("extent");
         let mut computed: Vec<Vec<Recomputed<Extent>>> = Vec::with_capacity(post.extents.len());
         {
@@ -1951,7 +1947,7 @@ impl SkinningBake {
             let property = PropertyPath::new(sampled.prim, token);
             clear_value(store, &self.extents_target, property, &mut transaction);
         }
-        let mut edit = SchemaEdit::new(live.stage(), store, self.extents_target.clone());
+        let mut edit = SchemaEdit::new(live.stage(), store, self.extents_target.clone())?;
         for (sampled, extents) in post.extents.iter().zip(computed) {
             if let Err(error) = edit.can_edit(sampled.prim) {
                 report.problems.push(BakeProblem {
@@ -1968,7 +1964,7 @@ impl SkinningBake {
             report.extents.push(sampled.prim);
         }
         transaction.append(edit.finish());
-        transaction
+        Ok(transaction)
     }
 
     /// OpenUSD `_UpdateExtentHints`: each model at or above a baked prim
@@ -1981,7 +1977,8 @@ impl SkinningBake {
         store: &mut dyn LayerStore,
         post: &PostBake,
         report: &mut SkinningBakeReport,
-    ) -> Transaction {
+    ) -> Result<Transaction, EditError> {
+        self.extents_target.validate(live.stage(), store)?;
         let token = store.tokens().intern("extentsHint");
         let mut computed: Vec<Vec<Recomputed<Vec<Extent>>>> = Vec::with_capacity(post.hints.len());
         {
@@ -2023,7 +2020,7 @@ impl SkinningBake {
             let property = PropertyPath::new(sampled.prim, token);
             clear_value(store, &self.extents_target, property, &mut transaction);
         }
-        let mut edit = SchemaEdit::new(live.stage(), store, self.extents_target.clone());
+        let mut edit = SchemaEdit::new(live.stage(), store, self.extents_target.clone())?;
         for (sampled, hints) in post.hints.iter().zip(computed) {
             let model = sampled.prim;
             let handle = match GeomModelApiEdit::new(&edit, model) {
@@ -2054,7 +2051,7 @@ impl SkinningBake {
             report.extents_hints.push(model);
         }
         transaction.append(edit.finish());
-        transaction
+        Ok(transaction)
     }
 }
 
@@ -2098,7 +2095,7 @@ mod tests {
         let all = SkinningBake::for_root(root, EditTarget::for_layer(LayerId(2)));
         assert!(contains(&all.interval, -1e300));
         assert_eq!(all.bindings[0].root, root);
-        assert_eq!(all.bindings[0].layer, LayerId(2));
+        assert_eq!(all.bindings[0].target.layer(), LayerId(2));
         assert_eq!(all.bindings[0].skeleton, None);
     }
 }

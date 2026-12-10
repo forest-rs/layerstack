@@ -118,12 +118,14 @@ fn prepare(
         ));
     }
     let (store, live) = doc.parts_mut();
-    let mut edit = SchemaEdit::new(live.stage(), store, target);
+    let mut edit = SchemaEdit::new(live.stage(), store, target)
+        .map_err(|error| QueryError("prepare_fix", error.to_string()))?;
     context
         .fix(problem, name, &mut edit)
         .map_err(|e| QueryError("prepare_fix", e.to_string()))?;
     let mut txn = edit.finish();
-    txn.expect_unchanged(store);
+    txn.expect_unchanged(store)
+        .map_err(|error| QueryError("prepare_fix", error.display(store).to_string()))?;
     Ok(txn)
 }
 

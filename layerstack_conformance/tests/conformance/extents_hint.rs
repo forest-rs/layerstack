@@ -139,7 +139,8 @@ fn hint_authoring_accepts_refuses_and_authors_as_cpp() {
             .chunks(2)
             .map(|pair| [pair[0], pair[1]])
             .collect();
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let model = GeomModelApiEdit::new(&edit, path)
             .expect("outside any instance")
             .unwrap();

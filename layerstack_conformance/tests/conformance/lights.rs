@@ -85,7 +85,8 @@ fn storing_invalidating_and_undoing_cache_matches_cpp() {
     let root = store.path("/World/Ignored");
     let child = TargetPath::Prim(store.path("/World/Ignored/Child"));
     let outside = TargetPath::Prim(store.path("/Outside"));
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let api = LightListApiEdit::new(&edit, root)
         .expect("outside any instance")
         .unwrap();
@@ -106,7 +107,8 @@ fn storing_invalidating_and_undoing_cache_matches_cpp() {
         api.light_list_cache_behavior().unwrap().as_str(),
         oracle.behavior
     );
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let handle = LightListApiEdit::new(&edit, root)
         .expect("outside any instance")
         .unwrap();
@@ -147,7 +149,8 @@ fn cache_edits_declare_unapplied_properties_and_reject_type_conflicts() {
     let root = store.path("/Root");
     let bad = store.path("/Bad");
     let target = TargetPath::Prim(root);
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let api = LightListApiEdit::new(&edit, bad)
         .expect("outside any instance")
         .unwrap();

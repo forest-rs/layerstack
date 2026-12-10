@@ -89,7 +89,8 @@ fn skel_authoring_matches_openusd_call_by_call() {
     for (number, call) in oracle.calls.iter().enumerate() {
         let path = store.path(&call.prim);
         let before = layer_json::prim_attributes(&store, LayerId(1), path);
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let accepted = match call.op.as_str() {
             "set_rigid_joint_influence" => {
                 let binding = SkelBindingApiEdit::new(&edit, path).unwrap().unwrap();

@@ -146,7 +146,8 @@ fn base_material_authoring_matches_openusd_call_by_call() {
     assert_eq!(calls.len(), oracle.calls.len());
     for ((label, base), expected) in calls.into_iter().zip(&oracle.calls) {
         assert_eq!(label, expected.call);
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let api = MaterialEdit::new(&edit, m)
             .expect("outside any instance")
             .unwrap();

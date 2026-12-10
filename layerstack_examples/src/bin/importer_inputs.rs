@@ -44,7 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     );
     let target = EditTarget::for_layer(layer);
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, target.clone());
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, target.clone()).unwrap();
     Material::define(&mut edit, material_path)?;
     Material::define(&mut edit, accent_path)?;
     let mesh = Mesh::define(&mut edit, mesh_path)?;

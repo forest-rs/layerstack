@@ -581,3 +581,56 @@ fn a_package_names_the_unread_layer_whose_dependency_is_unresolved() {
     assert_eq!(package.identifier(layer), Some("b.usda"));
     assert_eq!(package.identifier(root), Some("model.usda"));
 }
+
+#[test]
+fn authors_and_saves_an_inspected_reference_source() {
+    use layerstack::Time;
+
+    let root = r#"#usda 1.0
+def "Copy" (
+    prepend references = @asset.usda@</Original> (offset = 10; scale = 2)
+) {}
+def "Other" (
+    prepend references = @asset.usda@</Original>
+) {}
+"#;
+    let asset = r#"#usda 1.0
+def "Original" {
+    double size.timeSamples = { 2: 10 }
+}
+"#;
+    let mut doc = StageDocument::open(
+        Memory::with(&[("root.usda", root), ("asset.usda", asset)]),
+        "root.usda",
+        StageOptions::default(),
+    )
+    .unwrap();
+    let (layer, address) = {
+        let view = doc.view();
+        let size = view.attribute("/Copy.size").unwrap();
+        let explanation = size.explain(Time::at(14.)).unwrap();
+        let source = explanation.contributors().next().unwrap().opinion.source();
+        let layer = view.layer(source.key.layer).unwrap();
+        assert_eq!(layer.identifier(), Some("asset.usda"));
+        assert!(view.edit_target_for_layer(&layer).is_none());
+        assert!(
+            view.prim("/Other")
+                .unwrap()
+                .edit_target_for_source(source)
+                .is_none()
+        );
+        let target = size.prim().edit_target_for_source(source).unwrap();
+        assert_eq!(target.map_to_spec_time(14.), 2.);
+        (layer, target.property(size.path()))
+    };
+    let mut edit = Transaction::new();
+    edit.set_time_sample(address, 14., Value::Double(30.));
+    doc.apply(&edit).unwrap();
+    assert_eq!(doc.save_layers(&[layer.id()]).unwrap().saved, [layer.id()]);
+    assert_eq!(doc.storage.writes.as_slice(), ["asset.usda"]);
+
+    let saved = StageDocument::open(doc.storage, "asset.usda", StageOptions::default()).unwrap();
+    let size = saved.view().attribute("/Original.size").unwrap();
+    assert_eq!(size.value::<f64>(Time::at(2.)), Some(30.));
+    assert_eq!(size.sample_times(), [2.]);
+}

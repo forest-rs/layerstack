@@ -4,6 +4,12 @@
 
 Initial release.
 
+Stage views expose store-bound layer handles for inspection and choosing local
+edit targets. Choose an exact authored source with
+`Prim::edit_target_for_source` to keep the reference or variant's namespace
+and time mapping. Callers can switch from extracting a local layer's ID
+to selecting it with `StageView::edit_target_for_layer`.
+
 - Named API properties share their schema fields until an override changes
   them. To migrate a `PropertyDefinition` literal, pass its name and the
   remaining fields to `PropertyDefinition::new(name, PropertyDefinitionFields { … })`.

@@ -2330,7 +2330,9 @@ impl<B: Storage> StageDocument<B> {
             unresolved,
         }
     }
-    /// The stage's root layer, which the document opened or created.
+    /// The ID of the stage's root layer, which the document opened or created.
+    /// Use [`layerstack::StageView::root_layer`] on [`Self::view`] for a
+    /// store-bound handle.
     #[must_use]
     pub fn root_layer(&self) -> LayerId {
         self.stage.stage().root_layer().expect("document root")

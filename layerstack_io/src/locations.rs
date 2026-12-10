@@ -267,7 +267,7 @@ impl<B: Storage> StageDocument<B> {
         requirements: &FlattenRequirements,
     ) -> Result<Flattened, FlattenFailure> {
         let id = self.catalog.allocate().map_err(FlattenFailure::Io)?;
-        let root = self.root_layer();
+        let root = self.root_layer_id();
         let locations = LayerLocations {
             catalog: &self.catalog,
             storage: &self.storage,

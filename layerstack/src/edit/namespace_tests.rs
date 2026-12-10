@@ -69,6 +69,42 @@ fn reads(store: &InMemoryStore, layer: LayerId, property: PropertyPath) -> Vec<T
 }
 
 #[test]
+fn namespace_plans_keep_the_layer_target_binding() {
+    let mut store = base();
+    let mut foreign_store = base();
+    let live = LiveStage::compose(&mut store, ROOT, StageOptions::default());
+    let foreign = LiveStage::compose(&mut foreign_store, ROOT, StageOptions::default());
+    let target = |view: crate::StageView<'_>| {
+        view.edit_target_for_layer(&view.root_layer().unwrap())
+            .unwrap()
+    };
+    let a = TargetPath::Prim(store.path("/A"));
+    let renamed = TargetPath::Prim(store.path("/Renamed"));
+    assert_eq!(
+        NamespaceEdit::prepare(
+            live.stage(),
+            &mut store,
+            &target(foreign.view(&foreign_store)),
+            a,
+            renamed
+        ),
+        Err(NamespaceError::EditTarget(EditError::ForeignEditTarget {
+            layer: ROOT
+        }))
+    );
+
+    let local = target(live.view(&store));
+    let plan = NamespaceEdit::prepare(live.stage(), &mut store, &local, a, renamed).unwrap();
+    assert_eq!(
+        plan.transaction().apply(&mut foreign_store),
+        Err(EditError::ForeignEditTarget { layer: ROOT })
+    );
+    let mut live = live;
+    live.apply(&mut store, plan.transaction()).unwrap();
+    assert!(live.stage().has_prim(renamed.prim_path()));
+}
+
+#[test]
 fn move_subtree_repairs_dependent_targets_expressions_and_arcs_then_undoes() {
     let mut store = base();
     let a = store.path("/A");
@@ -317,7 +353,7 @@ fn mapped_source_layer_move_repairs_primary_stage_dependents() {
         .find(|(_, n)| n.arc_kind() == ArcKind::References)
         .unwrap()
         .0;
-    let target = EditTarget::for_node(live.stage(), mount, node).unwrap();
+    let target = EditTarget::for_node(live.stage(), &store, mount, node).unwrap();
     let edit = NamespaceEdit::prepare(
         live.stage(),
         &mut store,

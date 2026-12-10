@@ -113,20 +113,20 @@ impl<B: Storage> StageDocument<B> {
     /// # #[cfg(feature = "std")]
     /// # fn example() -> Result<(), Box<dyn core::error::Error>> {
     /// use layerstack::{
-    ///     EditTarget, LayerOffset, ListPosition, Reference, ReferenceTarget, Specifier,
+    ///     LayerOffset, ListPosition, Reference, ReferenceTarget, Specifier,
     ///     StageOptions, Time, Transaction,
     /// };
     /// use layerstack_io::{Filesystem, StageDocument};
     ///
     /// let storage = Filesystem::new("garden", [])?;
     /// let mut doc = StageDocument::create(storage, "garden.usda", StageOptions::default())?;
-    /// let root = doc.root_layer();
+    /// let root = doc.view().root_layer().unwrap();
+    /// let at = doc.view().edit_target_for_layer(&root).unwrap();
     /// let shrub = doc.store_mut().path("/Shrub");
-    /// let at = EditTarget::for_layer(root);
     /// let mut edit = Transaction::new();
     /// edit.create_prim(at.prim(shrub), Specifier::Def, None);
     /// let plant = Reference::deferred(
-    ///     root,
+    ///     root.id(),
     ///     "./plant.usda",
     ///     ReferenceTarget::DefaultPrim,
     ///     LayerOffset::IDENTITY,

@@ -5,7 +5,7 @@ use super::{
     Arguments, Document, QueryError, Record, Scene, Time, ValidationContext, ValidationScope,
     rules::Rule, stage,
 };
-use layerstack::{EditTarget, PathId};
+use layerstack::PathId;
 use layerstack_schemas::SchemaEdit;
 
 pub(super) fn run(args: &Arguments, root: &str) -> Result<Vec<Record>, QueryError> {
@@ -68,7 +68,7 @@ pub(super) fn run(args: &Arguments, root: &str) -> Result<Vec<Record>, QueryErro
                 format!("{} still reports an error at {path}", rule.name()),
             ));
         }
-        doc.save_layers(&[doc.root_layer()])
+        doc.save_layers(&[doc.view().root_layer().expect("resident root")])
             .map_err(|e| QueryError("save_fix", e.to_string()))?;
     }
     Ok(vec![Record {
@@ -89,7 +89,9 @@ fn prepare(
     prim: PathId,
     name: &str,
 ) -> Result<layerstack::Transaction, QueryError> {
-    let root = doc.root_layer();
+    let view = doc.view();
+    let root = view.root_layer().expect("resident root");
+    let target = view.edit_target_for_layer(&root).expect("local root");
     let scene = Scene::new(doc.stage().stage(), doc.store());
     let report = context
         .validate_with_resolver(
@@ -116,7 +118,7 @@ fn prepare(
         ));
     }
     let (store, live) = doc.parts_mut();
-    let mut edit = SchemaEdit::new(live.stage(), store, EditTarget::for_layer(root));
+    let mut edit = SchemaEdit::new(live.stage(), store, target);
     context
         .fix(problem, name, &mut edit)
         .map_err(|e| QueryError("prepare_fix", e.to_string()))?;

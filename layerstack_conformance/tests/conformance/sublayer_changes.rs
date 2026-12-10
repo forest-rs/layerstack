@@ -238,7 +238,7 @@ impl Case {
 
     /// What a stage composed afresh on the document's layers composes.
     fn fresh(&mut self) -> (Json, Json) {
-        let root = self.doc.root_layer();
+        let root = self.doc.root_layer_id();
         let muted = self.doc.stage().options().muted_layers.clone();
         let options = StageOptions {
             muted_layers: muted,

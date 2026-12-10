@@ -1063,7 +1063,7 @@ mod tests {
     };
 
     fn root(stage: &Stage) -> u64 {
-        stage.document().root_layer().0
+        stage.document().root_layer_id().0
     }
 
     fn text(stage: &Stage) -> String {

@@ -437,8 +437,10 @@ impl AuthoringInspection {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AuthoringInspectionError {
-    /// The store's token/path domains do not belong to this stage snapshot.
+    /// The store's token/path domains do not belong to the stage or target.
     ForeignStore,
+    /// The target no longer maps through the stage as it did when selected.
+    StaleEditTarget(LayerId),
     /// The stage has no composed prim at this path.
     MissingPrim(PathId),
     /// The store does not contain the target layer.
@@ -476,6 +478,13 @@ impl Describe for AuthoringInspectionError {
         match self {
             Self::ForeignStore => {
                 f.write_str("authoring inspection store belongs to another token/path domain")
+            }
+            Self::StaleEditTarget(layer) => {
+                write!(
+                    f,
+                    "the edit target for {} has changed; select it again",
+                    names.layer(*layer)
+                )
             }
             Self::MissingPrim(path) => write!(f, "no composed prim at {}", names.path(*path)),
             Self::MissingLayer(layer) => {
@@ -562,7 +571,9 @@ impl Stage {
     /// # Errors
     /// Returns [`AuthoringInspectionError::ForeignStore`] when `store` does
     /// not hold the token and path interners the stage was composed with
-    /// (as [`Stage::view`] checks), and an error for absent
+    /// (as [`Stage::view`] checks) or the target comes from another store.
+    /// Returns [`AuthoringInspectionError::StaleEditTarget`] when the stage
+    /// no longer composes the selected mapping. Other errors describe absent
     /// prims/layers, unmappable targets,
     /// relationships, nonfinite or unordered times, and animation asked
     /// about at the default time. An inactive mapped site is a successful
@@ -580,6 +591,14 @@ impl Stage {
             .is_some_and(|identity| *identity != store.identity())
         {
             return Err(AuthoringInspectionError::ForeignStore);
+        }
+        if let Some(binding) = target.binding() {
+            if !binding.layer().belongs_to(store) {
+                return Err(AuthoringInspectionError::ForeignStore);
+            }
+            binding
+                .validate(store, Some(self))
+                .map_err(|_| AuthoringInspectionError::StaleEditTarget(target.layer()))?;
         }
         match query.times {
             AuthoringTimes::Default if query.write != AuthoringWrite::Default => {

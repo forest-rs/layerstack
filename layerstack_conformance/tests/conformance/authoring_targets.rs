@@ -75,7 +75,7 @@ fn writes_to_culled_sites_are_placed_with_their_strength() {
             })
             .map(|(id, _)| id)
             .expect("reference node");
-        let target = EditTarget::for_node(&stage, holder, node).expect("edit target");
+        let target = EditTarget::for_node(&stage, &*store, holder, node).expect("edit target");
         let name = &loaded.layer_names[&target.layer()];
         assert!(
             name.ends_with(&case.layer),

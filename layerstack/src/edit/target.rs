@@ -6,7 +6,8 @@
 use alloc::{string::String, sync::Arc, vec::Vec};
 
 use crate::{
-    doc::{FieldValue, LayerId, LayerOffset, LayerStore, Value},
+    doc::{FieldValue, LayerHandle, LayerId, LayerOffset, LayerStore, Value},
+    edit::EditError,
     interner::{TokenId, TokenInterner},
     path::{PathId, PathInterner, PropertyPath, TargetPath},
     path_expression::{PathExpression, value::anchor_and_map_with},
@@ -138,11 +139,68 @@ pub struct EditTarget {
     layer: LayerId,
     map: NamespaceMap,
     offset: LayerOffset,
+    binding: Option<Arc<TargetBinding>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum TargetScope {
+    Local,
+    LocalVariant,
+    Node { prim: PathId, arc: ArcKind },
+}
+
+/// Evidence shared by all addresses made from a composed target.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TargetBinding {
+    layer: LayerHandle,
+    scope: TargetScope,
+    map: NamespaceMap,
+    offset: LayerOffset,
+}
+
+impl TargetBinding {
+    pub(crate) fn layer(&self) -> &LayerHandle {
+        &self.layer
+    }
+
+    pub(crate) fn validate(
+        &self,
+        store: &dyn LayerStore,
+        stage: Option<&Stage>,
+    ) -> Result<(), EditError> {
+        let layer = self.layer.id();
+        if !self.layer.belongs_to(store) {
+            return Err(EditError::ForeignEditTarget { layer });
+        }
+        let stale = EditError::StaleEditTarget { layer };
+        let Some(stage) = stage else {
+            return Err(stale);
+        };
+        if stage.store_identity() != Some(&store.identity()) || self.layer.resolve(store).is_none()
+        {
+            return Err(stale);
+        }
+        let matches = match self.scope {
+            TargetScope::Local => local_layer_offset(stage, store, layer) == Some(self.offset),
+            TargetScope::LocalVariant => stage.has_local_layer(layer),
+            TargetScope::Node { prim, arc } => {
+                stage.explain_prim_graph(prim).is_some_and(|graph| {
+                    graph.nodes().any(|(_, node)| {
+                        node.arc_kind() == arc
+                            && node.has_layer_offset(layer, self.offset)
+                            && namespace_map(prim, graph, node) == self.map
+                    })
+                })
+            }
+        };
+        matches.then_some(()).ok_or(stale)
+    }
 }
 
 impl EditTarget {
-    /// Targets `layer` directly: stage paths are spec paths and stage times
-    /// are layer times.
+    /// Targets `layer` in its own namespace and time domain. Use this for
+    /// direct layer authoring, or [`crate::StageView::edit_target_for_layer`]
+    /// to choose a layer as the stage composes it.
     ///
     /// OpenUSD: `UsdEditTarget(layer)`.
     #[must_use]
@@ -151,6 +209,7 @@ impl EditTarget {
             layer,
             map: NamespaceMap::Identity,
             offset: LayerOffset::IDENTITY,
+            binding: None,
         }
     }
 
@@ -172,22 +231,45 @@ impl EditTarget {
     /// Spec: AOUSD Core §10.3.1.1 (sublayer offsets), §12.3.2.1 (layer
     /// offsets).
     #[must_use]
-    pub fn for_local_layer(stage: &Stage, store: &dyn LayerStore, layer: LayerId) -> Option<Self> {
-        if !stage.has_local_layer(layer) {
+    pub(crate) fn for_local_layer(
+        stage: &Stage,
+        store: &dyn LayerStore,
+        layer: &LayerHandle,
+    ) -> Option<Self> {
+        layer.resolve(store)?;
+        Some(
+            Self {
+                offset: local_layer_offset(stage, store, layer.id())?,
+                ..Self::for_layer(layer.id())
+            }
+            .bind(layer.clone(), TargetScope::Local),
+        )
+    }
+
+    pub(crate) fn for_stage_variant(
+        stage: &Stage,
+        store: &dyn LayerStore,
+        layer: &LayerHandle,
+        variant: &SpecPath,
+    ) -> Option<Self> {
+        layer.resolve(store)?;
+        if !stage.has_local_layer(layer.id()) || !variant.has_variant_selections() {
             return None;
         }
-        // The pseudo-root's root node reads the stage's own layer stack,
-        // with each layer's offset from the stack's composition.
-        let root = store.paths().intern_segments(&[]);
-        let offset = stage
-            .explain_prim_graph(root)
-            .and_then(|graph| graph.node(NodeId::ROOT))
-            .and_then(|node| node.layer_offset_for_layer(layer))
-            .unwrap_or(LayerOffset::IDENTITY);
-        Some(Self {
-            offset,
-            ..Self::for_layer(layer)
-        })
+        Some(
+            Self::for_local_variant(layer.id(), variant)
+                .bind(layer.clone(), TargetScope::LocalVariant),
+        )
+    }
+
+    fn bind(mut self, layer: LayerHandle, scope: TargetScope) -> Self {
+        self.binding = Some(Arc::new(TargetBinding {
+            layer,
+            scope,
+            map: self.map.clone(),
+            offset: self.offset,
+        }));
+        self
     }
 
     /// Targets the variant branch `variant` of `layer`, such as
@@ -210,6 +292,7 @@ impl EditTarget {
                 root_identity: true,
             },
             offset: LayerOffset::IDENTITY,
+            binding: None,
         }
     }
 
@@ -238,13 +321,19 @@ impl EditTarget {
     /// OpenUSD: `UsdEditTarget(layer, node)` with the node's layer stack's
     /// root layer.
     #[must_use]
-    pub fn for_node(stage: &Stage, prim: PathId, node: NodeId) -> Option<Self> {
+    pub fn for_node(
+        stage: &Stage,
+        store: &dyn LayerStore,
+        prim: PathId,
+        node: NodeId,
+    ) -> Option<Self> {
         let (graph, node_ref) = editable_node(stage, prim, node)?;
+        let layer = layer_for_stage(stage, store, node_ref.layer_stack())?;
         Some(Self::from_node(
             prim,
             graph,
             node_ref,
-            node_ref.layer_stack(),
+            layer,
             node_ref.root_layer_offset(),
         ))
     }
@@ -268,8 +357,8 @@ impl EditTarget {
         layer: LayerId,
     ) -> Option<Self> {
         let (graph, node_ref) = editable_node(stage, prim, node)?;
-        store.layer(layer)?;
         let offset = node_ref.layer_offset_for_layer(layer)?;
+        let layer = layer_for_stage(stage, store, layer)?;
         Some(Self::from_node(prim, graph, node_ref, layer, offset))
     }
 
@@ -282,8 +371,8 @@ impl EditTarget {
         source: &OpinionSource,
     ) -> Option<Self> {
         let (graph, node) = editable_node(stage, prim, source.key.node)?;
-        store.layer(source.key.layer)?;
-        let target = Self::from_node(prim, graph, node, source.key.layer, source.layer_offset);
+        let layer = layer_for_stage(stage, store, source.key.layer)?;
+        let target = Self::from_node(prim, graph, node, layer, source.layer_offset);
         (target.map_to_spec_path(prim, store.paths()).as_ref() == Some(&source.key.spec_path))
             .then_some(target)
     }
@@ -292,31 +381,32 @@ impl EditTarget {
         prim: PathId,
         graph: &PrimIndexGraph,
         node: PrimNode<'_>,
-        layer: LayerId,
+        layer: LayerHandle,
         offset: LayerOffset,
     ) -> Self {
-        let map = if node.parent().is_none() && node.arc_kind() == ArcKind::Local {
-            NamespaceMap::Identity
-        } else {
-            // OpenUSD: `PcpMapExpression::AddRootIdentity` for class arcs;
-            // a variant arc's map is the identity; references and payloads
-            // map only their target's namespace (`primIndex.cpp`).
-            let mut root_identity = true;
-            let mut at = Some(node);
-            while let Some(current) = at {
-                root_identity &= matches!(
-                    current.arc_kind(),
-                    ArcKind::Local | ArcKind::Variants | ArcKind::Inherits | ArcKind::Specializes
-                );
-                at = current.parent().and_then(|parent| graph.node(parent));
-            }
-            NamespaceMap::Prefix {
-                stage_root: prim,
-                spec_root: node.site().clone(),
-                root_identity,
-            }
-        };
-        Self { layer, map, offset }
+        Self {
+            layer: layer.id(),
+            map: namespace_map(prim, graph, node),
+            offset,
+            binding: None,
+        }
+        .bind(
+            layer,
+            TargetScope::Node {
+                prim,
+                arc: node.arc_kind(),
+            },
+        )
+    }
+
+    pub(crate) fn binding(&self) -> Option<&Arc<TargetBinding>> {
+        self.binding.as_ref()
+    }
+
+    /// The store-bound layer selected from composition.
+    /// A direct layer-space target has only a [`LayerId`].
+    pub fn layer_handle(&self) -> Option<&LayerHandle> {
+        self.binding.as_deref().map(TargetBinding::layer)
     }
 
     /// The layer edits are written to.
@@ -428,6 +518,7 @@ impl EditTarget {
         Address {
             layer: self.layer,
             offset: self.offset,
+            binding: self.binding.clone(),
             path: AddressPath::Stage {
                 map: self.map.clone(),
                 prim: path,
@@ -442,11 +533,60 @@ impl EditTarget {
         Address {
             layer: self.layer,
             offset: self.offset,
+            binding: self.binding.clone(),
             path: AddressPath::Stage {
                 map: self.map.clone(),
                 prim: path.prim_path(),
                 property: Some(path.property()),
             },
+        }
+    }
+}
+
+fn layer_for_stage(stage: &Stage, store: &dyn LayerStore, id: LayerId) -> Option<LayerHandle> {
+    stage.store_identity()?.is_of(store).then_some(())?;
+    LayerHandle::new(store, id)
+}
+
+fn local_layer_offset(
+    stage: &Stage,
+    store: &dyn LayerStore,
+    layer: LayerId,
+) -> Option<LayerOffset> {
+    if !stage.has_local_layer(layer) {
+        return None;
+    }
+    // The pseudo-root reads the stage's local layer stack.
+    let root = store.paths().intern_segments(&[]);
+    Some(
+        stage
+            .explain_prim_graph(root)
+            .and_then(|graph| graph.node(NodeId::ROOT))
+            .and_then(|node| node.layer_offset_for_layer(layer))
+            .unwrap_or(LayerOffset::IDENTITY),
+    )
+}
+
+fn namespace_map(prim: PathId, graph: &PrimIndexGraph, node: PrimNode<'_>) -> NamespaceMap {
+    if node.parent().is_none() && node.arc_kind() == ArcKind::Local {
+        NamespaceMap::Identity
+    } else {
+        // OpenUSD: `PcpMapExpression::AddRootIdentity` for class arcs;
+        // a variant arc's map is the identity; references and payloads
+        // map only their target's namespace (`primIndex.cpp`).
+        let mut root_identity = true;
+        let mut at = Some(node);
+        while let Some(current) = at {
+            root_identity &= matches!(
+                current.arc_kind(),
+                ArcKind::Local | ArcKind::Variants | ArcKind::Inherits | ArcKind::Specializes
+            );
+            at = current.parent().and_then(|parent| graph.node(parent));
+        }
+        NamespaceMap::Prefix {
+            stage_root: prim,
+            spec_root: node.site().clone(),
+            root_identity,
         }
     }
 }
@@ -474,6 +614,7 @@ fn editable_node(
 pub struct Address {
     layer: LayerId,
     offset: LayerOffset,
+    binding: Option<Arc<TargetBinding>>,
     path: AddressPath,
 }
 
@@ -496,8 +637,13 @@ impl Address {
         Self {
             layer,
             offset: LayerOffset::IDENTITY,
+            binding: None,
             path: AddressPath::Spec(path),
         }
+    }
+
+    pub(crate) fn binding(&self) -> Option<&TargetBinding> {
+        self.binding.as_deref()
     }
 
     /// The layer the addressed spec is in.

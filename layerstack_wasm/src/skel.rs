@@ -993,7 +993,7 @@ def Mesh "Loose" {
         let moved = batch.value_numbers("float3[]".into(), vec![4.0, 1.0, 0.0]);
         batch.set_value("/Robot/Skel/Wave.translations".into(), Some(10.0), moved);
         stage
-            .apply(stage.document().root_layer().0, &mut batch)
+            .apply(stage.document().root_layer_id().0, &mut batch)
             .unwrap();
         assert_eq!(
             show(&stage.deformed_points("/Robot/Arm", Some(5.0)).unwrap()),
@@ -1142,7 +1142,7 @@ def SkelRoot "Robot" (
         batch.clear_value("/Robot/Skel/Nod.blendShapeWeights".into(), Some(0.0));
         batch.clear_value("/Robot/Skel/Nod.blendShapeWeights".into(), Some(10.0));
         stage
-            .apply(stage.document().root_layer().0, &mut batch)
+            .apply(stage.document().root_layer_id().0, &mut batch)
             .unwrap();
         assert!(
             show(&stage.skinning("/Robot/Visor").unwrap()).ends_with("true, false]"),

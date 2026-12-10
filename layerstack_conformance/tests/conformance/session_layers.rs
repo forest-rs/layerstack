@@ -264,7 +264,7 @@ fn session_time_domains_include_authoring_offsets_and_root_default_prim() {
                 [rate],
                 "{path} rates {root_tcps:?}/{session_tcps:?}"
             );
-            let target = EditTarget::for_node(&stage, prim, NodeId::ROOT).unwrap();
+            let target = EditTarget::for_node(&stage, &store, prim, NodeId::ROOT).unwrap();
             assert_eq!(target.map_to_spec_time(rate), root_rate);
         }
         let prim = store.path("/External");

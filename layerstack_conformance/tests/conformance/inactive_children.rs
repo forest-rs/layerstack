@@ -253,7 +253,7 @@ impl Case {
 
     /// What a stage composed afresh on the document's layers composes.
     fn fresh(&mut self) -> Vec<String> {
-        let root = self.doc.root_layer();
+        let root = self.doc.root_layer_id();
         let fresh = Stage::compose(self.doc.store_mut(), root, StageOptions::default());
         self.composed(&fresh)
     }

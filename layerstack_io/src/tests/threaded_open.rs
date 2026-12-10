@@ -368,7 +368,7 @@ fn opening_on_a_host_executor_reads_the_layers_one_thread_does() {
         },
     )
     .unwrap();
-    let root = doc.root_layer();
+    let root = doc.root_layer_id();
     let before = jobs();
     drop(LiveStage::compose(&mut doc.store, root, options));
     let composing = jobs() - before;

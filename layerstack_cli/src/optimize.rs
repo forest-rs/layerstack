@@ -301,7 +301,8 @@ fn save_overlay(
     verify(&doc)?;
     let before_save = Instant::now();
     *doc.storage_mut() = doc.storage().clone().with_new_files_only();
-    if let Err(error) = doc.export_layer(target, path) {
+    let layer = doc.view().layer(target).expect("resident override");
+    if let Err(error) = doc.export_layer(&layer, path) {
         check_output(&doc, path)?;
         return Err(QueryError("save", error.to_string()));
     }

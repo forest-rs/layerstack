@@ -26,7 +26,7 @@ mod unrepaired;
 pub use unrepaired::{PathField, UnrepairedPath};
 
 use super::{
-    EditTarget, Transaction,
+    EditError, EditTarget, Transaction,
     apply::{Guarded, Raw},
     same::Same,
     spec::{Loc, SpecRef, spec_at, spec_at_mut},
@@ -47,8 +47,8 @@ use crate::{
 ///
 /// Prepare against a stage reflecting the current store, inspect the affected
 /// layers and specs, then pass [`Self::transaction`] to [`crate::LiveStage::apply`].
-/// The transaction checks every inspected layer's generation and returns the
-/// usual guarded inverse, which guards each affected prim slot in full.
+/// The transaction checks the selected target and inspected layer generations.
+/// Its inverse guards each affected prim slot in full.
 /// Preparation changes no layer (it may intern paths).
 ///
 /// Against the snapshot of a [`crate::LiveStage`], preparation costs about
@@ -113,6 +113,8 @@ pub enum NamespaceError {
     InstanceProxy,
     /// The edit target does not map both paths.
     Unmappable,
+    /// The selected edit target belongs to another store or its mapping has changed.
+    EditTarget(EditError),
     /// A mapped source-asset move requires additional source-layer edits.
     SplitOpinions {
         /// Source layer that contributes the unsupported opinion.
@@ -268,6 +270,7 @@ impl Describe for NamespaceError {
             Self::Cycle => "a prim cannot move beneath itself",
             Self::InstanceProxy => "cannot edit an instance proxy",
             Self::Unmappable => "the edit target does not map both paths",
+            Self::EditTarget(error) => return error.describe(f, names),
             Self::SplitOpinions { layer, spec } => {
                 return write!(
                     f,
@@ -380,7 +383,14 @@ impl fmt::Display for NamespaceError {
         self.describe(f, Names(None))
     }
 }
-impl core::error::Error for NamespaceError {}
+impl core::error::Error for NamespaceError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::EditTarget(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 
 impl NamespaceEdit {
     /// Prepares a prim rename/reparent or a property rename/reparent.
@@ -433,7 +443,7 @@ impl NamespaceEdit {
         source: TargetPath,
         destination: TargetPath,
     ) -> Result<Self, NamespaceError> {
-        unmuted(stage, store, |store| {
+        Self::prepare_for_target(stage, store, target, |store| {
             Self::prepare_unmuted(stage, store, target, source, destination)
         })
     }
@@ -799,7 +809,7 @@ impl NamespaceEdit {
         target: &EditTarget,
         object: TargetPath,
     ) -> Result<Self, NamespaceError> {
-        unmuted(stage, store, |store| {
+        Self::prepare_for_target(stage, store, target, |store| {
             delete::prepare(stage, store, target, object)
         })
     }
@@ -862,8 +872,26 @@ impl NamespaceEdit {
         {
             return Err(NamespaceError::MismatchedMuting { dependent });
         }
-        unmuted(stage, store, |store| {
+        Self::prepare_for_target(stage, store, target, |store| {
             coordinated::prepare(stage, dependents, store, target, source, destination)
+        })
+    }
+
+    fn prepare_for_target(
+        stage: &Stage,
+        store: &mut dyn LayerStore,
+        target: &EditTarget,
+        prepare: impl FnOnce(&mut dyn LayerStore) -> Result<Self, NamespaceError>,
+    ) -> Result<Self, NamespaceError> {
+        unmuted(stage, store, |store| {
+            if let Some(binding) = target.binding() {
+                binding
+                    .validate(store, Some(stage))
+                    .map_err(NamespaceError::EditTarget)?;
+            }
+            let mut edit = prepare(store)?;
+            edit.transaction.expect_edit_target(target);
+            Ok(edit)
         })
     }
 }

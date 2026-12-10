@@ -44,7 +44,7 @@ fn open(dir: &PathBuf, file: &str) -> Result<StageDocument<Filesystem>, IoError>
 fn usda(doc: &StageDocument<Filesystem>) -> String {
     let store = doc.store();
     save_usda(
-        store.layer(doc.root_layer()).unwrap(),
+        store.layer(doc.root_layer_id()).unwrap(),
         store.tokens(),
         store.paths(),
     )
@@ -56,10 +56,10 @@ fn nested_includes_read_into_one_layer() {
     let Some(dir) = testenv() else { return };
     let include = open(&dir, "include/Include.mtlx").unwrap();
     let looks = open(&dir, "Looks.mtlx").unwrap();
-    assert_eq!(include.load_report().layers, [include.root_layer()]);
+    assert_eq!(include.load_report().layers, [include.root_layer_id()]);
     assert_eq!(usda(&include), usda(&looks));
     let read: Vec<String> = include
-        .external_asset_dependencies(include.root_layer())
+        .external_asset_dependencies(include.root_layer_id())
         .iter()
         .map(|dependency| {
             let identifier = PathBuf::from(dependency.identifier.as_deref().unwrap());

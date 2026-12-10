@@ -49,7 +49,7 @@ fn fixture() -> Result<PathBuf, Box<dyn std::error::Error>> {
     mesh.set_face_vertex_indices(&mut edit, &[0, 1, 2, 3]);
     let transaction = edit.finish();
     live.apply(store, &transaction)?;
-    document.export_layer(root, "Mesh.usdc")?;
+    document.export_layer(&document.view().layer(root).unwrap(), "Mesh.usdc")?;
     Ok(directory.join("Mesh.usdc"))
 }
 
@@ -91,7 +91,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..OpenOptions::default()
         },
     )?;
-    let root = document.root_layer();
+    let root = document.root_layer_id();
     let values = document
         .retained_values(root)
         .ok_or("root must be USDC or a USDZ package with a USDC root")?

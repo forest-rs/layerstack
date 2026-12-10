@@ -463,7 +463,7 @@ fn composing_drops_what_the_layers_read_named() {
     doc.read_requested_assets().unwrap();
     assert!(wanted(&doc).contains(&want("grand.usda", "child.usda", AssetUse::Reference)));
 
-    let at = EditTarget::for_layer(doc.root_layer());
+    let at = EditTarget::for_layer(doc.root_layer_id());
     let child = doc.store_mut().path("/Child");
     let mut edit = Transaction::new();
     edit.clear_references(at.prim(child));
@@ -545,7 +545,7 @@ fn a_variant_switch_after_an_edit_wants_its_source_and_keeps_the_edit() {
     let mut doc = open();
     doc.storage_mut().supply("a.usda", look("a").as_bytes());
     doc.load_requested_assets().unwrap();
-    let root = doc.root_layer();
+    let root = doc.root_layer_id();
     let at = EditTarget::for_layer(root);
     let child = doc.store_mut().path("/Child");
     let edited = doc.store_mut().tokens().intern("edited");
@@ -595,7 +595,7 @@ fn confirmed_absent_sources_become_missing() {
     assert!(!wanted(&doc).iter().any(|(id, _, _)| id == "sub.usda"));
     assert!(missing(&doc).contains(&("sub.usda".into(), AssetUse::Sublayer)));
 
-    let root = doc.root_layer();
+    let root = doc.root_layer_id();
     let child = doc.store_mut().path("/Child");
     let mut edit = Transaction::new();
     edit.remove_spec(EditTarget::for_layer(root).prim(child));
@@ -901,7 +901,7 @@ fn clip_queries_follow_edits_to_the_ancestor_clip_set() {
         host.supply(name, source.as_bytes());
     }
     let mut doc = StageDocument::open(host, "root.usda", StageOptions::default()).unwrap();
-    let at = EditTarget::for_layer(doc.root_layer()).prim(doc.store().path("/P"));
+    let at = EditTarget::for_layer(doc.root_layer_id()).prim(doc.store().path("/P"));
     let clips = doc.store().tokens().intern("clips");
     let property = doc.store().property_path("/P/Child.x");
     let time = Time::at(0.);

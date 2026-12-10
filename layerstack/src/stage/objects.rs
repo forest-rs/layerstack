@@ -779,8 +779,8 @@ impl<'a> Prim<'a> {
     ///
     /// Returns `None` if the source is outside this prim's source list
     /// or its authoring site cannot be addressed through its node, for example
-    /// through a relocate source. Reinspect the source after changing its
-    /// arcs or time offsets.
+    /// through a relocate source. Applying a transaction checks that the
+    /// namespace and time mapping are still current.
     ///
     /// OpenUSD: `UsdEditTarget(layer, node)`. Spec: AOUSD Core §10.4
     /// (prim index sites) and §12.3.2.1 (layer offsets).

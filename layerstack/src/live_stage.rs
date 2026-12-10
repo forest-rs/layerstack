@@ -578,7 +578,8 @@ impl LiveStage {
     ///
     /// [`EditError::ForeignStore`] when `store` is not the store this stage
     /// was composed from ([`crate::Stage::store_identity`]); otherwise the
-    /// errors of [`Transaction::apply`].
+    /// errors of [`Transaction::apply`]. A composed edit target also
+    /// requires a current namespace and time mapping.
     pub fn apply(
         &mut self,
         store: &mut dyn LayerStore,
@@ -623,6 +624,10 @@ impl LiveStage {
         // Precision is valid only against the source generations we composed.
         // Unknown external edits must not be hidden behind this transaction.
         let sources_current = self.generations_current(store);
+        let store_layer = txn.check_edit_targets(
+            store,
+            (sources_current && !pending_recomposition).then_some(&self.stage),
+        )?;
         let local_current = !pending_recomposition
             && self
                 .local_namespace
@@ -632,7 +637,7 @@ impl LiveStage {
             .then_some(self.local_namespace.built())
             .flatten()
             .map(|index| index as &dyn crate::edit::SourceNamespace);
-        let outcome = crate::edit::apply(store, txn, Some(&self.stage), namespace)?;
+        let outcome = crate::edit::apply(store, txn, Some(&self.stage), namespace, store_layer)?;
         self.preparation_generations_dirty |= !outcome.layers.is_empty();
         self.reset_work();
         // Prims whose dynamic payload arguments the edits may change are

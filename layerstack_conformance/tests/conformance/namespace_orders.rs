@@ -258,7 +258,7 @@ fn reference_target(store: &mut InMemoryStore, stage: &Stage) -> EditTarget {
                 .is_some_and(|n| n.arc_kind() == ArcKind::References)
         })
         .unwrap();
-    EditTarget::for_node(stage, prim, node).unwrap()
+    EditTarget::for_node(stage, &*store, prim, node).unwrap()
 }
 
 /// The layerstack call a case makes, as a transaction to apply; `None`

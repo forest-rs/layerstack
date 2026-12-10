@@ -80,7 +80,7 @@ fn edit_target(loaded: &mut LoadedStage, live: &LiveStage, target: &Json) -> Edi
         .into_iter()
         .find(|id| graph.node(*id).is_some_and(|n| n.arc_kind() == kind))
         .expect("a node of the arc");
-    EditTarget::for_node(live.stage(), prim, node).expect("an edit target")
+    EditTarget::for_node(live.stage(), &loaded.store, prim, node).expect("an edit target")
 }
 
 fn position(step: &Json) -> ListPosition {

@@ -14,7 +14,7 @@
 //! layer time 5. Here each call is a `Transaction` through the matching
 //! layerstack target: [`EditTarget::for_local_variant`],
 //! [`EditTarget::for_node_layer`] of the variant node and
-//! [`EditTarget::for_local_layer`].
+//! [`layerstack::StageView::edit_target_for_layer`].
 //!
 //! Spec: AOUSD Core §10.3.1.1 (sublayer offsets), §12.3.2.1 (layer
 //! offsets). OpenUSD: `pxr/usd/usd/editTarget.cpp`.
@@ -51,15 +51,15 @@ fn variant_targets_in_an_offset_sublayer_write_where_openusd_does() {
             StageOptions::default(),
         );
         let robot = loaded.store.path("/Robot");
+        let view = live.view(&loaded.store);
+        let layer = view.layer(sub).unwrap();
         let target = match case["variant"].as_str() {
             Some(variant) => {
                 let variant =
                     SpecPath::parse(variant, loaded.store.tokens(), loaded.store.paths()).unwrap();
-                EditTarget::for_local_variant(sub, &variant)
+                view.edit_target_for_variant(&layer, &variant).unwrap()
             }
-            None if name == "local_layer" => {
-                EditTarget::for_local_layer(live.stage(), &loaded.store, sub).unwrap()
-            }
+            None if name == "local_layer" => view.edit_target_for_layer(&layer).unwrap(),
             None => {
                 let graph = live
                     .stage()

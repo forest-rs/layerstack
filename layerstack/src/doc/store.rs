@@ -121,11 +121,17 @@ impl LayerHandle {
         self.identifier.as_deref()
     }
 
+    /// Whether the handle was selected in these token and path domains.
+    #[must_use]
+    pub fn belongs_to(&self, store: &dyn LayerStore) -> bool {
+        self.store.is_of(store)
+    }
+
     /// Borrows the layer currently held under this ID, with no I/O.
     /// Returns `None` if the store has different interners or no resident
     /// layer at the ID.
     pub fn resolve<'a>(&self, store: &'a dyn LayerStore) -> Option<&'a Layer> {
-        if self.store.is_of(store) {
+        if self.belongs_to(store) {
             store.layer(self.id)
         } else {
             None

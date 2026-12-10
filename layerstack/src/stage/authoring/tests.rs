@@ -286,7 +286,7 @@ fn instance_proxy_edits_cannot_reintroduce_local_opinions() {
         .find(|(_, node)| node.arc_kind() == ArcKind::References)
         .unwrap()
         .0;
-    let target = EditTarget::for_node(&stage, proxy, node).unwrap();
+    let target = EditTarget::for_node(&stage, &store, proxy, node).unwrap();
     let shared = stage
         .inspect_property_authoring(
             &mut store,
@@ -323,14 +323,31 @@ fn muted_layers_have_no_prospective_site() {
 
 #[test]
 fn foreign_store_is_rejected_before_mapping_or_interning() {
-    let (stage, store, property) = fixture(PropertySpec::attribute());
+    let (stage, mut store, property) = fixture(PropertySpec::attribute());
     let mut foreign = store.snapshot();
-    let target = EditTarget::for_layer(LayerId(2));
+    let view = stage.view(&store);
+    let target = view
+        .edit_target_for_layer(&view.root_layer().unwrap())
+        .unwrap();
     assert_eq!(
         stage.inspect_property_authoring(
             &mut foreign,
             property,
             &target,
+            AuthoringQuery::default_value()
+        ),
+        Err(AuthoringInspectionError::ForeignStore)
+    );
+    let foreign_stage = Stage::compose(&mut foreign, LayerId(1), StageOptions::default());
+    let view = foreign_stage.view(&foreign);
+    let foreign_target = view
+        .edit_target_for_layer(&view.root_layer().unwrap())
+        .unwrap();
+    assert_eq!(
+        stage.inspect_property_authoring(
+            &mut store,
+            property,
+            &foreign_target,
             AuthoringQuery::default_value()
         ),
         Err(AuthoringInspectionError::ForeignStore)

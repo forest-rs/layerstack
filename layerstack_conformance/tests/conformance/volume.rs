@@ -333,7 +333,7 @@ fn reference_edit_target_maps_relationship_and_target_paths_and_undo() {
         .into_iter()
         .find(|id| graph.node(*id).unwrap().arc_kind() == layerstack::ArcKind::References)
         .unwrap();
-    let target = EditTarget::for_node(live.stage(), path, node).unwrap();
+    let target = EditTarget::for_node(live.stage(), &store, path, node).unwrap();
     let before = store.layer(LayerId(1)).unwrap().clone();
     let mut edit = SchemaEdit::new(live.stage(), &mut store, target);
     let handle = layerstack_schemas::usd_vol::VolumeEdit::new(&edit, path)

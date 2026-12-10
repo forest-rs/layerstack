@@ -92,7 +92,11 @@ fn root_bake_over_an_interval_matches_openusd() {
     let oracle: Oracle = serde_json::from_str(ORACLE).unwrap();
     let (mut loaded, mut live) = load();
     let root = loaded.store.path("/Character/Root");
-    let report = SkinningBake::for_root(root, EditTarget::for_layer(loaded.root_layer))
+    let view = live.view(&loaded.store);
+    let target = view
+        .edit_target_for_layer(&view.root_layer().unwrap())
+        .unwrap();
+    let report = SkinningBake::for_root(root, target)
         .with_interval(1.0..=3.0)
         .bake(&mut live, &mut loaded.store)
         .unwrap();
@@ -462,6 +466,17 @@ fn bakes_refuse_bad_bindings_before_writing() {
             .unwrap_err(),
         SkinningBakeError::MissingLayer(LayerId(99))
     );
+    let (foreign, foreign_live) = support::scene(SMALL);
+    let view = foreign_live.view(&foreign);
+    let target = view
+        .edit_target_for_layer(&view.root_layer().unwrap())
+        .unwrap();
+    assert!(matches!(
+        SkinningBake::for_root(root, target)
+            .bake(&mut live, &mut store)
+            .unwrap_err(),
+        SkinningBakeError::Edit(layerstack::EditError::ForeignEditTarget { layer: LayerId(1) })
+    ));
     assert_eq!(layer_json::layer(&store, LayerId(1)), before);
 }
 

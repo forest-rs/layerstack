@@ -975,7 +975,7 @@ impl Stage {
                 && !identifier.is_empty()
             {
                 let id = self.document.layer_named(identifier)?;
-                if id == self.document.root_layer() {
+                if id == self.document.root_layer_id() {
                     return Err(mute_error(LayerMuteError::RootLayer));
                 }
                 muting.push(id);
@@ -1839,7 +1839,7 @@ impl Stage {
             // AOUSD Core §7.6.1: this field belongs to a single authored
             // layer. The stage query exposes its root's sublayer paths.
             let paths = store
-                .layer(self.document.root_layer())
+                .layer(self.document.root_layer_id())
                 .into_iter()
                 .flat_map(Layer::sublayers)
                 .map(|entry| {
@@ -2569,7 +2569,12 @@ impl Stage {
         let result = match layer {
             Some(id) => {
                 self.check_layer(LayerId(id))?;
-                self.document.save_layers(&[LayerId(id)])
+                let layer = self
+                    .document
+                    .view()
+                    .layer(LayerId(id))
+                    .expect("checked layer");
+                self.document.save_layers(&[layer])
             }
             None => self.document.save(),
         };
@@ -4520,6 +4525,7 @@ fn namespace_code(error: &NamespaceError) -> &'static str {
         NamespaceError::Cycle => "namespace.cycle",
         NamespaceError::InstanceProxy => "namespace.instance_proxy",
         NamespaceError::Unmappable => "namespace.unmappable",
+        NamespaceError::EditTarget(error) => error.code(),
         NamespaceError::SplitOpinions { .. } => "namespace.split_opinions",
         NamespaceError::ReadOnlyLayer { .. } => "layer.read_only",
         NamespaceError::UnsupportedComposition(_) => "namespace.unsupported",
@@ -4543,7 +4549,8 @@ fn namespace_code(error: &NamespaceError) -> &'static str {
 /// a target layer off the stage or one missing from the store.
 fn namespace_error(error: &NamespaceError, store: &dyn LayerStore, path: &str) -> Error {
     let identifier = match error {
-        NamespaceError::ReadOnlyLayer { layer, .. }
+        NamespaceError::EditTarget(EditError::StaleEditTarget { layer })
+        | NamespaceError::ReadOnlyLayer { layer, .. }
         | NamespaceError::UnresolvedArc { layer }
         | NamespaceError::TargetNotOnStage(layer)
         | NamespaceError::MissingLayer(layer) => {
@@ -4764,7 +4771,7 @@ def "Ball" {
             assert_eq!(resolved.value, Value::Double(2.0));
             assert_eq!(resolved.provenance.is_some(), provenance);
             if let Some(source) = resolved.provenance {
-                assert_eq!(source.layer, document.root_layer());
+                assert_eq!(source.layer, document.root_layer_id());
                 assert_eq!(
                     source
                         .spec_path
@@ -5843,7 +5850,7 @@ def Mesh "Rock" {
     fn native_transactions_and_muting_reach_the_change_record() {
         let mut stage = mesh_stage(true);
         let _ = stage.take_changes(false);
-        let root = stage.document().root_layer();
+        let root = stage.document().root_layer_id();
         let mesh = stage.document_mut().store_mut().path("/Rock/Derived");
         let mut txn = Transaction::new();
         txn.create_prim(EditTarget::for_layer(root).prim(mesh), Specifier::Def, None);
@@ -5980,7 +5987,7 @@ def Mesh "Rock" {
     #[test]
     fn the_root_and_unknown_layers_cannot_be_muted() {
         let mut stage = resolved();
-        let root = stage.document().root_layer();
+        let root = stage.document().root_layer_id();
         let error = stage.set_layer_muted(root.0, true).unwrap_err();
         assert_eq!(error.code, "mute.root_layer");
         assert!(
@@ -5996,7 +6003,7 @@ def Mesh "Rock" {
     fn a_muted_layer_keeps_its_content_but_is_not_edited_through_the_stage() {
         let mut stage = resolved();
         let sub = layer_named(&stage, "sub.usda");
-        let root = stage.document().root_layer();
+        let root = stage.document().root_layer_id();
         set_size(&mut stage, sub, 5.0);
         let undo = {
             let mut batch = EditBatch::new();

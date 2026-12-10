@@ -268,7 +268,7 @@ const NESTED: &[(&str, &str)] = &[
 #[test]
 fn included_files_build_one_layer_and_are_its_dependencies() {
     let doc = open(Files::with(NESTED), "looks/scene.bundle").unwrap();
-    let root = doc.root_layer();
+    let root = doc.root_layer_id();
     assert_eq!(doc.load_report().layers, [root]);
     for (prim, expected) in [("Own", 1), ("A", 2), ("B", 3), ("C", 4)] {
         assert_eq!(value(&doc, prim), Some(expected), "{prim}");
@@ -299,7 +299,7 @@ fn included_files_build_one_layer_and_are_its_dependencies() {
     let plain = open(Files::with(&[("p.bundle", "prim P 1\n")]), "p.bundle").unwrap();
     assert!(
         plain
-            .external_asset_dependencies(plain.root_layer())
+            .external_asset_dependencies(plain.root_layer_id())
             .is_empty()
     );
 }
@@ -452,7 +452,10 @@ fn paths_a_read_cannot_use_are_rejected() {
     options.loading.formats = FileFormats::default().with(Arc::new(Probe)).unwrap();
     let files = Files::with(&[("dir/p.probe", ""), ("dir/x.part", "")]);
     let doc = StageDocument::open(files, "dir/p.probe", options).unwrap();
-    assert_eq!(doc.external_asset_dependencies(doc.root_layer()).len(), 1);
+    assert_eq!(
+        doc.external_asset_dependencies(doc.root_layer_id()).len(),
+        1
+    );
 }
 
 #[test]
@@ -490,7 +493,7 @@ fn a_missing_include_is_a_missing_layer_and_an_optional_one_a_dependency() {
     let mut files = Files::with(&[("maybe.bundle", "prim M 1\noptional extra.part\n")]);
     files.absent.insert("extra.part".into());
     let mut doc = open(files, "maybe.bundle").unwrap();
-    let root = doc.root_layer();
+    let root = doc.root_layer_id();
     assert_eq!(
         dependencies(&doc, root),
         ["extra.part <- extra.part @ source (io.not_found)"]
@@ -521,7 +524,7 @@ fn failed_attempts_are_dependencies_too() {
     let mut files = Files::with(&[("maybe.bundle", "prim M 1\noptional flaky.part\n")]);
     files.failing.insert("flaky.part".into());
     let mut doc = open(files, "maybe.bundle").unwrap();
-    let root = doc.root_layer();
+    let root = doc.root_layer_id();
     assert_eq!(
         dependencies(&doc, root),
         ["flaky.part <- flaky.part @ source (io.storage)"]
@@ -543,7 +546,7 @@ fn failed_attempts_are_dependencies_too() {
     let mut files = Files::with(&[("maybe.bundle", "prim M 1\noptional remote.part\n")]);
     files.unresolved.insert("remote.part".into());
     let mut doc = open(files, "maybe.bundle").unwrap();
-    let root = doc.root_layer();
+    let root = doc.root_layer_id();
     assert_eq!(value(&doc, "M"), None);
     assert_eq!(
         wanted(&doc),
@@ -573,7 +576,7 @@ fn a_path_that_resolves_elsewhere_reloads_its_layer() {
     ]);
     files.search.push("lib".into());
     let mut doc = open(files, "looks/a.bundle").unwrap();
-    let root = doc.root_layer();
+    let root = doc.root_layer_id();
     assert_eq!(
         dependencies(&doc, root),
         [
@@ -679,7 +682,7 @@ fn includes_not_supplied_yet_are_asked_for_together_and_read_again() {
             ("looks/scene.bundle", NESTED[0].1),
         ]);
         let mut doc = StageDocument::open(files, "root.usda", options(threads)).unwrap();
-        let root = doc.root_layer();
+        let root = doc.root_layer_id();
         // The layer waits for both its includes at once, under their
         // identifiers and the sublayer's asset path.
         let sublayer = |identifier: &str| {
@@ -732,7 +735,7 @@ fn a_root_waiting_on_includes_opens_empty_until_they_arrive() {
             "prim M 1\noptional later.part\ninclude also.part\n",
         )]);
         let mut doc = StageDocument::open(files, "maybe.bundle", options(threads)).unwrap();
-        let root = doc.root_layer();
+        let root = doc.root_layer_id();
         // Empty, and read-only so that saving cannot replace its source
         // with nothing; a format that leaves out a file it cannot read gets
         // no say in one that is not supplied yet.

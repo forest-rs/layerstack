@@ -4491,7 +4491,7 @@ def Xform "Robot" {
     #[test]
     fn relocates_are_set_and_cleared() {
         let mut stage = open();
-        let root = stage.document().root_layer();
+        let root = stage.document().root_layer_id();
         let before = text(&stage, root);
         let relocate = |stage: &mut Stage, sources: Vec<String>, targets: Vec<String>| {
             let mut batch = EditBatch::new();

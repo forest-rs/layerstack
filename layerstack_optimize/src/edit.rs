@@ -10,8 +10,10 @@ pub(crate) fn writable_target(
     store: &dyn LayerStore,
     target: LayerId,
 ) -> Option<EditTarget> {
-    EditTarget::for_local_layer(live.stage(), store, target)
-        .filter(|_| store.layer(target).is_some() && store.layer_read_only(target).is_none())
+    let view = live.view(store);
+    let layer = view.layer(target)?;
+    view.edit_target_for_layer(&layer)
+        .filter(|_| store.layer_read_only(target).is_none())
 }
 
 #[derive(Debug)]

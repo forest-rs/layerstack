@@ -7,8 +7,12 @@ Initial release.
 Stage views expose store-bound layer handles for inspection and choosing local
 edit targets. Choose an exact authored source with
 `Prim::edit_target_for_source` to keep the reference or variant's namespace
-and time mapping. Callers can switch from extracting a local layer's ID
-to selecting it with `StageView::edit_target_for_layer`.
+and time mapping. For local targets, use `StageView::edit_target_for_layer`
+or `StageView::edit_target_for_variant` with a handle from that view.
+`EditTarget::for_node` also takes the source store. Apply transactions with
+composed targets through `LiveStage::apply` so the mapping can be checked
+against current composition. Their undo and redo stay with the same store.
+Direct layer-space transactions can still use `Transaction::apply`.
 
 - Named API properties share their schema fields until an override changes
   them. To migrate a `PropertyDefinition` literal, pass its name and the

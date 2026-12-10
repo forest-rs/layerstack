@@ -104,7 +104,7 @@ fn edit_target(loaded: &mut LoadedStage, live: &LiveStage, target: &str) -> Edit
             .nodes()
             .find(|(_, node)| node.arc_kind() == kind)
             .unwrap_or_else(|| panic!("no {kind:?} node of {path}"));
-        EditTarget::for_node(live.stage(), prim, node).unwrap()
+        EditTarget::for_node(live.stage(), &loaded.store, prim, node).unwrap()
     };
     if let Some(path) = target.strip_prefix("ref:") {
         node(loaded, path, ArcKind::References)

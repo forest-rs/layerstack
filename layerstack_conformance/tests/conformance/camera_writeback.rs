@@ -316,7 +316,7 @@ fn reference_target_maps_all_camera_samples_and_matrix_together() {
         .find(|(_, node)| node.arc_kind() == layerstack::ArcKind::References)
         .unwrap()
         .0;
-    let target = EditTarget::for_node(live.stage(), path, node).unwrap();
+    let target = EditTarget::for_node(live.stage(), &store, path, node).unwrap();
     let mut edit = SchemaEdit::new(live.stage(), &mut store, target);
     CameraEdit::new(&edit, path)
         .expect("outside any instance")

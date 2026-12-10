@@ -14,7 +14,7 @@
 //!
 //! - `"layer"`: a layer of the stage's layer stack, every path mapped to
 //!   itself, at the offset the stack reads it at
-//!   ([`EditTarget::for_local_layer`]); `prim`, `site` and `arc` are
+//!   ([`layerstack::StageView::edit_target_for_layer`]); `prim`, `site` and `arc` are
 //!   `null`.
 //! - `"variant"`: a variant branch of a layer of the stage's layer stack
 //!   (`/World/Robot{finish=painted}`), on the prim that hosts it
@@ -128,7 +128,7 @@ impl Stage {
     }
 
     /// The record of the local target of `layer`
-    /// ([`EditTarget::for_local_layer`], OpenUSD's
+    /// ([`layerstack::StageView::edit_target_for_layer`], OpenUSD's
     /// `UsdStage::GetEditTargetForLocalLayer`): every path maps to itself,
     /// and times through the offset the stage's layer stack reads it at.
     ///
@@ -281,13 +281,11 @@ impl Stage {
         let document = self.document();
         let store = document.store();
         let stage = document.stage().stage();
-        if store.layer(layer).is_none() {
-            return Err(Error::new(
-                "layer.unknown",
-                "the stage has no layer with this id",
-            ));
-        }
-        let identifier = document.identifier(layer).map(String::from);
+        let view = document.view();
+        let handle = view
+            .layer(layer)
+            .ok_or_else(|| Error::new("layer.unknown", "the stage has no layer with this id"))?;
+        let identifier = handle.identifier().map(String::from);
         if stage.is_layer_muted(layer) {
             return Err(Error {
                 identifier,
@@ -298,7 +296,7 @@ impl Stage {
             });
         }
         let local = || -> Result<EditTarget, Error> {
-            EditTarget::for_local_layer(stage, store, layer).ok_or_else(|| Error {
+            view.edit_target_for_layer(&handle).ok_or_else(|| Error {
                 identifier: identifier.clone(),
                 ..Error::new(
                     "layer.outside_stack",
@@ -332,7 +330,9 @@ impl Stage {
                         .at_path(site)
                     })?;
                 Ok(Resolved {
-                    target: EditTarget::for_local_variant(layer, &path),
+                    target: view
+                        .edit_target_for_variant(&handle, &path)
+                        .expect("validated variant path and local layer"),
                     stack: stage.layer_stack().to_vec(),
                 })
             }

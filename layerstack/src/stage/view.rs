@@ -8,7 +8,7 @@ use alloc::{string::String, sync::Arc, vec::Vec};
 
 use super::{Attribute, Prim, PrimPredicate, Property, Relationship, Stage};
 use crate::{
-    EditTarget, LayerHandle, LayerId, TypedArray, Value,
+    EditTarget, LayerHandle, LayerId, SpecPath, TypedArray, Value,
     doc::LayerStore,
     interner::{TokenId, TokenInterner},
     path::{PathId, PathInterner, PropertyPath},
@@ -307,7 +307,7 @@ impl<'a> StageView<'a> {
     }
 
     /// Selects a resident local layer for stage-space authoring, including
-    /// the offset at which the stage reads it ([`EditTarget::for_local_layer`]).
+    /// the offset at which the stage reads it.
     /// Returns `None` if the handle is foreign or the layer is absent,
     /// muted, or reached only through composition arcs. To author through
     /// an arc, use [`Prim::edit_target_for_source`].
@@ -315,8 +315,23 @@ impl<'a> StageView<'a> {
     /// Spec: AOUSD Core §10.3.1.1 and §12.3.2.1 (layer offsets).
     #[doc(alias = "UsdStage::GetEditTargetForLocalLayer")]
     pub fn edit_target_for_layer(self, layer: &LayerHandle) -> Option<EditTarget> {
-        layer.resolve(self.store)?;
-        EditTarget::for_local_layer(self.stage, self.store, layer.id())
+        EditTarget::for_local_layer(self.stage, self.store, layer)
+    }
+
+    /// Selects an explicit variant branch in a resident local layer.
+    /// This uses the layer's time domain, as OpenUSD's direct variant
+    /// target does. To use an active variant's composed time offset, select
+    /// its source through [`Prim::edit_target_for_source`].
+    ///
+    /// Returns `None` if the layer cannot be targeted locally or the path
+    /// has no variant selection. The branch can be created by the edit.
+    #[doc(alias = "UsdEditTarget::ForLocalDirectVariant")]
+    pub fn edit_target_for_variant(
+        self,
+        layer: &LayerHandle,
+        variant: &SpecPath,
+    ) -> Option<EditTarget> {
+        EditTarget::for_stage_variant(self.stage, self.store, layer, variant)
     }
 
     /// The pseudo-root, the parent of the stage's root prims.

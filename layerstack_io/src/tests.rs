@@ -830,7 +830,7 @@ fn recovery_opens_a_package_that_breaks_constraints() {
             ),
         ]
     );
-    let root = document.root_layer();
+    let root = document.root_layer_id();
     assert!(
         document
             .read_asset_bytes("texture.png", Some(root))
@@ -1243,7 +1243,7 @@ fn a_layer_that_cannot_be_written_keeps_its_typed_cause() {
         StageOptions::default(),
     )
     .unwrap();
-    let root = document.root_layer();
+    let root = document.root_layer_id();
     let mut layer = document.store().layer(root).unwrap().clone();
     let (tokens, paths) = (document.store().tokens(), document.store().paths());
     let path = layerstack::PropertyPath::parse("/A.a", tokens, paths).unwrap();
@@ -1296,7 +1296,7 @@ fn writer_refusals_of_invalid_content_are_rejected() {
         StageOptions::default(),
     )
     .unwrap();
-    let root = document.root_layer();
+    let root = document.root_layer_id();
     let mut layer = document.store().layer(root).unwrap().clone();
     let (tokens, paths) = (document.store().tokens(), document.store().paths());
     let path = layerstack::PropertyPath::parse("/A.s", tokens, paths).unwrap();
@@ -1441,9 +1441,11 @@ fn encoding_a_layer_returns_the_bytes_an_export_writes() {
         StageOptions::default(),
     )
     .unwrap();
-    let root = document.root_layer();
+    let root = document.root_layer_id();
     for target in ["copy.usda", "copy.usdc"] {
-        document.export_layer(root, target).unwrap();
+        document
+            .export_layer(&document.view().layer(root).unwrap(), target)
+            .unwrap();
         let written = document.storage_mut().files.remove(target).unwrap();
         let layer = document.store().layer(root).unwrap();
         assert_eq!(
@@ -1482,8 +1484,10 @@ fn numeric_usdc() -> Vec<u8> {
         StageOptions::default(),
     )
     .unwrap();
-    let root = document.root_layer();
-    document.export_layer(root, "mesh.usdc").unwrap();
+    let root = document.root_layer_id();
+    document
+        .export_layer(&document.view().layer(root).unwrap(), "mesh.usdc")
+        .unwrap();
     document.storage_mut().files.remove("mesh.usdc").unwrap()
 }
 
@@ -1544,7 +1548,7 @@ fn retained_open_decodes_on_demand_and_reload_preserves_old_snapshots() {
         },
     )
     .unwrap();
-    let root = document.root_layer();
+    let root = document.root_layer_id();
     let old = document.retained_values(root).unwrap().clone();
     assert_eq!(old.stats().decode_attempts, 0);
     assert_eq!(old.stats().input_bytes, bytes.len());
@@ -1571,7 +1575,7 @@ fn retained_open_decodes_on_demand_and_reload_preserves_old_snapshots() {
             .decode_attempts
             > 0
     );
-    let reloaded = document.root_layer();
+    let reloaded = document.root_layer_id();
     document
         .force_reload_layers(&[reloaded], ReloadPolicy::PreserveDirty)
         .unwrap();
@@ -1660,7 +1664,9 @@ fn retained_budget_errors_are_distinct_from_missing_geometry() {
     let stats = document.retained_values(root).unwrap().stats();
     assert_eq!(stats.failed_arrays, 1);
     assert_eq!(stats.decode_attempts, 1);
-    let failure = document.export_layer(root, "failed.usdc").unwrap_err();
+    let failure = document
+        .export_layer(&document.view().layer(root).unwrap(), "failed.usdc")
+        .unwrap_err();
     assert_eq!(failure.kind, IoErrorKind::Decode);
     assert_eq!(
         failure.array_read_error(),
@@ -1781,7 +1787,7 @@ fn retained_policy_reaches_package_members_and_explicit_dependency_loads() {
             .decode_attempts
             > 0
     );
-    let reloaded = document.root_layer();
+    let reloaded = document.root_layer_id();
     document
         .force_reload_layers(&[reloaded], ReloadPolicy::PreserveDirty)
         .unwrap();
@@ -1816,7 +1822,7 @@ fn retained_binary_package_root_preserves_budget_and_reload_policy() {
         },
     )
     .unwrap();
-    let root = document.root_layer();
+    let root = document.root_layer_id();
     let old = document.retained_values(root).unwrap().clone();
     assert_eq!(old.stats().decode_attempts, 0);
     let path = document.store_mut().property_path("/Mesh.points");
@@ -1842,7 +1848,7 @@ fn retained_binary_package_root_preserves_budget_and_reload_policy() {
             .decode_attempts
             > 0
     );
-    let reloaded = document.root_layer();
+    let reloaded = document.root_layer_id();
     document
         .force_reload_layers(&[reloaded], ReloadPolicy::PreserveDirty)
         .unwrap();
@@ -1931,8 +1937,11 @@ fn save_tracks_successful_generations_and_excludes_sessions() {
     assert_eq!(failed.failures.len(), 1);
     assert!(doc.is_dirty(root));
     doc.storage_mut().fail_write = false;
-    let absent = LayerId(u64::MAX);
-    let partial = doc.save_layers(&[absent, session, root]).unwrap_err();
+    let absent = LayerId(51);
+    doc.store.insert_layer(Layer::new(absent));
+    let selection = [absent, session, root].map(|id| doc.view().layer(id).unwrap());
+    doc.store.remove_layer(absent).unwrap();
+    let partial = doc.save_layers(&selection).unwrap_err();
     assert_eq!(partial.report.saved, [root]);
     assert_eq!(partial.report.anonymous, [session]);
     assert_eq!(partial.failures.len(), 1);
@@ -1941,7 +1950,8 @@ fn save_tracks_successful_generations_and_excludes_sessions() {
     assert!(!doc.is_dirty(root));
     assert!(doc.is_dirty(session));
     assert_eq!(doc.save_session_layers().unwrap().anonymous, vec![session]);
-    doc.export_layer(session, "session.usda").unwrap();
+    doc.export_layer(&doc.view().layer(session).unwrap(), "session.usda")
+        .unwrap();
     assert!(
         doc.is_dirty(session),
         "export does not change the binding or saved cursor"
@@ -2122,7 +2132,7 @@ fn binary_export_reopens_and_package_reload_keeps_member_ids() {
     // members keep their ids.
     let report = doc.reload(ReloadPolicy::PreserveDirty).unwrap();
     assert!(report.layers.is_empty());
-    let root = doc.root_layer();
+    let root = doc.root_layer_id();
     let report = doc
         .force_reload_layers(&[root], ReloadPolicy::PreserveDirty)
         .unwrap();
@@ -2133,7 +2143,8 @@ fn binary_export_reopens_and_package_reload_keeps_member_ids() {
     let saved = doc.save().unwrap_err();
     assert_eq!(saved.failures.len(), 1);
     assert_eq!(saved.failures[0].error.kind, IoErrorKind::ReadOnly);
-    doc.export_layer(member, "base.usdc").unwrap();
+    doc.export_layer(&doc.view().layer(member).unwrap(), "base.usdc")
+        .unwrap();
     let backend = Memory {
         files: doc.storage.files.clone(),
         ..Default::default()

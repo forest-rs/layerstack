@@ -70,9 +70,8 @@ the contributing layer and spec, run `layerstack explain scene.usda /Model.weigh
 See [explaining a composed property](layerstack_cli/README.md#explain-a-composed-property).
 
 All library crates require Rust **1.89** or later and use `alloc`.
-`layerstack_stagehand` (and its WebAssembly module) is not published yet: its
-triangulation and curve dependencies are Git dependencies. See each crate's
-documentation for features and supported operations.
+`layerstack_stagehand` and its WebAssembly module are available from this
+workspace. See each crate's documentation for features and supported operations.
 
 ## Conformance and verification
 
@@ -132,15 +131,18 @@ or later:
 ```sh
 cargo package -p opinionated -p layerstack -p layerstack_schemas -p layerstack_io \
   -p layerstack_mtlx -p layerstack_cli -p layerstack_mesh_export -p layerstack_wasm \
-  -p layerstack_schemagen --locked --all-features
+  -p layerstack_optimize -p layerstack_schemagen --locked --all-features
 python3 .github/check_packages.py "${CARGO_TARGET_DIR:-target}/package"
 ```
 
-A dependency-compatible publication order is `opinionated`, `layerstack`,
-`layerstack_schemas`, `layerstack_io`, `layerstack_mtlx`, `layerstack_mesh_export`,
-`layerstack_wasm`, `layerstack_cli` (which installs the `layerstack` command), then `layerstack_schemagen`. Packaging verifies the local
-release set together; registry publication still requires those dependencies
-and appropriate crate ownership. CI runs the same archive verification.
+The dependency-compatible publication order starts with `layerstack`, then
+`layerstack_schemas`, then `layerstack_io`. Publish `layerstack_mtlx`,
+`layerstack_mesh_export`, `layerstack_optimize`, and `layerstack_schemagen`
+next, then `layerstack_cli` and `layerstack_wasm`. The CLI crate installs the
+`layerstack` command. `opinionated` 0.2.0 is already available on crates.io.
+
+CI verifies all the workspace archives together. Registry publishing requires
+each dependency to be available before its dependents are uploaded.
 
 ## License
 

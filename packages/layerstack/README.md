@@ -136,7 +136,8 @@ await stage.resolve(source);
   target path error met (`errors`: the `relationship` that met it, a
   `code` such as `composition.invalid_external_target_path` for a path
   outside a reference, and a `message`), and `ok`, the `bool` OpenUSD
-  returns: some schemas bind nothing from a read that is not `ok`.
+  returns. Check `missingTargets` separately to see which kept paths
+  name no composed prim or property, even when `ok` is true.
 - **The stage describes itself.** `stage.metadata(key)` reads its
   metadata as `UsdStage::GetMetadata` does, the session layer over the
   root, else the field's fallback: `upAxis` (`Y`), `metersPerUnit`
@@ -294,11 +295,16 @@ await stage.resolve(source);
 - **Recovery reports what was lost.** Open with `importPolicy: "recover"`
   to keep what the reader could decode. Inspect `stage.importDiagnostics()`
   for the initial import and `result.diagnostics` after loading or reloading.
+- **Dependencies read by a file format.** `stage.unavailable()` includes
+  files a reader still needs, such as MaterialX includes.
+  `stage.externalAssetDependencies(layer)` lists a resident layer's format
+  dependencies with the authored asset path, resolved identifier and any
+  resolution error.
 - **USDZ archive discovery.** `stage.packageMembers(layer?)` lists the
   paths in the resident archive that contains the layer (the root by
   default). Use `packageMember(identifier)` to read a selected member.
-- **Wasm traps invalidate the instance.** Check \`layerstack.trapped()\` and call
-  \`loadLayerstack()\` for a fresh instance. Reopen its stages from bytes.
+- **Wasm traps invalidate the instance.** Check `layerstack.trapped()` and call
+  `loadLayerstack()` for a fresh instance. Reopen its stages from bytes.
   The new instance has its own memory and no previously opened stages.
   When you provide a native module, initialize its replacement yourself.
 - **Everything native is disposable.** A `Stage` owns native memory: call

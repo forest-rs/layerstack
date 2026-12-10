@@ -36,7 +36,7 @@ Generate face-varying normals for each selected static polygonal mesh.
 --sharp-angle DEGREES  Smooth across edges at or below this angle (default 60).
 --weighting MODE      angle, area or angle-area (default).
 --dry-run             Calculate and report without writing a file.
---out LAYER           Write a normals override (.usda, .usd or .usdc).
+--out LAYER           Create a new normals override (.usda, .usd or .usdc).
                       Open it as the session layer over STAGE to apply it.
 --json                Write report records or an error as JSON.
 ";
@@ -198,7 +198,7 @@ fn optimize_normals(args: Arguments) -> Result<Vec<Record>, QueryError> {
     let mut doc = open(&root, None)?;
     let opened = clock();
     if let Destination::Overlay(path) = &destination {
-        reject_source_output(&doc, path)?;
+        check_output(&doc, path)?;
     }
     let target = attach_session(&mut doc)?;
     let ids = selected_ids(&doc, &paths)?;
@@ -300,8 +300,11 @@ fn save_overlay(
         .map_err(|e| QueryError("apply", e.to_string()))?;
     verify(&doc)?;
     let before_save = Instant::now();
-    doc.export_layer(target, path)
-        .map_err(|e| QueryError("save", e.to_string()))?;
+    *doc.storage_mut() = doc.storage().clone().with_new_files_only();
+    if let Err(error) = doc.export_layer(target, path) {
+        check_output(&doc, path)?;
+        return Err(QueryError("save", error.to_string()));
+    }
     let saved = Instant::now();
     drop(doc);
     open(root, Some(path.to_owned()))
@@ -334,7 +337,7 @@ fn attach_session(doc: &mut Document) -> Result<LayerId, QueryError> {
     Ok(layer)
 }
 
-fn reject_source_output(doc: &Document, path: &str) -> Result<(), QueryError> {
+fn check_output(doc: &Document, path: &str) -> Result<(), QueryError> {
     let identifier = doc
         .storage()
         .identify(path, None)
@@ -354,7 +357,14 @@ fn reject_source_output(doc: &Document, path: &str) -> Result<(), QueryError> {
             format!("{path} identifies a source layer. Choose a separate output"),
         ));
     }
-    Ok(())
+    match fs::symlink_metadata(identifier) {
+        Ok(_) => Err(QueryError(
+            "output_exists",
+            format!("{path} already exists. Choose an unused output path"),
+        )),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(QueryError("invalid_output", format!("{path}: {error}"))),
+    }
 }
 
 fn verify(doc: &Document, prepared: &PreparedNormals, paths: &[String]) -> Result<(), QueryError> {

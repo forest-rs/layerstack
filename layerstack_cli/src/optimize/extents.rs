@@ -5,8 +5,8 @@ use layerstack_optimize::{ExtentIssue, prepare_extents};
 use layerstack_schemas::Scene;
 
 use super::{
-    Arguments, Destination, QueryError, Record, attach_session, destination, display_path, open,
-    path_id, reject_source_output, save_overlay, selected_ids, usage,
+    Arguments, Destination, QueryError, Record, attach_session, check_output, destination,
+    display_path, open, path_id, save_overlay, selected_ids, usage,
 };
 
 pub(super) const HELP: &str = "\
@@ -16,7 +16,7 @@ Usage: layerstack optimize compute-extents --prim PATH [--prim PATH ...]
 Compute local-space bounds from the composed points of selected static leaf meshes.
 --prim PATH  Select a mesh by absolute composed prim path. Repeat as needed.
 --dry-run   Report the bounds without writing a file.
---out LAYER Write extent overrides (.usda, .usd or .usdc).
+--out LAYER Create a new extent override (.usda, .usd or .usdc).
             Open as the session layer over STAGE to apply them.
 --json      Write report records or an error as JSON.
 ";
@@ -36,7 +36,7 @@ pub(super) fn run(args: Arguments) -> Result<Vec<Record>, QueryError> {
     }
     let mut doc = open(root, None)?;
     if let Destination::Overlay(path) = &output {
-        reject_source_output(&doc, path)?;
+        check_output(&doc, path)?;
     }
     let target = attach_session(&mut doc)?;
     let ids = selected_ids(&doc, &paths)?;

@@ -20,8 +20,6 @@
 
 use core::ops::Deref;
 
-use layerstack::PathId;
-
 use crate::{CannotEdit, PrimEdit, PrimView, Scene, SchemaEdit};
 #[doc = "Represents the renderer and scene configuration for a single render pass in a multi-pass rendering workflow."]
 #[doc = ""]
@@ -70,16 +68,19 @@ impl<'a> RenderPass<'a> {
     /// Defines the prim at `path` as a `RenderPass`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `RenderPass` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `RenderPass` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdRenderPass::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<RenderPassEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<RenderPassEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(RenderPassEdit::from_prim)
     }
@@ -417,18 +418,18 @@ impl<'a> RenderProduct<'a> {
     /// Defines the prim at `path` as a `RenderProduct`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `RenderProduct` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `RenderProduct` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdRenderProduct::Define")]
     #[doc(alias = "Define")]
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl ::layerstack::PrimPathArg,
     ) -> Result<RenderProductEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(RenderProductEdit::from_prim)
@@ -644,18 +645,18 @@ impl<'a> RenderSettings<'a> {
     /// Defines the prim at `path` as a `RenderSettings`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `RenderSettings` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `RenderSettings` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdRenderSettings::Define")]
     #[doc(alias = "Define")]
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl ::layerstack::PrimPathArg,
     ) -> Result<RenderSettingsEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(RenderSettingsEdit::from_prim)
@@ -1359,16 +1360,19 @@ impl<'a> RenderVar<'a> {
     /// Defines the prim at `path` as a `RenderVar`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `RenderVar` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `RenderVar` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdRenderVar::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<RenderVarEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<RenderVarEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(RenderVarEdit::from_prim)
     }

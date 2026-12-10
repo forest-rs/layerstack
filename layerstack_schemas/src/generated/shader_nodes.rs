@@ -26,7 +26,7 @@ use crate::shading::{Port, PortEdit, PortError};
 use crate::usd_shade::{NodeDefApiImplementationSource, Shader, ShaderEdit};
 use crate::{CannotEdit, Scene, SchemaEdit};
 use core::ops::Deref;
-use layerstack::{PathId, PropertyType};
+use layerstack::PropertyType;
 
 /// The standard `UsdPreviewSurface` shader node.
 #[derive(Clone, Copy, Debug)]
@@ -55,10 +55,10 @@ impl<'a> PreviewSurface<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<PreviewSurfaceEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -875,10 +875,10 @@ impl<'a> PrimvarReaderFloat<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<PrimvarReaderFloatEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -1036,10 +1036,10 @@ impl<'a> PrimvarReaderFloat2<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<PrimvarReaderFloat2Edit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -1201,10 +1201,10 @@ impl<'a> PrimvarReaderFloat3<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<PrimvarReaderFloat3Edit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -1366,10 +1366,10 @@ impl<'a> PrimvarReaderFloat4<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<PrimvarReaderFloat4Edit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -1531,10 +1531,10 @@ impl<'a> PrimvarReaderInt<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<PrimvarReaderIntEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -1692,10 +1692,10 @@ impl<'a> PrimvarReaderMatrix<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<PrimvarReaderMatrixEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -1862,10 +1862,10 @@ impl<'a> PrimvarReaderNormal<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<PrimvarReaderNormalEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -2027,10 +2027,10 @@ impl<'a> PrimvarReaderPoint<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<PrimvarReaderPointEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -2192,10 +2192,10 @@ impl<'a> PrimvarReaderString<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<PrimvarReaderStringEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -2353,10 +2353,10 @@ impl<'a> PrimvarReaderVector<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<PrimvarReaderVectorEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -2518,8 +2518,11 @@ impl<'a> Transform2d<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<Transform2dEdit, CannotEdit> {
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl layerstack::PrimPathArg,
+    ) -> Result<Transform2dEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
         shader
@@ -2781,8 +2784,11 @@ impl<'a> UvTexture<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<UvTextureEdit, CannotEdit> {
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl layerstack::PrimPathArg,
+    ) -> Result<UvTextureEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
         shader

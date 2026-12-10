@@ -19,6 +19,57 @@ use super::{CannotEdit, EditTarget, PathId, SchemaEdit};
 
 const ROOT: LayerId = LayerId(1);
 
+#[cfg(feature = "usd-geom")]
+#[test]
+fn schema_definitions_accept_text_for_new_prims() {
+    use crate::usd_geom::{Sphere, SphereEdit};
+    use layerstack::{PathError, Time};
+
+    let (mut store, mut live) = stage(|_, _| {});
+    let view = live.view(&store);
+    let root = view.root_layer().unwrap();
+    let target = view.edit_target_for_layer(&root).unwrap();
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, target).unwrap();
+    for (path, error) in [
+        ("Relative/Path", PathError::NotAbsolute),
+        ("/Uninterned//Child", PathError::EmptySegment),
+        ("/Uninterned.size", PathError::InvalidPrimName),
+        ("/Uninterned{set=choice}", PathError::InvalidPrimName),
+    ] {
+        assert_eq!(
+            Sphere::define(&mut edit, path).unwrap_err(),
+            CannotEdit::InvalidPath(error)
+        );
+    }
+    assert!(edit.transaction().is_empty());
+    assert!(edit.tokens().lookup("Uninterned").is_none());
+
+    edit.define_prim("/World", "Xform").unwrap();
+    let sphere_path = String::from("/World/Orb");
+    let sphere = Sphere::define(&mut edit, &sphere_path).unwrap();
+    sphere.set_radius(&mut edit, 2.5);
+    assert!(SphereEdit::new(&edit, "/World/Orb").unwrap().is_some());
+    edit.override_prim("/Override").unwrap();
+    edit.create_class_prim("/Template").unwrap();
+
+    let transaction = edit.finish();
+    let applied = live.apply(&mut store, &transaction).unwrap();
+    assert_eq!(applied.layers, [root]);
+    let view = live.view(&store);
+    assert_eq!(view.prim("/World").unwrap().type_name(), Some("Xform"));
+    assert_eq!(
+        view.attribute("/World/Orb.radius")
+            .unwrap()
+            .value::<f64>(Time::Default),
+        Some(2.5)
+    );
+    assert_eq!(view.prim("/Override").unwrap().specifier(), Specifier::Over);
+    assert_eq!(
+        view.prim("/Template").unwrap().specifier(),
+        Specifier::Class
+    );
+}
+
 #[test]
 fn schema_edit_validates_targets_before_preparing_and_binds_group_transactions() {
     use layerstack::{EditError, FieldValue, TargetPath, Value};

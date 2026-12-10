@@ -707,7 +707,6 @@ mod tests {
             "Scene",
             "SchemaEdit",
             "Value",
-            "PathId",
             "PropertyType",
             "Port",
             "PortEdit",

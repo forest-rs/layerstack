@@ -20,8 +20,6 @@
 
 use core::ops::Deref;
 
-use layerstack::PathId;
-
 use crate::{
     ApplySchemaError, CannotEdit, InstanceEdit, InstanceView, PrimEdit, PrimView, Scene, SchemaEdit,
 };
@@ -1086,16 +1084,19 @@ impl<'a> BasisCurves<'a> {
     /// Defines the prim at `path` as a `BasisCurves`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `BasisCurves` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `BasisCurves` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdGeomBasisCurves::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<BasisCurvesEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<BasisCurvesEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(BasisCurvesEdit::from_prim)
     }
@@ -1556,16 +1557,19 @@ impl<'a> Camera<'a> {
     /// Defines the prim at `path` as a `Camera`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `Camera` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `Camera` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdGeomCamera::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<CameraEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<CameraEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(CameraEdit::from_prim)
     }
@@ -2512,16 +2516,19 @@ impl<'a> Capsule<'a> {
     /// Defines the prim at `path` as a `Capsule`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `Capsule` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `Capsule` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdGeomCapsule::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<CapsuleEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<CapsuleEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(CapsuleEdit::from_prim)
     }
@@ -2773,16 +2780,19 @@ impl<'a> Capsule1<'a> {
     /// Defines the prim at `path` as a `Capsule_1`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `Capsule_1` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `Capsule_1` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdGeomCapsule_1::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<Capsule1Edit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<Capsule1Edit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(Capsule1Edit::from_prim)
     }
@@ -3072,16 +3082,19 @@ impl<'a> Cone<'a> {
     /// Defines the prim at `path` as a `Cone`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `Cone` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `Cone` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdGeomCone::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<ConeEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<ConeEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(ConeEdit::from_prim)
     }
@@ -3277,16 +3290,19 @@ impl<'a> Cube<'a> {
     /// Defines the prim at `path` as a `Cube`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `Cube` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `Cube` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdGeomCube::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<CubeEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<CubeEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(CubeEdit::from_prim)
     }
@@ -3771,16 +3787,19 @@ impl<'a> Cylinder<'a> {
     /// Defines the prim at `path` as a `Cylinder`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `Cylinder` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `Cylinder` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdGeomCylinder::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<CylinderEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<CylinderEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(CylinderEdit::from_prim)
     }
@@ -4032,16 +4051,19 @@ impl<'a> Cylinder1<'a> {
     /// Defines the prim at `path` as a `Cylinder_1`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `Cylinder_1` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `Cylinder_1` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdGeomCylinder_1::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<Cylinder1Edit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<Cylinder1Edit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(Cylinder1Edit::from_prim)
     }
@@ -5044,16 +5066,19 @@ impl<'a> GeomSubset<'a> {
     /// Defines the prim at `path` as a `GeomSubset`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `GeomSubset` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `GeomSubset` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdGeomSubset::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<GeomSubsetEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<GeomSubsetEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(GeomSubsetEdit::from_prim)
     }
@@ -5723,18 +5748,18 @@ impl<'a> HermiteCurves<'a> {
     /// Defines the prim at `path` as a `HermiteCurves`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `HermiteCurves` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `HermiteCurves` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdGeomHermiteCurves::Define")]
     #[doc(alias = "Define")]
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl ::layerstack::PrimPathArg,
     ) -> Result<HermiteCurvesEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(HermiteCurvesEdit::from_prim)
@@ -6490,16 +6515,19 @@ impl<'a> Mesh<'a> {
     /// Defines the prim at `path` as a `Mesh`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `Mesh` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `Mesh` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdGeomMesh::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<MeshEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<MeshEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(MeshEdit::from_prim)
     }
@@ -7895,16 +7923,19 @@ impl<'a> NurbsCurves<'a> {
     /// Defines the prim at `path` as a `NurbsCurves`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `NurbsCurves` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `NurbsCurves` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdGeomNurbsCurves::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<NurbsCurvesEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<NurbsCurvesEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(NurbsCurvesEdit::from_prim)
     }
@@ -8515,16 +8546,19 @@ impl<'a> NurbsPatch<'a> {
     /// Defines the prim at `path` as a `NurbsPatch`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `NurbsPatch` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `NurbsPatch` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdGeomNurbsPatch::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<NurbsPatchEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<NurbsPatchEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(NurbsPatchEdit::from_prim)
     }
@@ -9952,16 +9986,19 @@ impl<'a> Plane<'a> {
     /// Defines the prim at `path` as a `Plane`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `Plane` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `Plane` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdGeomPlane::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<PlaneEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<PlaneEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(PlaneEdit::from_prim)
     }
@@ -10668,18 +10705,18 @@ impl<'a> PointInstancer<'a> {
     /// Defines the prim at `path` as a `PointInstancer`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `PointInstancer` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `PointInstancer` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdGeomPointInstancer::Define")]
     #[doc(alias = "Define")]
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl ::layerstack::PrimPathArg,
     ) -> Result<PointInstancerEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(PointInstancerEdit::from_prim)
@@ -11834,16 +11871,19 @@ impl<'a> Points<'a> {
     /// Defines the prim at `path` as a `Points`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `Points` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `Points` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdGeomPoints::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<PointsEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<PointsEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(PointsEdit::from_prim)
     }
@@ -12133,16 +12173,19 @@ impl<'a> Scope<'a> {
     /// Defines the prim at `path` as a `Scope`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `Scope` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `Scope` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdGeomScope::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<ScopeEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<ScopeEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(ScopeEdit::from_prim)
     }
@@ -12234,16 +12277,19 @@ impl<'a> Sphere<'a> {
     /// Defines the prim at `path` as a `Sphere`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `Sphere` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `Sphere` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdGeomSphere::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<SphereEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<SphereEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(SphereEdit::from_prim)
     }
@@ -12374,16 +12420,19 @@ impl<'a> TetMesh<'a> {
     /// Defines the prim at `path` as a `TetMesh`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `TetMesh` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `TetMesh` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdGeomTetMesh::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<TetMeshEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<TetMeshEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(TetMeshEdit::from_prim)
     }
@@ -13070,16 +13119,19 @@ impl<'a> Xform<'a> {
     /// Defines the prim at `path` as a `Xform`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `Xform` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `Xform` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdGeomXform::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<XformEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<XformEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(XformEdit::from_prim)
     }

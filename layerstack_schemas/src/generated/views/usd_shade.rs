@@ -20,8 +20,6 @@
 
 use core::ops::Deref;
 
-use layerstack::PathId;
-
 use crate::{
     ApplySchemaError, CannotEdit, InstanceEdit, InstanceView, PrimEdit, PrimView, Scene, SchemaEdit,
 };
@@ -271,16 +269,19 @@ impl<'a> Material<'a> {
     /// Defines the prim at `path` as a `Material`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `Material` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `Material` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdShadeMaterial::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<MaterialEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<MaterialEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(MaterialEdit::from_prim)
     }
@@ -809,16 +810,19 @@ impl<'a> NodeGraph<'a> {
     /// Defines the prim at `path` as a `NodeGraph`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `NodeGraph` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `NodeGraph` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdShadeNodeGraph::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<NodeGraphEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<NodeGraphEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(NodeGraphEdit::from_prim)
     }
@@ -910,16 +914,19 @@ impl<'a> Shader<'a> {
     /// Defines the prim at `path` as a `Shader`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `Shader` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `Shader` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdShadeShader::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<ShaderEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<ShaderEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(ShaderEdit::from_prim)
     }

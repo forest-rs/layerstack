@@ -12,7 +12,9 @@ use layerstack::{Applied, EditError, Transaction};
 #[non_exhaustive]
 pub struct ApplyReport {
     /// The applied edit: its changes, the inverse that undoes it and the
-    /// assets it asked for ([`Applied::asset_requests`]).
+    /// assets it asked for ([`Applied::asset_requests`]). Use
+    /// [`Applied::layers`] with [`StageDocument::save_layers`] to save the
+    /// layers written by this transaction.
     pub applied: Applied,
     /// The loads of those assets ([`StageDocument::load_requested_assets`]);
     /// empty when the edit asked for none.

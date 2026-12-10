@@ -138,6 +138,11 @@ pub(crate) use apply::{Outcome, PrimMetadataEdit, PropertyValueEdit, SourceNames
 pub struct Applied {
     /// The transaction that undoes the applied one (see [`Transaction`]).
     pub inverse: Transaction,
+    /// The layers the transaction changed, in first-write order.
+    ///
+    /// Each layer appears once. Layers visited only by recomposition are
+    /// excluded.
+    pub layers: Vec<crate::LayerHandle>,
     /// Composed existence and invalidation changes caused by the transaction.
     pub changes: Changes,
     /// The composed prims updated by this transaction. Existing attribute

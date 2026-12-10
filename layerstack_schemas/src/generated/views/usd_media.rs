@@ -20,8 +20,6 @@
 
 use core::ops::Deref;
 
-use layerstack::PathId;
-
 use crate::{
     ApplySchemaError, CannotEdit, InstanceEdit, InstanceView, PrimEdit, PrimView, Scene, SchemaEdit,
 };
@@ -809,16 +807,19 @@ impl<'a> SpatialAudio<'a> {
     /// Defines the prim at `path` as a `SpatialAudio`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `SpatialAudio` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `SpatialAudio` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdMediaSpatialAudio::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<SpatialAudioEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<SpatialAudioEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(SpatialAudioEdit::from_prim)
     }

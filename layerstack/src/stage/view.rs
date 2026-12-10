@@ -11,7 +11,7 @@ use crate::{
     EditTarget, LayerHandle, LayerId, SpecPath, TypedArray, Value,
     doc::LayerStore,
     interner::{TokenId, TokenInterner},
-    path::{PathId, PathInterner, PropertyPath},
+    path::{PathError, PathId, PathInterner, PropertyPath},
 };
 
 /// A composed [`Stage`] bound to the [`LayerStore`] it was composed from.
@@ -146,18 +146,35 @@ mod sealed {
     }
 }
 
-/// A prim path given to a [`StageView`] query: text (`"/World/Arm"`) or an
-/// interned id.
+/// A prim path given to a [`StageView`] query or an authoring operation:
+/// text (`"/World/Arm"`) or an ID interned in the operation's store.
 ///
-/// The trait is sealed: these are its only implementations.
+/// Implemented for `PathId`, `&str`, and `&String`.
 pub trait PrimPathArg: sealed::Sealed {
     /// The interned path this names, if the store has interned it.
     fn prim_path(&self, paths: &PathInterner, tokens: &TokenInterner) -> Option<PathId>;
+
+    /// The interned prim path this names. Authoring can intern a path before
+    /// any prim exists there. A `PathId` must already belong to `paths`.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid absolute prim path text before interning any segments
+    /// (AOUSD Core §7.3.3 and §8.5).
+    fn intern_prim_path(
+        &self,
+        paths: &PathInterner,
+        tokens: &TokenInterner,
+    ) -> Result<PathId, PathError>;
 }
 
 impl PrimPathArg for PathId {
     fn prim_path(&self, _: &PathInterner, _: &TokenInterner) -> Option<PathId> {
         Some(*self)
+    }
+
+    fn intern_prim_path(&self, _: &PathInterner, _: &TokenInterner) -> Result<PathId, PathError> {
+        Ok(*self)
     }
 }
 
@@ -165,11 +182,27 @@ impl PrimPathArg for &str {
     fn prim_path(&self, paths: &PathInterner, tokens: &TokenInterner) -> Option<PathId> {
         lookup_prim(self, paths, tokens)
     }
+
+    fn intern_prim_path(
+        &self,
+        paths: &PathInterner,
+        tokens: &TokenInterner,
+    ) -> Result<PathId, PathError> {
+        crate::path::intern_prim_path(self, paths, tokens)
+    }
 }
 
 impl PrimPathArg for &String {
     fn prim_path(&self, paths: &PathInterner, tokens: &TokenInterner) -> Option<PathId> {
         lookup_prim(self, paths, tokens)
+    }
+
+    fn intern_prim_path(
+        &self,
+        paths: &PathInterner,
+        tokens: &TokenInterner,
+    ) -> Result<PathId, PathError> {
+        self.as_str().intern_prim_path(paths, tokens)
     }
 }
 
@@ -347,7 +380,7 @@ impl<'a> StageView<'a> {
     /// a lookup does not say which. To tell them apart, parse the text
     /// first ([`Path::parse_absolute`](crate::Path::parse_absolute), or
     /// [`InMemoryStore::try_path`](crate::InMemoryStore::try_path), which
-    /// returns the [`PathError`](crate::PathError)).
+    /// returns the [`PathError`]).
     #[doc(alias = "UsdStage::GetPrimAtPath")]
     #[inline]
     pub fn prim(self, path: impl PrimPathArg) -> Option<Prim<'a>> {

@@ -81,19 +81,19 @@ use layerstack::{Time, Transaction, Value};
 use layerstack_io::StageDocument;
 
 let mut document = StageDocument::open_file("scene.usda")?;
-let (layer, address) = {
+let address = {
     let view = document.view();
     let size = view.attribute("/World/Model.size").expect("composed attribute");
     let why = size.explain(Time::Default).expect("resolved value");
     let source = why.contributors().next().expect("authored default").opinion.source();
     let target = size.prim().edit_target_for_source(source).expect("editable source");
-    (target.layer_handle().unwrap().clone(), target.property(size.path()))
+    target.property(size.path())
 };
 
 let mut edit = Transaction::new();
 edit.set_default(address, Value::Double(3.0));
-document.apply(&edit)?;
-document.save_layers(&[layer])?;
+let report = document.apply(&edit)?;
+document.save_layers(&report.applied.layers)?;
 # Ok::<(), Box<dyn core::error::Error>>(())
 ```
 

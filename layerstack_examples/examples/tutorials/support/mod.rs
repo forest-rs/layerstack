@@ -45,24 +45,23 @@ pub(crate) fn hello(directory: &std::path::Path) -> Document {
     let root = view.root_layer().unwrap();
     let target = view.edit_target_for_layer(&root).unwrap();
     let (store, live) = document.parts_mut();
-    let hello = store.path("/hello");
-    let world = store.path("/hello/world");
     let mut edit = SchemaEdit::new(live.stage(), store, target).unwrap();
-    let xform = Xform::define(&mut edit, hello).expect("outside any instance");
+    let xform = Xform::define(&mut edit, "/hello").expect("outside any instance");
     xform
         .add_translate_op(&mut edit, XformOpPrecision::Double)
         .unwrap()
         .set(&mut edit, [4.0, 5.0, 6.0])
         .unwrap();
-    let sphere = Sphere::define(&mut edit, world).expect("outside any instance");
+    let sphere = Sphere::define(&mut edit, "/hello/world").expect("outside any instance");
     sphere.set_radius(&mut edit, 2.0);
     sphere.set_extent(&mut edit, &[[-2.0, -2.0, -2.0], [2.0, 2.0, 2.0]]);
     sphere.set_display_color(&mut edit, &[[0.0, 0.0, 1.0]]);
     let transaction = edit.finish();
-    live.apply(store, &transaction).unwrap();
+    let applied = document.apply(&transaction).unwrap();
+    let (store, live) = document.parts_mut();
     let name = store.tokens().intern("hello");
     live.set_default_prim(store, Some(name)).unwrap();
-    let report = document.save().unwrap();
+    let report = document.save_layers(&applied.applied.layers).unwrap();
     assert_eq!(
         report.saved,
         vec![root.id()],

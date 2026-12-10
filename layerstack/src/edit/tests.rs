@@ -241,6 +241,27 @@ fn targets_map_through_reference_and_variant_nodes() {
 /// every path to itself. A layer the stage reaches only through a
 /// reference is not local. OpenUSD: `UsdStage::GetEditTargetForLocalLayer`.
 #[test]
+fn applied_layers_report_each_authored_layer_once_in_write_order() {
+    let mut store = rocks();
+    let mut live = crate::LiveStage::compose(&mut store, SCENE, StageOptions::default());
+    let view = live.view(&store);
+    let scene = view.root_layer().unwrap();
+    let rock = view.layer(ROCK).unwrap();
+    let comment = store.tokens.intern("comment");
+    let documentation = store.tokens.intern("documentation");
+    let value = FieldValue::Value(Value::String("updated".into()));
+    let mut txn = Transaction::new();
+    txn.set_layer_metadata(ROCK, comment, value.clone())
+        .set_layer_metadata(SCENE, comment, value.clone())
+        .set_layer_metadata(ROCK, documentation, value);
+    let applied = live.apply(&mut store, &txn).unwrap();
+    assert_eq!(applied.layers, [rock.clone(), scene.clone()]);
+    assert!(live.apply(&mut store, &txn).unwrap().layers.is_empty());
+    let undone = live.apply(&mut store, &applied.inverse).unwrap();
+    assert_eq!(undone.layers, [rock, scene]);
+}
+
+#[test]
 fn preparing_a_mapped_edit_checks_store_affinity_before_resolving_paths() {
     let mut store = rocks();
     let stage = compose(&mut store);

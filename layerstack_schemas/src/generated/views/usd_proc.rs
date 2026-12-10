@@ -20,8 +20,6 @@
 
 use core::ops::Deref;
 
-use layerstack::PathId;
-
 use crate::{CannotEdit, PrimEdit, PrimView, Scene, SchemaEdit};
 #[doc = "Represents an abstract generative procedural prim which delivers its input parameters via properties (including relationships) within the \"primvars:\" namespace."]
 #[doc = ""]
@@ -70,18 +68,18 @@ impl<'a> GenerativeProcedural<'a> {
     /// Defines the prim at `path` as a `GenerativeProcedural`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `GenerativeProcedural` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `GenerativeProcedural` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdProcGenerativeProcedural::Define")]
     #[doc(alias = "Define")]
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl ::layerstack::PrimPathArg,
     ) -> Result<GenerativeProceduralEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(GenerativeProceduralEdit::from_prim)

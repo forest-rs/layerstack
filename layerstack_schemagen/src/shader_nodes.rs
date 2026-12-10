@@ -277,7 +277,6 @@ pub(crate) fn render(model: &Model, external: bool) -> Result<Vec<(String, Strin
         "Scene",
         "SchemaEdit",
         "CannotEdit",
-        "PathId",
         "PropertyType",
         "Value",
         "Port",
@@ -317,7 +316,7 @@ pub(crate) fn render(model: &Model, external: bool) -> Result<Vec<(String, Strin
         let id = &node.id;
         let _ = writeln!(
             out,
-            "\n/// The {standard}`{id}` shader node.\n#[derive(Clone, Copy, Debug)]\npub struct {name}<'a> {{ shader: Shader<'a> }}\nimpl<'a> Deref for {name}<'a> {{ type Target = Shader<'a>; fn deref(&self) -> &Self::Target {{ &self.shader }} }}\nimpl<'a> {name}<'a> {{\n    /// The shader's definition identifier.\n    pub const ID: &'static str = {id:?};\n    /// Reads an identifier-based Shader whose composed `info:id` matches.\n    #[must_use]\n    pub fn get(scene: &Scene<'a>, path: impl layerstack::PrimPathArg) -> Option<Self> {{\n        let shader = Shader::get(scene, path)?;\n        let definition = shader.node_def_api();\n        (definition.id() == Some(Self::ID) && definition.effective_implementation_source() == NodeDefApiImplementationSource::Id).then_some(Self {{ shader }})\n    }}\n    /// Defines a Shader with this node's `info:id`, as [`Shader::define`] does; inputs remain unauthored.\n    ///\n    /// # Errors\n    ///\n    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.\n    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<{name}Edit, CannotEdit> {{\n        let shader = Shader::define(edit, path)?;\n        shader.node_def_api().set_id(edit, Self::ID);\n        shader.node_def_api().set_implementation_source(edit, NodeDefApiImplementationSource::Id);\n        Ok({name}Edit {{ shader }})\n    }}"
+            "\n/// The {standard}`{id}` shader node.\n#[derive(Clone, Copy, Debug)]\npub struct {name}<'a> {{ shader: Shader<'a> }}\nimpl<'a> Deref for {name}<'a> {{ type Target = Shader<'a>; fn deref(&self) -> &Self::Target {{ &self.shader }} }}\nimpl<'a> {name}<'a> {{\n    /// The shader's definition identifier.\n    pub const ID: &'static str = {id:?};\n    /// Reads an identifier-based Shader whose composed `info:id` matches.\n    #[must_use]\n    pub fn get(scene: &Scene<'a>, path: impl layerstack::PrimPathArg) -> Option<Self> {{\n        let shader = Shader::get(scene, path)?;\n        let definition = shader.node_def_api();\n        (definition.id() == Some(Self::ID) && definition.effective_implementation_source() == NodeDefApiImplementationSource::Id).then_some(Self {{ shader }})\n    }}\n    /// Defines a Shader with this node's `info:id`, as [`Shader::define`] does; inputs remain unauthored.\n    ///\n    /// # Errors\n    ///\n    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.\n    pub fn define(edit: &mut SchemaEdit<'_>, path: impl layerstack::PrimPathArg) -> Result<{name}Edit, CannotEdit> {{\n        let shader = Shader::define(edit, path)?;\n        shader.node_def_api().set_id(edit, Self::ID);\n        shader.node_def_api().set_implementation_source(edit, NodeDefApiImplementationSource::Id);\n        Ok({name}Edit {{ shader }})\n    }}"
         );
         if is_materialx(node) {
             crate::materialx::render_definition(&mut out, node, schema_crate);
@@ -488,8 +487,8 @@ fn is_materialx(node: &Node) -> bool {
         .is_some_and(|port| port.materialx.is_some())
 }
 
-/// The `use` items the generated views need: `PathId` and `PropertyType`,
-/// and `Value`, `Arc` and (outside the schema crate) `Box` where the views
+/// The `use` items the generated views need: `PropertyType`, plus `Value`,
+/// `Arc` and (outside the schema crate) `Box` where the views
 /// name them unqualified.
 fn imports(out: &str, external: bool) -> String {
     let body = out
@@ -503,11 +502,11 @@ fn imports(out: &str, external: bool) -> String {
             !before.is_some_and(ident) && !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
         })
     };
-    let mut layerstack = vec!["PathId", "PropertyType"];
-    if named("Value") {
-        layerstack.push("Value");
-    }
-    let mut imports = format!("use layerstack::{{{}}};\n", layerstack.join(", "));
+    let mut imports = if named("Value") {
+        "use layerstack::{PropertyType, Value};\n".to_string()
+    } else {
+        "use layerstack::PropertyType;\n".to_string()
+    };
     if external && named("Box") {
         imports.push_str("use alloc::boxed::Box;\n");
     }

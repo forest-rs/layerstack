@@ -5,7 +5,7 @@
 //! loaded only when composition reaches them (AOUSD Core §10.3.2.5).
 
 use super::*;
-use layerstack::{AssetUse, CompositionError, asset_dependencies::DependencyTarget};
+use layerstack::{AssetUse, CompositionError, FieldValue, asset_dependencies::DependencyTarget};
 
 /// A model whose variant set `look` selects `a`; each branch references
 /// its own asset.
@@ -644,12 +644,25 @@ def "Original" {
         .files
         .insert("root.usda".into(), root.as_bytes().to_vec());
     doc.reload(ReloadPolicy::PreserveDirty).unwrap();
-    doc.apply(&edit).unwrap();
+    let root_id = doc.root_layer_id();
+    let comment = doc.store().tokens().intern("comment");
+    let mut unrelated = Transaction::new();
+    unrelated.set_layer_metadata(
+        root_id,
+        comment,
+        FieldValue::Value(Value::String("other edit".into())),
+    );
+    doc.apply(&unrelated).unwrap();
+
+    let report = doc.apply(&edit).unwrap();
+    assert_eq!(report.applied.layers, core::slice::from_ref(&layer));
     assert_eq!(
-        doc.save_layers(core::slice::from_ref(&layer))
-            .unwrap()
-            .saved,
+        doc.save_layers(&report.applied.layers).unwrap().saved,
         [layer.id()]
+    );
+    assert!(
+        doc.is_dirty(root_id),
+        "the unrelated root edit remains unsaved"
     );
     assert_eq!(doc.storage.writes.as_slice(), ["asset.usda"]);
 

@@ -20,8 +20,6 @@
 
 use core::ops::Deref;
 
-use layerstack::PathId;
-
 use crate::{ApplySchemaError, CannotEdit, PrimEdit, PrimView, Scene, SchemaEdit};
 #[doc = "A base class used by intrinsic lights. Not intended to be used directly."]
 #[doc = ""]
@@ -166,18 +164,18 @@ impl<'a> CylinderLight<'a> {
     /// Defines the prim at `path` as a `CylinderLight`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `CylinderLight` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `CylinderLight` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdLuxCylinderLight::Define")]
     #[doc(alias = "Define")]
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl ::layerstack::PrimPathArg,
     ) -> Result<CylinderLightEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(CylinderLightEdit::from_prim)
@@ -387,16 +385,19 @@ impl<'a> DiskLight<'a> {
     /// Defines the prim at `path` as a `DiskLight`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `DiskLight` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `DiskLight` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdLuxDiskLight::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<DiskLightEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<DiskLightEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(DiskLightEdit::from_prim)
     }
@@ -527,16 +528,19 @@ impl<'a> DistantLight<'a> {
     /// Defines the prim at `path` as a `DistantLight`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `DistantLight` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `DistantLight` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdLuxDistantLight::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<DistantLightEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<DistantLightEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(DistantLightEdit::from_prim)
     }
@@ -736,16 +740,19 @@ impl<'a> DomeLight<'a> {
     /// Defines the prim at `path` as a `DomeLight`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `DomeLight` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `DomeLight` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdLuxDomeLight::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<DomeLightEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<DomeLightEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(DomeLightEdit::from_prim)
     }
@@ -1142,16 +1149,19 @@ impl<'a> DomeLight1<'a> {
     /// Defines the prim at `path` as a `DomeLight_1`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `DomeLight_1` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `DomeLight_1` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdLuxDomeLight_1::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<DomeLight1Edit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<DomeLight1Edit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(DomeLight1Edit::from_prim)
     }
@@ -1449,18 +1459,18 @@ impl<'a> GeometryLight<'a> {
     /// Defines the prim at `path` as a `GeometryLight`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `GeometryLight` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `GeometryLight` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdLuxGeometryLight::Define")]
     #[doc(alias = "Define")]
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl ::layerstack::PrimPathArg,
     ) -> Result<GeometryLightEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(GeometryLightEdit::from_prim)
@@ -2205,16 +2215,19 @@ impl<'a> LightFilter<'a> {
     /// Defines the prim at `path` as a `LightFilter`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `LightFilter` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `LightFilter` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdLuxLightFilter::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<LightFilterEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<LightFilterEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(LightFilterEdit::from_prim)
     }
@@ -3071,16 +3084,19 @@ impl<'a> PluginLight<'a> {
     /// Defines the prim at `path` as a `PluginLight`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `PluginLight` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `PluginLight` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdLuxPluginLight::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<PluginLightEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<PluginLightEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(PluginLightEdit::from_prim)
     }
@@ -3196,18 +3212,18 @@ impl<'a> PluginLightFilter<'a> {
     /// Defines the prim at `path` as a `PluginLightFilter`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `PluginLightFilter` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `PluginLightFilter` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdLuxPluginLightFilter::Define")]
     #[doc(alias = "Define")]
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl ::layerstack::PrimPathArg,
     ) -> Result<PluginLightFilterEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(PluginLightFilterEdit::from_prim)
@@ -3312,16 +3328,19 @@ impl<'a> PortalLight<'a> {
     /// Defines the prim at `path` as a `PortalLight`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `PortalLight` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `PortalLight` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdLuxPortalLight::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<PortalLightEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<PortalLightEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(PortalLightEdit::from_prim)
     }
@@ -3491,16 +3510,19 @@ impl<'a> RectLight<'a> {
     /// Defines the prim at `path` as a `RectLight`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `RectLight` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `RectLight` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdLuxRectLight::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<RectLightEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<RectLightEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(RectLightEdit::from_prim)
     }
@@ -4440,16 +4462,19 @@ impl<'a> SphereLight<'a> {
     /// Defines the prim at `path` as a `SphereLight`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `SphereLight` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `SphereLight` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdLuxSphereLight::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<SphereLightEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<SphereLightEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(SphereLightEdit::from_prim)
     }

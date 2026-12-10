@@ -1322,12 +1322,12 @@ fn typed_view(
             "    /// Defines the prim at `path` as a `{name}`, and its undefined\n    \
              /// ancestors, through the edit's target, as OpenUSD's\n    \
              /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim\n    \
-             /// already defined as a `{name}` is left as it is. `path` is an\n    \
-             /// interned id, since the prim may not exist yet.\n    \
+             /// already defined as a `{name}` is left as it is. Pass absolute prim\n    \
+             /// path text or a path ID.\n    \
              ///\n    /// # Errors\n    ///\n    \
-             /// [`CannotEdit`] for a path beneath an instance or in a\n    \
+             /// [`CannotEdit`] for malformed text or a path beneath an instance or in a\n    \
              /// prototype, which OpenUSD refuses; nothing is authored.\n    \
-             pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<{edit}, CannotEdit> {{\n        \
+             pub fn define(edit: &mut SchemaEdit<'_>, path: impl ::layerstack::PrimPathArg) -> Result<{edit}, CannotEdit> {{\n        \
              edit.define_prim(path, Self::SCHEMA).map({edit}::from_prim)\n    }}\n\n",
             name = schema.name
         )

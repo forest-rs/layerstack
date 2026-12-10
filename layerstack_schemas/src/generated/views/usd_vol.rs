@@ -20,8 +20,6 @@
 
 use core::ops::Deref;
 
-use layerstack::PathId;
-
 use crate::{ApplySchemaError, CannotEdit, PrimEdit, PrimView, Scene, SchemaEdit};
 #[doc = "Field3D field primitive."]
 #[doc = ""]
@@ -70,16 +68,19 @@ impl<'a> Field3DAsset<'a> {
     /// Defines the prim at `path` as a `Field3DAsset`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `Field3DAsset` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `Field3DAsset` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdVolField3DAsset::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<Field3DAssetEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<Field3DAssetEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(Field3DAssetEdit::from_prim)
     }
@@ -437,16 +438,19 @@ impl<'a> OpenVDBAsset<'a> {
     /// Defines the prim at `path` as a `OpenVDBAsset`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `OpenVDBAsset` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `OpenVDBAsset` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdVolOpenVDBAsset::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<OpenVDBAssetEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<OpenVDBAssetEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(OpenVDBAssetEdit::from_prim)
     }
@@ -586,18 +590,18 @@ impl<'a> ParticleField<'a> {
     /// Defines the prim at `path` as a `ParticleField`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `ParticleField` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `ParticleField` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdVolParticleField::Define")]
     #[doc(alias = "Define")]
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl ::layerstack::PrimPathArg,
     ) -> Result<ParticleFieldEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(ParticleFieldEdit::from_prim)
@@ -796,18 +800,18 @@ impl<'a> ParticleField3DGaussianSplat<'a> {
     /// Defines the prim at `path` as a `ParticleField3DGaussianSplat`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `ParticleField3DGaussianSplat` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `ParticleField3DGaussianSplat` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdVolParticleField3DGaussianSplat::Define")]
     #[doc(alias = "Define")]
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl ::layerstack::PrimPathArg,
     ) -> Result<ParticleField3DGaussianSplatEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(ParticleField3DGaussianSplatEdit::from_prim)
@@ -3072,16 +3076,19 @@ impl<'a> Volume<'a> {
     /// Defines the prim at `path` as a `Volume`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `Volume` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `Volume` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdVolVolume::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<VolumeEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<VolumeEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(VolumeEdit::from_prim)
     }

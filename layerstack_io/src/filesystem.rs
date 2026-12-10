@@ -58,6 +58,7 @@ pub struct Filesystem {
     root: PathBuf,
     search_paths: Vec<PathBuf>,
     lock_retry: Duration,
+    new_files_only: bool,
 }
 impl Filesystem {
     /// The lock retry budget a new backend starts with: one second.
@@ -81,7 +82,17 @@ impl Filesystem {
             root: absolute(root.as_ref()),
             search_paths: search_paths.into_iter().map(|p| absolute(&p)).collect(),
             lock_retry: Self::DEFAULT_LOCK_RETRY,
+            new_files_only: false,
         })
+    }
+
+    /// Returns a backend that creates new files only. Existing destinations,
+    /// including symlinks, are refused. The filesystem must support hard links
+    /// to install a complete file without replacing a concurrent writer's output.
+    #[must_use]
+    pub fn with_new_files_only(mut self) -> Self {
+        self.new_files_only = true;
+        self
     }
 
     /// This backend, retrying Windows access-denied and sharing-violation
@@ -323,25 +334,33 @@ impl Storage for Filesystem {
         }))
     }
     fn write(&mut self, identifier: &str, bytes: &[u8]) -> Result<(), IoError> {
-        atomic_write(Path::new(identifier), self.lock_retry, |file| {
-            file.write_all(bytes)
-        })
+        atomic_write(
+            Path::new(identifier),
+            self.lock_retry,
+            self.new_files_only,
+            |file| file.write_all(bytes),
+        )
         .map_err(storage_error)
     }
-    /// Streams into the temporary file [`Self::write`] renames over the
-    /// destination; a failure removes it and replaces nothing.
+    /// Streams into the temporary file [`Self::write`] would use. A failure
+    /// removes the temporary file and leaves the destination unchanged.
     fn write_streamed(
         &mut self,
         identifier: &str,
         produce: &mut dyn FnMut(&mut dyn ByteSink) -> Result<(), IoError>,
     ) -> Result<(), IoError> {
         let mut failure = None;
-        let written = atomic_write(Path::new(identifier), self.lock_retry, |file| {
-            produce(&mut FileSink { file }).map_err(|error| {
-                failure = Some(error);
-                std::io::Error::other("the source being written failed")
-            })
-        });
+        let written = atomic_write(
+            Path::new(identifier),
+            self.lock_retry,
+            self.new_files_only,
+            |file| {
+                produce(&mut FileSink { file }).map_err(|error| {
+                    failure = Some(error);
+                    std::io::Error::other("the source being written failed")
+                })
+            },
+        );
         match (written, failure) {
             (Err(_), Some(error)) => Err(error),
             (written, _) => written.map_err(storage_error),
@@ -447,10 +466,16 @@ fn resolve_write_target(path: &Path, lock_retry: Duration) -> std::io::Result<Pa
 fn atomic_write(
     path: &Path,
     lock_retry: Duration,
+    new_files_only: bool,
     write: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
-    let target = resolve_write_target(path, lock_retry)?;
+    let target = if new_files_only {
+        path.to_path_buf()
+    } else {
+        resolve_write_target(path, lock_retry)?
+    };
     let metadata = match retry_transient(lock_retry, || fs::metadata(&target)) {
+        Ok(_) if new_files_only => return Err(std::io::ErrorKind::AlreadyExists.into()),
         Ok(metadata) => {
             // WASI exposes filesystem rights rather than file permission bits.
             if !metadata.is_file()
@@ -511,8 +536,11 @@ fn atomic_write(
         file.sync_all()?;
         candidate
     };
-    retry_transient(lock_retry, || fs::rename(&candidate.0, &target))?;
-    Ok(())
+    if new_files_only {
+        retry_transient(lock_retry, || fs::hard_link(&candidate.0, &target))
+    } else {
+        retry_transient(lock_retry, || fs::rename(&candidate.0, &target))
+    }
 }
 
 /// `operation`, retried while it fails with an error Windows reports for a
@@ -663,9 +691,10 @@ mod tests {
                 scope.spawn(move || {
                     let bytes = alloc::vec![value; SIZE];
                     barrier.wait();
-                    let result = atomic_write(target, Filesystem::DEFAULT_LOCK_RETRY, |file| {
-                        file.write_all(&bytes)
-                    });
+                    let result =
+                        atomic_write(target, Filesystem::DEFAULT_LOCK_RETRY, false, |file| {
+                            file.write_all(&bytes)
+                        });
                     pending.fetch_sub(1, Ordering::Release);
                     result.unwrap();
                 });
@@ -838,7 +867,7 @@ mod tests {
             "{}",
             String::from_utf8_lossy(&set.stderr)
         );
-        atomic_write(&target, Filesystem::DEFAULT_LOCK_RETRY, |file| {
+        atomic_write(&target, Filesystem::DEFAULT_LOCK_RETRY, false, |file| {
             file.write_all(b"replacement")
         })
         .unwrap();
@@ -871,7 +900,7 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         let target = root.join("scene.usda");
         fs::write(&target, b"previous scene").unwrap();
-        let error = atomic_write(&target, Filesystem::DEFAULT_LOCK_RETRY, |file| {
+        let error = atomic_write(&target, Filesystem::DEFAULT_LOCK_RETRY, false, |file| {
             file.write_all(b"partial replacement")?;
             Err(std::io::Error::other("injected write failure"))
         })
@@ -881,7 +910,7 @@ mod tests {
         assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
         // Force rename failure after a complete write without touching the old file.
         let moved = root.join("moved.usda");
-        atomic_write(&target, Filesystem::DEFAULT_LOCK_RETRY, |file| {
+        atomic_write(&target, Filesystem::DEFAULT_LOCK_RETRY, false, |file| {
             file.write_all(b"complete candidate")?;
             fs::rename(&target, &moved)?;
             fs::create_dir(&target)
@@ -890,6 +919,17 @@ mod tests {
         assert_eq!(fs::read(&moved).unwrap(), b"previous scene");
         assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
         fs::remove_dir(&target).unwrap();
+        #[cfg(not(target_os = "wasi"))]
+        {
+            let error = atomic_write(&target, Filesystem::DEFAULT_LOCK_RETRY, true, |file| {
+                file.write_all(b"complete candidate")?;
+                fs::write(&target, b"another writer")
+            })
+            .unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+            assert_eq!(fs::read(&target).unwrap(), b"another writer");
+            assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
+        }
         let mut storage = Filesystem::new(&root, []).unwrap();
         storage
             .write(target.to_str().unwrap(), b"new scene")
@@ -955,7 +995,7 @@ mod tests {
         fs::write(&target, b"old").unwrap();
         fs::set_permissions(&target, fs::Permissions::from_mode(0o640)).unwrap();
         symlink(&target, &link).unwrap();
-        atomic_write(&link, Filesystem::DEFAULT_LOCK_RETRY, |file| {
+        atomic_write(&link, Filesystem::DEFAULT_LOCK_RETRY, false, |file| {
             file.write_all(b"new")
         })
         .unwrap();
@@ -972,7 +1012,7 @@ mod tests {
         );
         fs::set_permissions(&target, fs::Permissions::from_mode(0o400)).unwrap();
         assert!(
-            atomic_write(&target, Filesystem::DEFAULT_LOCK_RETRY, |file| file
+            atomic_write(&target, Filesystem::DEFAULT_LOCK_RETRY, false, |file| file
                 .write_all(b"forbidden"))
             .is_err()
         );
@@ -993,7 +1033,7 @@ mod tests {
         let target = root.join("created.usda");
         let link = root.join("link.usda");
         symlink(&target, &link).unwrap();
-        atomic_write(&link, Filesystem::DEFAULT_LOCK_RETRY, |file| {
+        atomic_write(&link, Filesystem::DEFAULT_LOCK_RETRY, false, |file| {
             file.write_all(b"#usda 1.0\n")
         })
         .unwrap();

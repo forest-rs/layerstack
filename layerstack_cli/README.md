@@ -327,9 +327,11 @@ layerstack optimize normals --prim /World/Mesh --out normals.usda scene.usda
 ```
 
 Use `--dry-run` to calculate normals and report work without writing. Use
-`--out` to write an override layer, then open it as the session layer over the
-original stage. The override can also address referenced meshes. The command
-reopens the stage with the saved override and checks the composed normals.
+`--out` with an unused path to create an override layer, then open it as the
+session layer over the original stage. An existing output is refused with
+`output_exists`, so a second optimization preserves the first output. The
+override can also address referenced meshes. The command reopens the stage
+with the saved override and checks the composed normals.
 
 Polygonal meshes must have `subdivisionScheme = "none"` and static geometry
 and normals. The generated `primvars:normals` replaces effective normals with
@@ -352,9 +354,10 @@ It requires finite, nonempty points on leaf meshes with static points and
 extents. Bounds consumers may skip child geometry when a prim has an authored
 extent, so a mesh with children is refused.
 
-A dry run reports the corners. An override writes only the extent opinions and
-can be opened as a session layer over the original stage. Layerstack reopens
-the stage with that override to verify the saved bounds.
+A dry run reports the corners. Choose a new path for the override, which
+contains the extent opinions and can be opened as a session layer over the
+original stage. Layerstack reopens the stage with that override to verify the
+saved bounds.
 
 ## Count mesh vertices
 

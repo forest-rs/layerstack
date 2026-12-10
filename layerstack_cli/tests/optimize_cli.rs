@@ -181,9 +181,10 @@ fn preserves_crease_and_hole_boundaries() {
     );
     for mode in ["crease", "hole"] {
         fixture.write("fold.usda", &mesh);
+        let output = format!("{mode}.usda");
         let result = fixture.run(&[
             "--out",
-            "normals.usda",
+            &output,
             "--sharp-angle",
             "120",
             "--prim",
@@ -191,7 +192,7 @@ fn preserves_crease_and_hole_boundaries() {
             "fold.usda",
         ]);
         assert!(result.status.success(), "{mode}: {result:?}");
-        let normals = fixture.normals("fold.usda", Some("normals.usda"), "/Source");
+        let normals = fixture.normals("fold.usda", Some(&output), "/Source");
         assert_eq!(normals[..3], [[0., 0., 1.]; 3]);
         assert_eq!(normals[3..], [[0., 1., 0.]; 3]);
         mesh = FOLD.replace(
@@ -226,6 +227,25 @@ fn refuses_unsafe_output_and_unsupported_inputs_before_io() {
 }
 
 #[test]
+fn preserves_previous_optimizer_output() {
+    let fixture = Fixture::new();
+    fixture.write("fold.usda", FOLD);
+    let args = ["--out", "overlay.usda", "--prim", "/Source", "fold.usda"];
+    let normals = fixture.run(&args);
+    assert!(normals.status.success(), "{normals:?}");
+    let path = fixture.0.join("overlay.usda");
+    let previous = fs::read(&path).unwrap();
+
+    for operation in ["normals", "compute-extents"] {
+        let result = fixture.optimize(operation, &args);
+        assert_eq!(result.status.code(), Some(2), "{result:?}");
+        let report = String::from_utf8(result.stdout).unwrap();
+        assert!(report.contains(r#""code":"output_exists""#), "{report}");
+        assert_eq!(fs::read(&path).unwrap(), previous);
+    }
+}
+
+#[test]
 fn uses_interior_angles_at_concave_corners() {
     let fixture = Fixture::new();
     fixture.write(
@@ -242,9 +262,10 @@ def Mesh "Fold" {
     // The reflex corner contributes 270° from the area-3 L-shaped face
     // and 90° from the area-1 quad. The faces have normals +Z and -Y.
     for (weighting, z_weight) in [(Some("angle"), 3.0_f32), (None, 9.0)] {
+        let output = format!("{}.usda", weighting.unwrap_or("default"));
         let mut args = vec![
             "--out",
-            "normals.usda",
+            &output,
             "--sharp-angle",
             "120",
             "--prim",
@@ -256,7 +277,7 @@ def Mesh "Fold" {
         }
         let result = fixture.run(&args);
         assert!(result.status.success(), "{result:?}");
-        let normals = fixture.normals("fold.usda", Some("normals.usda"), "/Fold");
+        let normals = fixture.normals("fold.usda", Some(&output), "/Fold");
         let length = (1.0 + z_weight * z_weight).sqrt();
         let expected = [0.0, -1.0 / length, z_weight / length];
         for corner in [3, 6] {

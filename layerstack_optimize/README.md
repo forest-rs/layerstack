@@ -22,3 +22,13 @@ geometry and normals, subdivision surfaces, instance proxies and topology
 Exedra cannot represent return errors. Apply prepared edits to the same
 synchronized stage and store. For a file-backed workflow, use
 `layerstack optimize normals`.
+
+`prepare_extents` computes local bounds from composed points on static leaf
+meshes and authors `extent` in a writable local layer. `count_vertices`
+reports control-point counts for composed mesh occurrences at a requested time.
+
+A host can apply normals and extent edits to the same local layer, including
+a writable root layer. Prepare and apply each edit in turn so its guards
+observe the current stage revision, then save the layer once. The CLI
+provides separate `compute-extents` and `count-vertices` commands alongside
+`normals`.

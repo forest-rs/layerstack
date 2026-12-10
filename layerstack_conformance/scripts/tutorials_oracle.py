@@ -16,10 +16,12 @@ def open_stage(tutorial, file):
     assert stage, (tutorial, file)
     return stage
 
-def sphere(stage, path, color):
+def sphere(stage, path, color, radius=2):
     prim = stage.GetPrimAtPath(path)
     assert prim and prim.GetTypeName() == "Sphere", path
-    assert UsdGeom.Sphere(prim).GetRadiusAttr().Get() == 2
+    shape = UsdGeom.Sphere(prim)
+    assert shape.GetRadiusAttr().Get() == radius, path
+    assert list(shape.GetExtentAttr().Get()) == [Gf.Vec3f(-radius), Gf.Vec3f(radius)], path
     assert list(UsdGeom.Gprim(prim).GetDisplayColorAttr().Get()) == [Gf.Vec3f(*color)]
 
 hello = open_stage("tutorial_hello_world", "HelloWorld.usda")
@@ -27,8 +29,8 @@ assert str(hello.GetDefaultPrim().GetPath()) == "/hello"
 sphere(hello, "/hello/world", (0, 0, 1))
 assert UsdGeom.XformCache().GetLocalToWorldTransform(hello.GetPrimAtPath("/hello/world")).ExtractTranslation() == Gf.Vec3d(4, 5, 6)
 references = open_stage("tutorial_references", "RefExample.usda")
-sphere(references, "/refSphere/world", (0, 0, 1))
-sphere(references, "/refSphere2/world", (1, 0, 0))
+sphere(references, "/refSphere/world", (0, 0, 1), radius=3)
+sphere(references, "/refSphere2/world", (1, 0, 0), radius=3)
 variants = open_stage("tutorial_variants", "HelloWorld.usda")
 selection = variants.GetPrimAtPath("/hello").GetVariantSet("shadingVariant")
 assert selection.GetVariantSelection() == "green"

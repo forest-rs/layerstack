@@ -80,6 +80,67 @@ pub trait MaybeSync {}
 #[cfg(not(feature = "std"))]
 impl<T: ?Sized> MaybeSync for T {}
 
+/// An owned reference to a layer ID in one store's token and path domains.
+///
+/// Obtain one from [`crate::StageView::layer`] or
+/// [`crate::StageView::root_layer`]. A handle can be held across edits and
+/// reloads. It records the layer ID and its identifier at lookup time.
+/// The host's store controls layer residency and owns the current contents.
+/// Use [`Self::resolve`] to read them.
+///
+/// Like OpenUSD's `SdfLayerHandle`, pass the handle from inspection to
+/// authoring with [`crate::StageView::edit_target_for_layer`].
+#[derive(Clone, Debug)]
+#[doc(alias = "SdfLayerHandle")]
+pub struct LayerHandle {
+    id: LayerId,
+    store: crate::StoreIdentity,
+    identifier: Option<Arc<str>>,
+}
+
+impl LayerHandle {
+    pub(crate) fn new(store: &dyn LayerStore, id: LayerId) -> Option<Self> {
+        store.layer(id)?;
+        Some(Self {
+            id,
+            store: store.identity(),
+            identifier: store.layer_identifier(id).map(Arc::from),
+        })
+    }
+
+    /// The numeric layer ID, for APIs that take a layer ID within this store.
+    #[must_use]
+    pub const fn id(&self) -> LayerId {
+        self.id
+    }
+
+    /// The host identifier at lookup time, if the host gave the layer one.
+    /// A package member's identifier includes its package and member path.
+    #[must_use]
+    pub fn identifier(&self) -> Option<&str> {
+        self.identifier.as_deref()
+    }
+
+    /// Borrows the layer currently held under this ID, with no I/O.
+    /// Returns `None` if the store has different interners or no resident
+    /// layer at the ID.
+    pub fn resolve<'a>(&self, store: &'a dyn LayerStore) -> Option<&'a Layer> {
+        if self.store.is_of(store) {
+            store.layer(self.id)
+        } else {
+            None
+        }
+    }
+}
+
+impl PartialEq for LayerHandle {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id && self.store == other.store
+    }
+}
+
+impl Eq for LayerHandle {}
+
 /// A store for accessing layers and shared interners.
 ///
 /// With the `std` feature a store is [`Sync`] ([`MaybeSync`]): composing

@@ -274,13 +274,13 @@ pub use composition_error::{
 pub use composition_limits::{CompositionLimit, CompositionLimits};
 pub use dependency_map::{ArcDependency, LayerDependencyStorage};
 pub use doc::{
-    AssetAvailability, FieldEntry, FieldValue, InMemoryStore, InterpolationType, Layer, LayerId,
-    LayerOffset, LayerPrims, LayerPrimsIntoIter, LayerPrimsIter, LayerPrimsIterMut, LayerStore,
-    MaybeSync, PrimSpec, RarePrimFields, ReadOnlyReason, Reference, ReferenceSource,
-    ReferenceTarget, Relocate, Specifier, SublayerEntry, Value, VariantBranch, VariantBranches,
-    VariantPrims, VariantSelections, VariantSelectionsIter, VariantSetSpec, VariantSets,
-    VariantSetsIter, VariantSetsIterMut, VariantSpec, Variants, VariantsIter, VariantsIterMut,
-    combine_dictionaries, combine_dictionary_chain,
+    AssetAvailability, FieldEntry, FieldValue, InMemoryStore, InterpolationType, Layer,
+    LayerHandle, LayerId, LayerOffset, LayerPrims, LayerPrimsIntoIter, LayerPrimsIter,
+    LayerPrimsIterMut, LayerStore, MaybeSync, PrimSpec, RarePrimFields, ReadOnlyReason, Reference,
+    ReferenceSource, ReferenceTarget, Relocate, Specifier, SublayerEntry, Value, VariantBranch,
+    VariantBranches, VariantPrims, VariantSelections, VariantSelectionsIter, VariantSetSpec,
+    VariantSets, VariantSetsIter, VariantSetsIterMut, VariantSpec, Variants, VariantsIter,
+    VariantsIterMut, combine_dictionaries, combine_dictionary_chain,
 };
 pub use dynamic_format::{
     DynamicArgs, DynamicDependency, DynamicFileFormat, DynamicFormatContext,

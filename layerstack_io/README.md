@@ -70,6 +70,39 @@ let size: Option<f64> = document
 # Ok::<(), layerstack_io::IoError>(())
 ```
 
+A document's view gives you layer handles for the root, session, and local
+stack. A handle can be retained across edits. Use
+`view.edit_target_for_layer(&layer)` to target a local layer with its composed
+time offset. To edit a spec reached through a reference, take the target from
+the inspected source:
+
+```rust,no_run
+use layerstack::{Time, Transaction, Value};
+use layerstack_io::StageDocument;
+
+let mut document = StageDocument::open_file("scene.usda")?;
+let (layer, address) = {
+    let view = document.view();
+    let size = view.attribute("/World/Model.size").expect("composed attribute");
+    let why = size.explain(Time::Default).expect("resolved value");
+    let source = why.contributors().next().expect("authored default").opinion.source();
+    let layer = view.layer(source.key.layer).expect("resident source layer");
+    let target = size.prim().edit_target_for_source(source).expect("editable source");
+    (layer, target.property(size.path()))
+};
+
+let mut edit = Transaction::new();
+edit.set_default(address, Value::Double(3.0));
+document.apply(&edit)?;
+document.save_layers(&[layer.id()])?;
+# Ok::<(), Box<dyn core::error::Error>>(())
+```
+
+This writes at the authored spec path in that layer, even when the composed
+prim has a different path. The stage may read that same authored spec through
+several references. To override just one occurrence, choose the local root or
+session layer as the target instead.
+
 For schema fallbacks and typed views, pass a schema registry builder (such as
 `layerstack_schemas::openusd`) so it is wired to the document's own store:
 

@@ -10,7 +10,7 @@ use crate::{
     interner::{TokenId, TokenInterner},
     path::{PathId, PathInterner, PropertyPath, TargetPath},
     path_expression::{PathExpression, value::anchor_and_map_with},
-    prim_index::ArcKind,
+    prim_index::{ArcKind, OpinionSource},
     prim_index_graph::{NodeId, PrimIndexGraph, PrimNode},
     spec_path::SpecPath,
     stage::Stage,
@@ -271,6 +271,21 @@ impl EditTarget {
         store.layer(layer)?;
         let offset = node_ref.layer_offset_for_layer(layer)?;
         Some(Self::from_node(prim, graph, node_ref, layer, offset))
+    }
+
+    /// Maps the exact layer occurrence an opinion was read through. The
+    /// caller checks that the source belongs to this prim's snapshot.
+    pub(crate) fn for_source(
+        stage: &Stage,
+        store: &dyn LayerStore,
+        prim: PathId,
+        source: &OpinionSource,
+    ) -> Option<Self> {
+        let (graph, node) = editable_node(stage, prim, source.key.node)?;
+        store.layer(source.key.layer)?;
+        let target = Self::from_node(prim, graph, node, source.key.layer, source.layer_offset);
+        (target.map_to_spec_path(prim, store.paths()).as_ref() == Some(&source.key.spec_path))
+            .then_some(target)
     }
 
     fn from_node(

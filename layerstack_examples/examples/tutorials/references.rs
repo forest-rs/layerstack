@@ -5,15 +5,16 @@
 //! <https://openusd.org/release/tut_referencing_layers.html>
 mod support;
 use layerstack::{
-    EditTarget, LayerOffset, ListPosition, Reference, ReferenceTarget, Specifier, Transaction,
+    LayerOffset, ListPosition, Reference, ReferenceTarget, Specifier, Time, Transaction,
 };
 use layerstack_schemas::{SchemaEdit, usd_geom::SphereEdit};
 fn main() {
     let directory = support::directory();
     support::hello(&directory);
     let mut document = support::create(&directory, "RefExample.usda");
-    let root = document.root_layer();
-    let at = EditTarget::for_layer(root);
+    let view = document.view();
+    let root = view.root_layer().expect("resident root layer");
+    let at = view.edit_target_for_layer(&root).expect("local layer");
     let store = document.store_mut();
     let first = store.path("/refSphere");
     let second = store.path("/refSphere2");
@@ -25,7 +26,7 @@ fn main() {
     for path in [first, second] {
         arcs.create_prim(at.prim(path), Specifier::Over, None);
         let hello = Reference::deferred(
-            root,
+            root.id(),
             "./HelloWorld.usda",
             ReferenceTarget::DefaultPrim,
             LayerOffset::IDENTITY,
@@ -43,6 +44,44 @@ fn main() {
         1,
         "for the one asset, now loaded"
     );
+    // Follow an authored opinion to the shared sphere asset, where the
+    // composed /refSphere/world maps to the authored /hello/world.
+    let (asset, target) = {
+        let view = document.view();
+        let radius = view.attribute("/refSphere/world.radius").unwrap();
+        let why = radius.explain(Time::Default).unwrap();
+        let source = why.contributors().next().unwrap().opinion.source();
+        let asset = view.layer(source.key.layer).unwrap();
+        let target = radius.prim().edit_target_for_source(source).unwrap();
+        (asset, target)
+    };
+    assert_ne!(asset, root, "the radius is authored in the reference asset");
+    let (store, live) = document.parts_mut();
+    let mut edit = SchemaEdit::new(live.stage(), store, target);
+    let sphere = SphereEdit::new(&edit, "/refSphere/world")
+        .unwrap()
+        .expect("the referenced sphere");
+    sphere.set_radius(&mut edit, 3.0);
+    sphere.set_extent(&mut edit, &[[-3.0; 3], [3.0; 3]]);
+    let transaction = edit.finish();
+    document.apply(&transaction).unwrap();
+    for path in ["/refSphere/world.radius", "/refSphere2/world.radius"] {
+        assert_eq!(
+            document
+                .view()
+                .attribute(path)
+                .unwrap()
+                .value::<f64>(Time::Default),
+            Some(3.0),
+            "the shared asset edit reaches {path}"
+        );
+    }
+    assert_eq!(
+        document.save_layers(&[asset.id()]).unwrap().saved,
+        [asset.id()],
+        "save just the referenced layer"
+    );
+
     // Override the color of one occurrence: the referenced sphere is a
     // `Sphere` on the stage, so its typed edit handle is had by path.
     let (store, live) = document.parts_mut();

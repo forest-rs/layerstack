@@ -8,7 +8,7 @@ use alloc::{string::String, sync::Arc, vec::Vec};
 
 use super::{Attribute, Prim, PrimPredicate, Property, Relationship, Stage};
 use crate::{
-    TypedArray, Value,
+    EditTarget, LayerHandle, LayerId, TypedArray, Value,
     doc::LayerStore,
     interner::{TokenId, TokenInterner},
     path::{PathId, PathInterner, PropertyPath},
@@ -277,6 +277,48 @@ impl<'a> StageView<'a> {
         self.store
     }
 
+    /// A handle to a layer resident in the stage's store. The layer can be
+    /// local, reached through an arc, or held for later use.
+    pub fn layer(self, id: LayerId) -> Option<LayerHandle> {
+        LayerHandle::new(self.store, id)
+    }
+
+    /// The stage's root layer, if resident.
+    #[doc(alias = "UsdStage::GetRootLayer")]
+    pub fn root_layer(self) -> Option<LayerHandle> {
+        self.layer(self.stage.root_layer()?)
+    }
+
+    /// The stage's session layer, if configured and resident.
+    #[doc(alias = "UsdStage::GetSessionLayer")]
+    pub fn session_layer(self) -> Option<LayerHandle> {
+        self.layer(self.stage.session_layer()?)
+    }
+
+    /// Resident local layers in strongest-to-weakest occurrence order,
+    /// including the session stack. Muted layers and reference and payload
+    /// stacks are outside this list.
+    #[doc(alias = "UsdStage::GetLayerStack")]
+    pub fn layer_stack(self) -> impl Iterator<Item = LayerHandle> + 'a {
+        self.stage
+            .layer_stack()
+            .iter()
+            .filter_map(move |&id| self.layer(id))
+    }
+
+    /// Selects a resident local layer for stage-space authoring, including
+    /// the offset at which the stage reads it ([`EditTarget::for_local_layer`]).
+    /// Returns `None` if the handle is foreign or the layer is absent,
+    /// muted, or reached only through composition arcs. To author through
+    /// an arc, use [`Prim::edit_target_for_source`].
+    ///
+    /// Spec: AOUSD Core §10.3.1.1 and §12.3.2.1 (layer offsets).
+    #[doc(alias = "UsdStage::GetEditTargetForLocalLayer")]
+    pub fn edit_target_for_layer(self, layer: &LayerHandle) -> Option<EditTarget> {
+        layer.resolve(self.store)?;
+        EditTarget::for_local_layer(self.stage, self.store, layer.id())
+    }
+
     /// The pseudo-root, the parent of the stage's root prims.
     #[doc(alias = "UsdStage::GetPseudoRoot")]
     pub fn pseudo_root(self) -> Option<Prim<'a>> {
@@ -530,8 +572,8 @@ mod tests {
     };
 
     use crate::{
-        InMemoryStore, Layer, LayerId, PrimSpec, PropertySpec, PropertyType, Stage, StageOptions,
-        Time, TokenId, Value, spec_path::VariantSelectionSite,
+        InMemoryStore, Layer, LayerId, LayerOffset, PrimSpec, PropertySpec, PropertyType, Stage,
+        StageOptions, Time, TokenId, Value, spec_path::VariantSelectionSite,
     };
 
     fn double(value: f64) -> PropertySpec {
@@ -579,6 +621,65 @@ mod tests {
         store.insert_layer(layer);
         let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
         (store, stage)
+    }
+
+    #[test]
+    fn layer_handles_follow_residency_and_keep_store_affinity() {
+        let root = LayerId(1);
+        let session = LayerId(2);
+        let sublayer = LayerId(3);
+        let mut store = InMemoryStore::default();
+        let mut layer = Layer::new(root);
+        layer.sublayers.push(crate::SublayerEntry::with_offset(
+            sublayer,
+            LayerOffset {
+                offset: 10.,
+                scale: 2.,
+            },
+        ));
+        store.insert_layer(layer);
+        store.insert_layer(Layer::new(session));
+        store.insert_layer(Layer::new(sublayer));
+        store.set_layer_identifier(root, "root.usda");
+        let stage = Stage::compose(
+            &mut store,
+            root,
+            StageOptions {
+                session_layer: Some(session),
+                ..StageOptions::default()
+            },
+        );
+        let view = stage.view(&store);
+        let root_handle = view.root_layer().unwrap();
+        let sublayer_handle = view.layer(sublayer).unwrap();
+        assert_eq!(root_handle.id(), root);
+        assert_eq!(root_handle.identifier(), Some("root.usda"));
+        assert_eq!(view.session_layer().unwrap().id(), session);
+        assert_eq!(
+            view.layer_stack()
+                .map(|layer| layer.id())
+                .collect::<Vec<_>>(),
+            [session, root, sublayer]
+        );
+        assert_eq!(
+            view.edit_target_for_layer(&sublayer_handle)
+                .unwrap()
+                .map_to_spec_time(14.),
+            2.
+        );
+        assert!(view.layer(LayerId(4)).is_none());
+
+        let mut foreign = store.snapshot();
+        let foreign_stage = Stage::compose(&mut foreign, root, StageOptions::default());
+        let foreign_view = foreign_stage.view(&foreign);
+        assert_ne!(foreign_view.root_layer().unwrap(), root_handle);
+        assert!(root_handle.resolve(&foreign).is_none());
+        assert!(foreign_view.edit_target_for_layer(&root_handle).is_none());
+
+        let removed = store.remove_layer(sublayer).unwrap();
+        assert!(sublayer_handle.resolve(&store).is_none());
+        store.insert_layer(removed);
+        assert!(sublayer_handle.resolve(&store).is_some());
     }
 
     #[test]

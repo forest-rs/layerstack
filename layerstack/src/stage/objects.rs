@@ -773,6 +773,28 @@ impl<'a> Prim<'a> {
         let stage: &'a Stage = self.stage;
         stage.explain_prim(self.path).unwrap_or_default()
     }
+    /// Selects the layer, namespace and time mapping of one of this prim's
+    /// authored sources. Use a source borrowed from [`Self::sources`] or from
+    /// an explanation for this prim ([`OpinionRef::source`]).
+    ///
+    /// Returns `None` if the source is outside this prim's source list
+    /// or its authoring site cannot be addressed through its node, for example
+    /// through a relocate source. Reinspect the source after changing its
+    /// arcs or time offsets.
+    ///
+    /// OpenUSD: `UsdEditTarget(layer, node)`. Spec: AOUSD Core §10.4
+    /// (prim index sites) and §12.3.2.1 (layer offsets).
+    pub fn edit_target_for_source(self, source: &OpinionSource) -> Option<crate::EditTarget> {
+        if !self
+            .sources()
+            .iter()
+            .any(|site| core::ptr::eq(site, source))
+        {
+            return None;
+        }
+        crate::EditTarget::for_source(self.stage, self.store, self.path, source)
+    }
+
     /// The composition graph of the prim: one node per arc expansion that
     /// contributes to it, with its arc kind, layer stack, site and parent.
     /// Every [`OpinionKey::node`] of the prim's opinions and sources names

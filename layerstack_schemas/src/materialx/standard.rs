@@ -17,7 +17,7 @@
 extern crate alloc;
 use alloc::sync::Arc;
 use core::ops::Deref;
-use layerstack::{PathId, PropertyType};
+use layerstack::PropertyType;
 use layerstack_schemas::materialx::{MaterialXNode, MaterialXPort};
 use layerstack_schemas::shading::PortKind;
 use layerstack_schemas::shading::{Port, PortEdit, PortError};
@@ -51,8 +51,11 @@ impl<'a> NdAddColor3<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<NdAddColor3Edit, CannotEdit> {
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl layerstack::PrimPathArg,
+    ) -> Result<NdAddColor3Edit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
         shader
@@ -246,8 +249,11 @@ impl<'a> NdAddFloat<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<NdAddFloatEdit, CannotEdit> {
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl layerstack::PrimPathArg,
+    ) -> Result<NdAddFloatEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
         shader
@@ -441,10 +447,10 @@ impl<'a> NdBumpVector3<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdBumpVector3Edit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -810,8 +816,11 @@ impl<'a> NdClampFloat<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<NdClampFloatEdit, CannotEdit> {
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl layerstack::PrimPathArg,
+    ) -> Result<NdClampFloatEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
         shader
@@ -1060,10 +1069,10 @@ impl<'a> NdColorcorrectColor3<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdColorcorrectColor3Edit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -1677,10 +1686,10 @@ impl<'a> NdCombine3Color3<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdCombine3Color3Edit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -1929,10 +1938,10 @@ impl<'a> NdExtractColor3<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdExtractColor3Edit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -2130,10 +2139,10 @@ impl<'a> NdExtractColor4<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdExtractColor4Edit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -2331,10 +2340,10 @@ impl<'a> NdExtractVector3<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdExtractVector3Edit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -2532,10 +2541,10 @@ impl<'a> NdGltfPbrSurfaceshader<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdGltfPbrSurfaceshaderEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -4469,10 +4478,10 @@ impl<'a> NdImageColor3<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdImageColor3Edit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -5186,10 +5195,10 @@ impl<'a> NdImageColor4<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdImageColor4Edit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -5903,8 +5912,11 @@ impl<'a> NdImageFloat<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<NdImageFloatEdit, CannotEdit> {
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl layerstack::PrimPathArg,
+    ) -> Result<NdImageFloatEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
         shader
@@ -6613,10 +6625,10 @@ impl<'a> NdImageVector3<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdImageVector3Edit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -7330,10 +7342,10 @@ impl<'a> NdInvertFloat<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdInvertFloatEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -7528,10 +7540,10 @@ impl<'a> NdLuminanceColor3<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdLuminanceColor3Edit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -7741,8 +7753,11 @@ impl<'a> NdMixColor3<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<NdMixColor3Edit, CannotEdit> {
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl layerstack::PrimPathArg,
+    ) -> Result<NdMixColor3Edit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
         shader
@@ -7991,8 +8006,11 @@ impl<'a> NdMixFloat<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<NdMixFloatEdit, CannotEdit> {
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl layerstack::PrimPathArg,
+    ) -> Result<NdMixFloatEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
         shader
@@ -8241,10 +8259,10 @@ impl<'a> NdMultiplyColor3<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdMultiplyColor3Edit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -8439,10 +8457,10 @@ impl<'a> NdMultiplyColor3Fa<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdMultiplyColor3FaEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -8637,10 +8655,10 @@ impl<'a> NdMultiplyFloat<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdMultiplyFloatEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -8835,10 +8853,10 @@ impl<'a> NdNormalmapFloat<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdNormalmapFloatEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -9211,10 +9229,10 @@ impl<'a> NdOpenPbrSurfaceSurfaceshader<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdOpenPbrSurfaceSurfaceshaderEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -12081,10 +12099,10 @@ impl<'a> NdPlace2dVector2<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdPlace2dVector2Edit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -12534,8 +12552,11 @@ impl<'a> NdRemapFloat<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<NdRemapFloatEdit, CannotEdit> {
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl layerstack::PrimPathArg,
+    ) -> Result<NdRemapFloatEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
         shader
@@ -12898,10 +12919,10 @@ impl<'a> NdSeparate3Vector3<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdSeparate3Vector3Edit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -13086,10 +13107,10 @@ impl<'a> NdStandardSurfaceSurfaceshader<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdStandardSurfaceSurfaceshaderEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -15933,10 +15954,10 @@ impl<'a> NdTexcoordVector2<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdTexcoordVector2Edit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -16075,10 +16096,10 @@ impl<'a> NdTiledimageColor3<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdTiledimageColor3Edit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -16865,10 +16886,10 @@ impl<'a> NdTiledimageFloat<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdTiledimageFloatEdit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);
@@ -17651,10 +17672,10 @@ impl<'a> NdTiledimageVector3<'a> {
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a prototype; nothing is authored.
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a prototype; nothing is authored.
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl layerstack::PrimPathArg,
     ) -> Result<NdTiledimageVector3Edit, CannotEdit> {
         let shader = Shader::define(edit, path)?;
         shader.node_def_api().set_id(edit, Self::ID);

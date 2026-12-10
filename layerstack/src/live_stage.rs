@@ -40,7 +40,7 @@ use smallvec::SmallVec;
 
 use crate::{
     dependency_map::{ArcDependency, CompositionDeps},
-    doc::{LayerId, LayerStore},
+    doc::{LayerHandle, LayerId, LayerStore},
     edit::{Applied, Changes, EditError, Transaction},
     expression_variables::VariableReads,
     path::PathId,
@@ -639,6 +639,11 @@ impl LiveStage {
             .map(|index| index as &dyn crate::edit::SourceNamespace);
         let outcome = crate::edit::apply(store, txn, Some(&self.stage), namespace, store_layer)?;
         self.preparation_generations_dirty |= !outcome.layers.is_empty();
+        let layers = outcome
+            .layers
+            .iter()
+            .map(|&id| LayerHandle::new(store, id).expect("a layer the transaction wrote"))
+            .collect();
         self.reset_work();
         // Prims whose dynamic payload arguments the edits may change are
         // recomposed, though no value refresh or source mapping finds them.
@@ -708,6 +713,7 @@ impl LiveStage {
             store.paths().sort_paths(&mut recomposed, store.tokens());
             return Ok(Applied {
                 inverse: outcome.inverse,
+                layers,
                 recomposed,
                 changes,
                 asset_requests: Vec::new(),
@@ -920,6 +926,7 @@ impl LiveStage {
         store.paths().sort_paths(&mut recomposed, store.tokens());
         Ok(Applied {
             inverse: outcome.inverse,
+            layers,
             recomposed,
             changes,
             asset_requests: Vec::new(),

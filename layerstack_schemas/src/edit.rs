@@ -12,8 +12,8 @@ use alloc::{string::String, vec::Vec};
 
 use layerstack::edit::{EditError, EditTarget, Transaction};
 use layerstack::{
-    CannotApply, FieldValue, LayerStore, ListOp, ListPosition, PathId, PrimDefinition, PrimPathArg,
-    PropertyDeclaration, PropertyDefinition, PropertyKind, PropertyPath, PropertySpec,
+    CannotApply, FieldValue, LayerStore, ListOp, ListPosition, PathError, PathId, PrimDefinition,
+    PrimPathArg, PropertyDeclaration, PropertyDefinition, PropertyKind, PropertyPath, PropertySpec,
     PropertyType, ResolvedValue, SchemaKind, SchemaRegistry, Specifier, Stage, TargetPath, Time,
     TokenId, TokenInterner, Value,
 };
@@ -49,6 +49,8 @@ mod tests;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CannotEdit {
+    /// The text is not a valid absolute prim path (AOUSD Core §8.5).
+    InvalidPath(PathError),
     /// A segment of the prim path is not a USD identifier (AOUSD Core §7.3.3).
     InvalidPrimName(TokenId),
     /// The path is beneath the native instance `instance` (the outermost
@@ -79,6 +81,7 @@ impl CannotEdit {
 impl Describe for CannotEdit {
     fn describe(&self, f: &mut fmt::Formatter<'_>, names: Names<'_>) -> fmt::Result {
         match self {
+            Self::InvalidPath(error) => write!(f, "invalid prim path: {error}"),
             Self::InvalidPrimName(name) => {
                 write!(f, "`{}` is not a valid prim name", names.token(*name))
             }
@@ -101,7 +104,14 @@ impl fmt::Display for CannotEdit {
     }
 }
 
-impl core::error::Error for CannotEdit {}
+impl core::error::Error for CannotEdit {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::InvalidPath(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 
 /// Why a write by attribute name could not collect an edit.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -288,7 +298,6 @@ impl From<CannotApply> for ApplySchemaError {
 /// ```
 /// use std::sync::Arc;
 ///
-/// use layerstack::edit::EditTarget;
 /// use layerstack::{InMemoryStore, Layer, LayerId, LiveStage, StageOptions};
 /// use layerstack_schemas::usd_lux::{ShapingApi, SphereLight};
 /// use layerstack_schemas::{Scene, SchemaEdit};
@@ -300,9 +309,12 @@ impl From<CannotApply> for ApplySchemaError {
 ///     ..StageOptions::default()
 /// };
 /// let mut live = LiveStage::compose(&mut store, LayerId(1), options);
-/// let path = store.path("/Key");
+/// let view = live.view(&store);
+/// let root = view.root_layer().unwrap();
+/// let target = view.edit_target_for_layer(&root).unwrap();
+/// let path = "/Key";
 ///
-/// let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
+/// let mut edit = SchemaEdit::new(live.stage(), &mut store, target).unwrap();
 /// let light = SphereLight::define(&mut edit, path).expect("outside any instance");
 /// light.light_api().set_intensity(&mut edit, 500.0);
 /// let shaping = ShapingApi::apply(&mut edit, path).expect("any prim may be shaped");
@@ -568,8 +580,8 @@ impl<'s> SchemaEdit<'s> {
     /// its undefined ancestors, as OpenUSD's `UsdStage::DefinePrim` does,
     /// and returns the handle authoring it. The schema need not have a
     /// generated Rust type; a concrete schema's `define` (`Mesh::define`) is
-    /// this with its name. An empty `schema` defines the prim without giving
-    /// it a type.
+    /// this with its name. Pass absolute prim path text or a path ID. An
+    /// empty `schema` defines the prim without giving it a type.
     ///
     /// Walking from the root prim down to `path`, each ancestor that is
     /// not defined, on the edit's stage or earlier in this edit, gets the
@@ -590,12 +602,9 @@ impl<'s> SchemaEdit<'s> {
     ///
     /// # Errors
     ///
-    /// What [`Self::can_edit`] refuses: [`CannotEdit::BeneathInstance`]
-    /// for a path beneath an instance, and [`CannotEdit::InPrototype`] for
-    /// one in a prototype, when the target is a layer of the stage's local
-    /// layer stack that maps `path` to itself, as OpenUSD refuses them with
-    /// a coding error; through another target the edit is the caller's
-    /// choice. A refusal authors nothing.
+    /// [`CannotEdit::InvalidPath`] for malformed prim path text, or the
+    /// refusals of [`Self::can_edit`] for an interned path. A refusal authors
+    /// nothing.
     ///
     /// OpenUSD: `UsdStage::DefinePrim`, `_DefinePrim`,
     /// `_IsValidPathForCreatingPrim` (`pxr/usd/usd/stage.cpp`).
@@ -607,9 +616,10 @@ impl<'s> SchemaEdit<'s> {
     #[doc(alias = "UsdStage::DefinePrim")]
     pub fn define_prim(
         &mut self,
-        path: PathId,
+        path: impl PrimPathArg,
         schema: &str,
     ) -> Result<crate::PrimEdit, CannotEdit> {
+        let path = self.intern_authoring_path(path)?;
         self.can_edit(path)?;
         let type_name = (!schema.is_empty()).then(|| self.store.tokens().intern(schema));
         // `path` and its ancestors below the pseudo-root, root prim first.
@@ -635,7 +645,8 @@ impl<'s> SchemaEdit<'s> {
     /// Makes sure a prim is at `path`, as OpenUSD's
     /// `UsdStage::OverridePrim` does, and returns the handle authoring it.
     ///
-    /// A prim already at `path`, on the stage or earlier in this edit
+    /// `path` may be absolute prim path text or a path ID. A prim already at
+    /// `path`, on the stage or earlier in this edit
     /// (defined, overridden, an `over`, a class, a prim of any specifier),
     /// is left as it is: nothing is authored, so a `def` stays a `def`.
     /// Otherwise the edit target gets an `over` spec at `path`, its
@@ -651,8 +662,7 @@ impl<'s> SchemaEdit<'s> {
     ///
     /// # Errors
     ///
-    /// What [`Self::can_edit`] refuses, as for [`Self::define_prim`]. A
-    /// refusal authors nothing.
+    /// The errors of [`Self::define_prim`]. A refusal authors nothing.
     ///
     /// OpenUSD: `UsdStage::OverridePrim`, `_IsValidPathForCreatingPrim`,
     /// `SdfCreatePrimInLayer` (`pxr/usd/usd/stage.cpp`).
@@ -661,7 +671,8 @@ impl<'s> SchemaEdit<'s> {
     /// §12.2.1 (specifier resolution).
     #[doc(alias = "OverridePrim")]
     #[doc(alias = "UsdStage::OverridePrim")]
-    pub fn override_prim(&mut self, path: PathId) -> Result<crate::PrimEdit, CannotEdit> {
+    pub fn override_prim(&mut self, path: impl PrimPathArg) -> Result<crate::PrimEdit, CannotEdit> {
+        let path = self.intern_authoring_path(path)?;
         self.can_edit(path)?;
         if self.store.paths().parent(path).is_some()
             && !self.exists(path)
@@ -677,6 +688,8 @@ impl<'s> SchemaEdit<'s> {
     /// Makes the prim at `path` a class, as OpenUSD's
     /// `UsdStage::CreateClassPrim` does, and returns the handle authoring
     /// it.
+    ///
+    /// `path` may be absolute prim path text or a path ID.
     ///
     /// Nothing is authored when the prim is abstract: a class, or beneath
     /// one, on the stage or as this edit leaves it (so an `over` inside a
@@ -697,7 +710,8 @@ impl<'s> SchemaEdit<'s> {
     ///
     /// [`ClassPrimError::NotLocal`] for a target outside the stage's local
     /// layer stack that maps every path to itself; then
-    /// [`ClassPrimError::CannotEdit`] for what [`Self::can_edit`] refuses;
+    /// [`ClassPrimError::CannotEdit`] for malformed text or a path
+    /// [`Self::can_edit`] refuses;
     /// then [`ClassPrimError::DefinedNotClass`] when a defined prim that
     /// is not a class is at `path`. A refusal authors nothing.
     ///
@@ -708,10 +722,14 @@ impl<'s> SchemaEdit<'s> {
     /// §12.2.1 (specifier resolution).
     #[doc(alias = "CreateClassPrim")]
     #[doc(alias = "UsdStage::CreateClassPrim")]
-    pub fn create_class_prim(&mut self, path: PathId) -> Result<crate::PrimEdit, ClassPrimError> {
+    pub fn create_class_prim(
+        &mut self,
+        path: impl PrimPathArg,
+    ) -> Result<crate::PrimEdit, ClassPrimError> {
         if self.target.has_root_identity() && !self.stage.has_local_layer(self.target.layer()) {
             return Err(ClassPrimError::NotLocal);
         }
+        let path = self.intern_authoring_path(path)?;
         self.can_edit(path)?;
         let specifier = self.specifier(path);
         if specifier.is_some_and(|specifier| specifier != Specifier::Class)
@@ -1058,6 +1076,11 @@ impl<'s> SchemaEdit<'s> {
     /// edit.
     fn stage_property(&self, path: PropertyPath) -> Option<layerstack::Property<'_>> {
         self.stage.view(&*self.store).property(path)
+    }
+
+    fn intern_authoring_path(&self, path: impl PrimPathArg) -> Result<PathId, CannotEdit> {
+        path.intern_prim_path(self.store.paths(), self.store.tokens())
+            .map_err(CannotEdit::InvalidPath)
     }
 
     /// The interned prim path `path` names: text (`"/World/Rock"`) or an

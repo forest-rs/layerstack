@@ -787,8 +787,7 @@ impl InMemoryStore {
     ///
     /// Spec: AOUSD Core §7.3.3 (`PrimName`), §8.5 (path grammar).
     pub fn try_path(&self, s: &str) -> Result<PathId, PathError> {
-        crate::path::check_prim_names(s)?;
-        Ok(self.paths.intern(Path::parse_absolute(s, &self.tokens)?))
+        crate::path::intern_prim_path(s, &self.paths, &self.tokens)
     }
 
     /// Parses and interns an absolute prim path, as [`Self::try_path`]

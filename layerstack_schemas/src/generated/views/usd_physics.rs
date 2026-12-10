@@ -20,8 +20,6 @@
 
 use core::ops::Deref;
 
-use layerstack::PathId;
-
 use crate::{
     ApplySchemaError, CannotEdit, InstanceEdit, InstanceView, PrimEdit, PrimView, Scene, SchemaEdit,
 };
@@ -376,18 +374,18 @@ impl<'a> PhysicsCollisionGroup<'a> {
     /// Defines the prim at `path` as a `PhysicsCollisionGroup`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `PhysicsCollisionGroup` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `PhysicsCollisionGroup` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdPhysicsCollisionGroup::Define")]
     #[doc(alias = "Define")]
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl ::layerstack::PrimPathArg,
     ) -> Result<PhysicsCollisionGroupEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(PhysicsCollisionGroupEdit::from_prim)
@@ -626,18 +624,18 @@ impl<'a> PhysicsDistanceJoint<'a> {
     /// Defines the prim at `path` as a `PhysicsDistanceJoint`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `PhysicsDistanceJoint` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `PhysicsDistanceJoint` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdPhysicsDistanceJoint::Define")]
     #[doc(alias = "Define")]
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl ::layerstack::PrimPathArg,
     ) -> Result<PhysicsDistanceJointEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(PhysicsDistanceJointEdit::from_prim)
@@ -1438,18 +1436,18 @@ impl<'a> PhysicsFixedJoint<'a> {
     /// Defines the prim at `path` as a `PhysicsFixedJoint`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `PhysicsFixedJoint` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `PhysicsFixedJoint` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdPhysicsFixedJoint::Define")]
     #[doc(alias = "Define")]
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl ::layerstack::PrimPathArg,
     ) -> Result<PhysicsFixedJointEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(PhysicsFixedJointEdit::from_prim)
@@ -1542,16 +1540,19 @@ impl<'a> PhysicsJoint<'a> {
     /// Defines the prim at `path` as a `PhysicsJoint`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `PhysicsJoint` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `PhysicsJoint` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdPhysicsJoint::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<PhysicsJointEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<PhysicsJointEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(PhysicsJointEdit::from_prim)
     }
@@ -3190,18 +3191,18 @@ impl<'a> PhysicsPrismaticJoint<'a> {
     /// Defines the prim at `path` as a `PhysicsPrismaticJoint`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `PhysicsPrismaticJoint` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `PhysicsPrismaticJoint` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdPhysicsPrismaticJoint::Define")]
     #[doc(alias = "Define")]
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl ::layerstack::PrimPathArg,
     ) -> Result<PhysicsPrismaticJointEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(PhysicsPrismaticJointEdit::from_prim)
@@ -3453,18 +3454,18 @@ impl<'a> PhysicsRevoluteJoint<'a> {
     /// Defines the prim at `path` as a `PhysicsRevoluteJoint`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `PhysicsRevoluteJoint` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `PhysicsRevoluteJoint` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdPhysicsRevoluteJoint::Define")]
     #[doc(alias = "Define")]
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl ::layerstack::PrimPathArg,
     ) -> Result<PhysicsRevoluteJointEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(PhysicsRevoluteJointEdit::from_prim)
@@ -4015,16 +4016,19 @@ impl<'a> PhysicsScene<'a> {
     /// Defines the prim at `path` as a `PhysicsScene`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `PhysicsScene` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `PhysicsScene` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdPhysicsScene::Define")]
     #[doc(alias = "Define")]
-    pub fn define(edit: &mut SchemaEdit<'_>, path: PathId) -> Result<PhysicsSceneEdit, CannotEdit> {
+    pub fn define(
+        edit: &mut SchemaEdit<'_>,
+        path: impl ::layerstack::PrimPathArg,
+    ) -> Result<PhysicsSceneEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(PhysicsSceneEdit::from_prim)
     }
@@ -4259,18 +4263,18 @@ impl<'a> PhysicsSphericalJoint<'a> {
     /// Defines the prim at `path` as a `PhysicsSphericalJoint`, and its undefined
     /// ancestors, through the edit's target, as OpenUSD's
     /// `UsdStage::DefinePrim` does ([`SchemaEdit::define_prim`]): a prim
-    /// already defined as a `PhysicsSphericalJoint` is left as it is. `path` is an
-    /// interned id, since the prim may not exist yet.
+    /// already defined as a `PhysicsSphericalJoint` is left as it is. Pass absolute prim
+    /// path text or a path ID.
     ///
     /// # Errors
     ///
-    /// [`CannotEdit`] for a path beneath an instance or in a
+    /// [`CannotEdit`] for malformed text or a path beneath an instance or in a
     /// prototype, which OpenUSD refuses; nothing is authored.
     #[doc(alias = "UsdPhysicsSphericalJoint::Define")]
     #[doc(alias = "Define")]
     pub fn define(
         edit: &mut SchemaEdit<'_>,
-        path: PathId,
+        path: impl ::layerstack::PrimPathArg,
     ) -> Result<PhysicsSphericalJointEdit, CannotEdit> {
         edit.define_prim(path, Self::SCHEMA)
             .map(PhysicsSphericalJointEdit::from_prim)

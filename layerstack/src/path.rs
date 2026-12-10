@@ -761,6 +761,16 @@ impl From<PathError> for PropertyPathError {
     }
 }
 
+/// Validates an absolute prim path before interning it.
+pub(crate) fn intern_prim_path(
+    text: &str,
+    paths: &PathInterner,
+    tokens: &TokenInterner,
+) -> Result<PathId, PathError> {
+    check_prim_names(text)?;
+    Ok(paths.intern(Path::parse_absolute(text, tokens)?))
+}
+
 /// Checks that each segment of the absolute prim path text `s` is a prim
 /// name, interning nothing. AOUSD Core §7.3.3 (`PrimName`), §8.5.
 pub(crate) fn check_prim_names(s: &str) -> Result<(), PathError> {

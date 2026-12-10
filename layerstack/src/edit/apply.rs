@@ -2158,7 +2158,7 @@ fn apply_op(
             }
             let index = field_index(&layer(store, *id)?.metadata, *key);
             let previous = authored_layer_metadata(store, *id, *key).expect("resident layer");
-            if value.is_none() && previous.is_none() {
+            if value.same(&previous) {
                 return Ok(());
             }
             journal.run(

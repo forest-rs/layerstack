@@ -57,6 +57,16 @@ pub enum EditError {
         /// Why.
         reason: Rejection,
     },
+    /// A composed edit target or its inverse belongs to another store.
+    ForeignEditTarget {
+        /// The target layer's ID in its original store.
+        layer: LayerId,
+    },
+    /// The current stage could not verify the target's composition mapping.
+    StaleEditTarget {
+        /// The layer the edit targets.
+        layer: LayerId,
+    },
     /// The store passed to [`LiveStage::apply`](crate::LiveStage::apply) is
     /// not the one the stage was composed from: its token or path interner
     /// is another, so the transaction's ids would name other names and paths
@@ -261,6 +271,8 @@ impl EditError {
     /// | [`Self::UnresolvedPrecondition`] | `edit.unresolved_precondition` |
     /// | [`Self::Rejected`] | the reason's [`Rejection::code`], `edit.rejected.` and the reason |
     /// | [`Self::ForeignStore`] | `edit.foreign_store` |
+    /// | [`Self::ForeignEditTarget`] | `edit.foreign_edit_target` |
+    /// | [`Self::StaleEditTarget`] | `edit.stale_edit_target` |
     ///
     /// Both stale guards share `edit.stale`: either way the layer changed
     /// after the transaction (or the inverse) was made, nothing was
@@ -275,6 +287,8 @@ impl EditError {
             Self::UnresolvedPrecondition { .. } => "edit.unresolved_precondition",
             Self::Rejected { reason, .. } => reason.code(),
             Self::ForeignStore { .. } => "edit.foreign_store",
+            Self::ForeignEditTarget { .. } => "edit.foreign_edit_target",
+            Self::StaleEditTarget { .. } => "edit.stale_edit_target",
         }
     }
 
@@ -316,6 +330,14 @@ impl Describe for EditError {
             Self::Rejected { op, reason } => {
                 write!(f, "edit {op} rejected: {}", Described(reason, names))
             }
+            Self::ForeignEditTarget { layer } => {
+                write!(f, "edit target layer {} belongs to another store", layer.0)
+            }
+            Self::StaleEditTarget { layer } => write!(
+                f,
+                "cannot verify the edit mapping for {}. Select the target from the current composed stage",
+                names.layer(*layer)
+            ),
             Self::ForeignStore { stage, store } => write!(
                 f,
                 "the store is not the one the stage was composed from: its {}; \

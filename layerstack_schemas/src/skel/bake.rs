@@ -611,11 +611,22 @@ impl SkinningBake {
             layers: Vec::new(),
             applied: Vec::new(),
         };
-        let (transaction, post) = {
+        let (mut transaction, post) = {
             let scene = Scene::new(live.stage(), &*store);
             self.deform(&scene, &names, &mut report)?
         };
         if !transaction.is_empty() {
+            // Deformation writes are lowered to explicit layer-space addresses.
+            // Preserve the target when the bake uses it for any of its writes.
+            if (self.update_extents && !post.extents.is_empty())
+                || (self.update_extents_hints && !post.hints.is_empty())
+                || self
+                    .bindings
+                    .iter()
+                    .any(|binding| binding.layer == self.extents_target.layer())
+            {
+                transaction.expect_edit_target(&self.extents_target);
+            }
             report.applied.push(live.apply(store, &transaction)?);
         }
         if self.update_extents && !post.extents.is_empty() {

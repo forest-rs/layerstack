@@ -36,14 +36,16 @@ The winning source alone cannot choose the appropriate writable destination.
 
 1. Inspect the composed property and source explanation, including variants,
    namespace mapping and time offsets.
-2. Choose an `EditTarget` for the intended layer, variant or composition node.
-   A stage path and frame may map to a different spec path and source frame.
-3. Build a `Transaction` with the required generation or authored-value guards.
-   Apply it through `LiveStage` to update composition and obtain its inverse.
+2. Choose a layer handle from the stage view. Use `StageView::edit_target_for_layer`
+   for a local override, or `Prim::edit_target_for_source` for a shared asset
+   opinion. A stage path and frame may map to a different spec path and source frame.
+3. Build a `Transaction` with any required generation or authored-value guards.
+   Apply it through `LiveStage` to check the target against current composition,
+   update the stage and obtain an inverse.
 4. Check the requested visible result and the other occurrence separately. A
    successful authored write can remain masked by stronger opinions.
 5. Apply the inverse when undoing, then check inheritance is visible again.
-6. Save the intended authored layers, reopen through the destination's actual
+6. Save the intended authored layer handles, reopen through the destination's actual
    asset-resolution context, and verify the same behavior.
 
 The mapped-time example in [the edit module](../layerstack/src/edit/mod.rs) and

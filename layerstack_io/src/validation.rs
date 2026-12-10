@@ -897,7 +897,7 @@ impl<B: Storage> StageDocument<B> {
         let mut rules = rules.to_vec();
         rules.sort_unstable();
         rules.dedup();
-        let root = self.root_layer();
+        let root = self.root_layer_id();
         let root_identifier: Arc<str> = self
             .catalog
             .source(root)

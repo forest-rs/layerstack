@@ -346,7 +346,7 @@ fn query_grid_follows_edits() {
         seen(query.bracketing_samples(stage, 7.0)),
         Seen::Samples(5.0, 5.0)
     );
-    let root = document.root_layer();
+    let root = document.root_layer_id();
     let mut txn = Transaction::new();
     txn.set_time_sample(
         EditTarget::for_layer(root).property(path),

@@ -125,8 +125,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     stage.apply(store, &edit)?;
     let mut cursor = stage.change_cursor();
     let generation = document.store().layer(root_layer).unwrap().generation();
+    let layer = document
+        .view()
+        .layer(root_layer)
+        .ok_or("root layer is absent")?;
     let started = Instant::now();
-    let saved = document.save_layers(&[root_layer])?;
+    let saved = document.save_layers(core::slice::from_ref(&layer))?;
     assert_eq!(saved.saved, [root_layer], "dirty root is saved");
     assert_eq!(
         document.store().layer(root_layer).unwrap().generation(),

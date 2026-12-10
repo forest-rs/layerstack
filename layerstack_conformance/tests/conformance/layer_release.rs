@@ -208,7 +208,7 @@ impl Case {
             .iter()
             .map(|s| s.as_str().unwrap())
             .collect();
-        let root = self.doc.root_layer();
+        let root = self.doc.root_layer_id();
         match step[..] {
             ["unload", prim] => {
                 let prim = self.doc.store_mut().path(prim);

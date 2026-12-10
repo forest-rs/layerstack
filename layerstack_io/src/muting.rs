@@ -50,7 +50,7 @@ impl<B: Storage> StageDocument<B> {
     /// cannot anchor, and [`IoErrorKind::Rejected`] for a malformed
     /// package path or file format arguments.
     pub fn anchored_identifier(&self, identifier: &str) -> Result<String, IoError> {
-        let anchor = self.identifier(self.root_layer()).map(|root| {
+        let anchor = self.identifier(self.root_layer_id()).map(|root| {
             let root = FormatArgs::strip(root);
             String::from(root.split_once('[').map_or(root, |(outer, _)| outer))
         });

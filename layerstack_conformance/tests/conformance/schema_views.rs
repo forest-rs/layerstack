@@ -413,7 +413,8 @@ fn referenced() -> (InMemoryStore, LiveStage, EditTarget) {
                 .is_some_and(|n| n.arc_kind() == ArcKind::References)
         })
         .expect("the reference node");
-    let target = EditTarget::for_node(live.stage(), instance, node).expect("an edit target");
+    let target =
+        EditTarget::for_node(live.stage(), &store, instance, node).expect("an edit target");
     (store, live, target)
 }
 

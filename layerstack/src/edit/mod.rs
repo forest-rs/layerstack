@@ -66,7 +66,7 @@
 //!     .nodes()
 //!     .find(|(_, node)| node.arc_kind() == ArcKind::References)
 //!     .unwrap();
-//! let target = EditTarget::for_node(live.stage(), rock, node).unwrap();
+//! let target = EditTarget::for_node(live.stage(), &store, rock, node).unwrap();
 //! let spin_path = store.property_path("/World/Rock.spin");
 //! let mut edit = Transaction::new();
 //! edit.set_time_sample(target.property(spin_path), 14.0, Value::Double(70.0));

@@ -24,18 +24,19 @@ use crate::{ByteSink, IoError, IoErrorKind, Storage};
 /// absent report [`IoErrorKind::NotFound`].
 ///
 /// ```
-/// use layerstack::{StageOptions, Transaction, Value, edit::EditTarget};
+/// use layerstack::{StageOptions, Transaction, Value};
 /// use layerstack_io::{MemoryStorage, StageDocument};
 ///
 /// let mut storage = MemoryStorage::new();
 /// storage.insert("scene.usda", b"#usda 1.0\ndef \"Root\" {\n int value = 1\n}\n".to_vec())?;
 /// let mut document = StageDocument::open(storage, "scene.usda", StageOptions::default())?;
-/// let root = document.root_layer();
+/// let root = document.view().root_layer().unwrap();
+/// let target = document.view().edit_target_for_layer(&root).unwrap();
 /// let path = document.store().property_path("/Root.value");
 /// let mut transaction = Transaction::new();
-/// transaction.set_default(EditTarget::for_layer(root).property(path), Value::Int(2));
+/// transaction.set_default(target.property(path), Value::Int(2));
 /// document.apply(&transaction).unwrap();
-/// assert_eq!(document.save()?.saved, [root]);
+/// assert_eq!(document.save()?.saved, [root.id()]);
 /// let reopened = StageDocument::open(
 ///     document.storage().clone(), "scene.usda", StageOptions::default(),
 /// )?;
@@ -300,7 +301,7 @@ mod tests {
 
         let mut document =
             StageDocument::open(storage, "scene/root.usda", StageOptions::default()).unwrap();
-        let root = document.root_layer();
+        let root = document.root_layer_id();
         let path = document.store().property_path("/Root.value");
         let mut transaction = Transaction::new();
         transaction.set_default(EditTarget::for_layer(root).property(path), Value::Int(2));

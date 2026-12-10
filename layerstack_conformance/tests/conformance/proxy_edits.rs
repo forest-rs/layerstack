@@ -260,7 +260,7 @@ fn through_reference(live: &LiveStage, loaded: &LoadedStage, instance: PathId) -
                 .is_some_and(|node| node.arc_kind() == ArcKind::References)
         })
         .expect("the reference node");
-    EditTarget::for_node(live.stage(), instance, node).expect("an edit target")
+    EditTarget::for_node(live.stage(), &loaded.store, instance, node).expect("an edit target")
 }
 
 #[test]

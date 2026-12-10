@@ -4,7 +4,8 @@
 //! Transactions: batches of spec edits applied atomically.
 
 use crate::entries;
-use alloc::{boxed::Box, vec::Vec};
+use alloc::{boxed::Box, sync::Arc, vec::Vec};
+use hashbrown::HashSet;
 
 use super::{
     apply::{self, AnimationState, Guarded},
@@ -13,17 +14,18 @@ use super::{
     prim_fields::{ArcEdit, ArcItem, ListPosition, PrimField, PrimValue},
     same::Same,
     spec::{Loc, spec_at},
-    target::Address,
+    target::{Address, EditTarget, TargetBinding},
 };
 use crate::{
     doc::{
-        FieldValue, LayerId, LayerOffset, LayerStore, Reference, Relocate, Specifier,
+        FieldValue, LayerHandle, LayerId, LayerOffset, LayerStore, Reference, Relocate, Specifier,
         SublayerEntry, Value,
     },
     interner::TokenId,
     listop::ListOp,
     path::{PathId, TargetPath},
     property::PropertySpec,
+    stage::Stage,
 };
 
 /// A batch of spec edits, applied atomically across layers.
@@ -225,6 +227,9 @@ pub(crate) enum Op {
 /// A condition a [`Transaction`] checks before applying anything.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Precondition {
+    EditTarget(Arc<TargetBinding>),
+    /// An inverse uses captured spec addresses and needs the original store.
+    StoreOfLayer(LayerHandle),
     LayerMetadata {
         layer: LayerId,
         key: TokenId,
@@ -1329,6 +1334,64 @@ impl Transaction {
         self
     }
 
+    /// Requires the composed mapping of `target` at apply time.
+    ///
+    /// Addresses made by [`EditTarget::prim`] and [`EditTarget::property`]
+    /// carry this check themselves. Use this when lowering a composed
+    /// edit into layer-wide operations or explicit spec addresses.
+    pub fn expect_edit_target(&mut self, target: &EditTarget) -> &mut Self {
+        if let Some(binding) = target.binding() {
+            self.preconditions
+                .push(Precondition::EditTarget(binding.clone()));
+        }
+        self
+    }
+
+    pub(crate) fn check_edit_targets<'a>(
+        &'a self,
+        store: &dyn LayerStore,
+        stage: Option<&Stage>,
+    ) -> Result<Option<&'a LayerHandle>, EditError> {
+        let mut checked = HashSet::new();
+        let mut store_layer = None;
+        let mut inverse_layer = None;
+        let mut check = |binding: &'a TargetBinding| -> Result<(), EditError> {
+            if checked.insert(core::ptr::from_ref(binding)) {
+                binding.validate(store, stage)?;
+                store_layer = Some(binding.layer());
+            }
+            Ok(())
+        };
+        for precondition in &self.preconditions {
+            match precondition {
+                Precondition::EditTarget(binding) => check(binding)?,
+                Precondition::StoreOfLayer(layer) => {
+                    if !layer.belongs_to(store) {
+                        return Err(EditError::ForeignEditTarget { layer: layer.id() });
+                    }
+                    inverse_layer = Some(layer);
+                }
+                Precondition::Authored { at, .. } => {
+                    if let Some(binding) = at.binding() {
+                        check(binding)?;
+                    }
+                }
+                _ => {}
+            }
+        }
+        for op in &self.ops {
+            if let Some(binding) = op.slot().and_then(|(at, _)| at.binding()) {
+                check(binding)?;
+            }
+            if let Op::CopySpec { from, .. } = op
+                && let Some(binding) = from.binding()
+            {
+                check(binding)?;
+            }
+        }
+        Ok(store_layer.or(inverse_layer))
+    }
+
     /// Applies the transaction to the layers of `store` and returns its
     /// inverse; see the [type docs](Self).
     ///
@@ -1338,10 +1401,12 @@ impl Transaction {
     /// edits applied so far are undone and every layer, generation
     /// included, is left as it was.
     ///
-    /// No stage is told about the edits: use
-    /// [`LiveStage::apply`](crate::LiveStage::apply) to recompose one.
+    /// This is for direct layer edits. Use
+    /// [`LiveStage::apply`](crate::LiveStage::apply) for a transaction with
+    /// targets selected from composition, which need a current stage.
     pub fn apply(&self, store: &mut dyn LayerStore) -> Result<Self, EditError> {
-        apply::apply(store, self, None, None).map(|applied| applied.inverse)
+        let store_layer = self.check_edit_targets(store, None)?;
+        apply::apply(store, self, None, None, store_layer).map(|applied| applied.inverse)
     }
 
     fn push(&mut self, op: Op) -> &mut Self {

@@ -279,7 +279,9 @@ fn generated_layers_save_only_as_copies() {
         layer.insert_prim(row, spec.with_active(false));
     }
     doc.synchronize();
-    let report = doc.save_layers(&[grid, plain]).unwrap_err();
+    let report = doc
+        .save_layers(&[grid, plain].map(|id| doc.view().layer(id).unwrap()))
+        .unwrap_err();
     let mut failures: Vec<(LayerId, IoErrorKind)> = report
         .failures
         .iter()
@@ -295,11 +297,14 @@ fn generated_layers_save_only_as_copies() {
     expected.sort_by_key(|(layer, _)| *layer);
     assert_eq!(failures, expected);
     assert!(doc.storage().writes.is_empty());
-    doc.export_layer(grid, "copy.usda").unwrap();
+    doc.export_layer(&doc.view().layer(grid).unwrap(), "copy.usda")
+        .unwrap();
     let text = String::from_utf8(doc.storage().files["copy.usda"].clone()).unwrap();
     assert!(text.contains("def \"Row2\""), "{text}");
     assert_eq!(
-        doc.export_layer(grid, "copy.grid").unwrap_err().kind,
+        doc.export_layer(&doc.view().layer(grid).unwrap(), "copy.grid")
+            .unwrap_err()
+            .kind,
         IoErrorKind::Unsupported
     );
 }

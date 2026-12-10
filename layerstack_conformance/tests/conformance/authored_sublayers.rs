@@ -177,7 +177,7 @@ fn layerstack_steps(dir: &Path) -> Vec<String> {
     .unwrap();
     let mut steps = vec![step(&doc)];
 
-    let root = doc.root_layer();
+    let root = doc.root_layer_id();
     let mut edit = Transaction::new();
     edit.insert_sublayer(root, 0, by_path("./parts/rootsub.usda"));
     doc.apply(&edit).unwrap();

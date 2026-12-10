@@ -570,6 +570,13 @@ impl<'a> PrimNode<'a> {
             .map(|(_, offset)| self.layer_offset().compose(*offset))
     }
 
+    /// A layer can occur in the stack more than once, with different offsets.
+    pub(crate) fn has_layer_offset(self, layer: LayerId, stage_offset: LayerOffset) -> bool {
+        self.shape.stack_offsets.iter().any(|(id, offset)| {
+            *id == layer && self.layer_offset().compose(*offset) == stage_offset
+        })
+    }
+
     /// The resident, unmuted layers of the node's layer stack, strongest
     /// first, as composition gathered them: the layers an edit through this
     /// node can target ([`crate::EditTarget::for_node_layer`]), each read

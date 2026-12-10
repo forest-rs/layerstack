@@ -430,6 +430,7 @@ impl GeneratedMesh {
     /// sites require a composed `Mesh`; explicit non-mesh targets are rejected.
     /// A type the stage's `fallbackPrimTypes` maps to `Mesh` is a `Mesh` here.
     /// A layer-generation guard rejects application after intervening target edits.
+    /// A target selected from composition is checked against the receiving stage.
     /// Planning allocates small property/transaction records; buffers are not copied.
     /// A new two-point extent buffer is derived from the points on each preparation
     /// with [`PointBased::compute_extent`], including the empty range for zero points.
@@ -618,6 +619,7 @@ impl GeneratedMesh {
             }
         }
         if retained_extent.is_some() || !transaction.is_empty() {
+            transaction.expect_edit_target(target);
             transaction.expect_generation(target.layer(), generation);
         }
         Ok(MeshPublication {
@@ -822,6 +824,61 @@ mod tests {
         let retained = Mesh::get(&scene, validated).unwrap().extent().unwrap();
         assert!(Arc::ptr_eq(&retained, &snapshot.0.extent));
     }
+    #[test]
+    fn sample_only_publication_stays_in_the_selected_store() {
+        let mut store = InMemoryStore::default();
+        let root = LayerId(1);
+        store.insert_layer(Layer::new(root));
+        let mut live = LiveStage::compose(&mut store, root, StageOptions::default());
+        let path = store.path("/Mesh");
+        let view = live.view(&store);
+        let target = view
+            .edit_target_for_layer(&view.root_layer().unwrap())
+            .unwrap();
+        let snapshot = triangle().into_validated().unwrap();
+        let initial = snapshot
+            .prepare(live.stage(), &mut store, &target, path, &[])
+            .unwrap();
+        live.apply(&mut store, &initial.transaction).unwrap();
+
+        let points = store.property_path("/Mesh.points");
+        let mut animation = Transaction::new();
+        animation.set_time_sample(
+            target.property(points),
+            1.0,
+            Value::TypedArray(TypedArray::Vec3f(snapshot.mesh().points.clone())),
+        );
+        live.apply(&mut store, &animation).unwrap();
+
+        let clearing = snapshot
+            .prepare(live.stage(), &mut store, &target, path, &initial.properties)
+            .unwrap();
+        assert_eq!(
+            clearing.transaction.len(),
+            1,
+            "only the layer-space sample removal"
+        );
+        let mut foreign = store.snapshot();
+        let mut foreign_live = LiveStage::compose(&mut foreign, root, StageOptions::default());
+        assert_eq!(
+            foreign_live
+                .apply(&mut foreign, &clearing.transaction)
+                .unwrap_err(),
+            layerstack::EditError::ForeignEditTarget { layer: root }
+        );
+        live.apply(&mut store, &clearing.transaction).unwrap();
+        assert!(
+            store
+                .layer(root)
+                .unwrap()
+                .property(points)
+                .unwrap()
+                .time_samples
+                .get()
+                .is_none()
+        );
+    }
+
     #[test]
     fn validated_snapshots_repair_authored_output_without_scanning_geometry() {
         let mut store = InMemoryStore::default();

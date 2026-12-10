@@ -1265,7 +1265,7 @@ def PointInstancer "Rocks" {
         let moved = batch.value_numbers("double3".into(), vec![0.0, 0.0, 0.0]);
         batch.set_value("/Robot.xformOp:translate".into(), None, moved);
         stage
-            .apply(stage.document().root_layer().0, &mut batch)
+            .apply(stage.document().root_layer_id().0, &mut batch)
             .unwrap();
         let world = stage.world_transforms(&paths, Some(5.0), false).unwrap();
         assert_eq!(&world[44..48], &[5.0, 0.0, 0.0, 1.0]);
@@ -1405,7 +1405,7 @@ def PointInstancer "Rocks" {
         let grown = batch.value_numbers("float3[]".into(), vec![-2.0, -2.0, -2.0, 2.0, 2.0, 2.0]);
         batch.set_value("/Robot/Arm/Hand.extent".into(), None, grown);
         stage
-            .apply(stage.document().root_layer().0, &mut batch)
+            .apply(stage.document().root_layer_id().0, &mut batch)
             .unwrap();
         let bounds = stage
             .bounds(&paths[..1], Some(0.0), &[], false, false, "untransformed")

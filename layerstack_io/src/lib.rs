@@ -143,8 +143,9 @@ use hashbrown::{HashMap, HashSet};
 use layerstack::sort;
 use layerstack::sorted::{SortedMap, SortedSet};
 use layerstack::{
-    AssetResolveError, AssetResolver, AssetUse, InMemoryStore, Layer, LayerId, LayerStore,
-    LiveStage, PathId, PathInterner, ReadOnlyReason, ResolvedAsset, StageOptions, TokenInterner,
+    AssetResolveError, AssetResolver, AssetUse, InMemoryStore, Layer, LayerHandle, LayerId,
+    LayerStore, LiveStage, PathId, PathInterner, ReadOnlyReason, ResolvedAsset, StageOptions,
+    TokenInterner,
 };
 use layerstack::{asset::PackagePath, encoded_bytes::EncodedBytes, parallel::Threads};
 use timing::ReadLog;
@@ -234,6 +235,8 @@ pub enum IoErrorKind {
     DirtyReload,
     /// A selected layer is absent from the document's store.
     MissingLayer,
+    /// A selected layer handle belongs to another store.
+    ForeignLayer,
     /// The document has exhausted its layer identity space.
     IdentityExhausted,
     /// The schema registry of `StageOptions::schemas` was built on another
@@ -259,6 +262,7 @@ impl IoErrorKind {
     /// | [`Self::ReadOnly`] | `io.read_only` |
     /// | [`Self::DirtyReload`] | `io.dirty_reload` |
     /// | [`Self::MissingLayer`] | `io.missing_layer` |
+    /// | [`Self::ForeignLayer`] | `io.foreign_layer` |
     /// | [`Self::IdentityExhausted`] | `io.identity_exhausted` |
     /// | [`Self::ForeignSchemaRegistry`] | `io.foreign_schema_registry` |
     ///
@@ -280,6 +284,7 @@ impl IoErrorKind {
             Self::ReadOnly => "io.read_only",
             Self::DirtyReload => "io.dirty_reload",
             Self::MissingLayer => "io.missing_layer",
+            Self::ForeignLayer => "io.foreign_layer",
             Self::IdentityExhausted => "io.identity_exhausted",
             Self::ForeignSchemaRegistry => "io.foreign_schema_registry",
         }
@@ -1037,6 +1042,15 @@ pub struct LayerFailure {
     /// Why this layer was not saved.
     pub error: IoError,
 }
+fn foreign_layer(layer: &LayerHandle) -> IoError {
+    let mut error = IoError::new(
+        IoErrorKind::ForeignLayer,
+        "selected layer belongs to another store",
+    );
+    error.identifier = layer.identifier().map(String::from);
+    error
+}
+
 /// Layers written or skipped because they have no persistent identifier.
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
@@ -1047,8 +1061,9 @@ pub struct SaveReport {
     pub anonymous: Vec<LayerId>,
 }
 
-/// One or more selected layers could not be saved. Saving still attempted the
-/// rest of the selection, and only successfully written layers became clean.
+/// One or more selected layers could not be saved. A foreign handle rejects
+/// the selection before writing. For write failures, the rest of the layers
+/// are attempted, and only successfully written layers become clean.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct SaveError {
@@ -2334,7 +2349,7 @@ impl<B: Storage> StageDocument<B> {
     /// Use [`layerstack::StageView::root_layer`] on [`Self::view`] for a
     /// store-bound handle.
     #[must_use]
-    pub fn root_layer(&self) -> LayerId {
+    pub fn root_layer_id(&self) -> LayerId {
         self.stage.stage().root_layer().expect("document root")
     }
     /// Identifier of a loaded layer. Package members use `package[member]`.
@@ -2417,7 +2432,7 @@ impl<B: Storage> StageDocument<B> {
             .difference(&session)
             .copied()
             .collect::<Vec<_>>();
-        self.save_layers(&layers)
+        self.save_layer_ids(&layers)
     }
     /// Saves dirty resident layers in the primary session's sublayer stack only.
     ///
@@ -2430,10 +2445,12 @@ impl<B: Storage> StageDocument<B> {
     pub fn save_session_layers(&mut self) -> Result<SaveReport, SaveError> {
         self.synchronize();
         let layers: Vec<_> = self.session_layers().into_iter().collect();
-        self.save_layers(&layers)
+        self.save_layer_ids(&layers)
     }
-    /// Saves the explicit selection. Unsupported content fails before the backend
-    /// is called; each successful write advances only that layer's saved generation.
+    /// Saves the explicitly selected layer handles. A handle from another
+    /// store rejects the selection before any writes. Unsupported content
+    /// fails before calling the backend. Each successful write advances only
+    /// that layer's saved generation.
     /// Serialization may decode retained numeric values. Saving keeps their source
     /// ownership and caches; it does not rebind them to the written bytes, change
     /// authored generations or emit a scene edit. Existing snapshots remain valid.
@@ -2442,7 +2459,26 @@ impl<B: Storage> StageDocument<B> {
     ///
     /// Returns a [`SaveError`] with per-layer failures and the partial save report
     /// if any selected layer could not be written.
-    pub fn save_layers(&mut self, layers: &[LayerId]) -> Result<SaveReport, SaveError> {
+    pub fn save_layers(&mut self, layers: &[LayerHandle]) -> Result<SaveReport, SaveError> {
+        let failures: Vec<_> = layers
+            .iter()
+            .filter(|layer| !layer.belongs_to(&self.store))
+            .map(|layer| LayerFailure {
+                layer: layer.id(),
+                error: foreign_layer(layer),
+            })
+            .collect();
+        if !failures.is_empty() {
+            return Err(SaveError {
+                report: SaveReport::default(),
+                failures,
+            });
+        }
+        let ids: Vec<_> = layers.iter().map(LayerHandle::id).collect();
+        self.save_layer_ids(&ids)
+    }
+
+    fn save_layer_ids(&mut self, layers: &[LayerId]) -> Result<SaveReport, SaveError> {
         let mut report = SaveReport::default();
         let mut failures = Vec::new();
         for id in layers.iter().copied().collect::<SortedSet<_>>() {
@@ -2504,13 +2540,28 @@ impl<B: Storage> StageDocument<B> {
     /// ([`Storage::identify`]). A registered format writes only if it
     /// implements [`FileFormat::write`]; otherwise the export fails with
     /// [`IoErrorKind::Unsupported`]. Writes a copy: does not rebind arcs, rename the source or mark it saved.
-    pub fn export_layer(&mut self, layer: LayerId, target: &str) -> Result<(), IoError> {
+    ///
+    /// # Errors
+    ///
+    /// [`IoErrorKind::ForeignLayer`] or [`IoErrorKind::MissingLayer`] for a
+    /// handle outside this document's store or whose layer was released.
+    /// Also returns errors from encoding or writing the layer.
+    pub fn export_layer(&mut self, layer: &LayerHandle, target: &str) -> Result<(), IoError> {
+        if !layer.belongs_to(&self.store) {
+            return Err(foreign_layer(layer));
+        }
+        if layer.resolve(&self.store).is_none() {
+            return Err(IoError::new(
+                IoErrorKind::MissingLayer,
+                "selected layer is absent",
+            ));
+        }
         let identifier = self
             .storage
             .identify(target, None)
             .map_err(|e| e.at(target))?;
         let format = identifier_format(&identifier, &self.formats)?;
-        self.write_layer(layer, format, &identifier)
+        self.write_layer(layer.id(), format, &identifier)
     }
     /// The bytes [`Self::export_layer`] would write for `layer` to
     /// `target`, returned instead of written: USDA (`.usda`), USDC

@@ -86,20 +86,20 @@ let (layer, address) = {
     let size = view.attribute("/World/Model.size").expect("composed attribute");
     let why = size.explain(Time::Default).expect("resolved value");
     let source = why.contributors().next().expect("authored default").opinion.source();
-    let layer = view.layer(source.key.layer).expect("resident source layer");
     let target = size.prim().edit_target_for_source(source).expect("editable source");
-    (layer, target.property(size.path()))
+    (target.layer_handle().unwrap().clone(), target.property(size.path()))
 };
 
 let mut edit = Transaction::new();
 edit.set_default(address, Value::Double(3.0));
 document.apply(&edit)?;
-document.save_layers(&[layer.id()])?;
+document.save_layers(&[layer])?;
 # Ok::<(), Box<dyn core::error::Error>>(())
 ```
 
-This writes at the authored spec path in that layer, even when the composed
-prim has a different path. The stage may read that same authored spec through
+Applying the edit checks the selected layer, namespace mapping and time offset
+against current composition. This writes at the authored spec path in that layer,
+even when the composed prim has a different path. The stage may read that same authored spec through
 several references. To override just one occurrence, choose the local root or
 session layer as the target instead.
 

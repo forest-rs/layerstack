@@ -109,7 +109,7 @@ fn package(source: &str, output: Option<&str>) -> Result<Report, QueryError> {
     let mut rewrites = Vec::new();
     let candidate = doc
         .prepare_package_with_rewrites(
-            doc.root_layer(),
+            doc.root_layer_id(),
             "scene.usda",
             PackagePreparationLimits::default(),
             |_| PackageInclusion::Include,

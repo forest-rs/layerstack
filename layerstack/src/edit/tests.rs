@@ -122,6 +122,11 @@ fn compose(store: &mut InMemoryStore) -> Stage {
     Stage::compose(store, SCENE, StageOptions::default())
 }
 
+fn apply_for_scene(store: &mut InMemoryStore, txn: &Transaction) -> Result<Transaction, EditError> {
+    let mut live = crate::LiveStage::compose(store, SCENE, StageOptions::default());
+    live.apply(store, txn).map(|applied| applied.inverse)
+}
+
 pub(super) fn spec(store: &mut InMemoryStore, text: &str) -> SpecPath {
     SpecPath::parse(text, &store.tokens, &store.paths).expect("spec path")
 }
@@ -154,15 +159,22 @@ fn targets_map_through_reference_and_variant_nodes() {
     let child = store.path("/World/RockB/Pebble");
     let world = store.path("/World");
 
-    let local = EditTarget::for_node(&stage, rock_b, NodeId::ROOT).expect("root");
+    let local = EditTarget::for_node(&stage, &store, rock_b, NodeId::ROOT).expect("root");
+    assert_eq!(local.layer(), SCENE);
+    assert_eq!(local.layer_offset(), LayerOffset::IDENTITY);
     assert_eq!(
-        local,
-        EditTarget::for_layer(SCENE),
+        local.map_to_spec_path(rock_b, &store.paths),
+        Some(SpecPath::from_prim_path(rock_b)),
         "the root node maps identically"
     );
 
-    let reference = EditTarget::for_node(&stage, rock_b, node(&stage, rock_b, ArcKind::References))
-        .expect("reference node");
+    let reference = EditTarget::for_node(
+        &stage,
+        &store,
+        rock_b,
+        node(&stage, rock_b, ArcKind::References),
+    )
+    .expect("reference node");
     assert_eq!(reference.layer(), ROCK);
     let mapped = |target: &EditTarget, store: &mut InMemoryStore, path| {
         target
@@ -185,8 +197,13 @@ fn targets_map_through_reference_and_variant_nodes() {
     assert_eq!(mapped(&reference, &mut store, rock_a), None);
     assert_eq!(reference.map_to_spec_time(14.0), 2.0, "(14 - 10) / 2");
 
-    let variant = EditTarget::for_node(&stage, rock_a, node(&stage, rock_a, ArcKind::Variants))
-        .expect("variant node");
+    let variant = EditTarget::for_node(
+        &stage,
+        &store,
+        rock_a,
+        node(&stage, rock_a, ArcKind::Variants),
+    )
+    .expect("variant node");
     let size = store.property_path("/World/RockA.roughness");
     assert_eq!(
         variant
@@ -227,9 +244,14 @@ fn targets_map_through_reference_and_variant_nodes() {
 fn local_layer_targets_read_the_layer_at_its_stack_offset() {
     let mut store = rocks();
     let stage = compose(&mut store);
-    let root = EditTarget::for_local_layer(&stage, &store, SCENE).expect("the root is local");
-    assert_eq!(root, EditTarget::for_layer(SCENE), "the root has no offset");
-    let sub = EditTarget::for_local_layer(&stage, &store, SCENE_SUB).expect("a local sublayer");
+    let view = stage.view(&store);
+    let root = view
+        .edit_target_for_layer(&view.root_layer().unwrap())
+        .expect("the root is local");
+    assert!(root.layer_offset().is_identity(), "the root has no offset");
+    let sub = view
+        .edit_target_for_layer(&view.layer(SCENE_SUB).unwrap())
+        .expect("a local sublayer");
     assert_eq!(
         sub.layer_offset(),
         LayerOffset {
@@ -239,17 +261,23 @@ fn local_layer_targets_read_the_layer_at_its_stack_offset() {
     );
     assert!(sub.has_root_identity());
     let rock_b = store.path("/World/RockB");
-    assert_eq!(
-        sub,
-        EditTarget::for_node_layer(&stage, &store, rock_b, NodeId::ROOT, SCENE_SUB).unwrap(),
-        "the root node's target in the sublayer"
-    );
+    let node_sub =
+        EditTarget::for_node_layer(&stage, &store, rock_b, NodeId::ROOT, SCENE_SUB).unwrap();
+    assert_eq!(sub.layer_handle(), node_sub.layer_handle());
+    assert_eq!(sub.layer_offset(), node_sub.layer_offset());
+    assert_eq!(sub.has_root_identity(), node_sub.has_root_identity());
     assert!(
-        EditTarget::for_local_layer(&stage, &store, ROCK).is_none(),
+        view.edit_target_for_layer(&view.layer(ROCK).unwrap())
+            .is_none(),
         "reached only through a reference"
     );
-    let reference = EditTarget::for_node(&stage, rock_b, node(&stage, rock_b, ArcKind::References))
-        .expect("reference node");
+    let reference = EditTarget::for_node(
+        &stage,
+        &store,
+        rock_b,
+        node(&stage, rock_b, ArcKind::References),
+    )
+    .expect("reference node");
     assert!(
         !reference.has_root_identity(),
         "a reference maps only its prim"
@@ -259,7 +287,7 @@ fn local_layer_targets_read_the_layer_at_its_stack_offset() {
     let mut edit = Transaction::new();
     edit.create_property(sub.property(spin), PropertySpec::typed_attribute(double()))
         .set_time_sample(sub.property(spin), 7.0, Value::Double(70.0));
-    edit.apply(&mut store).expect("applies");
+    apply_for_scene(&mut store, &edit).expect("applies");
     let path = spec(&mut store, "/World/RockA.spin");
     assert_eq!(
         store.layers[&SCENE_SUB]
@@ -280,8 +308,13 @@ fn values_map_into_the_target_layer() {
     let mut store = rocks();
     let stage = compose(&mut store);
     let rock_b = store.path("/World/RockB");
-    let through_b = EditTarget::for_node(&stage, rock_b, node(&stage, rock_b, ArcKind::References))
-        .expect("reference node");
+    let through_b = EditTarget::for_node(
+        &stage,
+        &store,
+        rock_b,
+        node(&stage, rock_b, ArcKind::References),
+    )
+    .expect("reference node");
     let expression = |text: &str| Value::PathExpression(text.into());
     let stage_value = Value::Dictionary(vec![
         ("t".into(), Value::TimeCode(30.0).into()),
@@ -328,7 +361,7 @@ fn values_map_into_the_target_layer() {
         custom_data,
         FieldValue::Value(stage_value.clone()),
     );
-    edit.apply(&mut store).expect("applies");
+    apply_for_scene(&mut store, &edit).expect("applies");
     let rock = store.path("/Rock");
     let written = |store: &InMemoryStore| {
         entries::field(&store.layers[&ROCK].prim(rock).unwrap().fields, custom_data).cloned()
@@ -351,8 +384,13 @@ fn edits_write_through_targets_and_undo_exactly() {
     let original = layers(&store);
     let stage = compose(&mut store);
     let rock_b = store.path("/World/RockB");
-    let through_b = EditTarget::for_node(&stage, rock_b, node(&stage, rock_b, ArcKind::References))
-        .expect("reference node");
+    let through_b = EditTarget::for_node(
+        &stage,
+        &store,
+        rock_b,
+        node(&stage, rock_b, ArcKind::References),
+    )
+    .expect("reference node");
     let size_b = store.property_path("/World/RockB.size");
     let spin_b = store.property_path("/World/RockB.spin");
     let size_a = store.property_path("/World/RockA.size");
@@ -361,9 +399,7 @@ fn edits_write_through_targets_and_undo_exactly() {
     edit.set_default(
         EditTarget::for_layer(SCENE).property(size_a),
         Value::Double(2.0),
-    )
-    .set_default(through_b.property(size_b), Value::Double(3.0))
-    .set_time_sample(through_b.property(spin_b), 14.0, Value::Double(70.0));
+    );
     let inverse = edit
         .apply(&mut store)
         .expect_err("the scene has no declaration of size to create the spec with");
@@ -385,7 +421,7 @@ fn edits_write_through_targets_and_undo_exactly() {
     edit.create_property(EditTarget::for_layer(SCENE).property(size_a), attr(2.0))
         .set_default(through_b.property(size_b), Value::Double(3.0))
         .set_time_sample(through_b.property(spin_b), 14.0, Value::Double(70.0));
-    let inverse = edit.apply(&mut store).expect("applies");
+    let inverse = apply_for_scene(&mut store, &edit).expect("applies");
     assert_eq!(
         authored_default(&mut store, SCENE, "/World/RockA.size"),
         Some(Value::Double(2.0))
@@ -631,14 +667,19 @@ fn unmappable_paths_are_rejected_when_applied() {
     let original = layers(&store);
     let stage = compose(&mut store);
     let rock_b = store.path("/World/RockB");
-    let through_b = EditTarget::for_node(&stage, rock_b, node(&stage, rock_b, ArcKind::References))
-        .expect("reference node");
+    let through_b = EditTarget::for_node(
+        &stage,
+        &store,
+        rock_b,
+        node(&stage, rock_b, ArcKind::References),
+    )
+    .expect("reference node");
     let size_a = store.property_path("/World/RockA.size");
     let size_b = store.property_path("/World/RockB.size");
     let mut edit = Transaction::new();
     edit.set_default(through_b.property(size_b), Value::Double(10.0))
         .set_default(through_b.property(size_a), Value::Double(11.0));
-    let error = edit.apply(&mut store).unwrap_err();
+    let error = apply_for_scene(&mut store, &edit).unwrap_err();
     assert_eq!(
         error,
         EditError::Rejected {
@@ -1070,6 +1111,7 @@ fn live_stage_apply_recomposes_what_the_edits_affect() {
     // b: the shared definition through RockB's reference.
     let through_b = EditTarget::for_node(
         live.stage(),
+        &store,
         rock_b,
         node(live.stage(), rock_b, ArcKind::References),
     )
@@ -1095,6 +1137,7 @@ fn live_stage_apply_recomposes_what_the_edits_affect() {
     );
     let in_jagged = EditTarget::for_node(
         live.stage(),
+        &store,
         rock_a,
         node(live.stage(), rock_a, ArcKind::Variants),
     )
@@ -1569,7 +1612,7 @@ fn relocated_prims_edit_through_the_nodes_they_read() {
 
     let graph = live.stage().explain_prim_graph(moved).expect("graph");
     let relocate = node(live.stage(), moved, ArcKind::Relocates);
-    assert!(EditTarget::for_node(live.stage(), moved, relocate).is_none());
+    assert!(EditTarget::for_node(live.stage(), &store, moved, relocate).is_none());
     let reference = graph
         .depth_first()
         .into_iter()
@@ -1579,7 +1622,7 @@ fn relocated_prims_edit_through_the_nodes_they_read() {
                 .is_some_and(|n| n.arc_kind() == ArcKind::References)
         })
         .expect("reference node");
-    let target = EditTarget::for_node(live.stage(), moved, reference).expect("target");
+    let target = EditTarget::for_node(live.stage(), &store, moved, reference).expect("target");
     let size = store.property_path("/World/RockA/Moved.size");
     assert_eq!(
         target
@@ -1635,6 +1678,7 @@ fn live_stage_edits_a_branch_selected_by_a_fallback() {
 
     let in_jagged = EditTarget::for_node(
         live.stage(),
+        &store,
         rock_a,
         node(live.stage(), rock_a, ArcKind::Variants),
     )
@@ -2113,15 +2157,20 @@ fn targets_are_added_and_removed_one_at_a_time() {
 
     // Through the reference node of `/World/RockB`, the asset's `/Rock`
     // gains the deletion of the mapped target.
-    let through_b = EditTarget::for_node(&stage, rock_b, node(&stage, rock_b, ArcKind::References))
-        .expect("reference node");
+    let through_b = EditTarget::for_node(
+        &stage,
+        &store,
+        rock_b,
+        node(&stage, rock_b, ArcKind::References),
+    )
+    .expect("reference node");
     let shine = store.tokens.intern("shine");
     let mut remove = Transaction::new();
     remove.remove_target(
         through_b.property(PropertyPath::new(rock_b, shine)),
         TargetPath::Prim(pebble_b),
     );
-    let undo_remove = remove.apply(&mut store).expect("removes");
+    let undo_remove = apply_for_scene(&mut store, &remove).expect("removes");
     let pebble = TargetPath::Prim(store.path("/Rock/Pebble"));
     assert_eq!(
         targets(&store, rock, shine).and_then(|(_, _, targets)| targets),
@@ -2134,7 +2183,7 @@ fn targets_are_added_and_removed_one_at_a_time() {
         ListPosition::BackOfAppend,
     );
     assert_eq!(
-        outside.apply(&mut store),
+        apply_for_scene(&mut store, &outside),
         Err(EditError::Rejected {
             op: 0,
             reason: Rejection::UnmappableTarget(TargetPath::Prim(world)),
@@ -2170,10 +2219,20 @@ fn targets_map_through_the_edit_target() {
     let (rock, pebble) = (store.path("/Rock"), store.path("/Rock/Pebble"));
     let look = store.tokens.intern("look");
     let size = store.tokens.intern("size");
-    let through_b = EditTarget::for_node(&stage, rock_b, node(&stage, rock_b, ArcKind::References))
-        .expect("reference node");
-    let in_round = EditTarget::for_node(&stage, rock_a, node(&stage, rock_a, ArcKind::Variants))
-        .expect("variant node");
+    let through_b = EditTarget::for_node(
+        &stage,
+        &store,
+        rock_b,
+        node(&stage, rock_b, ArcKind::References),
+    )
+    .expect("reference node");
+    let in_round = EditTarget::for_node(
+        &stage,
+        &store,
+        rock_a,
+        node(&stage, rock_a, ArcKind::Variants),
+    )
+    .expect("variant node");
     let original = layers(&store);
 
     let mut edit = Transaction::new();
@@ -2189,7 +2248,7 @@ fn targets_map_through_the_edit_target() {
         in_round.property(PropertyPath::new(rock_a, look)),
         ListOp::explicit(vec![TargetPath::Prim(pebble_a)]),
     );
-    let undo = edit.apply(&mut store).expect("maps every target");
+    let undo = apply_for_scene(&mut store, &edit).expect("maps every target");
     let rock_spec = &store.layers[&ROCK].prims[&rock];
     let authored = rock_spec
         .properties
@@ -2245,7 +2304,7 @@ fn targets_map_through_the_edit_target() {
         ListOp::explicit(vec![TargetPath::Prim(pebble_b), TargetPath::Prim(rock_a)]),
     );
     assert_eq!(
-        outside.apply(&mut store),
+        apply_for_scene(&mut store, &outside),
         Err(EditError::Rejected {
             op: 0,
             reason: Rejection::UnmappableTarget(TargetPath::Prim(rock_a)),
@@ -2332,7 +2391,8 @@ fn class_arc_targets_keep_the_root_identity() {
         (inst, class, ArcKind::Inherits),
         (spec_prim, base, ArcKind::Specializes),
     ] {
-        let target = EditTarget::for_node(&stage, prim, node(&stage, prim, kind)).expect("node");
+        let target =
+            EditTarget::for_node(&stage, &store, prim, node(&stage, prim, kind)).expect("node");
         let child = store.paths.intern(store.paths.resolve(prim).join(&[look]));
         let source_child = store
             .paths
@@ -2359,7 +2419,7 @@ fn class_arc_targets_keep_the_root_identity() {
             at.clone(),
             ListOp::explicit(vec![TargetPath::Prim(light), TargetPath::Prim(child)]),
         );
-        let undo = edit.apply(&mut store).expect("maps");
+        let undo = apply_for_scene(&mut store, &edit).expect("maps");
         let authored = store.layers[&SCENE].prims[&source]
             .properties
             .iter()
@@ -2382,7 +2442,7 @@ fn class_arc_targets_keep_the_root_identity() {
         let mut shadowed = Transaction::new();
         shadowed.set_targets(at, ListOp::explicit(vec![TargetPath::Prim(source_child)]));
         assert_eq!(
-            shadowed.apply(&mut store),
+            apply_for_scene(&mut store, &shadowed),
             Err(EditError::Rejected {
                 op: 0,
                 reason: Rejection::UnmappableTarget(TargetPath::Prim(source_child)),
@@ -2982,8 +3042,12 @@ fn prim_field_edits_reject_what_they_cannot_author() {
     // path, mapped or not, is authored as given (OpenUSD:
     // `Usd_ListEditImplBase::_TranslatePath`).
     let node = node(&stage, rock_a, ArcKind::References);
-    let target = EditTarget::for_node(&stage, rock_a, node).unwrap();
+    let target = EditTarget::for_node(&stage, &store, rock_a, node).unwrap();
     let moss = store.path("/World/Moss");
+    let reason = |store: &mut InMemoryStore, txn: &Transaction| match apply_for_scene(store, txn) {
+        Err(EditError::Rejected { reason, .. }) => reason,
+        other => panic!("expected a rejection, got {other:?}"),
+    };
     let mut txn = Transaction::new();
     txn.add_inherit(target.prim(rock_a), moss, ListPosition::BackOfPrepend);
     assert_eq!(
@@ -3005,7 +3069,7 @@ fn prim_field_edits_reject_what_they_cannot_author() {
     let mut txn = Transaction::new();
     txn.add_inherit(target.prim(rock_a), world, ListPosition::BackOfPrepend)
         .add_specialize(target.prim(rock_a), child, ListPosition::BackOfPrepend);
-    let undo = txn.apply(&mut store).expect("a root prim path is kept");
+    let undo = apply_for_scene(&mut store, &txn).expect("a root prim path is kept");
     let pebble = store.path("/Rock/Pebble");
     let spec = store.layers[&ROCK].prim(rock).unwrap();
     assert_eq!(spec.inherits().prepend, [world], "kept as given");

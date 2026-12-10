@@ -356,11 +356,13 @@ impl<'s> SchemaEdit<'s> {
     /// An edit of `stage`, composed from `store`, authoring through
     /// `target`. `store` interns the names and tokens the edits author.
     pub fn new(stage: &'s Stage, store: &'s mut dyn LayerStore, target: EditTarget) -> Self {
+        let mut transaction = Transaction::new();
+        transaction.expect_edit_target(&target);
         Self {
             stage,
             store,
             target,
-            transaction: Transaction::new(),
+            transaction,
             pending: PendingEdits::default(),
         }
     }

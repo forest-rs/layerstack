@@ -779,7 +779,7 @@ mod tests {
             .find(|(_, node)| node.arc_kind() == layerstack::prim_index::ArcKind::References)
             .unwrap()
             .0;
-        let target = EditTarget::for_node(live.stage(), instance, node).unwrap();
+        let target = EditTarget::for_node(live.stage(), &store, instance, node).unwrap();
         let mut edit = SchemaEdit::new(live.stage(), &mut store, target);
         let hints = UiHintsEdit::prim(&edit, instance).unwrap();
         hints.set_display_name(&mut edit, "Reference");

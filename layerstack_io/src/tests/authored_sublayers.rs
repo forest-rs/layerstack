@@ -272,7 +272,7 @@ fn sublayers_authored_through_apply_load() {
     assert_eq!(composed(&doc), with_session_sublayers());
     assert!(doc.stage().stage().asset_requests().is_empty());
 
-    let root = doc.root_layer();
+    let root = doc.root_layer_id();
     let mut edit = Transaction::new();
     edit.insert_sublayer(
         root,
@@ -383,5 +383,5 @@ fn session_sublayers_load_when_creating() {
         [("session".into(), "missing.usda".into())]
     );
     assert_eq!(doc.load_report().asset_failures.len(), 1);
-    assert!(doc.is_dirty(doc.root_layer()));
+    assert!(doc.is_dirty(doc.root_layer_id()));
 }

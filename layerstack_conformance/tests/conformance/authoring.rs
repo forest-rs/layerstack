@@ -390,7 +390,7 @@ impl Session {
                 pick(node.arc_kind(), node.layer_stack())
             })
             .expect("node");
-        EditTarget::for_node(stage, prim, node).expect("target")
+        EditTarget::for_node(stage, &self.store, prim, node).expect("target")
     }
 
     fn apply(&mut self, txn: &Transaction) -> Transaction {

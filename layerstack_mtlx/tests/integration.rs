@@ -2545,7 +2545,7 @@ fn open_mtlx(
 #[cfg(feature = "io")]
 fn root_usda(doc: &StageDocument<MemoryStorage>) -> String {
     let store = doc.store();
-    let layer = store.layer(doc.root_layer()).expect("root layer");
+    let layer = store.layer(doc.root_layer_id()).expect("root layer");
     save_usda(layer, store.tokens(), store.paths()).expect("save")
 }
 
@@ -2586,7 +2586,7 @@ fn mtlx_file_format_matches_the_definitions_its_includes_declare() {
     // matches the included definition and names it as its source.
     let doc = open_mtlx(BANDED, "looks/looks.mtlx").expect("open");
     assert_document_saves(&doc);
-    assert_eq!(doc.load_report().layers, [doc.root_layer()]);
+    assert_eq!(doc.load_report().layers, [doc.root_layer_id()]);
     let usda = root_usda(&doc);
     assert_eq!(usda, read_directly(BANDED, "looks/looks.mtlx"));
     assert!(!usda.contains("subLayers"), "{usda}");
@@ -2609,7 +2609,7 @@ fn mtlx_file_format_matches_the_definitions_its_includes_declare() {
         Some("ND_UsdPreviewSurface_surfaceshader")
     );
     let dependencies: Vec<(&str, &str)> = doc
-        .external_asset_dependencies(doc.root_layer())
+        .external_asset_dependencies(doc.root_layer_id())
         .iter()
         .map(|dependency| {
             (
@@ -2674,7 +2674,7 @@ fn mtlx_file_format_reads_nested_includes_anchored_to_their_own_file() {
         Some(0.6)
     );
     let dependencies: Vec<(&str, Option<&str>)> = doc
-        .external_asset_dependencies(doc.root_layer())
+        .external_asset_dependencies(doc.root_layer_id())
         .iter()
         .map(|dependency| {
             (
@@ -2759,7 +2759,7 @@ fn mtlx_file_format_fails_on_a_missing_or_cyclic_include() {
 #[test]
 fn mtlx_file_format_reads_a_layer_again_when_an_include_changes() {
     let mut doc = open_mtlx(BANDED, "looks/looks.mtlx").expect("open");
-    let root = doc.root_layer();
+    let root = doc.root_layer_id();
     assert!(
         doc.reload(layerstack_io::ReloadPolicy::PreserveDirty)
             .expect("reload")
@@ -3104,7 +3104,7 @@ fn mtlx_file_format_finds_includes_as_materialx_finds_loose_files() {
     assert_eq!(constant_value(&doc, "pick"), Some(1.0));
     assert_eq!(root_usda(&doc), direct);
     let dependencies: Vec<(Option<&str>, &str, Option<&str>)> = doc
-        .external_asset_dependencies(doc.root_layer())
+        .external_asset_dependencies(doc.root_layer_id())
         .iter()
         .map(|d| {
             (
@@ -3202,7 +3202,7 @@ fn mtlx_file_format_keeps_included_filenames_as_written() {
 fn mtlx_file_format_writes_includes_back_and_leaves_out_what_they_bring() {
     use layerstack::{EditTarget, Transaction};
     let mut doc = open_mtlx(BANDED, "looks/looks.mtlx").expect("open");
-    let root = doc.root_layer();
+    let root = doc.root_layer_id();
     let scale = doc
         .store()
         .property_path("/MaterialX/Materials/M.inputs:scale");

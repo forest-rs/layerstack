@@ -213,7 +213,7 @@ fn edit_target(loaded: &LoadedStage, stage: &Stage, prim: PathId, kind: &str) ->
     if kind == "local_layer" {
         return EditTarget::for_node_layer(stage, store, prim, node, sub).expect("an edit target");
     }
-    EditTarget::for_node(stage, prim, node).expect("an edit target")
+    EditTarget::for_node(stage, store, prim, node).expect("an edit target")
 }
 
 /// Makes one of the oracle's calls through `target`; whether it applied.

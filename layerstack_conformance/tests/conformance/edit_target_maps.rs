@@ -18,7 +18,7 @@
 //!   target (`/Inst.b[/Inst/Child].d`) maps the paths in its brackets too,
 //!   and is rejected when one of them does not map.
 //!
-//! Layerstack's `EditTarget::for_node` (and `for_local_variant`) must
+//! Layerstack's `EditTarget::for_node` (and `StageView::edit_target_for_variant`) must
 //! agree: a variant, inherit or specialize arc from the root keeps paths
 //! outside its namespace (the root identity), a reference does not, and a
 //! path whose image a more specific pair already owns does not map. The
@@ -34,8 +34,8 @@ use std::collections::BTreeMap;
 
 use layerstack::edit::{EditError, EditTarget, Rejection, Transaction};
 use layerstack::{
-    ArcKind, InMemoryStore, Layer, LayerId, ListOp, PathId, PrimSpec, PropertyPath, Reference,
-    SpecPath, Stage, StageOptions, TargetPath, VariantSetSpec, VariantSpec, Variants,
+    ArcKind, InMemoryStore, Layer, LayerId, ListOp, LiveStage, PathId, PrimSpec, PropertyPath,
+    Reference, SpecPath, Stage, StageOptions, TargetPath, VariantSetSpec, VariantSpec, Variants,
 };
 use serde_json::{Value as Json, json};
 
@@ -104,12 +104,21 @@ fn compose(store: &mut InMemoryStore) -> Stage {
     Stage::compose(store, ROOT, StageOptions::default())
 }
 
+fn apply_for_scene(store: &mut InMemoryStore, txn: &Transaction) -> Result<Transaction, EditError> {
+    let mut live = LiveStage::compose(store, ROOT, StageOptions::default());
+    live.apply(store, txn).map(|applied| applied.inverse)
+}
+
 /// The edit target of a case, as the oracle builds OpenUSD's.
 fn edit_target(store: &mut InMemoryStore, stage: &Stage, prim: PathId, arc: &str) -> EditTarget {
     if arc == "local_direct_variant" {
         let variant = SpecPath::parse("/Rock{look=a}", store.tokens(), store.paths())
             .expect("a variant path");
-        return EditTarget::for_local_variant(ROOT, &variant);
+        let view = stage.view(store);
+        let layer = view.root_layer().expect("root layer");
+        return view
+            .edit_target_for_variant(&layer, &variant)
+            .expect("local variant target");
     }
     let kind = match arc {
         "inherit" => ArcKind::Inherits,
@@ -126,7 +135,7 @@ fn edit_target(store: &mut InMemoryStore, stage: &Stage, prim: PathId, arc: &str
         .into_iter()
         .find(|id| graph.node(*id).is_some_and(|n| n.arc_kind() == kind))
         .expect("a node of the arc");
-    EditTarget::for_node(stage, prim, node).expect("an edit target")
+    EditTarget::for_node(stage, &*store, prim, node).expect("an edit target")
 }
 
 /// The explicit targets authored on the property spec at `path`, which is
@@ -251,7 +260,7 @@ fn edit_targets_map_as_openusd_does() {
             let before = layers(&store);
             let mut edit = Transaction::new();
             edit.set_targets(target.property(at), ListOp::explicit(vec![wanted]));
-            let got = match edit.apply(&mut store) {
+            let got = match apply_for_scene(&mut store, &edit) {
                 Ok(undo) => {
                     let authored = authored_targets(&store, target.layer(), &spec);
                     let reads: Vec<String> = compose(&mut store)
@@ -343,7 +352,7 @@ fn authored_targets_compose_as_openusd_composes_them() {
         prims.push((prim_text, prim));
     }
     let before = layers(&store);
-    let undo = edit.apply(&mut store).expect("every accepted target maps");
+    let undo = apply_for_scene(&mut store, &edit).expect("every accepted target maps");
     let text =
         layerstack_io::usda::save_usda(store.layer(ROOT).unwrap(), store.tokens(), store.paths())
             .expect("saves");

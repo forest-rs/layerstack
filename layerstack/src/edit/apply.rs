@@ -28,8 +28,8 @@ use super::{
 };
 use crate::{
     doc::{
-        FieldEntry, FieldValue, Layer, LayerId, LayerStore, PrimSpec, Specifier, Value,
-        VariantSetSpec, VariantSpec,
+        FieldEntry, FieldValue, Layer, LayerHandle, LayerId, LayerStore, PrimSpec, Specifier,
+        Value, VariantSetSpec, VariantSpec,
     },
     interner::TokenId,
     listop::{ListOp, resolve_list_chain},
@@ -1477,6 +1477,7 @@ pub(crate) fn apply(
     txn: &Transaction,
     stage: Option<&Stage>,
     namespace: Option<&dyn SourceNamespace>,
+    store_layer: Option<&LayerHandle>,
 ) -> Result<Outcome, EditError> {
     check_preconditions(store, txn)?;
     let mut journal = Journal {
@@ -1720,7 +1721,11 @@ pub(crate) fn apply(
         reloaded,
         prim_info,
         inverse: Transaction {
-            preconditions: Vec::new(),
+            preconditions: store_layer
+                .cloned()
+                .map(Precondition::StoreOfLayer)
+                .into_iter()
+                .collect(),
             ops: steps.into_iter().map(|g| Op::Raw(Box::new(g))).collect(),
         },
         layers,
@@ -2024,6 +2029,8 @@ fn support_only_prims(
 fn check_preconditions(store: &mut dyn LayerStore, txn: &Transaction) -> Result<(), EditError> {
     for (index, precondition) in txn.preconditions.iter().enumerate() {
         match precondition {
+            // Validated against the composed stage before storage guards.
+            Precondition::EditTarget(_) | Precondition::StoreOfLayer(_) => {}
             Precondition::LayerMetadata {
                 layer,
                 key,

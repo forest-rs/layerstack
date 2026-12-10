@@ -175,7 +175,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         stage.apply(store, &inverse)?;
     }
     let started = Instant::now();
-    document.export_layer(root_layer, &output)?;
+    document.export_layer(&document.view().layer(root_layer).unwrap(), &output)?;
     report(&document, "serialize_and_replace", started, 1);
     Ok(())
 }

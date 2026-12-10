@@ -93,14 +93,16 @@ fn usda_saves_stream_the_text_save_usda_writes() {
         .files
         .insert("root.usda".into(), large_root().into_bytes());
     let mut document = open(storage);
-    let root = document.root_layer();
+    let root = document.root_layer_id();
     let expected = usda::save_usda(
         document.store().layer(root).unwrap(),
         document.store().tokens(),
         document.store().paths(),
     )
     .unwrap();
-    document.export_layer(root, "copy.usda").unwrap();
+    document
+        .export_layer(&document.view().layer(root).unwrap(), "copy.usda")
+        .unwrap();
     let storage = document.storage();
     assert_eq!(storage.streamed_writes, 1);
     assert!(storage.pieces > 2, "{} pieces", storage.pieces);
@@ -118,8 +120,10 @@ fn a_failing_sink_keeps_the_existing_source_and_reports_its_error() {
         .insert("copy.usda".into(), b"previous text".to_vec());
     storage.fail_after = Some(100_000);
     let mut document = open(storage);
-    let root = document.root_layer();
-    let error = document.export_layer(root, "copy.usda").unwrap_err();
+    let root = document.root_layer_id();
+    let error = document
+        .export_layer(&document.view().layer(root).unwrap(), "copy.usda")
+        .unwrap_err();
     assert_eq!(error.kind, IoErrorKind::Storage);
     assert_eq!(error.message, "injected sink failure");
     assert_eq!(error.identifier.as_deref(), Some("copy.usda"));
@@ -143,8 +147,10 @@ fn a_layer_usda_cannot_hold_is_refused_before_the_storage_writes() {
             .to_vec(),
     );
     let mut document = open(storage);
-    let root = document.root_layer();
-    let error = document.export_layer(root, "copy.usda").unwrap_err();
+    let root = document.root_layer_id();
+    let error = document
+        .export_layer(&document.view().layer(root).unwrap(), "copy.usda")
+        .unwrap_err();
     assert_eq!(error.kind, IoErrorKind::Unsupported, "{error}");
     assert_eq!(document.storage().streamed_writes, 0);
     assert!(!document.storage().files.contains_key("copy.usda"));

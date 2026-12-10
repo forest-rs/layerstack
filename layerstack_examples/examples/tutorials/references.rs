@@ -51,9 +51,8 @@ fn main() {
         let radius = view.attribute("/refSphere/world.radius").unwrap();
         let why = radius.explain(Time::Default).unwrap();
         let source = why.contributors().next().unwrap().opinion.source();
-        let asset = view.layer(source.key.layer).unwrap();
         let target = radius.prim().edit_target_for_source(source).unwrap();
-        (asset, target)
+        (target.layer_handle().unwrap().clone(), target)
     };
     assert_ne!(asset, root, "the radius is authored in the reference asset");
     let (store, live) = document.parts_mut();
@@ -77,7 +76,10 @@ fn main() {
         );
     }
     assert_eq!(
-        document.save_layers(&[asset.id()]).unwrap().saved,
+        document
+            .save_layers(core::slice::from_ref(&asset))
+            .unwrap()
+            .saved,
         [asset.id()],
         "save just the referenced layer"
     );

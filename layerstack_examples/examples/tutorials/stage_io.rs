@@ -8,13 +8,14 @@
 //! OpenUSD `UsdStage::Reload` excludes session layers and their sublayers.
 //! <https://openusd.org/release/api/class_usd_stage.html>
 mod support;
-use layerstack::{EditTarget, Layer, LayerId, PrimPredicate, Time, Transaction, Value};
+use layerstack::{Layer, LayerId, PrimPredicate, Time, Transaction, Value};
 use layerstack_io::ReloadPolicy;
 fn main() {
     let directory = support::directory();
     let mut document = support::hello(&directory);
     let (store, live) = document.parts_mut();
-    let root = live.stage().root_layer().unwrap();
+    let root = live.view(store).root_layer().unwrap();
+    let target = live.view(store).edit_target_for_layer(&root).unwrap();
     let pseudo_root = store.path("/");
     let world = store.path("/hello/world");
     let radius = store.property_path("/hello/world.radius");
@@ -59,10 +60,7 @@ fn main() {
         }
     }
     let mut edit = Transaction::new();
-    edit.set_default(
-        EditTarget::for_layer(root).property(radius),
-        Value::Double(3.0),
-    );
+    edit.set_default(target.property(radius), Value::Double(3.0));
     let applied = live.apply(store, &edit).unwrap();
     assert_eq!(
         query
@@ -79,7 +77,7 @@ fn main() {
     );
     let (store, live) = document.parts_mut();
     live.apply(store, &applied.inverse).unwrap();
-    document.export_layer(root, "HelloWorld.usdc").unwrap();
+    document.export_layer(&root, "HelloWorld.usdc").unwrap();
 
     // A private preview belongs in the session layer. Saving and reloading the
     // document operates on published source layers while retaining this preview.
@@ -91,22 +89,22 @@ fn main() {
         "attach the private session"
     );
     live.synchronize(store);
+    let view = live.view(store);
+    let session_layer = view.session_layer().unwrap();
+    let target = view.edit_target_for_layer(&session_layer).unwrap();
     let mut preview = Transaction::new();
-    preview.set_default(
-        EditTarget::for_layer(session).property(radius),
-        Value::Double(9.0),
-    );
+    preview.set_default(target.property(radius), Value::Double(9.0));
     let preview = live.apply(store, &preview).unwrap();
     let saved = document.save().unwrap();
     assert_eq!(
         saved.saved,
-        vec![root],
+        vec![root.id()],
         "save the edited root, excluding sessions"
     );
     assert!(document.is_dirty(session), "save excludes private sessions");
     document.reload(ReloadPolicy::DiscardDirty).unwrap();
     assert!(
-        !document.is_dirty(root),
+        !document.is_dirty(root.id()),
         "successful reload restores the saved baseline"
     );
     let (store, live) = document.parts_mut();

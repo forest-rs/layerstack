@@ -145,7 +145,7 @@ impl Calls {
     }
 
     fn reference(&mut self, prim: &str, asset: &str, target: &str) {
-        let root = self.doc.root_layer();
+        let root = self.doc.root_layer_id();
         let prim = self.doc.store_mut().path(prim);
         let target = self.doc.store_mut().path(target);
         let at = EditTarget::for_layer(root);
@@ -174,7 +174,7 @@ impl Calls {
     /// Appends `asset` to the root layer's sublayers, as
     /// `SdfLayer::subLayerPaths.append` does.
     fn sublayer(&mut self, asset: &str) {
-        let root = self.doc.root_layer();
+        let root = self.doc.root_layer_id();
         let count = self
             .doc
             .store()
@@ -283,7 +283,7 @@ fn muting_by_identifier_replays_openusd_call_by_call() {
                     let others: Vec<LayerId> = calls
                         .ids(&mute)
                         .into_iter()
-                        .filter(|id| *id != calls.doc.root_layer())
+                        .filter(|id| *id != calls.doc.root_layer_id())
                         .collect();
                     calls.doc.mute_and_unmute_layers(&others, &[]).unwrap();
                 } else {

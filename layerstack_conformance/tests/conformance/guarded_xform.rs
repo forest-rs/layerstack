@@ -351,7 +351,7 @@ fn referenced_matrix_replacement_maps_namespace_and_stage_time_together() {
         .find(|(_, node)| node.arc_kind() == layerstack::ArcKind::References)
         .unwrap()
         .0;
-    let target = EditTarget::for_node(live.stage(), use_, node).unwrap();
+    let target = EditTarget::for_node(live.stage(), &store, use_, node).unwrap();
     let mut edit = SchemaEdit::new(live.stage(), &mut store, target);
     let xform = XformableEdit::new(&edit, use_)
         .expect("outside any instance")

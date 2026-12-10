@@ -594,7 +594,8 @@ fn handles_and_applied_schemas_refuse_instance_proxies() {
                 .is_some_and(|node| node.arc_kind() == ArcKind::References)
         })
         .expect("the reference node");
-    let target = EditTarget::for_node(live.stage(), instance, node).expect("an edit target");
+    let target =
+        EditTarget::for_node(live.stage(), &store, instance, node).expect("an edit target");
     let mut edit = SchemaEdit::new(live.stage(), &mut store, target);
     assert_eq!(edit.can_edit(proxy), Ok(()));
     XformEdit::new(&edit, proxy)

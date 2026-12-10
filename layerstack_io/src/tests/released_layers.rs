@@ -289,7 +289,7 @@ fn a_host_supplies_a_released_payload_again() {
     assert!(doc.unavailable_assets().is_empty());
     assert_eq!(double(&doc, "/P.p"), Some(44.0));
     assert_eq!(double(&doc, "/P.q"), Some(5.0));
-    assert!(!doc.is_dirty(doc.root_layer()), "the root stays clean");
+    assert!(!doc.is_dirty(doc.root_layer_id()), "the root stays clean");
 }
 
 #[test]
@@ -319,7 +319,7 @@ fn a_host_supplies_a_released_muted_layer_on_unmute() {
         "the same id"
     );
     assert!(
-        !doc.is_dirty(doc.root_layer()),
+        !doc.is_dirty(doc.root_layer_id()),
         "bindings are not authored content"
     );
 }

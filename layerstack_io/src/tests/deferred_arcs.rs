@@ -321,7 +321,8 @@ fn binary_layers_defer_unselected_branch_arcs() {
     )
     .unwrap();
     let root = doc.stage.stage().root_layer().unwrap();
-    doc.export_layer(root, "model.usdc").unwrap();
+    doc.export_layer(&doc.view().layer(root).unwrap(), "model.usdc")
+        .unwrap();
     let usdc = doc.storage_mut().files.remove("model.usdc").unwrap();
     let mut backend = Memory::with(&[("a.usda", &a), ("b.usda", &b)]);
     backend.files.insert("model.usdc".into(), usdc);
@@ -610,7 +611,8 @@ def "Original" {
         let size = view.attribute("/Copy.size").unwrap();
         let explanation = size.explain(Time::at(14.)).unwrap();
         let source = explanation.contributors().next().unwrap().opinion.source();
-        let layer = view.layer(source.key.layer).unwrap();
+        let target = size.prim().edit_target_for_source(source).unwrap();
+        let layer = target.layer_handle().unwrap().clone();
         assert_eq!(layer.identifier(), Some("asset.usda"));
         assert!(view.edit_target_for_layer(&layer).is_none());
         assert!(
@@ -619,18 +621,107 @@ def "Original" {
                 .edit_target_for_source(source)
                 .is_none()
         );
-        let target = size.prim().edit_target_for_source(source).unwrap();
         assert_eq!(target.map_to_spec_time(14.), 2.);
         (layer, target.property(size.path()))
     };
     let mut edit = Transaction::new();
     edit.set_time_sample(address, 14., Value::Double(30.));
+
+    // Recomposition can preserve the layer and path while remapping time.
+    doc.storage.files.insert(
+        "root.usda".into(),
+        root.replace("offset = 10", "offset = 12").into_bytes(),
+    );
+    doc.reload(ReloadPolicy::PreserveDirty).unwrap();
+    assert_eq!(
+        doc.apply(&edit).unwrap_err().code(),
+        "edit.stale_edit_target"
+    );
+    assert!(!doc.is_dirty(layer.id()));
+
+    // An identical mapping is usable again after the original source returns.
+    doc.storage
+        .files
+        .insert("root.usda".into(), root.as_bytes().to_vec());
+    doc.reload(ReloadPolicy::PreserveDirty).unwrap();
     doc.apply(&edit).unwrap();
-    assert_eq!(doc.save_layers(&[layer.id()]).unwrap().saved, [layer.id()]);
+    assert_eq!(
+        doc.save_layers(core::slice::from_ref(&layer))
+            .unwrap()
+            .saved,
+        [layer.id()]
+    );
     assert_eq!(doc.storage.writes.as_slice(), ["asset.usda"]);
 
     let saved = StageDocument::open(doc.storage, "asset.usda", StageOptions::default()).unwrap();
     let size = saved.view().attribute("/Original.size").unwrap();
     assert_eq!(size.value::<f64>(Time::at(2.)), Some(30.));
     assert_eq!(size.sample_times(), [2.]);
+}
+
+#[test]
+fn foreign_targets_and_save_selections_are_refused_before_writes() {
+    use layerstack::Time;
+
+    let storage = || Memory::with(&[("root.usda", "#usda 1.0\ndef \"P\" { double size = 1; }\n")]);
+    let mut source = StageDocument::open(storage(), "root.usda", StageOptions::default()).unwrap();
+    let mut other = StageDocument::open(storage(), "root.usda", StageOptions::default()).unwrap();
+    let source_layer = source.view().root_layer().unwrap();
+    let other_layer = other.view().root_layer().unwrap();
+    assert_eq!(source_layer.id(), other_layer.id());
+
+    let target = source.view().edit_target_for_layer(&source_layer).unwrap();
+    let other_target = other.view().edit_target_for_layer(&other_layer).unwrap();
+    let attr = other.view().attribute("/P.size").unwrap();
+    let property = attr.path();
+    let mut edit = Transaction::new();
+    edit.set_default(other_target.property(property), Value::Double(2.0));
+    edit.set_default(target.property(property), Value::Double(3.0));
+    assert_eq!(
+        other.apply(&edit).unwrap_err().code(),
+        "edit.foreign_edit_target"
+    );
+    assert_eq!(
+        other
+            .view()
+            .attribute(property)
+            .unwrap()
+            .value::<f64>(Time::Default),
+        Some(1.0)
+    );
+
+    let mut edit = Transaction::new();
+    edit.set_default(other_target.property(property), Value::Double(2.0));
+    let inverse = other.apply(&edit).unwrap().applied.inverse;
+    let mut same_edit = Transaction::new();
+    same_edit.set_default(target.property(property), Value::Double(2.0));
+    source.apply(&same_edit).unwrap();
+    assert_eq!(
+        source.apply(&inverse).unwrap_err().code(),
+        "edit.foreign_edit_target"
+    );
+    let redo = other.apply(&inverse).unwrap().applied.inverse;
+    assert_eq!(
+        source.apply(&redo).unwrap_err().code(),
+        "edit.foreign_edit_target"
+    );
+    other.apply(&redo).unwrap();
+
+    let failed = other
+        .save_layers(&[other_layer.clone(), source_layer.clone()])
+        .unwrap_err();
+    assert_eq!(failed.failures[0].error.kind, IoErrorKind::ForeignLayer);
+    assert!(failed.report.saved.is_empty());
+    assert!(
+        other.is_dirty(other_layer.id()),
+        "invalid selection leaves the local edit dirty"
+    );
+    assert_eq!(
+        other
+            .export_layer(&source_layer, "copy.usda")
+            .unwrap_err()
+            .kind,
+        IoErrorKind::ForeignLayer
+    );
+    assert!(other.storage.writes.is_empty());
 }

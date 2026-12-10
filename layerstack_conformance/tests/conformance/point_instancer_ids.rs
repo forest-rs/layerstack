@@ -214,7 +214,8 @@ fn id_authoring_matches_cpp_call_by_call() {
     let (mut store, mut live) = support::scene(SCENE);
     for record in &oracle.calls {
         let path = store.path(record.call[1].as_str().unwrap());
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         make(&mut edit, path, &record.call);
         let transaction = edit.finish();
         live.apply(&mut store, &transaction).unwrap();
@@ -231,7 +232,8 @@ fn id_authoring_in_one_edit_sees_its_own_earlier_calls() {
         .iter()
         .map(|record| store.path(record.call[1].as_str().unwrap()))
         .collect();
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     for (record, &path) in oracle.calls.iter().zip(&paths) {
         make(&mut edit, path, &record.call);
     }

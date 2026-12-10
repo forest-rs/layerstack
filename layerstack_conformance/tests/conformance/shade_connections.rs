@@ -93,7 +93,8 @@ fn connection_edits_match_cpp_call_by_call() {
         let prim = store.path(&call.prim);
         let source = store.property_path(&format!("{}.{}", call.prim, call.name));
         let before = store.layer(LayerId(1)).unwrap().clone();
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let port = PortEdit::get(&mut edit, consumer).unwrap().unwrap();
         let accepted = match call.call.as_str() {
             "connect" => {

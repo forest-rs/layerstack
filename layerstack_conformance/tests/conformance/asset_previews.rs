@@ -106,7 +106,8 @@ fn default_thumbnails_edit_as_cpp_edits_them() {
     let (mut store, mut live) = support::layered_scene(SCENE);
     for row in &oracle.edits {
         let prim = store.path(&row.prim);
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let handle = AssetPreviewsApiEdit::new(&edit, prim).unwrap().unwrap();
         match (row.call.as_str(), row.image.as_deref()) {
             ("set", Some(image)) => handle.set_default_thumbnails(&mut edit, image).map(|_| ()),

@@ -38,7 +38,8 @@ fn layered_connections_match_cpp_and_undo_authored_absence() {
         },
     );
     let ty = PropertyType::parse("float").unwrap();
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(2)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(2))).unwrap();
     let m = Material::define(&mut edit, material).expect("outside any instance");
     let s = Shader::define(&mut edit, shader).expect("outside any instance");
     let interface = m.create_input(&mut edit, "roughness", ty.clone()).unwrap();
@@ -57,7 +58,8 @@ fn layered_connections_match_cpp_and_undo_authored_absence() {
     let weak = store.layer(LayerId(2)).unwrap().clone();
     let mut inverses = Vec::new();
     for record in oracle["records"].as_array().unwrap() {
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let handle = PortEdit::get(&mut edit, path)
             .expect("outside any instance")
             .expect("a port");
@@ -158,7 +160,8 @@ fn port_preflight_rejects_invalid_names_relationships_and_types_without_edits() 
             ..StageOptions::default()
         },
     );
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let shader = Shader::define(&mut edit, path).expect("outside any instance");
     let ty = PropertyType::parse("float").unwrap();
     let input = shader.create_input(&mut edit, "value", ty.clone()).unwrap();

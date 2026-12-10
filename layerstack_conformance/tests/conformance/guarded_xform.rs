@@ -49,7 +49,8 @@ fn identity() -> [[f64; 4]; 4] {
 fn pending_definition_and_matrix_values_publish_in_one_transaction() {
     let (mut store, mut live, _) = fixture(None, None);
     let path = store.path("/New/Child");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(2)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(2))).unwrap();
     let mesh = Mesh::define(&mut edit, path).unwrap();
     let mut default = identity();
     default[3][0] = 5.;
@@ -88,7 +89,7 @@ fn pending_matrix_declares_uniform_order_without_a_schema_registry() {
     let layer = LayerId(1);
     store.insert_layer(Layer::new(layer));
     let mut live = LiveStage::compose(&mut store, layer, StageOptions::default());
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(layer));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(layer)).unwrap();
     let mesh = Mesh::define(&mut edit, path).unwrap();
     mesh.set_matrix_transform(&mut edit, identity()).unwrap();
     let transaction = edit.finish();
@@ -119,7 +120,8 @@ fn incompatible_pending_declarations_reject_without_altering_the_edit() {
         ("xformOp:transform", PropertyKind::Relationship, None),
     ] {
         let property = layerstack::PropertyPath::new(path, store.tokens().intern(attribute));
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let mesh = Mesh::define(&mut edit, path).unwrap();
         assert!(edit.declare_property(
             property,
@@ -168,7 +170,7 @@ fn pending_definitions_still_need_a_contributing_site() {
         ),
         (missing, EditTarget::for_layer(LayerId(3))),
     ] {
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, target);
+        let mut edit = SchemaEdit::new(live.stage(), &mut store, target).unwrap();
         let mesh = Mesh::define(&mut edit, path).unwrap();
         let before = edit.transaction().clone();
         assert_eq!(
@@ -193,7 +195,8 @@ def Xform "P" (clips = { dictionary default = {
 "#,
     );
     let path = store.path("/P/New");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let mesh = Mesh::define(&mut edit, path).unwrap();
     let before = edit.transaction().clone();
     assert_eq!(
@@ -213,7 +216,8 @@ fn stronger_order_rejects_without_collecting_any_part_of_the_replacement() {
         None,
     );
     let original = store.layers().cloned().collect::<Vec<_>>();
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(2)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(2))).unwrap();
     let xform = XformableEdit::new(&edit, path)
         .expect("outside any instance")
         .unwrap();
@@ -252,7 +256,8 @@ fn sample_only_matrix_masks_numeric_replacement_but_not_default_replacement() {
     let sampled = PropertySpec::typed_attribute(PropertyType::parse("matrix4d").unwrap())
         .with_time_samples(vec![(0., Value::Matrix4d(Box::new([0.; 16])))]);
     let (mut store, mut live, path) = fixture(None, Some(sampled));
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(2)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(2))).unwrap();
     let xform = XformableEdit::new(&edit, path)
         .expect("outside any instance")
         .unwrap();
@@ -283,7 +288,8 @@ fn sample_only_matrix_masks_numeric_replacement_but_not_default_replacement() {
 #[test]
 fn replacement_at_strongest_site_is_atomic_and_rejects_invalid_inputs() {
     let (mut store, mut live, path) = fixture(None, None);
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let xform = XformableEdit::new(&edit, path)
         .expect("outside any instance")
         .unwrap();
@@ -352,7 +358,7 @@ fn referenced_matrix_replacement_maps_namespace_and_stage_time_together() {
         .unwrap()
         .0;
     let target = EditTarget::for_node(live.stage(), &store, use_, node).unwrap();
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, target);
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, target).unwrap();
     let xform = XformableEdit::new(&edit, use_)
         .expect("outside any instance")
         .unwrap();
@@ -391,7 +397,8 @@ fn untyped_existing_matrix_rejects_before_collecting_edits() {
         Some(PropertySpec::attribute().with_default(Value::Matrix4d(Box::new([0.; 16])))),
     );
     let original = store.layers().cloned().collect::<Vec<_>>();
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let xform = XformableEdit::new(&edit, path)
         .expect("outside any instance")
         .unwrap();

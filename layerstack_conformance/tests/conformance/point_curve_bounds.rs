@@ -42,7 +42,8 @@ fn width_edits_invalidate_cached_bounds_and_undo_restores_them() {
     let original = cache
         .world_bound(&Scene::new(live.stage(), &store), path)
         .unwrap();
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let points = PointsEdit::new(&edit, path)
         .expect("outside any instance")
         .expect("the prim");

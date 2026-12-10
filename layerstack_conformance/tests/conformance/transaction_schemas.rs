@@ -357,7 +357,8 @@ fn schema_edit_defines_then_sets_as_openusd() {
     let (mut loaded, mut live) = load();
     let root = layer_named(&loaded, "scene.usda");
     let path = loaded.store.path("/New");
-    let mut edit = SchemaEdit::new(live.stage(), &mut loaded.store, EditTarget::for_layer(root));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut loaded.store, EditTarget::for_layer(root)).unwrap();
     let sphere = Sphere::define(&mut edit, path).expect("outside any instance");
     sphere.set_radius(&mut edit, 2.0);
     let transaction = edit.finish();

@@ -167,7 +167,8 @@ pub fn prepare_extents(
         .filter(|&path| seen.insert(path))
         .map(|path| compute(&scene, path))
         .collect::<Result<_, _>>()?;
-    let mut edit = SchemaEdit::new(stage, store, edit_target);
+    let mut edit = SchemaEdit::new(stage, store, edit_target)
+        .map_err(|error| ExtentError::new(ExtentIssue::InvalidTarget, None, format!("{error}")))?;
     for result in &meshes {
         let authoring = |detail| ExtentError::new(ExtentIssue::Authoring, result.prim, detail);
         let mesh = BoundableEdit::new(&edit, result.prim)

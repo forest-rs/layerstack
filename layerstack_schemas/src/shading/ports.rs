@@ -922,7 +922,8 @@ mod tests {
         let prim_path = store.path("/Material/Shader");
         let texture_path = store.path("/Material/Texture");
         let ty = PropertyType::parse("float").unwrap();
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(weak));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(weak)).unwrap();
         edit.define_prim(material_path, "Material").unwrap();
         let prim = edit.define_prim(prim_path, "Shader").unwrap();
         let texture = edit.define_prim(texture_path, "Shader").unwrap();
@@ -943,7 +944,8 @@ mod tests {
         };
         assert_eq!(read(&live, &store), Err(ConnectionIssue::InterfaceOnly));
 
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(root));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(root)).unwrap();
         assert!(matches!(
             output.set_connectability(&mut edit, InputConnectability::Full),
             Err(PortError::ExpectedInput { .. })
@@ -954,7 +956,8 @@ mod tests {
         ));
         assert!(edit.finish().is_empty());
 
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(root));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(root)).unwrap();
         input
             .set_connectability(&mut edit, InputConnectability::Full)
             .unwrap();
@@ -962,13 +965,15 @@ mod tests {
         live.apply(&mut store, &transaction).unwrap();
         assert_eq!(read(&live, &store), Ok(()));
 
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(root));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(root)).unwrap();
         input.clear_connectability(&mut edit).unwrap();
         let transaction = edit.finish();
         live.apply(&mut store, &transaction).unwrap();
         assert_eq!(read(&live, &store), Err(ConnectionIssue::InterfaceOnly));
 
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(weak));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(weak)).unwrap();
         let token = edit.tokens().intern("unknown");
         prim.write_property_metadata(
             &mut edit,
@@ -984,7 +989,8 @@ mod tests {
             Err(ConnectionIssue::UnknownConnectability)
         );
 
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(weak));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(weak)).unwrap();
         input.clear_connectability(&mut edit).unwrap();
         let transaction = edit.finish();
         live.apply(&mut store, &transaction).unwrap();

@@ -20,6 +20,45 @@ use super::{CannotEdit, EditTarget, PathId, SchemaEdit};
 const ROOT: LayerId = LayerId(1);
 
 #[test]
+fn schema_edit_validates_targets_before_preparing_and_binds_group_transactions() {
+    use layerstack::{EditError, FieldValue, TargetPath, Value};
+
+    let (mut store, mut live) = stage(|store, layer| {
+        layer.insert_prim(store.path("/Rock"), PrimSpec::def());
+    });
+    let rock = store.path("/Rock");
+    let view = live.view(&store);
+    let target = view
+        .edit_target_for_layer(&view.root_layer().unwrap())
+        .unwrap();
+    let mut foreign = store.snapshot();
+    let mut foreign_live = LiveStage::compose(&mut foreign, ROOT, StageOptions::default());
+    assert!(matches!(
+        SchemaEdit::new(foreign_live.stage(), &mut foreign, target.clone()),
+        Err(EditError::ForeignEditTarget { layer: ROOT })
+    ));
+
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, target).unwrap();
+    let child = edit
+        .group(|child| {
+            child.author_metadata_by_key(
+                TargetPath::Prim(rock),
+                "customData",
+                "score",
+                Some(FieldValue::Value(Value::Int(8))),
+            )?;
+            Ok::<_, super::MetadataError>(child.transaction().clone())
+        })
+        .unwrap();
+    assert_eq!(
+        foreign_live.apply(&mut foreign, &child).unwrap_err(),
+        EditError::ForeignEditTarget { layer: ROOT }
+    );
+    let txn = edit.finish();
+    live.apply(&mut store, &txn).unwrap();
+}
+
+#[test]
 fn undeclared_dynamic_writes_collect_no_edits() {
     use alloc::string::ToString;
     use layerstack::{EditError, PropertyPath, Rejection, Value};
@@ -32,7 +71,7 @@ fn undeclared_dynamic_writes_collect_no_edits() {
     let path = store.path("/Rock");
     let name = "custom:rating";
     let target = EditTarget::for_layer(ROOT);
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, target.clone());
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, target.clone()).unwrap();
     let prim = PrimEdit::new(&edit, path).unwrap().unwrap();
     let expected = AttributeWriteError::Undeclared {
         prim: path,
@@ -84,7 +123,7 @@ fn dynamic_writes_use_authored_and_pending_custom_declarations() {
     });
     let path = store.path("/Rock");
     let pending = store.tokens().intern("custom:rating");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
     let prim = crate::PrimEdit::new(&edit, path).unwrap().unwrap();
     prim.write_value(&mut edit, "custom:weight", Value::Float(2.0))
         .unwrap();
@@ -126,7 +165,7 @@ fn dynamic_writes_use_typed_and_instance_schemas_in_the_edit() {
 
     let (mut store, mut live) = stage(|_, _| {});
     let path = store.path("/Rock");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
     let prim = edit.define_prim(path, "Cube").unwrap();
     prim.write_value_at(&mut edit, "size", 2.0, Value::Double(3.0))
         .unwrap();
@@ -224,7 +263,7 @@ fn dynamic_write_uses_an_unselected_variants_authored_type() {
     let prim = store.path("/Rock");
     let branch = SpecPath::parse("/Rock{look=painted}", store.tokens(), store.paths()).unwrap();
     let target = EditTarget::for_local_variant(ROOT, &branch);
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, target);
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, target).unwrap();
     let handle = crate::PrimEdit::new(&edit, prim).unwrap().unwrap();
     handle
         .write_value(&mut edit, "custom:rating", Value::Float(2.0))
@@ -250,7 +289,7 @@ fn grouped_pending_prims_keep_order_and_restore_parent_on_failure() {
     let discarded = store.path("/World/Discarded");
     let b = store.path("/World/B");
     let over = store.path("/World/Over");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
     edit.define_prim(a, "Cube").unwrap();
     edit.set_value(a, "size", None, Value::Double(3.0));
     edit.apply_api(a, "CollectionAPI", Some("first")).unwrap();
@@ -329,7 +368,8 @@ fn application_restrictions_on_pending_schemas_work_on_typeless_prims() {
         ("/Unknown", "Missing"),
     ] {
         let path = store.path(path);
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
         edit.define_prim(path, type_name).unwrap();
         for api in ["TypedAPI", "RestrictedAPI"] {
             assert!(matches!(
@@ -364,7 +404,7 @@ fn stage(build: impl FnOnce(&mut InMemoryStore, &mut Layer)) -> (InMemoryStore, 
 /// of operations it collected.
 fn define(store: &mut InMemoryStore, live: &mut LiveStage, prims: &[(&str, &str)]) -> usize {
     let paths: Vec<PathId> = prims.iter().map(|(path, _)| store.path(path)).collect();
-    let mut edit = SchemaEdit::new(live.stage(), store, EditTarget::for_layer(ROOT));
+    let mut edit = SchemaEdit::new(live.stage(), store, EditTarget::for_layer(ROOT)).unwrap();
     for (&path, (_, schema)) in paths.iter().zip(prims) {
         edit.define_prim(path, schema).expect("definable");
     }
@@ -390,7 +430,7 @@ fn malformed_ancestor_is_rejected_before_collecting_an_edit() {
         layerstack::Path::parse_absolute("/合法/bad name/Leaf", store.tokens()).unwrap();
     let path = store.paths().intern(malformed);
     let name = store.tokens().intern("bad name");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
     assert!(
         matches!(edit.define_prim(path, "Xform"), Err(CannotEdit::InvalidPrimName(n)) if n == name)
     );
@@ -495,7 +535,7 @@ fn a_path_beneath_an_instance_or_in_a_prototype_is_refused() {
     let proxy = store.path("/Instance/Child");
     let beneath = store.path("/Instance/New/Leaf");
     let prototype = store.path("/__Prototype_1/Child");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
     for path in [proxy, beneath] {
         assert_eq!(
             edit.define_prim(path, "Xform").err(),
@@ -547,7 +587,7 @@ fn handles_and_applied_schemas_refuse_instance_proxies() {
     let nowhere = store.path("/Nowhere");
     let beneath = CannotEdit::BeneathInstance { instance };
 
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
     for (path, refusal) in [
         (proxy, beneath),
         (missing, beneath),
@@ -596,7 +636,7 @@ fn handles_and_applied_schemas_refuse_instance_proxies() {
         .expect("the reference node");
     let target =
         EditTarget::for_node(live.stage(), &store, instance, node).expect("an edit target");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, target);
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, target).unwrap();
     assert_eq!(edit.can_edit(proxy), Ok(()));
     XformEdit::new(&edit, proxy)
         .expect("a target that maps the proxy elsewhere may edit it")
@@ -617,7 +657,7 @@ fn appended_generic_edits_keep_their_place_in_one_transaction() {
         Specifier::Over,
         None,
     );
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
     edit.define_prim(rock, "Xform").expect("definable");
     let defined = edit.transaction().len();
     edit.append(generic);
@@ -647,7 +687,7 @@ fn material_surface_output_uses_its_render_context() {
 
     let (mut store, mut live) = stage(|_, _| {});
     let path = store.path("/Paint");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
     let material = Material::define(&mut edit, path).unwrap();
     for (context, name) in [
         ("", "outputs:surface"),
@@ -699,7 +739,7 @@ fn declared_properties_are_seen_by_the_handles() {
         variability: Variability::Varying,
         custom: false,
     };
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
     edit.define_prim(texture, "Shader").expect("definable");
     let shader = edit.define_prim(surface, "Shader").expect("definable");
     assert!(edit.declare_property(rgb, &attribute("color3f")));
@@ -758,13 +798,14 @@ fn classes_are_created_in_the_local_layer_stack() {
     store.insert_layer(Layer::new(outside));
     let base = store.path("/Base");
     let root = store.path("/");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(outside));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(outside)).unwrap();
     assert_eq!(
         edit.create_class_prim(base).map(|_| ()),
         Err(ClassPrimError::NotLocal)
     );
     assert!(edit.transaction().is_empty(), "nothing is authored");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
     assert_eq!(
         edit.create_class_prim(root).map(|_| ()),
         Err(ClassPrimError::DefinedNotClass),

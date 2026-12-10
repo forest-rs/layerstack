@@ -241,6 +241,34 @@ fn targets_map_through_reference_and_variant_nodes() {
 /// every path to itself. A layer the stage reaches only through a
 /// reference is not local. OpenUSD: `UsdStage::GetEditTargetForLocalLayer`.
 #[test]
+fn preparing_a_mapped_edit_checks_store_affinity_before_resolving_paths() {
+    let mut store = rocks();
+    let stage = compose(&mut store);
+    let prim = store.path("/World/RockB");
+    let size = store.property_path("/World/RockB.size");
+    let target = EditTarget::for_node(
+        &stage,
+        &store,
+        prim,
+        node(&stage, prim, ArcKind::References),
+    )
+    .expect("reference target");
+    let foreign = InMemoryStore::default();
+    let mut edit = Transaction::new();
+    edit.set_default(target.property(size), Value::Double(3.0));
+    assert_eq!(
+        edit.expect_unchanged(&foreign),
+        Err(EditError::ForeignEditTarget { layer: ROCK })
+    );
+    edit.expect_unchanged(&store).unwrap();
+    let mut inverse = apply_for_scene(&mut store, &edit).unwrap();
+    assert_eq!(
+        inverse.expect_unchanged(&foreign),
+        Err(EditError::ForeignEditTarget { layer: ROCK })
+    );
+}
+
+#[test]
 fn local_layer_targets_read_the_layer_at_its_stack_offset() {
     let mut store = rocks();
     let stage = compose(&mut store);
@@ -873,7 +901,7 @@ fn stale_preparations_fail_even_when_the_value_is_back() {
     let size = Address::spec(ROCK, spec(&mut store, "/Rock.size"));
     let mut prepared = Transaction::new();
     prepared.set_default(size.clone(), Value::Double(5.0));
-    prepared.expect_unchanged(&store);
+    prepared.expect_unchanged(&store).unwrap();
 
     // Something else writes the spec and puts the value back.
     let path = store.property_path("/Rock.size");
@@ -898,7 +926,7 @@ fn stale_preparations_fail_even_when_the_value_is_back() {
     ));
     let mut fresh = Transaction::new();
     fresh.set_default(size, Value::Double(5.0));
-    fresh.expect_unchanged(&store);
+    fresh.expect_unchanged(&store).unwrap();
     let generation = store.layers[&ROCK].generation();
     fresh.apply(&mut store).expect("nothing changed since");
     assert_eq!(
@@ -1335,7 +1363,8 @@ fn layer_field_edits_prepare_against_generations() {
         },
     )
     .clear_layer_relocates(SCENE_SUB)
-    .expect_unchanged(&store);
+    .expect_unchanged(&store)
+    .unwrap();
     assert_eq!(edit.layers(), [SCENE, SCENE_SUB]);
     let mut unrelated = Transaction::new();
     let kind = store.tokens.intern("kind");
@@ -1366,7 +1395,7 @@ fn prepared_inverses_and_redos_are_guarded_by_generation() {
     let mut edit = Transaction::new();
     edit.set_default(size.clone(), Value::Double(2.0));
     let mut undo = edit.apply(&mut store).expect("applies");
-    undo.expect_unchanged(&store);
+    undo.expect_unchanged(&store).unwrap();
     let mut unrelated = Transaction::new();
     unrelated.set_metadata(
         rock.clone(),
@@ -1382,9 +1411,9 @@ fn prepared_inverses_and_redos_are_guarded_by_generation() {
     assert_eq!(layers(&store), before);
 
     let mut undo = edit.apply(&mut store).expect("applies");
-    undo.expect_unchanged(&store);
+    undo.expect_unchanged(&store).unwrap();
     let mut redo = undo.apply(&mut store).expect("nothing changed since");
-    redo.expect_unchanged(&store);
+    redo.expect_unchanged(&store).unwrap();
     let mut later = Transaction::new();
     later.set_default(size.clone(), Value::Double(3.0));
     later.apply(&mut store).expect("applies");
@@ -2538,11 +2567,11 @@ fn appended_transactions_keep_order_and_one_atomic_inverse() {
     let generation = store.layers[&ROCK].generation();
     let mut batch = Transaction::new();
     batch.set_default(size.clone(), Value::Double(2.));
-    batch.expect_unchanged(&store);
+    batch.expect_unchanged(&store).unwrap();
     let mut other = Transaction::new();
     other.set_default(size, Value::Double(3.));
     other.set_time_sample(spin, 5., Value::Double(50.));
-    other.expect_unchanged(&store);
+    other.expect_unchanged(&store).unwrap();
     batch.append(other).append(Transaction::new());
     assert_eq!(batch.len(), 3);
     let inverse = batch.apply(&mut store).unwrap();
@@ -2593,7 +2622,8 @@ fn appended_transactions_preserve_generation_and_value_guards() {
     let mut guarded = Transaction::new();
     guarded
         .set_default(size.clone(), Value::Double(2.))
-        .expect_unchanged(&store);
+        .expect_unchanged(&store)
+        .unwrap();
     batch.append(guarded);
     let mut later = Transaction::new();
     later.set_time_sample(spin.clone(), 6., Value::Double(60.));
@@ -2851,7 +2881,9 @@ fn prepared_prim_field_edits_expect_their_authored_values() {
     let rock_a = store.path("/World/RockA");
     let at = EditTarget::for_layer(SCENE).prim(rock_a);
     let mut edit = Transaction::new();
-    edit.set_instanceable(at, true).expect_unchanged(&store);
+    edit.set_instanceable(at, true)
+        .expect_unchanged(&store)
+        .unwrap();
     // A write that bypasses transactions leaves the generation alone, but
     // not the value the prepared edit expects.
     let layer = store.layers.get_mut(&SCENE).unwrap();
@@ -2964,7 +2996,7 @@ fn prim_field_edits_reject_what_they_cannot_author() {
             doc,
             FieldValue::Value(Value::String("fern".into())),
         );
-    guarded.expect_unchanged(&store);
+    guarded.expect_unchanged(&store).unwrap();
     let redo = guarded
         .apply(&mut store)
         .expect("the guard reads the layer");

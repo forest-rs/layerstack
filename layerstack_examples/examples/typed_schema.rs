@@ -56,7 +56,7 @@ fn main() {
 
     // --- The base layer: define the robot. ---
     let base = EditTarget::for_layer(LayerId(2));
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, base);
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, base).unwrap();
     Xform::define(&mut edit, robot).expect("outside any instance");
     Mesh::define(&mut edit, arm)
         .expect("outside any instance")
@@ -111,7 +111,8 @@ fn main() {
         .expect("the base edits apply");
 
     // --- The shot layer: override the arm. ---
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     // Setters return the handle of the schema that defines the property,
     // so chain a derived schema's setters before its bases'.
     MeshEdit::new(&edit, arm)

@@ -563,24 +563,30 @@ impl<'a> PrimNode<'a> {
     /// absent. This includes sublayer and session/root rate conversion.
     #[must_use]
     pub fn layer_offset_for_layer(self, layer: LayerId) -> Option<LayerOffset> {
+        self.layer_occurrences()
+            .find_map(|(id, offset)| (id == layer).then_some(offset))
+    }
+
+    /// The layers and their offsets into stage time, strongest first.
+    /// Each occurrence is returned, including repeated layers with distinct
+    /// offsets (AOUSD Core §10.3.1.1 and §12.3.2.1).
+    pub fn layer_occurrences(self) -> impl Iterator<Item = (LayerId, LayerOffset)> + 'a {
+        let stage_offset = self.layer_offset();
         self.shape
             .stack_offsets
             .iter()
-            .find(|(id, _)| *id == layer)
-            .map(|(_, offset)| self.layer_offset().compose(*offset))
+            .map(move |&(layer, offset)| (layer, stage_offset.compose(offset)))
     }
 
-    /// A layer can occur in the stack more than once, with different offsets.
     pub(crate) fn has_layer_offset(self, layer: LayerId, stage_offset: LayerOffset) -> bool {
-        self.shape.stack_offsets.iter().any(|(id, offset)| {
-            *id == layer && self.layer_offset().compose(*offset) == stage_offset
-        })
+        self.layer_occurrences()
+            .any(|entry| entry == (layer, stage_offset))
     }
 
     /// The resident, unmuted layers of the node's layer stack, strongest
     /// first, as composition gathered them: the layers an edit through this
-    /// node can target ([`crate::EditTarget::for_node_layer`]), each read
-    /// at [`Self::layer_offset_for_layer`].
+    /// node can target ([`crate::EditTarget::for_node_layer`]). Use
+    /// [`Self::layer_occurrences`] to inspect each occurrence's offset.
     ///
     /// OpenUSD: `PcpNodeRef::GetLayerStack()->GetLayers()`.
     pub fn layers(self) -> impl Iterator<Item = LayerId> + 'a {

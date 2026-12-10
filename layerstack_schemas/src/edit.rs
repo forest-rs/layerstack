@@ -10,7 +10,7 @@ use layerstack::sort;
 
 use alloc::{string::String, vec::Vec};
 
-use layerstack::edit::{EditTarget, Transaction};
+use layerstack::edit::{EditError, EditTarget, Transaction};
 use layerstack::{
     CannotApply, FieldValue, LayerStore, ListOp, ListPosition, PathId, PrimDefinition, PrimPathArg,
     PropertyDeclaration, PropertyDefinition, PropertyKind, PropertyPath, PropertySpec,
@@ -302,7 +302,7 @@ impl From<CannotApply> for ApplySchemaError {
 /// let mut live = LiveStage::compose(&mut store, LayerId(1), options);
 /// let path = store.path("/Key");
 ///
-/// let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+/// let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
 /// let light = SphereLight::define(&mut edit, path).expect("outside any instance");
 /// light.light_api().set_intensity(&mut edit, 500.0);
 /// let shaping = ShapingApi::apply(&mut edit, path).expect("any prim may be shaped");
@@ -355,16 +355,26 @@ impl fmt::Debug for SchemaEdit<'_> {
 impl<'s> SchemaEdit<'s> {
     /// An edit of `stage`, composed from `store`, authoring through
     /// `target`. `store` interns the names and tokens the edits author.
-    pub fn new(stage: &'s Stage, store: &'s mut dyn LayerStore, target: EditTarget) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`EditTarget::validate`] before reading any
+    /// authored paths or values through the target.
+    pub fn new(
+        stage: &'s Stage,
+        store: &'s mut dyn LayerStore,
+        target: EditTarget,
+    ) -> Result<Self, EditError> {
+        target.validate(stage, store)?;
         let mut transaction = Transaction::new();
         transaction.expect_edit_target(&target);
-        Self {
+        Ok(Self {
             stage,
             store,
             target,
             transaction,
             pending: PendingEdits::default(),
-        }
+        })
     }
 
     /// The edit target every edit authors through.
@@ -801,11 +811,13 @@ impl<'s> SchemaEdit<'s> {
         &mut self,
         collect: impl FnOnce(&mut SchemaEdit<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
+        let mut transaction = Transaction::new();
+        transaction.expect_edit_target(&self.target);
         let mut child = SchemaEdit {
             stage: self.stage,
             store: &mut *self.store,
             target: self.target.clone(),
-            transaction: Transaction::new(),
+            transaction,
             pending: self.pending.child(),
         };
         let result = collect(&mut child)?;

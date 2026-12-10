@@ -238,7 +238,8 @@ fn bench(c: &mut Criterion) {
                         &fixture.stage,
                         &mut fixture.store,
                         EditTarget::for_layer(LayerId(1)),
-                    );
+                    )
+                    .unwrap();
                     let point = PointInstancerEdit::new(&edit, fixture.still)
                         .expect("outside any instance")
                         .unwrap();

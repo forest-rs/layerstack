@@ -321,6 +321,46 @@ describe("edit targets", () => {
     assert.deepEqual(glow?.timeSamples(), [10, 15], "written at the sublayer's time 5");
   });
 
+  it("preserve the chosen occurrence of a repeated sublayer", async () => {
+    const root = `#usda 1.0
+(
+    subLayers = [@./a.usda@, @./b.usda@]
+)
+def "P" {}
+`;
+    using stage = layerstack.open({ identifier: "root.usda", bytes: text.encode(root) });
+    const branch = (offset: number) => `#usda 1.0
+(
+    subLayers = [@./shared.usda@ (offset = ${offset})]
+)
+`;
+    const resolved = await stage.resolve(mockSource({
+      "a.usda": branch(10),
+      "b.usda": branch(20),
+      "shared.usda": '#usda 1.0\nover "P" {\n    double size.timeSamples = { 0: 1 }\n}\n',
+    }));
+    assert.deepEqual(resolved.failures, []);
+    const shared = layer(stage, "shared.usda");
+    const opinions = stage.attribute("/P.size")?.explain(25)?.opinions.filter((opinion) => opinion.layer === shared);
+    const first = opinions?.find((opinion) => opinion.layerOffset.offset === 10)?.editTarget;
+    assert.ok(first);
+    const target = opinions?.find((opinion) => opinion.layerOffset.offset === 20)?.editTarget;
+    assert.ok(target, "both occurrences are inspectable");
+    assert.deepEqual(target.layerOffset, { offset: 20, scale: 1 });
+    stage.apply([{ type: "setValue", path: "/P.size", time: 25, value: { type: "double", value: 2 } }], target).release();
+    const authored = new TextDecoder().decode(stage.exportLayer(shared, "usda"));
+    assert.match(authored, /\b5: 2/);
+    assert.doesNotMatch(authored, /\b15: 2/);
+
+    stage.apply([{ type: "removeSublayer", index: 0 }], stage.root).release();
+    assert.equal(first.composed(), false);
+    const laterEdit = [{ type: "setValue", path: "/P.size", time: 27, value: { type: "double", value: 3 } }] as const;
+    assert.equal(failure(() => stage.apply(laterEdit, first)).code, "target.stale");
+    assert.equal(stage.editTargetForLayer(shared).layerOffset.offset, 20);
+    stage.apply(laterEdit, shared).release();
+    assert.match(new TextDecoder().decode(stage.exportLayer(shared, "usda")), /\b7: 3/);
+  });
+
   it("go stale when their arc or prim goes, and undo still works", async () => {
     using stage = await openScene();
     const spare = opinionTarget(stage, "/World/Spare.height", "robot.usda");

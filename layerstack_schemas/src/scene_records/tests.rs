@@ -16,7 +16,8 @@ use layerstack::{
 #[test]
 fn transform_only_update_keeps_mesh_and_primvar_components() {
     let (mut store, mut live, path, _) = fixture();
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let mesh = MeshEdit::new(&edit, path)
         .expect("outside any instance")
         .expect("the prim");
@@ -29,7 +30,8 @@ fn transform_only_update_keeps_mesh_and_primvar_components() {
     let mut observer = SceneObserver::default();
     update(&mut observer, &mut live, &mut store);
     let old = observer.record_at(path).unwrap().clone();
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     op.set(&mut edit, [2., 0., 0.]).unwrap();
     let transaction = edit.finish();
     live.apply(&mut store, &transaction).unwrap();
@@ -116,7 +118,8 @@ fn material_assignment_edits_preserve_geometry_owners() {
     update(&mut observer, &mut live, &mut store);
     let geometry = observer.record_at(path).unwrap().mesh.clone().unwrap();
     let material = store.path("/Material");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     Material::define(&mut edit, material).expect("outside any instance");
     let transaction = edit.finish();
     live.apply(&mut store, &transaction).unwrap();
@@ -224,7 +227,8 @@ fn foreign_store_and_invalid_geometry_preserve_last_successful_state() {
 fn point_instances_keep_ids_original_indices_and_masks() {
     let (mut store, mut live, mesh_path, _) = fixture();
     let point_path = store.path("/Scatter");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let points = PointInstancer::define(&mut edit, point_path).expect("outside any instance");
     points
         .set_prototypes(&mut edit, &[layerstack::TargetPath::Prim(mesh_path)])
@@ -246,7 +250,8 @@ fn point_instances_keep_ids_original_indices_and_masks() {
     let all: vec::Vec<_> = instances.transforms.iter().collect();
     assert_eq!(all[0].id, 42);
     let geometry = observer.record_at(mesh_path).unwrap().mesh.clone().unwrap();
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let scatter = PointInstancerEdit::new(&edit, point_path)
         .expect("outside any instance")
         .expect("the prim");
@@ -466,7 +471,8 @@ fn inherited_appearance_and_missing_material_target_refresh_without_geometry_wor
             .target,
         missing
     );
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     Material::define(&mut edit, missing).expect("outside any instance");
     let change = edit.finish();
     live.apply(&mut store, &change).unwrap();
@@ -517,7 +523,8 @@ fn decode_failure_keeps_property_error_and_does_not_advance_cursor() {
 fn changed_point_count_revalidates_primvars_atomically_before_retry() {
     let (mut store, mut live, mesh_path, _) = fixture();
     let path = store.path("/Scatter");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let scatter = PointInstancer::define(&mut edit, path).expect("outside any instance");
     scatter
         .set_prototypes(&mut edit, &[layerstack::TargetPath::Prim(mesh_path)])
@@ -550,7 +557,8 @@ fn changed_point_count_revalidates_primvars_atomically_before_retry() {
         .point_instances
         .clone()
         .unwrap();
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     scatter
         .set_positions(&mut edit, &[[0.; 3]; 3])
         .set_proto_indices(&mut edit, &[0; 3]);
@@ -570,7 +578,8 @@ fn changed_point_count_revalidates_primvars_atomically_before_retry() {
             .unwrap(),
         &old_points
     ));
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     primvar
         .set(
             &mut edit,
@@ -682,7 +691,8 @@ fn minimal_custom_mesh_registry_reports_missing_property_without_panicking() {
 fn equivalent_point_inputs_at_new_time_preserve_snapshot_and_emit_no_delta() {
     let (mut store, mut live, mesh_path, _) = fixture();
     let path = store.path("/Scatter");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let scatter = PointInstancer::define(&mut edit, path).expect("outside any instance");
     scatter
         .set_prototypes(&mut edit, &[layerstack::TargetPath::Prim(mesh_path)])
@@ -731,7 +741,8 @@ fn equivalent_point_inputs_at_new_time_preserve_snapshot_and_emit_no_delta() {
             .as_ref()
             .unwrap()
     ));
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let prototype = MeshEdit::new(&edit, mesh_path)
         .expect("outside any instance")
         .expect("the prim");
@@ -894,7 +905,8 @@ fn face_subsets_refresh_material_components_and_report_invalid_families() {
     let subset = store.path("/Mesh/Face");
     let material = store.path("/Paint");
     let indices = Arc::new(vec![0]);
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let face = GeomSubset::define(&mut edit, subset).expect("outside any instance");
     face.set_element_type(&mut edit, GeomSubsetElementType::Face)
         .set_family_name(&mut edit, "materialBind")
@@ -932,7 +944,7 @@ fn face_subsets_refresh_material_components_and_report_invalid_families() {
             .any(|c| c.components.materials && !c.components.geometry)
     );
     assert!(Arc::ptr_eq(record.mesh.as_ref().unwrap(), &geometry));
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, target);
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, target).unwrap();
     face.set_indices(&mut edit, &[2]);
     let transaction = edit.finish();
     live.apply(&mut store, &transaction).unwrap();
@@ -962,7 +974,8 @@ fn face_subsets_refresh_material_components_and_report_invalid_families() {
 fn motion_time_change_updates_point_snapshot_without_geometry_revalidation() {
     let (mut store, mut live, mesh, _) = fixture();
     let path = store.path("/Scatter");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let scatter = PointInstancer::define(&mut edit, path).expect("outside any instance");
     scatter
         .set_prototypes(&mut edit, &[layerstack::TargetPath::Prim(mesh)])
@@ -1065,7 +1078,7 @@ fn external_primvar_id_forwarding_refreshes_when_empty_or_missing_targets_change
         layerstack::PropertySpec::relationship(),
     );
     live.apply(&mut store, &transaction).unwrap();
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, target.clone());
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, target.clone()).unwrap();
     let mesh_edit = MeshEdit::new(&edit, mesh)
         .expect("outside any instance")
         .expect("the prim");

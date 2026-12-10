@@ -436,7 +436,8 @@ fn api_schema_system_fallback_dispatches_without_an_authored_token() {
     let mut edit = Transaction::new();
     edit.remove_spec(EditTarget::for_layer(ROOT).property(property));
     live.apply(&mut store, &edit).unwrap();
-    let mut edit = crate::SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT));
+    let mut edit =
+        crate::SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
     crate::usd_hydra::HydraGenerativeProceduralApi::apply(&mut edit, binding.recipe()).unwrap();
     let transaction = edit.finish();
     live.apply(&mut store, &transaction).unwrap();

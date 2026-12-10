@@ -64,7 +64,8 @@ fn written(text: &str, field: &str) -> Vec<String> {
 fn typed_setters_author_what_the_typed_getters_read_and_openusd_writes() {
     let (mut store, mut live) = stage();
     let prim = store.path("/P");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let handle = PrimEdit::new(&edit, prim).unwrap().unwrap();
     PrimMetadataEdit::of(handle)
         .set_meta_bool(&mut edit, true)
@@ -152,7 +153,8 @@ fn typed_setters_author_what_the_typed_getters_read_and_openusd_writes() {
         assert_eq!(written(&text, field), lines, "{field}:\n{text}");
     }
     // Clearing leaves no opinion.
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let handle = PrimEdit::new(&edit, prim).unwrap().unwrap();
     PrimMetadataEdit::of(handle)
         .clear_meta_float(&mut edit)

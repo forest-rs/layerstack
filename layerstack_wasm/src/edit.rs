@@ -1093,6 +1093,9 @@ pub(crate) fn lower(
     target: &EditTarget,
     stack: &[LayerId],
 ) -> Result<Lowered, Error> {
+    target
+        .validate(stage, store)
+        .map_err(|error| Error::new(error.code(), error.display(store).to_string()))?;
     let fail = |index: usize, error: Error| {
         let edit = &batch.edits[index];
         error
@@ -1172,7 +1175,8 @@ pub(crate) fn lower(
     }
     let mut origins = Vec::new();
     let collected = {
-        let mut edit = layerstack_schemas::SchemaEdit::new(stage, store, target.clone());
+        let mut edit = layerstack_schemas::SchemaEdit::new(stage, store, target.clone())
+            .map_err(|error| Error::new(error.code(), error.to_string()))?;
         let mut refused = None;
         for (index, step) in steps.into_iter().enumerate() {
             let result = match step {

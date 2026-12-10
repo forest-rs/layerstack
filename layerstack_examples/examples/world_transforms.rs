@@ -45,7 +45,8 @@ fn main() -> Result<(), XformOpError> {
     .map(|p| store.path(p));
 
     // --- Author the orrery. ---
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let double = XformOpPrecision::Double;
     let float = XformOpPrecision::Float;
     Xform::define(&mut edit, orrery).expect("outside any instance");

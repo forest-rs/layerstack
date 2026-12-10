@@ -57,8 +57,8 @@ pub(crate) struct TargetInput {
     pub(crate) site: Option<String>,
     pub(crate) arc: Option<String>,
     pub(crate) maps_outside: bool,
-    pub(crate) offset: f64,
-    pub(crate) scale: f64,
+    /// No captured offset selects the current mapping of a bare layer.
+    pub(crate) offset: Option<LayerOffset>,
 }
 
 impl TargetInput {
@@ -71,8 +71,7 @@ impl TargetInput {
             site: None,
             arc: None,
             maps_outside: true,
-            offset: 0.0,
-            scale: 1.0,
+            offset: None,
         }
     }
 }
@@ -228,17 +227,19 @@ impl Stage {
         prim: PathId,
         node: NodeId,
         layer: LayerId,
+        offset: LayerOffset,
     ) -> Option<Wire> {
         let document = self.document();
-        let store = document.store();
-        let stage = document.stage().stage();
-        let target = EditTarget::for_node_layer(stage, store, prim, node, layer)?;
-        let composed = document.view().prim(prim)?;
+        let view = document.view();
+        let store = view.store();
+        let composed = view.prim(prim)?;
+        let target = composed.edit_target_for_occurrence(node, &view.layer(layer)?, offset)?;
         let graph = composed.composition_graph();
         let found = graph.node(node)?;
         let root = graph.node(NodeId::ROOT)?;
-        let offset = target.layer_offset();
-        if found.parent().is_none() {
+        // Only the first local occurrence is equivalent to a bare layer.
+        // Later occurrences retain the prim, node and offset like other arcs.
+        if found.parent().is_none() && found.layer_offset_for_layer(layer) == Some(offset) {
             return Some(record("layer", layer, None, None, None, true, offset));
         }
         let text = store.paths().display(prim, store.tokens());
@@ -308,10 +309,25 @@ impl Stage {
         };
         let prim_text = input.prim.as_deref().unwrap_or("");
         match input.kind.as_str() {
-            "layer" => Ok(Resolved {
-                target: local()?,
-                stack: stage.layer_stack().to_vec(),
-            }),
+            "layer" => {
+                let target = local()?;
+                if input
+                    .offset
+                    .is_some_and(|offset| target.layer_offset() != offset)
+                {
+                    return Err(Error {
+                        identifier,
+                        ..Error::new(
+                            "target.stale",
+                            "the layer's time mapping changed: take a new target with stage.editTargetForLayer(layer)",
+                        )
+                    });
+                }
+                Ok(Resolved {
+                    target,
+                    stack: stage.layer_stack().to_vec(),
+                })
+            }
             "variant" => {
                 local()?;
                 let site = input.site.as_deref().unwrap_or("");
@@ -342,20 +358,16 @@ impl Stage {
                 })?;
                 let composed = document.view().prim(prim).ok_or_else(|| stale(prim_text))?;
                 let graph = composed.composition_graph();
-                let wanted = LayerOffset {
-                    offset: input.offset,
-                    scale: input.scale,
-                };
+                let wanted = input.offset.ok_or_else(|| stale(prim_text))?;
                 let arc = input.arc.as_deref().unwrap_or("");
                 let site = input.site.as_deref().unwrap_or("");
                 for (id, node) in graph.nodes() {
                     if arc_name(node.arc_kind()) != arc
-                        || node.layer_offset_for_layer(layer) != Some(wanted)
                         || node.site().display(store.paths(), store.tokens()) != site
                     {
                         continue;
                     }
-                    let Some(target) = EditTarget::for_node_layer(stage, store, prim, id, layer)
+                    let Some(target) = composed.edit_target_for_occurrence(id, &handle, wanted)
                     else {
                         continue;
                     };
@@ -470,25 +482,23 @@ impl Stage {
             .nodes()
             .map(|(id, node)| {
                 let layers: Vec<Wire> = node
-                    .layers()
-                    .filter_map(|layer| {
-                        let offset = node.layer_offset_for_layer(layer)?;
-                        let kind = match self.node_target_record(prim.path(), id, layer) {
+                    .layer_occurrences()
+                    .map(|(layer, offset)| {
+                        let kind = match self.node_target_record(prim.path(), id, layer, offset) {
                             Some(Wire::List(fields)) => fields[0].clone(),
                             _ => Wire::Null,
                         };
-                        Some(Wire::List(vec![
+                        Wire::List(vec![
                             Wire::UInt64(layer.0),
                             Wire::Number(offset.offset),
                             Wire::Number(offset.scale),
                             kind,
-                        ]))
+                        ])
                     })
                     .collect();
-                let target = node
-                    .layers()
-                    .next()
-                    .and_then(|layer| self.node_target_record(prim.path(), id, layer));
+                let target = node.layer_occurrences().next().and_then(|(layer, offset)| {
+                    self.node_target_record(prim.path(), id, layer, offset)
+                });
                 let (kind, maps_outside) = match &target {
                     Some(Wire::List(fields)) => (fields[0].clone(), fields[5].clone()),
                     _ => (Wire::Null, Wire::Bool(false)),
@@ -611,8 +621,10 @@ def Xform "World" {
             site: text(&fields[3]),
             arc: text(&fields[4]),
             maps_outside: fields[5] == Wire::Bool(true),
-            offset: number(&fields[6]),
-            scale: number(&fields[7]),
+            offset: Some(layerstack::LayerOffset {
+                offset: number(&fields[6]),
+                scale: number(&fields[7]),
+            }),
         }
     }
 

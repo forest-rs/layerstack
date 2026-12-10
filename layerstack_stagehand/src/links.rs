@@ -909,7 +909,8 @@ mod tests {
             fixture.live.stage(),
             &mut fixture.store,
             EditTarget::for_layer(LayerId(1)),
-        );
+        )
+        .unwrap();
         edit.define_prim(arm, "Cube").unwrap();
         let transaction = edit.finish();
         let diff = fixture.apply(&transaction);

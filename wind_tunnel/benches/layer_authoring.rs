@@ -132,7 +132,8 @@ impl Fixture {
     }
 
     fn transaction(&mut self, grouped: bool) {
-        let mut edit = SchemaEdit::new(&self.stage, &mut self.store, EditTarget::for_layer(ROOT));
+        let mut edit =
+            SchemaEdit::new(&self.stage, &mut self.store, EditTarget::for_layer(ROOT)).unwrap();
         for (i, &path) in self.paths.iter().enumerate() {
             let author = |edit: &mut SchemaEdit<'_>| {
                 Scope::define(edit, path).unwrap();

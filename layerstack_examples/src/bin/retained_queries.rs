@@ -38,7 +38,8 @@ fn main() {
     });
     let mut queries = RetainedQueries::new(Time::Default, BoundsOptions::default());
     let target = EditTarget::for_layer(layer);
-    let mut edit = layerstack_schemas::SchemaEdit::new(live.stage(), &mut store, target.clone());
+    let mut edit =
+        layerstack_schemas::SchemaEdit::new(live.stage(), &mut store, target.clone()).unwrap();
     Xform::define(&mut edit, world).expect("outside any instance");
     let cube = Cube::define(&mut edit, shape).expect("outside any instance");
     cube.set_size(&mut edit, 2.0);
@@ -65,7 +66,7 @@ fn main() {
             println!("initial: {:?}", view.poll(id).unwrap());
         }
     }
-    let mut edit = layerstack_schemas::SchemaEdit::new(live.stage(), &mut store, target);
+    let mut edit = layerstack_schemas::SchemaEdit::new(live.stage(), &mut store, target).unwrap();
     roughness.set(&mut edit, Value::Float(0.5)).unwrap();
     let transaction = edit.finish();
     let applied = live.apply(&mut store, &transaction).unwrap();

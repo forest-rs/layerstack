@@ -85,7 +85,8 @@ fn runtime_single_and_multiple_apply_publish_defaults_and_undo() {
     let before = store.layer(LayerId(1)).unwrap().clone();
     let tint = store.property_path("/Cube.pipeline:tint");
     let gain = store.property_path("/Cube.pipeline:main:gain");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     edit.apply_api(path, "PipelineTintAPI", None).unwrap();
     edit.apply_api(path, "PipelineTintAPI", None).unwrap();
     edit.apply_api(path, "PipelineSlotAPI", Some("main"))
@@ -122,7 +123,8 @@ fn rejected_runtime_application_adds_nothing_and_pending_definition_is_validated
     let sphere = store.path("/Sphere");
     let missing = store.path("/Missing");
     let created = store.path("/Created");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     assert_eq!(
         edit.apply_api(missing, "PipelineTintAPI", None),
         Err(ApplySchemaError::CannotApply(CannotApply::NoSuchPrim))

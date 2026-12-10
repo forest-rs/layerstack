@@ -141,7 +141,7 @@ struct Indexed {
 /// let parts = store.path("/Parts");
 /// let stones = store.path("/Parts/Stones");
 /// let flint = store.path("/Parts/Stones/Flint");
-/// let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+/// let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
 /// for prim in [parts, stones, flint] {
 ///     edit.define_prim(prim, "Scope").expect("outside any instance");
 /// }
@@ -165,7 +165,7 @@ struct Indexed {
 /// assert!(index.collections_including(&scene, TargetPath::Prim(parts)).is_empty());
 ///
 /// // `stones` excludes the flint: the index follows the edit's report.
-/// let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+/// let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
 /// CollectionApiEdit::new(&edit, parts, "stones")
 ///     .expect("outside any instance")
 ///     .expect("applied")

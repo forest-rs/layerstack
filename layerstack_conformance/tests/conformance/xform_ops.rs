@@ -220,7 +220,8 @@ fn authored() -> (
     let (mut store, mut live) = stage();
     let paths: BTreeMap<&str, PathId> = PRIMS.iter().map(|p| (*p, store.path(p))).collect();
     let before = store.layer(LayerId(1)).unwrap().clone();
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     author(&mut edit, &paths);
     let transaction = edit.finish();
     let applied = live.apply(&mut store, &transaction).expect("applies");
@@ -489,7 +490,8 @@ fn authored_ops_read_and_add_as_in_openusd() {
         let suffix = |i: usize| Some(text(i)).filter(|s| !s.is_empty());
         let context = format!("{call:?}");
         let before = store.layer(LayerId(1)).unwrap().clone();
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let handle = XformableEdit::new(&edit, path)
             .expect("outside any instance")
             .expect("on the stage");

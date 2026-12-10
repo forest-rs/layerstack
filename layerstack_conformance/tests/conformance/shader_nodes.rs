@@ -46,7 +46,8 @@ fn every_node_default_and_port_type_matches_composed_cpp_definitions() {
         .map(|id| store.path(&format!("/{id}")))
         .collect();
     let before = store.layer(LayerId(1)).unwrap().clone();
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     generated::author(&mut edit, &paths);
     let transaction = edit.finish();
     let applied = live.apply(&mut store, &transaction).unwrap();
@@ -62,7 +63,8 @@ fn identifier_checks_defaults_connections_samples_and_undo_are_explicit() {
     let texture = store.path("/Texture");
     let missing = store.path("/Missing");
     let before = store.layer(LayerId(1)).unwrap().clone();
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     PreviewSurface::define(&mut edit, surface).expect("outside any instance");
     UvTexture::define(&mut edit, texture).expect("outside any instance");
     let transaction = edit.finish();
@@ -74,7 +76,8 @@ fn identifier_checks_defaults_connections_samples_and_undo_are_explicit() {
     assert_eq!(PreviewSurface::roughness_default(), 0.5);
     assert!(PreviewSurface::get(&scene, texture).is_none());
     assert!(PreviewSurface::get(&scene, missing).is_none());
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let shader = |edit: &SchemaEdit<'_>, path| {
         ShaderEdit::new(edit, path)
             .expect("outside any instance")
@@ -103,7 +106,8 @@ fn identifier_checks_defaults_connections_samples_and_undo_are_explicit() {
     let sources = view.diffuse_color_input().unwrap().shader_sources();
     assert_eq!(sources.sources.len(), 1);
     assert_eq!(sources.sources[0].output.prim_path(), texture);
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let handle = PreviewSurfaceEdit::from_shader(shader(&edit, surface));
     handle
         .create_roughness_input(&mut edit)
@@ -138,7 +142,8 @@ fn identifier_checks_defaults_connections_samples_and_undo_are_explicit() {
 fn incompatible_existing_port_is_rejected_without_appending_edits() {
     let (mut store, mut live) = scene();
     let path = store.path("/Surface");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let node = PreviewSurface::define(&mut edit, path).expect("outside any instance");
     node.create_input(
         &mut edit,
@@ -148,7 +153,8 @@ fn incompatible_existing_port_is_rejected_without_appending_edits() {
     .unwrap();
     let transaction = edit.finish();
     live.apply(&mut store, &transaction).unwrap();
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let handle = PreviewSurfaceEdit::from_shader(
         ShaderEdit::new(&edit, path)
             .expect("outside any instance")
@@ -186,7 +192,8 @@ fn defining_a_node_overrides_a_weaker_source_asset_implementation() {
             ..StageOptions::default()
         },
     );
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     PreviewSurface::define(&mut edit, path).expect("outside any instance");
     let transaction = edit.finish();
     live.apply(&mut store, &transaction).unwrap();

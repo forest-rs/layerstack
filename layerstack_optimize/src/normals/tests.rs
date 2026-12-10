@@ -15,7 +15,7 @@ fn setup() -> (InMemoryStore, LiveStage, LayerId, PathId) {
     };
     let mut live = LiveStage::compose(&mut store, root, options);
     let prim = store.path("/Fold");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(root));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(root)).unwrap();
     let mesh = Mesh::define(&mut edit, prim).unwrap();
     mesh.set_subdivision_scheme(&mut edit, MeshSubdivisionScheme::None);
     mesh.set_points(
@@ -96,7 +96,7 @@ fn source_generation_rejects_uncomposed_changes_and_foreign_live_stage() {
             .issue,
         NormalIssue::Stale
     );
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(root));
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(root)).unwrap();
     let mesh = Mesh::define(&mut edit, prim).unwrap();
     mesh.set_points(
         &mut edit,

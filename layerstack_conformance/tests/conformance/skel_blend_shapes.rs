@@ -187,7 +187,8 @@ fn blend_buffers_validate_before_mutation_and_snapshots_refresh_after_edits() {
         snapshot.deform_normals(&[1., 0.], &original).unwrap()
     );
 
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let handle = BlendShapeEdit::new(&edit, shape)
         .expect("outside any instance")
         .expect("the prim");

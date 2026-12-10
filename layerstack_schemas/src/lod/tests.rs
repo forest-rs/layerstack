@@ -173,7 +173,8 @@ fn captures_owned_uniform_and_sampled_inputs() {
     );
     let path = store.path("/Distance");
     let spath = store.path("/Screen");
-    let mut edit = SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let handle = LODDistanceHeuristic::define(&mut edit, path).expect("outside any instance");
     handle.set_lod_domain(&mut edit, "imaging");
     handle.set_thresholds(&mut edit, &[10., 20.]);
@@ -220,7 +221,8 @@ fn capture_samples_uniform_settings_at_requested_time() {
     );
     let distance = store.path("/Distance");
     let screen = store.path("/Screen");
-    let mut edit = SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(stage.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let d = LODDistanceHeuristic::define(&mut edit, distance).expect("outside any instance");
     d.set_thresholds(&mut edit, &[10.]);
     d.set_blend_thresholds(&mut edit, &[20.]);

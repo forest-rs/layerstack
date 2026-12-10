@@ -365,7 +365,8 @@ fn edits_to_authored_shape_dimensions_invalidate_bounds_and_instancers() {
                 fixture.live.stage(),
                 &mut fixture.store,
                 target,
-            );
+            )
+            .unwrap();
             let instances =
                 layerstack_schemas::usd_geom::PointInstancer::define(&mut edit, instancer)
                     .expect("outside any instance");

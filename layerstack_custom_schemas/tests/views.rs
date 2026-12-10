@@ -300,7 +300,8 @@ fn setters_author_through_a_schema_edit() {
         "/Missing",
     ]
     .map(|p| store.path(p));
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     Centrifuge::define(&mut edit, centrifuge)
         .expect("outside any instance")
         .set_max_rpm(&mut edit, 9000.0)

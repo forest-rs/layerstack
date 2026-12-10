@@ -1016,7 +1016,8 @@ def Xform "World" {
                 self.live.stage(),
                 &mut self.store,
                 EditTarget::for_layer(LayerId(1)),
-            );
+            )
+            .unwrap();
             author(&mut edit);
             let transaction = edit.finish();
             let applied = self.live.apply(&mut self.store, &transaction).unwrap();

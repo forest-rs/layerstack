@@ -178,8 +178,7 @@ fn errors_name_paths_and_tokens_with_the_store() {
         ),
         (
             MeshPublicationError::InvalidTarget,
-            "invalid mesh publication: the target layer is missing or the edit target does \
-             not map the prim",
+            "invalid mesh publication: the edit target does not match a layer and prim in the supplied stage",
         ),
         (
             MeshPublicationError::InstanceProxy(lamp),

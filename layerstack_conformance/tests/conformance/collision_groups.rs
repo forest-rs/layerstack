@@ -48,7 +48,8 @@ fn filtering_matches_cpp_and_snapshots_follow_explicit_recomputation() {
             .is_included(&scene, TargetPath::Prim(collider))
             .is_included()
     );
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let group = PhysicsCollisionGroupEdit::new(&edit, a)
         .expect("outside any instance")
         .expect("a collision group");

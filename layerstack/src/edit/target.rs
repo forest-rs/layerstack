@@ -176,7 +176,10 @@ impl TargetBinding {
         let Some(stage) = stage else {
             return Err(stale);
         };
-        if stage.store_identity() != Some(&store.identity()) || self.layer.resolve(store).is_none()
+        if !stage
+            .store_identity()
+            .is_some_and(|identity| identity.is_of(store))
+            || self.layer.resolve(store).is_none()
         {
             return Err(stale);
         }
@@ -362,6 +365,20 @@ impl EditTarget {
         Some(Self::from_node(prim, graph, node_ref, layer, offset))
     }
 
+    pub(crate) fn for_node_occurrence(
+        stage: &Stage,
+        store: &dyn LayerStore,
+        prim: PathId,
+        node: NodeId,
+        layer: &LayerHandle,
+        offset: LayerOffset,
+    ) -> Option<Self> {
+        layer.resolve(store)?;
+        let (graph, node) = editable_node(stage, prim, node)?;
+        node.has_layer_offset(layer.id(), offset)
+            .then(|| Self::from_node(prim, graph, node, layer.clone(), offset))
+    }
+
     /// Maps the exact layer occurrence an opinion was read through. The
     /// caller checks that the source belongs to this prim's snapshot.
     pub(crate) fn for_source(
@@ -401,6 +418,33 @@ impl EditTarget {
 
     pub(crate) fn binding(&self) -> Option<&Arc<TargetBinding>> {
         self.binding.as_ref()
+    }
+
+    /// Checks the target against a stage snapshot before inspecting or preparing edits.
+    ///
+    /// The stage and store must share identifier domains. A target chosen
+    /// from composition must still map to the selected layer, namespace and
+    /// time offset in that snapshot. Applying a transaction checks again
+    /// against current composition.
+    ///
+    /// # Errors
+    ///
+    /// [`EditError::ForeignStore`] for a stage from another store, or
+    /// [`EditError::ForeignEditTarget`] or [`EditError::StaleEditTarget`]
+    /// for a bound target that does not fit the snapshot.
+    pub fn validate(&self, stage: &Stage, store: &dyn LayerStore) -> Result<(), EditError> {
+        if let Some(identity) = stage.store_identity()
+            && !identity.is_of(store)
+        {
+            return Err(EditError::ForeignStore {
+                stage: identity.clone(),
+                store: store.identity(),
+            });
+        }
+        if let Some(binding) = self.binding() {
+            binding.validate(store, Some(stage))?;
+        }
+        Ok(())
     }
 
     /// The store-bound layer selected from composition.

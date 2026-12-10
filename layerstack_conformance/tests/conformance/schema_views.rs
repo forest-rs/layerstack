@@ -234,7 +234,8 @@ fn authored() -> (InMemoryStore, LiveStage, Harness) {
         paths,
         targets: vec![TargetPath::prim(store.path("/Target"))],
     };
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     table::author(&mut edit, &harness);
     let transaction = edit.finish();
     live.apply(&mut store, &transaction)
@@ -340,7 +341,8 @@ fn path_expression_setters_author_what_getters_read() {
     };
     let mut live = LiveStage::compose(&mut store, LayerId(1), options);
     let path = store.path("/Group");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     Scope::define(&mut edit, path).expect("outside any instance");
     let collection = CollectionApi::apply(&mut edit, path, "lights").expect("applies to a scope");
     collection.set_membership_expression(&mut edit, "/World//Lights");
@@ -442,7 +444,7 @@ fn targets_map_through_the_edit_target() {
     ];
     let before = both_layers(&store);
 
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, target);
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, target).unwrap();
     CollectionApi::apply(&mut edit, instance, "lights")
         .expect("any prim may have a collection")
         .set_includes(&mut edit, &wanted);
@@ -512,7 +514,7 @@ fn unmappable_targets_are_rejected() {
     let instance = store.path("/Instance");
     let outside = store.path("/Elsewhere");
     let before = both_layers(&store);
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, target);
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, target).unwrap();
     CollectionApi::apply(&mut edit, instance, "lights")
         .expect("any prim may have a collection")
         .set_includes(&mut edit, &[TargetPath::prim(outside)]);
@@ -552,7 +554,8 @@ fn missing_prims_are_not_authored() {
         ..StageOptions::default()
     };
     let live = LiveStage::compose(&mut store, LayerId(1), options);
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     assert_eq!(
         CollectionApi::apply(&mut edit, missing, "lights").err(),
         Some(ApplySchemaError::CannotApply(CannotApply::NoSuchPrim))
@@ -616,7 +619,8 @@ fn typed_edit_handles_by_path_check_the_type() {
         ..StageOptions::default()
     };
     let live = LiveStage::compose(&mut store, LayerId(1), options);
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
 
     // On the stage: the type and the abstract schemas it derives from.
     assert!(
@@ -753,7 +757,7 @@ fn local_variant_targets_keep_paths_outside_the_branch() {
     let before = store.layer(LayerId(1)).unwrap().clone();
 
     let target = EditTarget::for_local_variant(LayerId(1), &variant);
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, target);
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, target).unwrap();
     CollectionApi::apply(&mut edit, rock, "lights")
         .expect("any prim may have a collection")
         .set_includes(&mut edit, &wanted);

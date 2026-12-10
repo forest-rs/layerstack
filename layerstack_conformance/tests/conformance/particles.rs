@@ -62,7 +62,8 @@ fn builtin_particle_apis_author_read_and_change_precision_with_undo() {
         live.stage(),
         &mut store,
         layerstack::edit::EditTarget::for_layer(layerstack::LayerId(1)),
-    );
+    )
+    .unwrap();
     let handle =
         ParticleField3DGaussianSplat::define(&mut edit, path).expect("outside any instance");
     handle
@@ -116,7 +117,8 @@ fn builtin_particle_apis_author_read_and_change_precision_with_undo() {
         live.stage(),
         &mut store,
         layerstack::edit::EditTarget::for_layer(layerstack::LayerId(1)),
-    );
+    )
+    .unwrap();
     handle
         .particle_field_position_attribute_api()
         .set_positions_at(&mut edit, 2., &[[4., 5., 6.]]);

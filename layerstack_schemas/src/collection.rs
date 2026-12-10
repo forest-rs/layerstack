@@ -931,7 +931,8 @@ mod tests {
         let leaf_text = "/P".repeat(DEPTH);
         let leaf = store.path(&leaf_text);
         let owner = store.path("/Owner");
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         edit.define_prim(leaf, "").expect("a prim");
         edit.define_prim(owner, "").expect("a prim");
         CollectionApi::apply(&mut edit, owner, "set")

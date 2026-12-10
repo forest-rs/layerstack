@@ -168,7 +168,7 @@ impl ProducerPublisher<Output> for Publisher {
                     .layer(ROOT)
                     .ok_or("missing output layer")?
                     .generation();
-                let mut edit = SchemaEdit::new(stage, store, target);
+                let mut edit = SchemaEdit::new(stage, store, target).unwrap();
                 let instancer = match PointInstancerEdit::new(&edit, site)? {
                     Some(existing) => existing,
                     None => PointInstancer::define(&mut edit, site)?,

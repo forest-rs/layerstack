@@ -175,7 +175,8 @@ fn missing_external_filter_repair_and_removal_refresh_diagnostics() {
         live.stage(),
         &mut store,
         EditTarget::for_layer(LayerId(1)),
-    );
+    )
+    .unwrap();
     layerstack_schemas::usd_lux::LightFilter::define(&mut edit, filter)
         .expect("outside any instance");
     let transaction = edit.finish();

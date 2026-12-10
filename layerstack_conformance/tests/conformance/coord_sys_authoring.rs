@@ -233,7 +233,8 @@ fn coord_sys_binding_authoring_matches_openusd_call_by_call() {
     for ((label, prim, instance, author), expected) in calls.into_iter().zip(&oracle.calls) {
         assert_eq!(label, expected.call);
         let prim = store.path(prim);
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let api = CoordSysApiEdit::new(&edit, prim, instance)
             .expect("outside any instance")
             .unwrap();

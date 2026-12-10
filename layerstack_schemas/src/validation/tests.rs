@@ -1045,7 +1045,8 @@ mod third_party {
         assert!(context.can_fix(problem, "Bind", &scene));
         assert!(!context.can_fix(problem, "Other", &scene));
         assert!(context.fixers(&report.problems[1]).is_empty());
-        let mut edit = SchemaEdit::new(&stage, &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(&stage, &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         assert_eq!(
             context.fix(problem, "Other", &mut edit),
             Err(FixError::UnknownFixer(Arc::from("Other")))

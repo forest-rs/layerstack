@@ -562,7 +562,11 @@ impl<S: LayerStore> QuerySession<S> {
         Scene::new(self.live.stage(), &self.store)
     }
     /// Prepares an ordinary schema transaction.
-    pub fn edit(&mut self, target: EditTarget) -> SchemaEdit<'_> {
+    ///
+    /// # Errors
+    ///
+    /// Returns the target validation errors of [`SchemaEdit::new`].
+    pub fn edit(&mut self, target: EditTarget) -> Result<SchemaEdit<'_>, EditError> {
         self.refresh_external();
         SchemaEdit::new(self.live.stage(), &mut self.store, target)
     }

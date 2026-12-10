@@ -880,7 +880,8 @@ mod tests {
             let mut f = Fixture::new(true);
             let instancer = f.store.path("/Instances");
             let target = EditTarget::for_layer(LayerId(1));
-            let mut edit = crate::SchemaEdit::new(f.live.stage(), &mut f.store, target.clone());
+            let mut edit =
+                crate::SchemaEdit::new(f.live.stage(), &mut f.store, target.clone()).unwrap();
             let instances = crate::usd_geom::PointInstancer::define(&mut edit, instancer)
                 .expect("outside any instance");
             instances.set_prototypes(&mut edit, &[layerstack::TargetPath::Prim(f.shape)]);

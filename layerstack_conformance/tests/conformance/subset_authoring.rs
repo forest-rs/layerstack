@@ -22,7 +22,8 @@ fn unique_subsets_validate_membership_and_publish_a_valid_partition() {
     let (mut store, mut live) = support::scene(MESH);
     let mesh = store.path("/M");
     let expected_paths = [store.path("/M/faces_1"), store.path("/M/faces_2")];
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let first =
         GeomSubsetEdit::create_unique(&mut edit, mesh, "faces", Element::Face, &[0], "f", None)
             .unwrap();
@@ -91,7 +92,8 @@ fn rolled_back_subset_groups_release_names_and_family_overlays() {
     let (mut store, mut live) = support::scene(MESH);
     let mesh = store.path("/M");
     let expected = store.path("/M/new");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
     let cancelled: Result<(), &str> = edit.group(|child| {
         GeomSubsetEdit::create_unique(child, mesh, "new", Element::Face, &[0], "f", None).unwrap();
         ImageableEdit::new(child, mesh)
@@ -145,7 +147,8 @@ fn incompatible_family_declarations_reject_without_touching_prior_edits() {
             .property(family)
             .unwrap()
             .clone();
-        let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1)));
+        let mut edit =
+            SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
         let subset =
             GeomSubsetEdit::create_unique(&mut edit, mesh, "kept", Element::Face, &[0], "f", None)
                 .unwrap();

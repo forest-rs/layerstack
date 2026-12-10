@@ -151,7 +151,8 @@ fn mesh_usdc(spec: &MeshSpec) -> Result<Vec<u8>, Box<dyn Error>> {
     };
     let mut live = LiveStage::compose(&mut store, MESH_ID, options);
     let prim = store.path("/Mesh");
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(MESH_ID));
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(MESH_ID)).unwrap();
     let mesh = Mesh::define(&mut edit, prim)?;
     mesh.set_points_owned(&mut edit, points);
     mesh.set_normals_owned(&mut edit, normals);
@@ -180,7 +181,7 @@ fn root_usdc() -> Result<Vec<u8>, Box<dyn Error>> {
     let material_paths = GALLERY.each_ref().map(|spec| store.path(&spec.material()));
 
     let target = EditTarget::for_layer(ROOT_ID);
-    let mut edit = SchemaEdit::new(live.stage(), &mut store, target.clone());
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, target.clone()).unwrap();
     Xform::define(&mut edit, world)?;
     Scope::define(&mut edit, looks)?;
     for ((spec, prim), material) in GALLERY.iter().zip(prim_paths).zip(material_paths) {

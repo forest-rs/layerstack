@@ -14,6 +14,7 @@ cp scripts/pack-consumer.mts "$consumer/"
 cd "$consumer"
 npm init -y >/dev/null
 npm install --ignore-scripts --no-audit --no-fund ./forest-rs-layerstack-*.tgz
+test -s node_modules/@forest-rs/layerstack/CHANGELOG.md
 "$package/node_modules/.bin/tsc" --noEmit --strict --module nodenext \
   --target es2022 --lib es2022,esnext.disposable,dom --typeRoots "$package/node_modules/@types" \
   pack-consumer.mts

@@ -4,7 +4,8 @@
   "description": "Open, resolve, inspect and explain USD stages in the browser or Node, over Layerstack compiled to WebAssembly.",
   "license": "SEE LICENSE IN LICENSES-TOST-1.0.md",
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   },
   "repository": {
     "type": "git",
@@ -23,6 +24,7 @@
     }
   },
   "files": [
+    "CHANGELOG.md",
     "LICENSES-TOST-1.0.md",
     "dist",
     "wasm/layerstack.js",

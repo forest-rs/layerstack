@@ -1,14 +1,37 @@
+<!-- Instructions
+
+This changelog follows the patterns described here: <https://keepachangelog.com/en/>.
+
+Subheadings to categorize changes are `added, changed, deprecated, removed, fixed, security`.
+
+-->
+
 # Changelog
 
-## Unreleased
+The latest release notes for `layerstack_schemagen` are for [0.1.0](#010-2026-12-10).
 
-Initial release.
+## [Unreleased]
 
-- Regenerates `layerstack_schemas`' tables and views from a usd-core wheel and
-  the OpenUSD sources of its release, with `--check` for CI.
-- `compile`: a custom `schema.usda` library into the `generatedSchema.usda` and
-  `plugInfo.json` OpenUSD's usdGenSchema writes, checked against its rules, and
-  into a Rust module of typed views, edit handles and token enums
-  (`--rust`, or `CompiledSchema::rust_module` from a build script).
-- Shader-node, MaterialX node and kind-plugin generators, and
-  `--materialx-library`: every MaterialX NodeDef's signature as a table.
+## [0.1.0][] (2026-12-10)
+
+This release has an [MSRV][] of 1.89.
+
+This is the initial release.
+
+### Added
+
+- Generate static tables, typed views and edit handles from the matching OpenUSD
+  schema release. Use `--check` in CI to verify regenerated files.
+- Compile a custom `schema.usda` library into `generatedSchema.usda` and
+  `plugInfo.json`, with optional Rust tables, typed views, edit handles and
+  token enums.
+- Generate Rust bindings for USD shader definitions and selected MaterialX
+  nodes, a MaterialX NodeDef signature table, and kind-plugin data.
+- Use the library from a downstream build script or install the
+  `layerstack_schemagen` command. Generated definition methods accept absolute
+  prim path text and interned paths.
+
+[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.0...HEAD
+[0.1.0]: https://github.com/forest-rs/layerstack/releases/tag/layerstack-0.1.0
+
+[MSRV]: https://github.com/forest-rs/layerstack#release-verification

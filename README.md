@@ -29,6 +29,7 @@ divergences and CI differential evidence.
 | [`layerstack_mtlx`](layerstack_mtlx/) | `no_std + alloc` MaterialX (`.mtlx`) reader, OpenUSD 26.11 `usdMtlx`-aligned `UsdShade` layer translator, external dependency inventory, and `layerstack_io::FileFormat` plugin |
 | [`layerstack_cli`](layerstack_cli/) | Command-line tool (`layerstack`) for authored/composed diffs, property explanations, inspection, dependency inventory, material tracing and stage checks |
 | [`layerstack_mesh_export`](layerstack_mesh_export/) | Meshes, Preview Surface materials, and static point instancers exported to USD and ARKit-compatible USDZ |
+| [`layerstack_optimize`](layerstack_optimize/) | Mesh normal generation, extent baking, and vertex counts on composed USD stages |
 | [`layerstack_wasm`](layerstack_wasm/) | WebAssembly bindings: the native side of the TypeScript package |
 | [`@forest-rs/layerstack`](packages/layerstack/) | TypeScript package: open, resolve, inspect, explain, edit and save stages in the browser or Node |
 | [`layerstack_stagehand`](layerstack_stagehand/) | Render-ready buffers from a stage: triangulated meshes, face-varying primvars, normals, subset draw ranges and tessellated implicit shapes, with reports |

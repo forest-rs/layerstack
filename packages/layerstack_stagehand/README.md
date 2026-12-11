@@ -9,30 +9,41 @@ ear-clipped), vertices split for face-varying normals, `st`,
 shapes (the `_1` cylinder and capsule included), and a draw list kept up
 to date from the stage's change records.
 
+```sh
+npm install @forest-rs/layerstack@0.1.0 @forest-rs/layerstack_stagehand
+```
+
 ```ts
 import { loadLayerstack } from "@forest-rs/layerstack";
-import { loadStagehand, readMesh, readPoints, readShape } from "@forest-rs/layerstack_stagehand";
+import { loadStagehand, readMesh } from "@forest-rs/layerstack_stagehand";
 
 const layerstack = await loadLayerstack();
 const stagehand = await loadStagehand();
-const stage = layerstack.open({ identifier: "scene.usda", bytes });
-
-const input = readMesh(stage, "/World/Rock", { time }); // typed arrays, read through @forest-rs/layerstack
-const mesh = stagehand.buildMesh(input!, { normals: "hydra" }); // or "faceOriented"
-try {
-  mesh.positions; mesh.normals; mesh.st; mesh.colors; // Float32Array | null
-  mesh.indices;   // Uint32Array, three per triangle
-  mesh.ranges;    // [{ subset: 0, first, count }, ..., { subset: null, first, count }]
-  mesh.report;    // { triangles, vertices, concaveFaces, fallbackFaces, faceNotes, channels, subsets, ... }
-
-  // Animation: new points, same topology, no new triangulation.
-  mesh.refill(readPoints(stage, "/World/Rock", { time: next })!);
-} finally {
-  mesh.dispose(); // `using mesh = ...` does the same where the runtime supports it
+const bytes = new TextEncoder().encode(`#usda 1.0
+def Mesh "Triangle" {
+    uniform token subdivisionScheme = "none"
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+    int[] faceVertexCounts = [3]
+    int[] faceVertexIndices = [0, 1, 2]
 }
-
-const lamp = stagehand.tessellate(readShape(stage, "/World/Lamp")!, { segments: 32, rings: 16 });
+`);
+const stage = layerstack.open({ identifier: "scene.usda", bytes });
+try {
+  const input = readMesh(stage, "/Triangle");
+  if (input === null) throw new Error("No mesh at /Triangle");
+  const mesh = stagehand.buildMesh(input);
+  try {
+    console.log(mesh.positions, mesh.indices, mesh.report?.triangles);
+  } finally {
+    mesh.dispose();
+  }
+} finally {
+  stage.free();
+}
 ```
+
+For animated points with stable topology, use `readPoints` and
+`mesh.refill` to update the buffers without triangulating again.
 
 ## Draw lists
 
@@ -47,12 +58,13 @@ option) is drawn as one, and `readShape` reads it (`shapeSchema`).
 
 ```ts
 const list = stagehand.drawList(stage, { time, purposes: ["default", "proxy"] });
+const unsubscribe = stage.onChange((changes) => upload(list.applyChanges(changes)));
 try {
   upload(list.refresh()); // every item and buffer added
-  stage.onChange((changes) => upload(list.applyChanges(changes)));
   upload(list.setTime(next)); // animated items read, meshes refilled, nothing triangulated again
 } finally {
-  list.dispose(); // frees every buffer's plan
+  unsubscribe();
+  list.dispose(); // frees every retained mesh and curve plan
 }
 ```
 
@@ -365,15 +377,21 @@ are not covered yet, nor
 cameras inside a point instancer's prototypes.
 
 Errors are `StagehandError`s with a stable `code` (`argument.invalid`,
-`plan.mismatch`, `mesh.disposed`, `module.load`, `module.abi`) and a
-message `${operation}: ${message}`.
+`plan.mismatch`, `mesh.disposed`, `module.load`, `module.abi`,
+`module.trapped`, `module.out_of_memory`) and a message that names the
+operation. After a Wasm trap, `stagehand.trapCause()` reports `"panic"`,
+`"outOfMemory"` or `"unknown"`. Calls into the trapped instance and
+`loadStagehand()` report the module error with the original trap as its
+`cause`. Start a fresh instance in a new JavaScript realm, such as a reload
+or a replacement worker. Data already copied out of the module remains usable.
 
 ## Building
 
 `npm run build:wasm` builds the module (`wasm-bindgen` at the version
 `Cargo.lock` holds, and `wasm-opt`), `npm run size` checks it against
 `size-budget.json`, `npm run build` the wrapper, `npm test` the tests
-(after building `../layerstack`).
+(after building `../layerstack`). Run `npm run test:pack` to install the
+archive in a clean project against Layerstack 0.1.0 from public npm.
 
 Run both build steps before running `npm pack` or `npm publish`, which
 refuse to pack without them. The archive includes the WASM and its license

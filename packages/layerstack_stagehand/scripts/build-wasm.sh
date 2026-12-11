@@ -21,6 +21,25 @@ if [ "$cli" != "$locked" ]; then
   exit 1
 fi
 target=${CARGO_TARGET_DIR:-$workspace/target}
+
+# Remap file!() locations as well as debug paths. Panic classification still
+# sees the alloc/src suffix in the standard library's virtual source paths.
+# Cargo's encoded flags preserve spaces in checkout and toolchain paths.
+cargo_home_path=${CARGO_HOME:-$HOME/.cargo}
+rust_sysroot=$(rustc --print sysroot)
+if [[ ${CARGO_ENCODED_RUSTFLAGS+x} ]]; then
+  encoded_flags=$CARGO_ENCODED_RUSTFLAGS
+elif [[ -n ${RUSTFLAGS:-} ]]; then
+  read -r -a user_flags <<< "${RUSTFLAGS:-}"
+  encoded_flags=$(printf '%s\x1f' "${user_flags[@]}")
+  encoded_flags=${encoded_flags%$'\x1f'}
+else
+  encoded_flags=''
+fi
+for remap in "$workspace=/layerstack" "$cargo_home_path=/cargo" "$rust_sysroot=/rust"; do
+  encoded_flags="${encoded_flags:+$encoded_flags$'\x1f'}--remap-path-prefix=$remap"
+done
+CARGO_ENCODED_RUSTFLAGS=$encoded_flags \
 cargo build --manifest-path "$workspace/Cargo.toml" --locked -p layerstack_stagehand_wasm \
   --no-default-features --features standalone --profile wasm --target wasm32-unknown-unknown
 # The `wasm` profile keeps function names, and with them the
@@ -40,6 +59,9 @@ features="--enable-bulk-memory --enable-mutable-globals --enable-nontrapping-flo
 # shellcheck disable=SC2086 # `features` is a list of flags.
 "$wasm_opt" -Oz --converge $features "$package/wasm/layerstack_stagehand_bg.wasm" \
   -o "$package/wasm/layerstack_stagehand_bg.wasm"
+
+node "$workspace/packages/layerstack/scripts/check-build-paths.mjs" "$package/wasm/layerstack_stagehand_bg.wasm" \
+  "$workspace" "$cargo_home_path" "$rust_sysroot"
 
 # Package the workspace and upstream license material with the finished
 # module: the license texts the main package ships, for the crates this

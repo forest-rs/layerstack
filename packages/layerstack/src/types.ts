@@ -76,9 +76,9 @@ export interface UnresolvedAsset {
   readonly anchor: Layer;
   /** What uses it. */
   readonly usedBy: AssetUse;
-  /** The identifier a read of it addressed; `null` when none was read. */
+  /** The identifier addressed, or the attempted package path for a rejected escape. */
   readonly identifier: string | null;
-  /** The code of the read failure (`io.not_found` for one confirmed missing); `null` when no read of it failed. */
+  /** The failure code, such as `io.not_found` or `io.rejected` for a package escape. */
   readonly reason: string | null;
 }
 

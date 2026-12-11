@@ -140,6 +140,35 @@ impl<B: Storage> PreparedReload<'_, B> {
 
 /// Same member selection as layer import, without importing or allocating layer IDs.
 impl Catalog {
+    /// Describe a package-relative path the package could not anchor.
+    /// Keep the rejected path in package syntax for diagnostics only.
+    /// AOUSD Core §9.4 and §9.7 keep file-relative paths in their package.
+    pub(super) fn rejected_package_path(&self, anchor: LayerId, asset: &str) -> Option<String> {
+        let path = asset.replace('\\', "/");
+        if !path.starts_with('.') {
+            return None;
+        }
+        let source = self.source(anchor)?;
+        let package = source.package?;
+        let authoring = if anchor == package {
+            String::from(self.package_root(package)?)
+        } else {
+            package_member_path(&source.identifier)?
+        };
+        if PackagePath::anchor_member(&path, &authoring).is_some() {
+            return None;
+        }
+        let authoring = PackagePath::parse(&authoring, 32).ok()?;
+        let attempt = authoring.leaf().rsplit_once('/').map_or_else(
+            || path.clone(),
+            |(directory, _)| alloc::format!("{directory}/{path}"),
+        );
+        let mut levels = alloc::vec![String::from(authoring.outer())];
+        levels.extend_from_slice(authoring.members());
+        *levels.last_mut()? = attempt;
+        Some(PackagePath::join(self.package_identifier(package), &levels))
+    }
+
     pub(super) fn package_member(
         &self,
         archive: &PackageSnapshot,

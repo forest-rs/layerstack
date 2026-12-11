@@ -242,11 +242,18 @@ export interface ResolveOptions {
   /** The most rounds before failing with `resolve.limit`; 100 by default. */
   readonly maxRounds?: number;
   /**
-   * Maximum bytes supplied to Wasm. A budgeted call fetches sequentially and
-   * stops if a response does not fit. A fetch can still return more bytes
-   * than the remaining allowance. Omit for parallel fetching.
+   * Maximum bytes supplied to Wasm. With `sizeOf`, assets of known
+   * size can fetch together within the allowance. An asset of unknown size
+   * fetches on its own. The loop stops at the first asset that does not fit.
+   * Response lengths are checked even when sizes were supplied.
    */
   readonly maxBytes?: number;
+  /**
+   * Optional byte length of the response the asset source would return, or
+   * `null` when unknown. Budgeted resolves use this to reserve bytes before
+   * fetching. Only the asset source's fetch can confirm an asset is absent.
+   */
+  readonly sizeOf?: (identifier: string, signal?: AbortSignal) => number | null | Promise<number | null>;
 }
 
 /** What a value clip asset is to its clip set. */
@@ -361,7 +368,9 @@ export interface ClipQueryOptions {
 }
 
 /** Options of {@link Stage.resolveClipQuery}. */
-export interface ResolveClipQueryOptions extends ClipQueryOptions, ResolveOptions {}
+// TODO(next breaking release): Narrow the inherited options to the ones
+// this loop honors. Clip preparation currently uses maxLoads/maxDemands.
+export interface ResolveClipQueryOptions extends ClipQueryOptions, Omit<ResolveOptions, "sizeOf"> {}
 
 /** What {@link Stage.resolveClipQuery} did: the last preparation, and its rounds. */
 export interface ResolveClipQueryResult extends ClipPreparation {

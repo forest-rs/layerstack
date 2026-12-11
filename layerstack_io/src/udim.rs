@@ -570,7 +570,7 @@ impl<'a, B: Storage> Discovery<'a, B> {
 /// A resolved tile identity split around its tile number, so the other
 /// tiles of its set are spelled beside it. A package path keeps its
 /// closing brackets after the authored suffix.
-struct Spelled {
+pub(super) struct Spelled {
     stem: String,
     suffix: String,
     close: String,
@@ -580,7 +580,7 @@ impl Spelled {
     /// Splits `resolved`, the identity of `tile`, around the tile number,
     /// or `None` when resolution changed the text after `<UDIM>`, which
     /// OpenUSD reports as an ambiguous first tile.
-    fn split(resolved: &str, tile: UdimTile, authored_suffix: &str) -> Option<Self> {
+    pub(super) fn split(resolved: &str, tile: UdimTile, authored_suffix: &str) -> Option<Self> {
         let core = resolved.trim_end_matches(']');
         let close = &resolved[core.len()..];
         let suffix = authored_suffix.trim_end_matches(']');
@@ -618,7 +618,7 @@ impl Spelled {
         self.tile_text(&alloc::format!("{tile}"))
     }
 
-    fn tile_text(&self, text: &str) -> String {
+    pub(super) fn tile_text(&self, text: &str) -> String {
         alloc::format!("{}{text}{}{}", self.stem, self.suffix, self.close)
     }
 

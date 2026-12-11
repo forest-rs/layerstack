@@ -3538,6 +3538,13 @@ impl Stage {
         self.package_members(layer).into()
     }
 
+    /// The package-qualified path for an asset authored by this layer.
+    #[wasm_bindgen(js_name = anchorPackageAssetPath, skip_typescript)]
+    pub fn js_anchor_package_asset_path(&self, asset: &str, layer: u64) -> Option<String> {
+        self.document
+            .anchor_package_asset_path(asset, LayerId(layer))
+    }
+
     /// The bytes `package_member` reads, as documented in `stage.rs`.
     #[wasm_bindgen(js_name = packageMember)]
     pub fn js_package_member(&mut self, identifier: &str) -> Result<Option<Vec<u8>>, JsValue> {

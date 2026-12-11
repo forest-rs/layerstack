@@ -892,3 +892,14 @@ def "B" (prepend references = @./b.usda@</Part>) {}
   assert.equal(last.bytes, part.byteLength);
   assert.equal(stage.status().complete, true);
 });
+
+it("names rejected paths that escape an archive without asking the host for them", () => {
+  const pack = usdz([["root.usda", `#usda 1.0
+def "Main" (prepend references = @../outside.usda@</Part>) {}
+`]]);
+  using stage = layerstack.open({ identifier: "set/model.usdz", bytes: pack });
+  assert.deepEqual(stage.unavailable(), []);
+  assert.deepEqual(stage.status().unresolved.map(({ identifier, reason }) => [identifier, reason]).sort(), [
+    ["set/model.usdz[../outside.usda]", "io.rejected"],
+  ]);
+});

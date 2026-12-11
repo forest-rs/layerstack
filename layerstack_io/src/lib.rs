@@ -997,7 +997,8 @@ pub struct UnresolvedAsset {
     /// error reported at layer-stack scope.
     pub prims: Vec<PathId>,
     /// The source a read of it addressed ([`IoError::identifier`]), when
-    /// the document read it and storage named one.
+    /// the document read it and storage named one. For a rejected package
+    /// escape, this is the attempted package-qualified path for diagnostics.
     pub identifier: Option<String>,
     /// Why a read of it failed: [`IoErrorKind::NotFound`] for an asset
     /// confirmed missing ([`Self::is_missing`]), another kind for one that
@@ -2331,13 +2332,28 @@ impl<B: Storage> StageDocument<B> {
                 continue;
             }
             let failure = self.catalog.failures.get(&(anchor, asset_path.clone()));
+            let rejected_path = if failure
+                .and_then(|failure| failure.identifier.as_ref())
+                .is_none()
+            {
+                self.catalog.rejected_package_path(anchor, asset_path)
+            } else {
+                None
+            };
+            let reason = if rejected_path.is_some() {
+                Some(IoErrorKind::Rejected)
+            } else {
+                failure.map(|failure| failure.kind)
+            };
             unresolved.push(UnresolvedAsset {
                 anchor,
                 asset_path: asset_path.clone(),
                 used_by,
                 prims: error.prim().into_iter().collect(),
-                identifier: failure.and_then(|failure| failure.identifier.clone()),
-                reason: failure.map(|failure| failure.kind),
+                identifier: failure
+                    .and_then(|failure| failure.identifier.clone())
+                    .or(rejected_path),
+                reason,
             });
         }
         AssetStatus {

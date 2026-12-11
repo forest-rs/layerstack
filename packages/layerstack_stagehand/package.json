@@ -1,6 +1,6 @@
 {
   "name": "@forest-rs/layerstack_stagehand",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Render-ready mesh buffers from a Layerstack stage: triangulated meshes, face-varying primvars, normals, subset draw ranges and tessellated implicit shapes, in WebAssembly.",
   "license": "Apache-2.0 OR MIT",
   "publishConfig": {
@@ -40,7 +40,7 @@
     "test": "node --test test/*.test.ts"
   },
   "peerDependencies": {
-    "@forest-rs/layerstack": "0.1.0"
+    "@forest-rs/layerstack": "^0.1.0"
   },
   "devDependencies": {
     "@forest-rs/layerstack": "file:../layerstack",

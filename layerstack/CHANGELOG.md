@@ -8,9 +8,16 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest release notes for `layerstack` are for [0.1.0](#010-2026-12-10).
+The latest release notes for `layerstack` are for [0.1.1](#011-2026-12-11).
 
 ## [Unreleased]
+
+## [0.1.1][] (2026-12-11)
+
+### Added
+
+- Inspect the layer that authored a surviving reference or payload through
+  `PrimNode::authoring_layer`. ([#590][] by [@waywardmonkeys][])
 
 ## [0.1.0][] (2026-12-10)
 
@@ -35,7 +42,11 @@ This is the initial release.
 - Flatten the composed stage or consolidate its local layer stack. The core
   supports `no_std` with allocation.
 
-[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.0...HEAD
+[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.1...HEAD
+[0.1.1]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.0...layerstack-0.1.1
 [0.1.0]: https://github.com/forest-rs/layerstack/releases/tag/layerstack-0.1.0
 
 [MSRV]: https://github.com/forest-rs/layerstack#release-verification
+
+[#590]: https://github.com/forest-rs/layerstack/pull/590
+[@waywardmonkeys]: https://github.com/waywardmonkeys

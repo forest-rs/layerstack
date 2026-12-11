@@ -378,7 +378,7 @@ dependencies = [
 
 [[package]]
 name = "layerstack"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hashbrown",
  "invalidation 0.3.1",
@@ -458,7 +458,7 @@ dependencies = [
 
 [[package]]
 name = "layerstack_io"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hashbrown",
  "layerstack",
@@ -542,7 +542,7 @@ dependencies = [
 
 [[package]]
 name = "layerstack_wasm"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dlmalloc",
  "hashbrown",

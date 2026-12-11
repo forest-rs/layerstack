@@ -1,7 +1,7 @@
 [package]
 name = "layerstack_io"
 description = "USDA, USDC and USDZ readers and writers, and explicit stage loading, saving and reload, for Layerstack."
-version.workspace = true
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

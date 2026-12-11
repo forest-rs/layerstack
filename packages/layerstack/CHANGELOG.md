@@ -8,9 +8,27 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest release notes for `@forest-rs/layerstack` are for [0.1.0](#010-2026-12-10).
+The latest release notes for `@forest-rs/layerstack` are for [0.1.1](#011-2026-12-11).
 
 ## [Unreleased]
+
+## [0.1.1][] (2026-12-11)
+
+### Added
+
+- Inspect the authoring layer of a reference or payload through
+  `CompositionArc.authoringLayer`. ([#590][] by [@waywardmonkeys][])
+- Supply optional `ResolveOptions.sizeOf` hints so known-size assets can
+  fetch concurrently within the byte budget. ([#590][] by [@waywardmonkeys][])
+
+### Fixed
+
+- Keep completed work and import failures in `LayerstackError.partialResult`
+  when a resolve rejects. ([#590][] by [@waywardmonkeys][])
+- Include a diagnostic identifier and reason for paths that escape a
+  USDZ. ([#590][] by [@waywardmonkeys][])
+- Display round-trippable float32 decimals, real-first quaternions, and
+  USD asset delimiters in `formatValue`. ([#590][] by [@waywardmonkeys][])
 
 ## [0.1.0][] (2026-12-10)
 
@@ -37,5 +55,9 @@ This is the initial release.
 - Detect an invalidated Wasm instance with `trapped()` and acquire a fresh
   instance with `loadLayerstack()`.
 
-[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.0...HEAD
+[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.1...HEAD
+[0.1.1]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.0...layerstack-0.1.1
 [0.1.0]: https://github.com/forest-rs/layerstack/releases/tag/layerstack-0.1.0
+
+[#590]: https://github.com/forest-rs/layerstack/pull/590
+[@waywardmonkeys]: https://github.com/waywardmonkeys

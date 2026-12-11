@@ -8,9 +8,22 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest release notes for `layerstack_io` are for [0.1.0](#010-2026-12-10).
+The latest release notes for `layerstack_io` are for [0.1.1](#011-2026-12-11).
 
 ## [Unreleased]
+
+## [0.1.1][] (2026-12-11)
+
+### Added
+
+- Qualify an asset path inside its authoring USDZ without reading payloads or
+  consulting host storage. This includes bare UDIM patterns with packaged
+  tiles. ([#590][] by [@waywardmonkeys][])
+
+### Fixed
+
+- Report an attempted package-qualified identifier and a rejection reason
+  for asset paths that escape a USDZ. ([#590][] by [@waywardmonkeys][])
 
 ## [0.1.0][] (2026-12-10)
 
@@ -33,7 +46,11 @@ This is the initial release.
 - Register application file formats and dynamic payload readers and use
   validation hooks for composed stages and packages.
 
-[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.0...HEAD
+[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.1...HEAD
+[0.1.1]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.0...layerstack-0.1.1
 [0.1.0]: https://github.com/forest-rs/layerstack/releases/tag/layerstack-0.1.0
 
 [MSRV]: https://github.com/forest-rs/layerstack#release-verification
+
+[#590]: https://github.com/forest-rs/layerstack/pull/590
+[@waywardmonkeys]: https://github.com/waywardmonkeys

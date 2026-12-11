@@ -10,7 +10,7 @@ shapes (the `_1` cylinder and capsule included), and a draw list kept up
 to date from the stage's change records.
 
 ```sh
-npm install @forest-rs/layerstack@0.1.0 @forest-rs/layerstack_stagehand
+npm install @forest-rs/layerstack@^0.1.0 @forest-rs/layerstack_stagehand
 ```
 
 ```ts
@@ -391,7 +391,7 @@ or a replacement worker. Data already copied out of the module remains usable.
 `Cargo.lock` holds, and `wasm-opt`), `npm run size` checks it against
 `size-budget.json`, `npm run build` the wrapper, `npm test` the tests
 (after building `../layerstack`). Run `npm run test:pack` to install the
-archive in a clean project against Layerstack 0.1.0 from public npm.
+archive in a clean project against the published Layerstack peer on public npm.
 
 Run both build steps before running `npm pack` or `npm publish`, which
 refuse to pack without them. The archive includes the WASM and its license

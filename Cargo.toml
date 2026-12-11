@@ -37,8 +37,8 @@ hashbrown = { default-features = false, features = [
     "default-hasher",
 ], version = "0.17.2" }
 invalidation = { default-features = false, version = "0.3.1" }
-layerstack = { path = "layerstack", version = "0.1.0" }
-layerstack_io = { default-features = false, path = "layerstack_io", version = "0.1.0" }
+layerstack = { path = "layerstack", version = "0.1.1" }
+layerstack_io = { default-features = false, path = "layerstack_io", version = "0.1.1" }
 layerstack_mesh_export = { path = "layerstack_mesh_export", version = "0.1.0" }
 layerstack_mtlx = { default-features = false, path = "layerstack_mtlx", version = "0.1.0" }
 layerstack_optimize = { path = "layerstack_optimize", version = "0.1.0" }

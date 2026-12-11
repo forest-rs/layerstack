@@ -137,7 +137,13 @@ async function instantiate(source: ModuleSource | undefined): Promise<Layerstack
     if (input instanceof URL && input.protocol === "file:") {
       input = await readFileUrl(input);
     }
-    ({ memory } = await bindings.init({ module_or_path: input }));
+    const exports = await bindings.init({ module_or_path: input });
+    memory = exports.memory;
+    // TODO(next ABI break): The corresponding glue method exists even when
+    // an earlier ABI 11 binary does not export this optional entry point.
+    if (!Reflect.has(exports, "stage_anchorPackageAssetPath")) {
+      Reflect.deleteProperty(bindings.Stage.prototype, "anchorPackageAssetPath");
+    }
   } catch (error) {
     throw new LayerstackError("module.load", "loadLayerstack", `could not instantiate the module: ${String(error)}`, {
       cause: error,

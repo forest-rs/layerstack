@@ -4,6 +4,7 @@
 //! Arbitrary asset transport using the document's layer and package provenance.
 
 use super::*;
+use layerstack::asset::{UdimPattern, UdimTile};
 
 /// Where resolved asset bytes came from; no format decoding is implied.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,6 +52,48 @@ pub struct AssetReadLimits {
 }
 
 impl<B: Storage> StageDocument<B> {
+    /// Qualifies an asset path in the resident USDZ that authored it,
+    /// without reading payloads or consulting host storage. A file-relative
+    /// path stays in the archive. Search paths check beside the authoring
+    /// layer and beside its archive's root layer. A bare UDIM pattern
+    /// follows its first packaged tile.
+    ///
+    /// Spec: AOUSD Core §9.4 and §9.7; OpenUSD's `UsdShadeUdimUtils`.
+    #[must_use]
+    pub fn anchor_package_asset_path(&self, asset: &str, anchor: LayerId) -> Option<String> {
+        if asset.is_empty() || asset.starts_with(['/', '`']) || asset.contains(':') {
+            return None;
+        }
+        let package = self.catalog.source(anchor)?.package?;
+        let archive = self.catalog.package_bytes(package)?;
+        let asset = asset.replace('\\', "/");
+        if is_file_relative(&asset) {
+            let identifier = self.layer_locations().anchor_asset_path(&asset, anchor)?;
+            return Some(match identifier.strip_prefix("./") {
+                Some(path) => String::from(path),
+                None => identifier,
+            });
+        }
+        let qualify = |path: &str| {
+            let member = self
+                .catalog
+                .package_member(archive, path, anchor, package)
+                .ok()??;
+            let outer = self.catalog.package_identifier(package);
+            Some(alloc::format!("{outer}[{member}]"))
+        };
+        let Some(pattern) = UdimPattern::parse(&asset) else {
+            return qualify(&asset);
+        };
+        for tile in UdimTile::all() {
+            if let Some(identifier) = qualify(&pattern.tile_path(tile)) {
+                return udim::Spelled::split(&identifier, tile, pattern.suffix())
+                    .map(|spelling| spelling.tile_text(UdimPattern::MARKER));
+            }
+        }
+        None
+    }
+
     /// Resolves and reads arbitrary bytes relative to their authoring layer.
     ///
     /// Uses resident USDZ snapshots before host transport. Explicit `./` or `../`
@@ -145,7 +188,7 @@ impl Catalog {
     /// AOUSD Core §9.4 and §9.7 keep file-relative paths in their package.
     pub(super) fn rejected_package_path(&self, anchor: LayerId, asset: &str) -> Option<String> {
         let path = asset.replace('\\', "/");
-        if !path.starts_with('.') {
+        if !is_file_relative(&path) {
             return None;
         }
         let source = self.source(anchor)?;
@@ -191,7 +234,7 @@ impl Catalog {
         let path = asset.replace('\\', "/");
         let mut valid = false;
         for anchor in core::iter::once(authoring.as_str())
-            .chain((!path.starts_with('.')).then_some(root.as_str()))
+            .chain((!is_file_relative(&path)).then_some(root.as_str()))
         {
             if let Some(member) = PackagePath::anchor_member(&path, anchor) {
                 valid = true;
@@ -208,6 +251,10 @@ impl Catalog {
         }
         Ok(None)
     }
+}
+
+fn is_file_relative(path: &str) -> bool {
+    path.starts_with("./") || path.starts_with("../")
 }
 
 pub(super) fn read<B: Storage>(

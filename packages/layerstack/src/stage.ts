@@ -241,6 +241,7 @@ export interface NativeStage extends Disposable {
   exportPackage(): unknown;
   packageMembers(layer: bigint): unknown;
   packageMember(identifier: string): Uint8Array | undefined;
+  anchorPackageAssetPath?(asset: string, layer: bigint): string | undefined;
   boundMaterials(paths: string[], purpose: string): unknown;
   collectionMembership(path: string, name: string, paths: string[]): unknown;
   materialSubsets(path: string, purpose: string, time?: number | null): unknown;

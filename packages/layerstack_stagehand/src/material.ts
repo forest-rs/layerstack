@@ -8,7 +8,7 @@
 // 26.11's `shaderDefs.usda` (the UsdPreviewSurface specification) and its
 // reference GLSL (`previewSurface.glslfx`, `uvTexture.glslfx`,
 // `transform2d.glslfx`); see `layerstack_stagehand::MaterialItem`.
-import type { Stage, Value } from "@forest-rs/layerstack";
+import { LayerstackError, type Layer, type Stage, type Value } from "@forest-rs/layerstack";
 
 /** The output channel of a `UsdUVTexture` an input reads. */
 export type TextureChannel = "r" | "g" | "b" | "a" | "rgb";
@@ -79,9 +79,10 @@ export interface TextureFile {
   readonly layer: string | null;
   /**
    * The path anchored to that layer, as OpenUSD's
-   * `SdfComputeAssetPathRelativeToLayer` anchors a `./` or `../` path; a
-   * search path or an absolute one is kept, normalized. `null` when it
-   * cannot be anchored (an empty path, an unevaluated expression).
+   * `SdfComputeAssetPathRelativeToLayer` anchors a `./` or `../` path.
+   * A search path naming a member in the author's USDZ is qualified with
+   * the archive. Other search paths and absolute paths are normalized.
+   * `null` when the path cannot be anchored safely.
    */
   readonly identifier: string | null;
   /** Whether it names a UDIM tile set (`<UDIM>`): its tiles are listed by {@link udimTiles}. */
@@ -444,7 +445,7 @@ class Reader {
   file(shader: string, input: string): TextureFile {
     const resolved = this.resolve(shader, "file");
     let assetPath = "";
-    let layer: string | null = null;
+    let source: Layer | null = null;
     if (resolved.kind === "value") {
       const value = resolved.value;
       if (value.kind === "scalar" && value.type === "asset" && typeof value.value === "string") {
@@ -452,14 +453,16 @@ class Reader {
         // The layer of the opinion: the file input's own, or the
         // interface input's it connects to.
         const explanation = this.#stage.attribute(resolved.attribute)?.explain(this.#time);
-        layer = explanation?.opinions.find((opinion) => opinion.role === "contributed")?.layer.identifier ?? null;
+        source = explanation?.opinions.find((opinion) => opinion.role === "contributed")?.layer ?? null;
       } else {
         this.note("invalidValue", shader, input);
       }
     } else if (resolved.kind === "output") {
       this.note("unsupported", resolved.shader, input);
     }
-    const identifier = anchorAssetPath(assetPath, layer);
+    const layer = source?.identifier ?? null;
+    const packaged = source === null ? undefined : packageSearchPath(this.#stage, assetPath, source);
+    const identifier = packaged === undefined ? anchorAssetPath(assetPath, layer) : packaged;
     if (identifier === null) this.note("missingTexture", shader, input);
     return Object.freeze({ assetPath, layer, identifier, udim: isUdim(assetPath) });
   }
@@ -613,18 +616,94 @@ export function anchorAssetPath(assetPath: string, layer: string | null): string
   // for its root layer, the archive's first file, which packagers write at
   // its top level: a path relative to it is anchored inside the package.
   if (!location.includes("[") && /.\.usdz$/i.test(location.slice(location.lastIndexOf("/") + 1))) location = `${location}[root.usd]`;
-  const open = location.indexOf("[");
+  const open = location.lastIndexOf("[");
   if (open >= 0 && location.endsWith("]")) {
-    const member = location.slice(open + 1, -1);
+    const close = location.indexOf("]", open);
+    const member = location.slice(open + 1, close);
     const slash = member.lastIndexOf("/");
     const anchored = normalize(slash >= 0 ? `${member.slice(0, slash)}/${path}` : path).replace(/^\.\//, "");
-    return `${location.slice(0, open)}[${anchored}]`;
+    return `${location.slice(0, open + 1)}${anchored}${location.slice(close)}`;
   }
   const slash = location.lastIndexOf("/");
   if (slash < 0) return normalize(path);
   const directory = location.slice(0, slash);
   const marked = directory.startsWith("/") || directory.startsWith(".") || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(directory) ? directory : `./${directory}`;
   return normalize(`${marked}/${path}`);
+}
+
+/**
+ * Ask the package resolver to anchor the texture against the layer that
+ * authored it. The resolver uses the archive index and copies no payload.
+ * AOUSD Core §9.5 and §9.7.
+ */
+function packageSearchPath(stage: Stage, assetPath: string, layer: Layer): string | null | undefined {
+  const path = assetPath.replaceAll("\\", "/");
+  if (path === "" || path.startsWith("/") || path.startsWith("`") || path.includes(":")) return undefined;
+  const location = layer.identifier?.replaceAll("\\", "/");
+  if (location === undefined) return undefined;
+  const outer = location.split("[", 1)[0]!;
+  if (!/\.usdz$/i.test(outer)) return undefined;
+  const relative = path.startsWith("./") || path.startsWith("../");
+  const resolved = stage.withNative("anchorPackageAssetPath", (native) => {
+    // TODO(next ABI break): Use the native resolver directly when it is
+    // available in every supported Layerstack module.
+    if (native.anchorPackageAssetPath === undefined) return undefined;
+    return native.anchorPackageAssetPath(path, layer.id) ?? null;
+  });
+  if (resolved !== undefined) return resolved === null && !relative ? undefined : resolved;
+
+  // Layerstack 0.1.0 lists the outer archive. For an inner archive, probe
+  // qualified paths with its member reader and keep the search inside it.
+  const memberOpen = location.lastIndexOf("[");
+  const nested = memberOpen > outer.length;
+  const prefix = nested ? location.slice(0, memberOpen + 1) : `${outer}[`;
+  const suffix = nested ? location.slice(location.indexOf("]", memberOpen)) : "]";
+  const members = nested ? null : new Set(stage.packageMembers(layer) ?? []);
+  const rootDirectories = new Set<string>();
+  if (members !== null) {
+    for (const member of members) {
+      if (/\.usdz$/i.test(member)) {
+        // The first member could itself be a package. Without order there
+        // is no way to know its innermost root from this directory listing.
+        rootDirectories.clear();
+        break;
+      }
+      if (/\.(usd|usda|usdc)$/i.test(member)) {
+        rootDirectories.add(member.slice(0, member.lastIndexOf("/") + 1));
+      }
+    }
+  }
+  const rootDirectory = rootDirectories.size === 1 ? rootDirectories.values().next().value : undefined;
+  const rootLayer = rootDirectory === undefined ? null : `${outer}[${rootDirectory}root.usda]`;
+  if (relative) {
+    return anchorAssetPath(path, memberOpen >= 0 ? location : rootLayer);
+  }
+  const candidates = new Set<string>();
+  for (const author of [memberOpen >= 0 ? location : null, rootLayer]) {
+    const candidate = anchorAssetPath(`./${path}`, author);
+    if (candidate !== null) candidates.add(candidate);
+  }
+  const exists = (identifier: string): boolean => {
+    if (members !== null) return members.has(identifier.slice(prefix.length, -suffix.length));
+    try {
+      return stage.packageMember(identifier) !== null;
+    } catch (error) {
+      if (error instanceof LayerstackError && error.code === "io.rejected") return false;
+      throw error;
+    }
+  };
+  if (isUdim(path)) {
+    for (let tile = 1001; tile <= 1100; tile += 1) {
+      for (const candidate of candidates) {
+        if (exists(candidate.replace("<UDIM>", String(tile)))) return candidate;
+      }
+    }
+  } else {
+    for (const candidate of candidates) {
+      if (exists(candidate)) return candidate;
+    }
+  }
+  return undefined;
 }
 
 /** Removes `.` and `..` segments, keeping a leading `./` or `../` marker and a root. */

@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { loadLayerstack } from "@forest-rs/layerstack";
 import type { Changes, Edit, Stage } from "@forest-rs/layerstack";
+import { usdz } from "../../layerstack/test/fixtures.ts";
 import { anchorAssetPath, loadStagehand, readMaterial, textureChannel, udimTiles } from "../dist/index.js";
 import type { DrawDiff, DrawList, MaterialItem, MaterialNoteKind, MaterialValue } from "../dist/index.js";
 
@@ -337,6 +338,83 @@ ${transforms}
     } finally {
       list.dispose();
       stage.free();
+    }
+  });
+
+  it("anchors texture paths to the author's package and discovers packaged UDIMs", async () => {
+    for (const [authored, identifier, rootMember, nested, ambiguous] of [
+      ["base_color.jpg", "oak.usdz[base_color.jpg]", "root.usda", false],
+      ["./base_color.jpg", "oak.usdz[base_color.jpg]", "root.usda", false],
+      ["base_color.jpg", "oak.usdz[scenes/base_color.jpg]", "scenes/main.usda", false],
+      ["./base_color.jpg", "oak.usdz[scenes/base_color.jpg]", "scenes/main.usda", false],
+      ["./base_color.jpg", "oak.usdz[scenes/base_color.jpg]", "scenes/main.usda", false, true],
+      ["base_color.jpg", "oak.usdz[inner.usdz[base_color.jpg]]", "root.usda", true],
+      ["./base_color.jpg", "oak.usdz[inner.usdz[base_color.jpg]]", "root.usda", true],
+      ["base_color.<UDIM>.jpg", "oak.usdz[base_color.<UDIM>.jpg]", "root.usda", false],
+      ["base_color.<UDIM>.jpg", "oak.usdz[inner.usdz[base_color.<UDIM>.jpg]]", "root.usda", true],
+      [".base_color.jpg", "oak.usdz[.base_color.jpg]", "root.usda", false],
+      [".maps/base_color.jpg", "oak.usdz[.maps/base_color.jpg]", "root.usda", false],
+      ["external.jpg", "external.jpg", "root.usda", false],
+    ] as const) {
+      const root = `#usda 1.0
+def Mesh "Plate" (prepend apiSchemas = ["MaterialBindingAPI"]) {
+    rel material:binding = </Material>
+    int[] faceVertexCounts = [3]
+    int[] faceVertexIndices = [0, 1, 2]
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+}
+def Material "Material" {
+    token outputs:surface.connect = </Material/Surface.outputs:surface>
+    def Shader "Surface" {
+        uniform token info:id = "UsdPreviewSurface"
+        color3f inputs:diffuseColor.connect = </Material/Texture.outputs:rgb>
+        token outputs:surface
+    }
+    def Shader "Texture" {
+        uniform token info:id = "UsdUVTexture"
+        asset inputs:file = @${authored}@
+        float3 outputs:rgb
+    }
+}
+`;
+      const udim = authored.includes("<UDIM>");
+      const tile = nested ? "1100" : "1002";
+      const member = udim ? authored.replace("<UDIM>", tile)
+        : authored === "external.jpg" ? "base_color.jpg" : authored.replace(/^\.\//, "");
+      const directory = rootMember.slice(0, rootMember.lastIndexOf("/") + 1);
+      const archive = usdz([
+        [rootMember, root],
+        [directory + member, "image bytes"],
+        ...(directory === "" ? [] : [[member, "wrong image"]] as const),
+        ...(ambiguous ? [["other.usda", "#usda 1.0\n"]] as const : []),
+      ]);
+      const bytes = nested ? usdz([
+        ["outer.usda", '#usda 1.0\n(\n    subLayers = [@./inner.usdz@]\n)\n'],
+        ["inner.usdz", archive],
+        [member, "wrong image"],
+      ]) : archive;
+      using stage = layerstack.open({ identifier: "oak.usdz", bytes });
+      using list = stagehand.drawList(stage);
+      list.refresh();
+      const hasPackageResolver = stage.withNative(
+        "testPackageResolver", (native) => native.anchorPackageAssetPath !== undefined,
+      );
+      const expected = ambiguous && !hasPackageResolver ? null : identifier;
+      const material = readMaterial(stage, "/Material", undefined, [])?.item;
+      const direct = material?.textures[0]?.file;
+      assert.equal(direct?.identifier, expected, authored);
+      assert.equal(list.materials()[0]?.textures[0]?.file.identifier, expected, authored);
+      if (expected === null) {
+        assert.ok(material?.notes.some((note) => note.kind === "missingTexture"));
+      } else if (expected.includes("[")) {
+        assert.ok(direct);
+        const selected = identifier.replace("<UDIM>", tile);
+        assert.deepEqual(stage.packageMember(selected), new TextEncoder().encode("image bytes"), authored);
+        if (udim) {
+          const tiles = await udimTiles(direct, (id) => stage.packageMember(id) !== null);
+          assert.deepEqual(tiles.map((tile) => tile.identifier), [selected], authored);
+        }
+      }
     }
   });
 

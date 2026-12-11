@@ -78,13 +78,13 @@ export function mockSource(files: Record<string, string | Uint8Array | null>): {
 }
 
 /** A USDZ package: an uncompressed zip whose file data starts on 64-byte boundaries, the first file its root layer. */
-export function usdz(files: readonly (readonly [string, string])[]): Uint8Array {
+export function usdz(files: readonly (readonly [string, string | Uint8Array])[]): Uint8Array {
   const chunks: Uint8Array[] = [];
   const central: Uint8Array[] = [];
   let offset = 0;
   for (const [name, source] of files) {
     const nameBytes = text.encode(name);
-    const data = text.encode(source);
+    const data = typeof source === "string" ? text.encode(source) : source;
     let pad = (64 - ((offset + 30 + nameBytes.length) % 64)) % 64;
     if (pad > 0 && pad < 4) pad += 64;
     const crc = crc32(data);

@@ -966,3 +966,81 @@ def "Resident" (prepend references = @./a/part.usda@</Part>) {}
   assert.deepEqual(arcs(onlyB), [["./part.usda", "b/site.usda", "b/part.usda"]]);
   assert.equal(onlyB.prim("/P")!.compositionArcs()[0]!.authoringLayer, null);
 });
+
+it("reserves known asset sizes for parallel fetches and skips files that cannot fit", async () => {
+  const text = new TextEncoder();
+  const part = text.encode('#usda 1.0\ndef "Part" {}\n');
+  using stage = layerstack.open({
+    identifier: "root.usda",
+    bytes: text.encode(`#usda 1.0
+def "A" (prepend references = @./a.usda@</Part>) {}
+def "B" (prepend references = @./b.usda@</Part>) {}
+def "C" (prepend references = @./c.usda@</Part>) {}
+`),
+  });
+  const order = stage.unavailable().map((asset) => asset.identifier);
+  const sized: string[] = [];
+  const fetched: string[] = [];
+  let active = 0;
+  let peak = 0;
+  const source = {
+    async fetch(identifier: string) {
+      fetched.push(identifier);
+      peak = Math.max(peak, ++active);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      active -= 1;
+      return part;
+    },
+  };
+  const result = await stage.resolve(source, {
+    maxBytes: part.byteLength * 2,
+    async sizeOf(identifier) {
+      sized.push(identifier);
+      return identifier === order[2] ? part.byteLength * 2 : part.byteLength;
+    },
+  });
+  assert.equal(result.bytes, part.byteLength * 2);
+  assert.equal(result.budgetExhausted, true);
+  assert.equal(peak, 2);
+  assert.deepEqual(sized, order);
+  assert.deepEqual(fetched, order.slice(0, 2));
+  assert.deepEqual(stage.unavailable().map((asset) => asset.identifier), order.slice(2));
+});
+
+it("enforces the byte budget when known sizes underestimate the fetched bodies", async () => {
+  const text = new TextEncoder();
+  const part = text.encode('#usda 1.0\ndef "Part" {}\n');
+  using stage = layerstack.open({
+    identifier: "root.usda",
+    bytes: text.encode(`#usda 1.0
+def "A" (prepend references = @./a.usda@</Part>) {}
+def "B" (prepend references = @./b.usda@</Part>) {}
+`),
+  });
+  const order = stage.unavailable().map((asset) => asset.identifier);
+  const result = await stage.resolve({ fetch: async () => part }, {
+    maxBytes: part.byteLength,
+    sizeOf: () => Math.floor(part.byteLength / 2),
+  });
+  assert.equal(result.bytes, part.byteLength);
+  assert.equal(result.fetched, 2);
+  assert.equal(result.budgetExhausted, true);
+  assert.deepEqual(stage.unavailable().map((asset) => asset.identifier), order.slice(1));
+});
+
+it("allows a Map-backed asset source with a numeric size and no size hints", async () => {
+  const text = new TextEncoder();
+  const part = text.encode('#usda 1.0\ndef "Part" {}\n');
+  class Cache extends Map<string, Uint8Array> {
+    async fetch(identifier: string): Promise<Uint8Array | null> {
+      return this.get(identifier) ?? null;
+    }
+  }
+  using stage = layerstack.open({
+    identifier: "root.usda",
+    bytes: text.encode('#usda 1.0\ndef "A" (prepend references = @./a.usda@</Part>) {}\n'),
+  });
+  const result = await stage.resolve(new Cache([["a.usda", part]]), { maxBytes: part.byteLength });
+  assert.equal(result.bytes, part.byteLength);
+  assert.deepEqual(stage.unavailable(), []);
+});

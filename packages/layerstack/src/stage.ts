@@ -1391,13 +1391,14 @@ export class Stage implements Disposable {
    * A fetch that throws fails the loop with `resolve.fetch` (naming the
    * identifier) after what the other fetches of its round returned is
    * loaded. `signal` aborts it with `resolve.aborted`. Either way the
-   * stage composes what was read first. A rejected resolve carries the
-   * load report, including import failures, in `error.partialResult`.
-   * A byte budget stops the loop with
-   * `budgetExhausted` and leaves any remaining assets available to resolve later.
+   * stage composes what was read first. The error's `partialResult` keeps
+   * the load report, including import failures from the same round. A byte
+   * budget leaves remaining assets available to resolve later. Supply
+   * `options.sizeOf` to fetch known-size assets together without starting one
+   * that cannot fit.
    */
   async resolve(source: AssetSource, options: ResolveOptions = {}): Promise<ResolveResult> {
-    const { signal, maxRounds = 100, maxBytes } = options;
+    const { signal, maxRounds = 100, maxBytes, sizeOf } = options;
     if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 0)) {
       throw new LayerstackError("argument.invalid", "resolve", "maxBytes must be a nonnegative safe integer");
     }
@@ -1446,6 +1447,35 @@ export class Stage implements Disposable {
     const result = (): ResolveResult => ({
       loaded, failures, diagnostics, reads, compositions, rounds, fetched: fetched.size, bytes, budgetExhausted,
     });
+    const fetchBatch = async (identifiers: readonly string[]): Promise<void> => {
+      const settled = await Promise.allSettled(identifiers.map(fetch));
+      checkAbort();
+      let failed: unknown;
+      for (const [index, outcome] of settled.entries()) {
+        if (outcome.status === "rejected") {
+          failed ??= outcome.reason;
+        } else if (!budgetExhausted) {
+          if (maxBytes !== undefined && (outcome.value?.byteLength ?? 0) > maxBytes - bytes) {
+            budgetExhausted = true;
+          } else {
+            supply(identifiers[index]!, outcome.value);
+          }
+        }
+      }
+      if (failed !== undefined) throw failed;
+    };
+    const measure = async (identifier: string): Promise<number | null> => {
+      let size: number | null;
+      try {
+        size = await (sizeOf?.(identifier, signal) ?? null);
+      } catch (error) {
+        throw fetchError("resolve", identifier, error, "read the asset size");
+      }
+      if (size !== null && (!Number.isSafeInteger(size) || size < 0)) {
+        throw new LayerstackError("argument.invalid", "resolve", "asset size must be a nonnegative safe integer or null", { identifier });
+      }
+      return size;
+    };
     try {
       for (;;) {
         const unavailable = [...new Set(this.unavailable().map((asset) => asset.identifier))];
@@ -1475,29 +1505,38 @@ export class Stage implements Disposable {
         }
         rounds += 1;
         if (maxBytes === undefined) {
-          const settled = await Promise.allSettled(unavailable.map(fetch));
-          checkAbort();
-          let failed: unknown;
-          settled.forEach((outcome, index) => {
-            if (outcome.status === "fulfilled") supply(unavailable[index]!, outcome.value);
-            else failed ??= outcome.reason;
-          });
-          if (failed !== undefined) throw failed;
+          await fetchBatch(unavailable);
         } else {
-          // A budgeted call fetches in order and stops starting requests at
-          // the allowance. A response too large to supply remains wanted.
-          for (const identifier of unavailable) {
+          const sizes = sizeOf === undefined ? [] : await Promise.allSettled(unavailable.map(measure));
+          checkAbort();
+          let at = 0;
+          while (at < unavailable.length && !budgetExhausted) {
             if (bytes === maxBytes) {
               budgetExhausted = true;
               break;
             }
-            const data = await fetch(identifier);
-            checkAbort();
-            if ((data?.byteLength ?? 0) > maxBytes - bytes) {
-              budgetExhausted = true;
-              break;
+            const size = sizes[at];
+            if (size?.status === "rejected") throw size.reason;
+            if (size?.value == null) {
+              await fetchBatch([unavailable[at++]!]);
+              continue;
             }
-            supply(identifier, data);
+
+            // Reserve a contiguous batch in stage request order. Recheck
+            // actual lengths before supplying any of its responses.
+            const start = at;
+            let remaining = maxBytes - bytes;
+            while (at < sizes.length) {
+              const hint = sizes[at]!;
+              if (hint.status === "rejected" || hint.value === null || hint.value > remaining) break;
+              remaining -= hint.value;
+              at += 1;
+            }
+            if (at === start) {
+              budgetExhausted = true;
+            } else {
+              await fetchBatch(unavailable.slice(start, at));
+            }
           }
         }
         if (read) record(this.readSupplied());
@@ -4404,9 +4443,9 @@ export function decodeValue(layerstack: Layerstack, record: unknown): Value | nu
   }
 }
 
-function fetchError(operation: string, identifier: string, cause: unknown): LayerstackError {
+function fetchError(operation: string, identifier: string, cause: unknown, action = "fetch"): LayerstackError {
   const detail = cause instanceof Error ? cause.message : String(cause);
-  return new LayerstackError("resolve.fetch", operation, `the asset source failed to fetch: ${detail}`, {
+  return new LayerstackError("resolve.fetch", operation, `the asset source failed to ${action}: ${detail}`, {
     identifier,
     cause,
   });

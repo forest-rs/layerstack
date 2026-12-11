@@ -289,9 +289,11 @@ await stage.resolve(source);
   inspection, with bounded array and dictionary previews. Use
   `decodeHalf(bits)` to read raw `f16` array scalars as numbers.
 - **Bounded resolution.** `stage.resolve(source, { maxBytes })` limits
-  bytes supplied to Wasm. A budgeted call fetches sequentially and returns
-  `budgetExhausted` with the work it could finish. Call it again to resolve
-  the remaining assets.
+  bytes supplied to Wasm. An optional `sizeOf(identifier, signal)` option
+  lets known-size assets fetch together within the remaining allowance.
+  Unknown-size assets fetch one at a time. `budgetExhausted` indicates
+  work that can resume on a later call. A rejected resolve exposes its
+  completed work and asset failures as `error.partialResult`.
 - **Recovery reports what was lost.** Open with `importPolicy: "recover"`
   to keep what the reader could decode. Inspect `stage.importDiagnostics()`
   for the initial import and `result.diagnostics` after loading or reloading.

@@ -40,12 +40,12 @@ import init, {
   pointShape,
   type StagehandMesh as NativeMesh,
   stagehandAbi,
-  trapCause,
   tessellateShape,
 } from "../wasm/layerstack_stagehand.js";
 import type { Stage } from "@forest-rs/layerstack";
 import { StagehandCurves, gatherCurves } from "./curves.js";
 import { DrawList } from "./draw.js";
+import { StagehandError, call, freeNative, stagehandTrapCause, trappedError } from "./native.js";
 import { decodeStandin } from "./standin.js";
 import type { Standin, StandinInput } from "./standin.js";
 import type { DrawOptions } from "./draw.js";
@@ -53,6 +53,7 @@ import type { CurveOptions, CurvesInput, DrawRange, MeshInput, MeshOptions, Mesh
 
 export type * from "./types.js";
 export { DrawList } from "./draw.js";
+export { StagehandError } from "./native.js";
 export type { DrawBuffers, DrawDiff, DrawItem, DrawOptions, DrawScope, DrawWork, ItemInstance, ItemSource, PointStyle, Purpose } from "./draw.js";
 export type { BudgetChange, BudgetCost, BudgetGrant, BudgetLimit, BudgetReport, DrawBudget, Rung } from "./budget.js";
 export { INSTANCE_GPU_BYTES, bufferCost } from "./cost.js";
@@ -111,37 +112,6 @@ export type {
 /** The exports' version this wrapper speaks (`layerstack_stagehand_wasm::ABI`). */
 const ABI = 7;
 
-/** A failure, with a stable `code`; its message reads `${operation}: ${message}`. */
-export class StagehandError extends Error {
-  /** `module.load`, `module.abi`, `argument.invalid`, `plan.mismatch` or `mesh.disposed`. */
-  readonly code: "module.load" | "module.abi" | "argument.invalid" | "plan.mismatch" | "mesh.disposed";
-
-  /** @internal */
-  constructor(code: StagehandError["code"], operation: string, message: string, options?: ErrorOptions) {
-    super(`${operation}: ${message}`, options);
-    this.name = "StagehandError";
-    this.code = code;
-  }
-}
-
-let stagehandTrapped = false;
-
-/** Calls into the module, turning its thrown text into a {@link StagehandError} of `code`. */
-function call<T>(code: StagehandError["code"], operation: string, body: () => T): T {
-  try {
-    return body();
-  } catch (error) {
-    if (error instanceof WebAssembly.RuntimeError) {
-      stagehandTrapped = true;
-    }
-    if (typeof error === "string") {
-      const text = error.startsWith(`${operation}: `) ? error.slice(operation.length + 2) : error;
-      throw new StagehandError(code, operation, text);
-    }
-    throw error;
-  }
-}
-
 /** Copies `input` into a new {@link MeshBuilder} of the module, for `operation`. */
 function gather(operation: string, input: MeshInput): MeshBuilder {
   const builder = call(
@@ -190,10 +160,10 @@ function gather(operation: string, input: MeshInput): MeshBuilder {
         faces.set(subset.faces, at);
         at += subset.faces.length;
       }
-      builder.subsets(faces, ends);
+      call("argument.invalid", operation, () => builder.subsets(faces, ends));
     }
   } catch (error) {
-    builder.free();
+    freeNative(builder);
     throw error;
   }
   return builder;
@@ -271,12 +241,12 @@ export class StagehandMesh implements Disposable {
   refill(points: Float32Array, normals: PrimvarInput | null = null): void {
     if (this.report === null) throw new StagehandError("argument.invalid", "refill", "a shape has no plan");
     const native = this.#live("refill");
-    call("plan.mismatch", "refill", () =>
-      native.refill(points, normals?.values, normals?.indices ?? undefined, normals?.interpolation),
-    );
-    this.#refilled(native);
-    this.positions = native.positions();
-    this.normals = native.normals();
+    call("plan.mismatch", "refill", () => {
+      native.refill(points, normals?.values, normals?.indices ?? undefined, normals?.interpolation);
+      this.#refilled(native);
+      this.positions = native.positions();
+      this.normals = native.normals();
+    });
   }
 
   /**
@@ -293,13 +263,15 @@ export class StagehandMesh implements Disposable {
     if (this.report === null) throw new StagehandError("argument.invalid", "refillFrom", "a shape has no plan");
     const native = this.#live("refillFrom");
     const builder = gather("refillFrom", input);
-    call("plan.mismatch", "refillFrom", () => native.refillFrom(builder));
-    this.#refilled(native);
-    this.positions = native.positions();
-    this.normals = native.normals();
-    this.st = native.st() ?? null;
-    this.colors = native.colors() ?? null;
-    this.uvSets = uvSetsOf(native);
+    call("plan.mismatch", "refillFrom", () => {
+      native.refillFrom(builder);
+      this.#refilled(native);
+      this.positions = native.positions();
+      this.normals = native.normals();
+      this.st = native.st() ?? null;
+      this.colors = native.colors() ?? null;
+      this.uvSets = uvSetsOf(native);
+    });
   }
 
   /**
@@ -333,8 +305,9 @@ export class StagehandMesh implements Disposable {
 
   /** Frees the plan in the module. Idempotent; the buffers stay. */
   dispose(): void {
-    this.#native?.free();
+    const native = this.#native;
     this.#native = null;
+    freeNative(native);
   }
 
   /** Frees the plan, for `using`. */
@@ -370,17 +343,13 @@ export class Stagehand {
   constructor() {}
 
   /**
-   * Why the module trapped, read after one of its calls threw a
-   * `WebAssembly.RuntimeError`: `"outOfMemory"` when an allocation failed
-   * (the module addresses at most 4 GiB, and a browser may give it less),
-   * `"panic"` for a bug, `"unknown"` for a module that cannot tell. A
-   * trapped module cannot be used again; only a new realm (a reload, or a
-   * worker) starts a new one. Read before any trap, it means nothing.
+   * Why the module trapped, read after a `module.trapped` or
+   * `module.out_of_memory` error. Returns `"unknown"` before a trap or when
+   * the module has no evidence of its cause. Start a new JavaScript realm
+   * (a reload or worker) to load a fresh instance.
    */
   trapCause(): "outOfMemory" | "panic" | "unknown" {
-    if (!stagehandTrapped) return "unknown";
-    const cause = trapCause();
-    return cause === 2 ? "outOfMemory" : cause === 1 ? "panic" : "unknown";
+    return stagehandTrapCause();
   }
 
   /**
@@ -397,7 +366,9 @@ export class Stagehand {
    */
   buildMesh(input: MeshInput, options: MeshOptions = {}): StagehandMesh {
     const builder = gather("buildMesh", input);
-    return new StagehandMesh(builder.build(options.triangulation === "hydraFan", options.normals === "faceOriented"));
+    return call("argument.invalid", "buildMesh", () =>
+      new StagehandMesh(builder.build(options.triangulation === "hydraFan", options.normals === "faceOriented")),
+    );
   }
 
   /**
@@ -412,12 +383,14 @@ export class Stagehand {
    * unknown interpolation.
    */
   buildCurves(input: CurvesInput, options: CurveOptions = {}): StagehandCurves {
-    const builder = call("argument.invalid", "buildCurves", () => gatherCurves(CurvesBuilder, input));
-    const native = builder.build(options.style === "swept", options.samples ?? 8, options.sides ?? 8);
-    return new StagehandCurves(native, (curves) => {
-      const mesh = new StagehandMesh(curves.swept());
-      mesh.dispose();
-      return mesh;
+    const builder = gatherCurves(CurvesBuilder, "buildCurves", input);
+    return call("argument.invalid", "buildCurves", () => {
+      const native = builder.build(options.style === "swept", options.samples ?? 8, options.sides ?? 8);
+      return new StagehandCurves(native, (curves) => {
+        const mesh = new StagehandMesh(curves.swept());
+        mesh.dispose();
+        return mesh;
+      });
     });
   }
 
@@ -429,13 +402,15 @@ export class Stagehand {
    * or `ranges`): then {@link buildCurves} lays them out again.
    */
   refillCurves(curves: StagehandCurves, input: CurvesInput): boolean {
-    const builder = call("argument.invalid", "refillFrom", () => gatherCurves(CurvesBuilder, input));
+    const builder = gatherCurves(CurvesBuilder, "refillCurves", input);
     try {
-      if (!curves.sameTopology(builder)) return false;
-      call("plan.mismatch", "refillFrom", () => curves.refillWith(builder));
-      return true;
+      return call("plan.mismatch", "refillCurves", () => {
+        if (!curves.sameTopology(builder)) return false;
+        curves.refillWith(builder);
+        return true;
+      });
     } finally {
-      builder.free();
+      freeNative(builder);
     }
   }
 
@@ -446,9 +421,11 @@ export class Stagehand {
    * an empty mesh for `sprites`.
    */
   pointShape(shape: "spheres" | "discs" | "sprites", tessellation: Tessellation = {}): StagehandMesh {
-    const mesh = new StagehandMesh(pointShape(shape, tessellation.segments ?? 32, tessellation.rings ?? 16));
-    mesh.dispose();
-    return mesh;
+    return call("argument.invalid", "pointShape", () => {
+      const mesh = new StagehandMesh(pointShape(shape, tessellation.segments ?? 32, tessellation.rings ?? 16));
+      mesh.dispose();
+      return mesh;
+    });
   }
 
   /**
@@ -495,12 +472,12 @@ export class Stagehand {
             : shape.kind === "Cylinder_1" || shape.kind === "Capsule_1"
               ? [shape.radiusTop, shape.height, shape.radiusBottom, shape.axis]
               : [shape.radius, shape.height, 0, shape.axis];
-    const native = call("argument.invalid", "tessellate", () =>
-      tessellateShape(shape.kind, a, b, c, axis, tessellation.segments ?? 32, tessellation.rings ?? 16),
-    );
-    const mesh = new StagehandMesh(native);
-    mesh.dispose();
-    return mesh;
+    return call("argument.invalid", "tessellate", () => {
+      const native = tessellateShape(shape.kind, a, b, c, axis, tessellation.segments ?? 32, tessellation.rings ?? 16);
+      const mesh = new StagehandMesh(native);
+      mesh.dispose();
+      return mesh;
+    });
   }
 }
 
@@ -512,9 +489,11 @@ let own: Promise<Stagehand> | undefined;
  * names, once per JavaScript realm.
  *
  * Throws `module.load` when it cannot be instantiated, `module.abi` when
- * it speaks another ABI.
+ * it speaks another ABI, or the recorded module error after a trap.
  */
 export function loadStagehand(source?: URL | string | BufferSource | WebAssembly.Module): Promise<Stagehand> {
+  const error = trappedError("loadStagehand");
+  if (error !== null) return Promise.reject(error);
   own ??= instantiate(source);
   return own;
 }

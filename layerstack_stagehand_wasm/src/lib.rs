@@ -72,7 +72,7 @@ mod standalone {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum TrapCause {
-    /// This build cannot tell (a `std` build, whose panic runtime is `std`'s).
+    /// No cause was recorded, or the build cannot tell (a `std` build).
     Unknown = 0,
     /// A panic: a bug in the module.
     Panic = 1,
@@ -83,19 +83,13 @@ pub enum TrapCause {
 /// Why the module trapped (a [`TrapCause`]), read after a call traps: the
 /// instance is dead then, but this reads one static.
 ///
-/// In a module built without `std`, a trap that recorded no panic came
-/// from `wasm-bindgen`'s own allocator, which traps without panicking when
-/// it cannot copy an argument in: out of memory too. Read before any trap,
-/// it says nothing.
+/// A trap without recorded panic evidence has unknown cause.
 #[wasm_bindgen(js_name = trapCause)]
 #[must_use]
 pub fn trap_cause() -> u32 {
     #[cfg(all(feature = "standalone", not(feature = "std"), target_arch = "wasm32"))]
     {
-        match standalone::TRAP.load(core::sync::atomic::Ordering::Relaxed) {
-            0 => TrapCause::OutOfMemory as u32,
-            cause => cause,
-        }
+        standalone::TRAP.load(core::sync::atomic::Ordering::Relaxed)
     }
     #[cfg(not(all(feature = "standalone", not(feature = "std"), target_arch = "wasm32")))]
     {

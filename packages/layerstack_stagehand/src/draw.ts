@@ -966,7 +966,7 @@ export class DrawList implements Disposable {
   /** The point instancers discovered, by path. */
   readonly #instancers = new Map<string, Instancer>();
   /** The lights' link categories and their members. */
-  readonly #links = new Links();
+  #links = new Links();
   readonly #contexts: readonly string[];
   /** Each prim type's {@link Kind}: `IsA` depends on the type alone. */
   readonly #kinds = new Map<string, Kind>();
@@ -1817,14 +1817,19 @@ export class DrawList implements Disposable {
     return firsts;
   }
 
-  /** Disposes every buffer's mesh. Idempotent. */
+  /** Frees every retained mesh and curve plan. Idempotent. */
   dispose(): void {
-    for (const retained of this.#buffers.values()) retained.buffers.mesh.dispose();
+    for (const { buffers } of this.#buffers.values()) {
+      buffers.mesh.dispose();
+      buffers.curves?.dispose();
+    }
     this.#buffers.clear();
     this.#entries.clear();
     this.#keys.clear();
     this.#meshBuffers.clear();
     this.#shapeBuffers.clear();
+    this.#standinBuffers.clear();
+    this.#links = new Links();
     this.#cameras.clear();
     this.#lights.clear();
     this.#materials.clear();

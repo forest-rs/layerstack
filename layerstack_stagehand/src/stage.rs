@@ -207,12 +207,14 @@ impl StageMesh {
     /// buffers.
     pub(crate) fn same_primvars(&self, other: &Self) -> bool {
         let (a, b) = (self.input(), other.input());
-        same_primvar(a.st.as_ref(), b.st.as_ref())
+        same_uv(a.st.as_ref(), b.st.as_ref())
             && same_primvar(a.display_color.as_ref(), b.display_color.as_ref())
             && self.uv_sets.len() == other.uv_sets.len()
-            && self.uv_sets.iter().zip(&other.uv_sets).all(|(a, b)| {
-                a.0 == b.0 && same_primvar(Some(&a.1.primvar()), Some(&b.1.primvar()))
-            })
+            && self
+                .uv_sets
+                .iter()
+                .zip(&other.uv_sets)
+                .all(|(a, b)| a.0 == b.0 && same_uv(Some(&a.1.primvar()), Some(&b.1.primvar())))
     }
 
     /// The texture coordinate sets read besides `st`, for
@@ -266,13 +268,34 @@ pub(crate) fn same_primvar<T: PartialEq>(
     a: Option<&Primvar<'_, T>>,
     b: Option<&Primvar<'_, T>>,
 ) -> bool {
+    same_primvar_by(a, b, |a, b| a == b)
+}
+
+/// Texture coordinates are packed by their float bits.
+pub(crate) fn same_uv(
+    a: Option<&Primvar<'_, [f32; 2]>>,
+    b: Option<&Primvar<'_, [f32; 2]>>,
+) -> bool {
+    same_primvar_by(a, b, |a, b| {
+        a.len() == b.len()
+            && a.iter()
+                .zip(b)
+                .all(|(a, b)| a.map(f32::to_bits) == b.map(f32::to_bits))
+    })
+}
+
+fn same_primvar_by<T>(
+    a: Option<&Primvar<'_, T>>,
+    b: Option<&Primvar<'_, T>>,
+    values_equal: impl FnOnce(&[T], &[T]) -> bool,
+) -> bool {
     match (a, b) {
         (None, None) => true,
         (Some(a), Some(b)) => {
             a.interpolation == b.interpolation
                 && a.element_size == b.element_size
                 && a.indices == b.indices
-                && (core::ptr::eq(a.values, b.values) || a.values == b.values)
+                && (core::ptr::eq(a.values, b.values) || values_equal(a.values, b.values))
         }
         _ => false,
     }

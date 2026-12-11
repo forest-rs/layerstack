@@ -464,6 +464,37 @@ impl MeshPlan {
             && self.orientation == topology.orientation
     }
 
+    /// Whether an edit to the composed UVs can keep the existing vertex
+    /// split. AOUSD Core §12 supplies the current values. OpenUSD's Primvars
+    /// guide defines uniform and face-varying elements per face or corner.
+    /// Changing either can split corners that shared a packed vertex.
+    #[cfg(feature = "stage")]
+    pub(crate) fn can_refill_uvs(&self, old: &MeshInput<'_>, new: &MeshInput<'_>) -> bool {
+        let stable = |prev: Option<&Primvar<'_, [f32; 2]>>,
+                      next: Option<&Primvar<'_, [f32; 2]>>| {
+            if crate::stage::same_uv(prev, next) {
+                return true;
+            }
+            let (Some(prev), Some(next)) = (prev, next) else {
+                return false;
+            };
+            prev.interpolation == next.interpolation
+                && matches!(
+                    next.interpolation,
+                    Interpolation::Constant | Interpolation::Vertex | Interpolation::Varying
+                )
+                && check(prev, self.faces, self.points, self.face_indices.len()).is_ok()
+                && check(next, self.faces, self.points, self.face_indices.len()).is_ok()
+        };
+        stable(old.st.as_ref(), new.st.as_ref())
+            && old.uv_sets.len() == new.uv_sets.len()
+            && old
+                .uv_sets
+                .iter()
+                .zip(new.uv_sets)
+                .all(|(a, b)| a.name == b.name && stable(Some(&a.primvar), Some(&b.primvar)))
+    }
+
     /// Fills the buffers from `input`, which must be shaped as the input
     /// the plan was built from: the same number of points, and the same
     /// primvar channels with the same interpolation and indexing.

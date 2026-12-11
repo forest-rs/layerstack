@@ -812,6 +812,73 @@ def Scope "Looks" {
     }
   });
 
+  for (const hadChannel of [true, false]) {
+    it(hadChannel ? "rebuilds when a UV edit splits a shared vertex" : "rebuilds when a requested UV set appears", () => {
+      const authored = `    texCoord2f[] primvars:st1 = [(0, 0), (2, 0), (2, 2), (0, 2), (5, 5), (5, 5)] (
+        interpolation = "faceVarying"
+    )
+`;
+      const welded = authored.replace(
+        "[(0, 0), (2, 0), (2, 2), (0, 2), (5, 5), (5, 5)]",
+        "[(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)]",
+      );
+      // Time-varying geometry keeps the plan alive for the warm edit.
+      const text = SCENE.replace(authored, hadChannel ? welded : "")
+        .replace(
+          "    point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]",
+          `    point3f[] points.timeSamples = {
+        0: [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)],
+        1: [(0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+    }`,
+        ).replace(
+          "    rel material:binding = </Looks/Tiled>",
+          "    int[] primvars:st:indices = [0, 1, 2, 3]\n    rel material:binding = </Looks/Tiled>",
+        );
+      using stage = layerstack.open({ identifier: "scene.usda", bytes: new TextEncoder().encode(text) });
+      using warm = stagehand.drawList(stage, { time: 0, vertexFormat: "float32" });
+      warm.refresh();
+      const key = warm.items()[0]!.buffer;
+      assert.equal(warm.buffers(key)!.vertices.count, 4);
+      const path = "/Plate.primvars:st1";
+      const values = { type: "texCoord2f[]", value: [[0, 0], [1, 0], [1, 1], [0, 0], [2, 1], [0, 1]] } as const;
+      const edits: Edit[] = hadChannel
+        ? [{ type: "setValue", path, value: values }]
+        : [
+          { type: "createAttribute", path, typeName: "texCoord2f[]", custom: false, value: values },
+          { type: "setMetadata", path, key: "interpolation", value: { type: "token", value: "faceVarying" } },
+        ];
+      const changes: Changes[] = [];
+      const unsubscribe = stage.onChange((change) => changes.push(change));
+      try {
+        stage.apply(edits, stage.root).release();
+      } finally {
+        unsubscribe();
+      }
+      const diff = warm.applyChanges(changes[0]!);
+      using fresh = stagehand.drawList(stage, { time: 0, vertexFormat: "float32" });
+      fresh.refresh();
+      const perCorner = (list: DrawList) => {
+        const mesh = list.buffers(list.items()[0]!.buffer)!.mesh;
+        const uv = mesh.uvSets.find((set) => set.name === "st1")?.values;
+        return [...mesh.indices].map((vertex, corner) => ({
+          face: mesh.triangleFaces[Math.floor(corner / 3)],
+          point: mesh.vertexPoints?.[vertex],
+          st: [...mesh.st!.subarray(2 * vertex, 2 * vertex + 2)],
+          uv: uv === undefined ? null : [...uv.subarray(2 * vertex, 2 * vertex + 2)],
+        }));
+      };
+      const corners = perCorner(warm);
+      assert.deepEqual(corners, perCorner(fresh));
+      assert.deepEqual(corners.filter((corner) => corner.point === 2), [
+        { face: 0, point: 2, st: [1, 1], uv: [1, 1] },
+        { face: 1, point: 2, st: [1, 1], uv: [2, 1] },
+      ]);
+      assert.equal(warm.buffers(key)!.vertices.count, 5);
+      assert.deepEqual(diff.rebuilt, [key]);
+      assert.equal(diff.work.refills, 0);
+    });
+  }
+
   /** A material reading the primvar `coordinates` names through a texture. */
   const reading = (name: string, coordinates: string) => `
     def Material "${name}" {

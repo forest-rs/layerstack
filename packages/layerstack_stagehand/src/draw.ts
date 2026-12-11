@@ -572,14 +572,42 @@ function sameArray(a: ArrayLike<number | bigint> | null | undefined, b: ArrayLik
   return true;
 }
 
-function samePrimvar(a: PrimvarInput | null | undefined, b: PrimvarInput | null | undefined): boolean {
+function samePrimvar(
+  a: PrimvarInput | null | undefined,
+  b: PrimvarInput | null | undefined,
+  sameValues: (a: Float32Array, b: Float32Array) => boolean = sameArray,
+): boolean {
   if (a == null || b == null) return a == b;
   return (
     a.interpolation === b.interpolation &&
     (a.elementSize ?? 1) === (b.elementSize ?? 1) &&
     sameArray(a.indices, b.indices) &&
-    sameArray(a.values, b.values)
+    sameValues(a.values, b.values)
   );
+}
+
+function sameUv(a: PrimvarInput | null | undefined, b: PrimvarInput | null | undefined): boolean {
+  return samePrimvar(a, b, (a, b) =>
+    sameArray(
+      new Uint32Array(a.buffer, a.byteOffset, a.length),
+      new Uint32Array(b.buffer, b.byteOffset, b.length),
+    ),
+  );
+}
+
+/**
+ * As in the Rust draw list, face-varying and uniform UVs can split a
+ * shared vertex after an edit. A per-point or constant channel that
+ * the plan draws can refill with the same interpolation.
+ */
+function canRefillUv(
+  old: PrimvarInput | null | undefined,
+  next: PrimvarInput | null | undefined,
+  drawn: boolean,
+): boolean {
+  if (sameUv(old, next)) return true;
+  return drawn && next != null && old?.interpolation === next.interpolation
+    && (next.interpolation === "constant" || next.interpolation === "vertex" || next.interpolation === "varying");
 }
 
 /** Whether the plan built from `a` draws `b`: the same topology and subsets. */
@@ -2868,28 +2896,39 @@ export class DrawList implements Disposable {
           }
         } else if (sameTopology(old, input)) {
           const samePoints = sameArray(old.points, input.points) && samePrimvar(old.normals, input.normals);
+          const oldUvs = old.uvSets ?? [];
+          const newUvs = input.uvSets ?? [];
           const samePrimvars =
-            samePrimvar(old.st, input.st) &&
+            sameUv(old.st, input.st) &&
             samePrimvar(old.displayColor, input.displayColor) &&
-            (old.uvSets ?? []).length === (input.uvSets ?? []).length &&
-            (old.uvSets ?? []).every((set, i) => set.name === input.uvSets![i]!.name && samePrimvar(set.primvar, input.uvSets![i]!.primvar));
+            oldUvs.length === newUvs.length &&
+            oldUvs.every((set, i) => set.name === newUvs[i]!.name && sameUv(set.primvar, newUvs[i]!.primvar));
           if (samePoints && samePrimvars) {
             gather.work.buffersReused++;
             retained.input = input;
             return known;
           }
-          try {
-            if (samePrimvars) mesh.refill(input.points, input.normals ?? null);
-            else mesh.refillFrom(input);
-            gather.work.refills++;
-            gather.refilled.add(known);
-            retained.input = input;
-            retained.buffers = { ...retained.buffers, vertices: this.#encode(mesh, retained.buffers.vertices), revision: retained.buffers.revision + 1 };
-            return known;
-          } catch (error) {
-            // A mesh whose plan was freed ({@link #keepPlan}) is built again.
-            const code = (error as { code?: string }).code;
-            if (code !== "plan.mismatch" && code !== "mesh.disposed") throw error;
+          if (samePrimvars || (
+            canRefillUv(old.st, input.st, mesh.st !== null)
+            && oldUvs.length === newUvs.length
+            && oldUvs.every((set, i) =>
+              set.name === newUvs[i]!.name
+              && canRefillUv(set.primvar, newUvs[i]!.primvar, mesh.uvSets.some((drawn) => drawn.name === set.name)),
+            )
+          )) {
+            try {
+              if (samePrimvars) mesh.refill(input.points, input.normals ?? null);
+              else mesh.refillFrom(input);
+              gather.work.refills++;
+              gather.refilled.add(known);
+              retained.input = input;
+              retained.buffers = { ...retained.buffers, vertices: this.#encode(mesh, retained.buffers.vertices), revision: retained.buffers.revision + 1 };
+              return known;
+            } catch (error) {
+              // A mesh whose plan was freed ({@link #keepPlan}) is built again.
+              const code = (error as { code?: string }).code;
+              if (code !== "plan.mismatch" && code !== "mesh.disposed") throw error;
+            }
           }
         }
         mesh.dispose();

@@ -2279,7 +2279,16 @@ impl DrawList {
                             plan.refill(&mut buffers, input.points, input.normals.as_ref())
                                 .map(|()| buffers)
                         } else {
-                            plan.buffers(&input)
+                            let old_sets = old.uv_sets();
+                            let old_input = MeshInput {
+                                uv_sets: &old_sets,
+                                ..old.input()
+                            };
+                            if plan.can_refill_uvs(&old_input, &input) {
+                                plan.buffers(&input)
+                            } else {
+                                Err(crate::PlanMismatch::Channel("uvSets"))
+                            }
                         };
                         if let Ok(filled) = filled {
                             gather.work.refills += 1;

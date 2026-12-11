@@ -502,6 +502,10 @@ jobs:
           npm run check
           npm test
 
+      - name: install and smoke-test the Stagehand npm tarball
+        working-directory: packages/layerstack_stagehand
+        run: npm run test:pack
+
       # The demo links the packages built above.
       - name: install the demo's dev dependencies
         working-directory: packages/demo

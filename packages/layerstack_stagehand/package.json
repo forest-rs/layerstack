@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "description": "Render-ready mesh buffers from a Layerstack stage: triangulated meshes, face-varying primvars, normals, subset draw ranges and tessellated implicit shapes, in WebAssembly.",
   "license": "Apache-2.0 OR MIT",
-  "private": true,
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/forest-rs/layerstack",
@@ -17,6 +20,7 @@
     }
   },
   "files": [
+    "CHANGELOG.md",
     "dist",
     "wasm/layerstack_stagehand.js",
     "wasm/layerstack_stagehand.d.ts",
@@ -31,6 +35,7 @@
     "build": "tsc -p tsconfig.json",
     "check": "tsc -p tsconfig.test.json",
     "prepack": "node scripts/check-pack.mjs",
+    "test:pack": "bash scripts/test-pack.sh",
     "size": "node scripts/check-size.mjs",
     "test": "node --test test/*.test.ts"
   },

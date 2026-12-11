@@ -1,0 +1,22 @@
+[package]
+name = "layerstack_ffi"
+description = "Native C ABI for Layerstack USD stages, authoring, and mesh snapshots."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+layerstack = { features = ["std"], workspace = true }
+layerstack_io = { features = ["std"], workspace = true }
+layerstack_schemas = { features = ["all", "materialx-attributes", "std"], workspace = true }
+layerstack_stagehand = { workspace = true }
+
+[lints]
+workspace = true

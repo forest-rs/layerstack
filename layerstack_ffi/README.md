@@ -1,0 +1,75 @@
+# Layerstack native bindings
+
+`layerstack_ffi` exposes a versioned C ABI over the Rust stage, authoring,
+and Stagehand APIs. The ABI owns the foreign handles and error records.
+`StageDocument` owns the layer store, composition, and authoring semantics.
+
+| Caller | Entry point |
+| --- | --- |
+| C or C++ | [layerstack.h](include/layerstack.h) |
+| .NET 8 or newer | [Layerstack.csproj](../bindings/csharp/Layerstack/Layerstack.csproj) |
+| Python 3.10 or newer | [layerstack.py](../bindings/python/layerstack.py) |
+
+Build the native library with `cargo build --locked -p layerstack_ffi`.
+It produces `liblayerstack_ffi.so` on Linux, `liblayerstack_ffi.dylib` on
+macOS, and `layerstack_ffi.dll` on Windows. Set
+`LAYERSTACK_NATIVE_LIBRARY` to its absolute path for C# and Python.
+C callers include the header and link to the library.
+
+- **Open and inspect.** Open USDA, USDC, or USDZ from a file or supplied
+  bytes. Enumerate prims in default USD traversal order. Read scalar
+  booleans, integers, float32 and float64 values, time codes, durations,
+  strings, tokens, and asset paths. Attribute snapshots carry their USD
+  type names.
+- **Supply dependencies.** For a stage opened from bytes, fetch the
+  listed identifiers, supply bytes or confirm absence, and load the
+  batch. Repeat until the request list is empty. A USDZ is supplied as
+  one source. The host can fetch asynchronously between native calls.
+- **Author and export.** Apply a batch of scalar defaults to existing
+  attributes through a store-bound local layer handle. Export that layer
+  as USDA or USDC bytes for the host to persist.
+- **Read packed meshes.** A snapshot holds positions, normals, optional
+  `st`, triangle indices, and source face numbers. The C views remain
+  valid until their owner is freed, including after edits and stage
+  disposal. C# and Python copy the packed buffers into their own arrays.
+
+The [C header](include/layerstack.h) documents pointer and handle
+ownership. Dispose C# stages and layers with `using` or manage their
+lifetimes with Python's `with`.
+
+## C#
+
+Add a project reference to [Layerstack.csproj](../bindings/csharp/Layerstack/Layerstack.csproj).
+
+```csharp
+using Layerstack;
+
+using var stage = Stage.Open("stage.usda");
+using var layer = stage.RootLayer();
+stage.ApplyDefaults(layer, new DefaultEdit("/World.weight", new Scalar.Real(3.0)));
+File.WriteAllBytes("edited.usdc", stage.ExportLayer(layer, LayerFormat.Usdc));
+var mesh = stage.ReadMesh("/World/Plate");
+```
+
+## Python
+
+Put [bindings/python](../bindings/python/) on `PYTHONPATH`.
+
+```python
+from pathlib import Path
+from layerstack import DefaultEdit, Scalar, ScalarKind, Stage
+
+with Stage.open("stage.usda") as stage, stage.root_layer() as layer:
+    stage.apply_defaults(layer, DefaultEdit("/World.weight", Scalar(ScalarKind.REAL, 3.0)))
+    Path("edited.usda").write_bytes(stage.export_layer(layer))
+    mesh = stage.read_mesh("/World/Plate")
+```
+
+## Verification
+
+Run `python3 bindings/tests/run_smoke.py` from the workspace root. It
+builds the native library and exercises traversal, editing, serialization,
+mesh buffers, and host-supplied assets through the bindings. The C test
+also checks atomic failure and snapshot lifetime. Windows runs the C#
+and Python tests against the DLL. Linux and macOS also build the C
+harness with `CC` or `cc`.

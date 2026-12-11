@@ -8,6 +8,7 @@ members = [
     "layerstack_conformance",
     "layerstack_custom_schemas",
     "layerstack_examples",
+    "layerstack_ffi",
     "layerstack_io",
     "layerstack_mesh_export",
     "layerstack_mtlx",
@@ -43,6 +44,7 @@ layerstack_mesh_export = { path = "layerstack_mesh_export", version = "0.1.0" }
 layerstack_mtlx = { default-features = false, path = "layerstack_mtlx", version = "0.1.0" }
 layerstack_optimize = { path = "layerstack_optimize", version = "0.1.0" }
 layerstack_schemas = { default-features = false, path = "layerstack_schemas", version = "0.1.0" }
+layerstack_stagehand = { path = "layerstack_stagehand", version = "0.1.0" }
 libm = { default-features = false, version = "0.2.16" }
 lz4_flex = { default-features = false, features = ["alloc"], version = "0.14.2" }
 opinionated = { path = "opinionated", version = "0.2.0" }

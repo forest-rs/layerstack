@@ -1,0 +1,60 @@
+// Copyright 2026 the LayerStack Authors
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+
+using Layerstack;
+
+static void Check(bool condition, string message)
+{
+    if (!condition)
+        throw new InvalidOperationException(message);
+}
+
+byte[] exported;
+MeshBuffers mesh;
+using (var stage = Stage.Open(args[0]))
+using (var layer = stage.RootLayer())
+{
+    Check(stage.Prims().Select(prim => prim.Path).SequenceEqual(["/World", "/World/Plate"]), "composed prims");
+    Check(stage.ReadScalar("/World.label").Value is Scalar.String("café"), "UTF-8 attribute");
+    mesh = stage.ReadMesh("/World/Plate");
+    stage.ApplyDefaults(layer, new DefaultEdit("/World.weight", new Scalar.Real(14.5)));
+    Check(stage.ReadScalar("/World.weight").Value is Scalar.Real(14.5), "authored scalar");
+    exported = stage.ExportLayer(layer, LayerFormat.Usdc);
+
+    using var other = Stage.OpenBytes("other.usdc", exported);
+    try
+    {
+        other.ApplyDefaults(layer, new DefaultEdit("/World.weight", new Scalar.Real(84.0)));
+        throw new InvalidOperationException("accepted a foreign layer");
+    }
+    catch (LayerstackException error) when (error.Code == "layer.outside_stack")
+    {
+        Check(!error.EditApplied, "foreign layer must not apply");
+    }
+}
+Check(mesh.VertexCount == 4 && mesh.Indices.SequenceEqual([0u, 1u, 2u, 0u, 2u, 3u]), "owned mesh buffers");
+using (var reopened = Stage.OpenBytes("roundtrip.usdc", exported))
+{
+    Check(reopened.ReadScalar("/World.weight").Value is Scalar.Real(14.5), "USDC round trip");
+}
+
+using (var stage = Stage.OpenBytes("set/scene.usda", """
+    #usda 1.0
+    def "Model" (prepend references = @./model.usda@</Part>) {}
+    """u8))
+{
+    var request = stage.PendingAssets().Single();
+    Check(request.Identifier == "set/model.usda", "dependency identifier");
+    stage.SupplyAsset(request.Identifier, """
+        #usda 1.0
+        def "Part" {
+            custom token material = "oak"
+        }
+        """u8.ToArray());
+    stage.LoadSupplied();
+    Check(stage.PendingAssets().Length == 0, "remaining dependencies");
+    Check(stage.ReadScalar("/Model.material").Value is Scalar.Token("oak"), "supplied composition");
+    using var selected = stage.LocalLayer("set/scene.usda");
+    Check(selected.Identifier == "set/scene.usda", "select a local layer by identifier");
+}
+Console.WriteLine("C#: traverse, author, round-trip USDC, supply assets and copy mesh buffers passed");

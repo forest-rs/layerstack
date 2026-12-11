@@ -1,0 +1,236 @@
+/* Copyright 2026 the LayerStack Authors
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ */
+
+#ifndef LAYERSTACK_H
+#define LAYERSTACK_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define LS_ABI_VERSION 1u
+
+/*
+ * Ownership and threading
+ *
+ * A function returning an opaque handle transfers one ownership reference.
+ * Release it with its matching ls_*_free. Free accepts null; use a handle
+ * only while it is live. Do not free a handle while a call is using it.
+ * Calls sharing a stage are serialized internally. Lists, layers, scalars,
+ * exported bytes and meshes have their own lifetimes. A layer selection
+ * can author only in the stage that created it. Use ls_abi_version before
+ * calling an independently installed library.
+ *
+ * Strings are UTF-8, may contain NUL, and do not need a terminator. A
+ * nonempty input span must be aligned and readable for its entire length.
+ * Output pointers must be aligned and writable. Input spans must not
+ * overlap output slots. Borrowed views are immutable and valid until the
+ * owning handle is freed. Copy them to keep them beyond that point.
+ *
+ * Fallible functions can return an owned error through a nonnull error
+ * slot. Release it with ls_error_free. A slot does not transfer ownership
+ * of anything previously stored in it. On failure a valid output handle
+ * slot is cleared. LS_APPLIED_LOAD_FAILED means the edit took effect before
+ * a subsequent load failed. On LS_PANIC, discard the affected stage.
+ */
+
+typedef uint32_t ls_status_t;
+enum {
+    LS_OK = 0,
+    LS_INVALID_ARGUMENT = 1,
+    LS_NOT_FOUND = 2,
+    LS_UNSUPPORTED = 3,
+    LS_FAILED = 4,
+    LS_PANIC = 5,
+    LS_APPLIED_LOAD_FAILED = 6
+};
+
+enum {
+    LS_BOOL = 1,
+    LS_SIGNED = 2,
+    LS_UNSIGNED = 3,
+    LS_REAL = 4,
+    LS_STRING = 5,
+    LS_TOKEN = 6,
+    LS_ASSET = 7
+};
+
+enum { LS_TIME_DEFAULT = 0, LS_TIME_CODE = 1 };
+enum { LS_USDA = 1, LS_USDC = 2 };
+
+typedef struct ls_stage ls_stage_t;
+typedef struct ls_layer ls_layer_t;
+typedef struct ls_list ls_list_t;
+typedef struct ls_value ls_value_t;
+typedef struct ls_bytes ls_bytes_t;
+typedef struct ls_mesh ls_mesh_t;
+typedef struct ls_error ls_error_t;
+
+typedef struct {
+    const uint8_t *data;
+    size_t length;
+} ls_string_t;
+
+typedef struct {
+    double value;
+    uint32_t kind;
+} ls_time_t;
+
+typedef struct {
+    uint32_t kind;
+    int64_t signed_value;
+    uint64_t unsigned_value;
+    double real_value;
+    ls_string_t text;
+} ls_scalar_t;
+
+typedef struct {
+    ls_string_t path;
+    ls_scalar_t value;
+} ls_default_edit_t;
+
+typedef struct {
+    ls_string_t name;
+    ls_string_t detail;
+} ls_list_entry_t;
+
+typedef struct {
+    const float *positions;
+    const float *normals;
+    const float *st;
+    size_t vertex_count;
+    const uint32_t *indices;
+    size_t index_count;
+    const uint32_t *triangle_faces;
+} ls_mesh_view_t;
+
+uint32_t ls_abi_version(void);
+
+/* Opens a filesystem-backed stage with USD schema fallbacks. */
+ls_status_t ls_stage_open_file(ls_string_t path, ls_stage_t **out, ls_error_t **error);
+
+/* Opens a host-backed stage and copies the initial source. */
+ls_status_t ls_stage_open_bytes(
+    ls_string_t identifier,
+    const uint8_t *data,
+    size_t length,
+    ls_stage_t **out,
+    ls_error_t **error);
+
+/* Returns an owned selection of the stage's root layer. */
+ls_status_t ls_stage_root_layer(const ls_stage_t *stage, ls_layer_t **out, ls_error_t **error);
+
+/* Selects a local layer by its exact storage identifier. */
+ls_status_t ls_stage_local_layer(
+    const ls_stage_t *stage,
+    ls_string_t identifier,
+    ls_layer_t **out,
+    ls_error_t **error);
+
+/* Takes a snapshot of the stage's default USD traversal. */
+ls_status_t ls_stage_prims(const ls_stage_t *stage, ls_list_t **out, ls_error_t **error);
+
+/* Takes a snapshot of currently unanswered asset requests. */
+ls_status_t ls_stage_pending_assets(const ls_stage_t *stage, ls_list_t **out, ls_error_t **error);
+
+/* Copies a host-provided resource into storage, or marks it absent. */
+ls_status_t ls_stage_supply_asset(
+    const ls_stage_t *stage,
+    ls_string_t identifier,
+    const uint8_t *data,
+    size_t length,
+    uint32_t present,
+    ls_error_t **error);
+
+/* Reads supplied assets and composes the result. */
+ls_status_t ls_stage_load_supplied(const ls_stage_t *stage, ls_error_t **error);
+
+/* Reads an attribute into an owned scalar snapshot. */
+ls_status_t ls_stage_read_scalar(
+    const ls_stage_t *stage,
+    ls_string_t path,
+    ls_time_t time,
+    ls_value_t **out,
+    ls_error_t **error);
+
+/* Applies a batch of defaults to a selected local layer. */
+ls_status_t ls_stage_apply_defaults(
+    const ls_stage_t *stage,
+    const ls_layer_t *layer,
+    const ls_default_edit_t *edits,
+    size_t count,
+    ls_error_t **error);
+
+/* Exports the selected layer to owned USDA or USDC bytes. */
+ls_status_t ls_stage_export_layer(
+    const ls_stage_t *stage,
+    const ls_layer_t *layer,
+    uint32_t format,
+    ls_bytes_t **out,
+    ls_error_t **error);
+
+/* Builds an owned renderer-ready mesh snapshot. */
+ls_status_t ls_stage_read_mesh(
+    const ls_stage_t *stage,
+    ls_string_t path,
+    ls_time_t time,
+    ls_mesh_t **out,
+    ls_error_t **error);
+
+/* Returns the number of entries in an owned list. */
+size_t ls_list_count(const ls_list_t *list);
+
+/* Reads a list entry. Both strings are valid until the list is freed. */
+ls_status_t ls_list_get(const ls_list_t *list, size_t index, ls_list_entry_t *out);
+
+/* Borrows the scalar's declared USD type name. */
+ls_string_t ls_value_type(const ls_value_t *value);
+
+/* Borrows the scalar's payload. Its text is valid until the value is freed. */
+ls_status_t ls_value_get(const ls_value_t *value, ls_scalar_t *out);
+
+/* Borrows the layer's source identifier. */
+ls_string_t ls_layer_identifier(const ls_layer_t *layer);
+
+/* Borrows exported bytes. The view is valid until its owner is freed. */
+ls_string_t ls_bytes_view(const ls_bytes_t *bytes);
+
+/* Borrows packed mesh data. The views remain valid until the mesh is freed. */
+ls_status_t ls_mesh_view(const ls_mesh_t *mesh, ls_mesh_view_t *out);
+
+/* Borrows the error's stable symbolic code. */
+ls_string_t ls_error_code(const ls_error_t *error);
+
+/* Borrows the error's human-readable message. */
+ls_string_t ls_error_message(const ls_error_t *error);
+
+/* Frees an owned stage handle. Null is accepted. */
+void ls_stage_free(ls_stage_t *value);
+
+/* Frees an owned layer handle. Null is accepted. */
+void ls_layer_free(ls_layer_t *value);
+
+/* Frees an owned list handle. Null is accepted. */
+void ls_list_free(ls_list_t *value);
+
+/* Frees an owned value handle. Null is accepted. */
+void ls_value_free(ls_value_t *value);
+
+/* Frees an owned mesh handle. Null is accepted. */
+void ls_mesh_free(ls_mesh_t *value);
+
+/* Frees an owned bytes handle. Null is accepted. */
+void ls_bytes_free(ls_bytes_t *value);
+
+/* Frees an owned error handle. Null is accepted. */
+void ls_error_free(ls_error_t *value);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

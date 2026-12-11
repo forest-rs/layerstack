@@ -27,6 +27,7 @@ env:
   RUST_MIN_VER_UNPUBLISHED_PKGS: >-
     -p layerstack_stagehand
   # List of packages that don't support `no_std`.
+  # The native C ABI uses standard-library filesystem and synchronization APIs.
   # `layerstack_wasm` and `layerstack_stagehand_wasm` are WebAssembly
   # modules; their no_std builds are checked by the gate, and a `cdylib` is
   # not a crate type `x86_64-unknown-none` supports. `layerstack_clusters`
@@ -38,6 +39,7 @@ env:
     --exclude layerstack_clusters_examples
     --exclude layerstack_conformance
     --exclude layerstack_examples
+    --exclude layerstack_ffi
     --exclude layerstack_schemagen
     --exclude layerstack_stagehand_wasm
     --exclude layerstack_wasm
@@ -51,6 +53,7 @@ env:
     --exclude layerstack_clusters
     --exclude layerstack_clusters_examples
     --exclude layerstack_examples
+    --exclude layerstack_ffi
     --exclude layerstack_schemagen
     --exclude layerstack_stagehand_wasm
     --exclude layerstack_wasm
@@ -63,6 +66,7 @@ env:
     --exclude layerstack_clusters
     --exclude layerstack_clusters_examples
     --exclude layerstack_examples
+    --exclude layerstack_ffi
     --exclude layerstack_schemagen
     --exclude wind_tunnel
   # List of features that depend on the standard library and will be excluded from no_std checks.
@@ -257,6 +261,25 @@ jobs:
 
       - name: cargo clippy (auxiliary)
         run: cargo hack clippy ${{ env.RUST_NO_WASM_PKGS }} --workspace --locked --target wasm32-unknown-unknown --optional-deps --each-feature --ignore-unknown-features --features std --tests --benches --examples -- -D warnings
+
+  native-bindings:
+    name: native bindings
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_MIN_VER }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "8.0.x"
+      - run: python bindings/tests/run_smoke.py
 
   test-stable:
     name: cargo test

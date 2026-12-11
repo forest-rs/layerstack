@@ -998,6 +998,8 @@ export class EditTarget {
 export class CompositionArc {
   /** The asset path as authored for an external reference or payload, or null. */
   readonly assetPath: string | null;
+  /** The layer credited with the surviving reference or payload list item, or `null` when unknown. */
+  readonly authoringLayer: Layer | null;
   /** The arc kind: `local` for the prim's own opinions, else the arc that reaches the node. */
   readonly arc: ArcKind;
   /** The spec path the arc reads in its layer stack (`/Robot`, `/World/Robot{finish=painted}`). */
@@ -1020,8 +1022,11 @@ export class CompositionArc {
 
   /** @internal Use {@link Prim.compositionArcs}. */
   constructor(stage: Stage, prim: string, row: Row) {
-    const [arc, site, layerStack, layers, implied, parent, kind, mapsOutside, assetPath] = row;
+    const [arc, site, layerStack, layers, implied, parent, kind, mapsOutside, assetPath, authoringLayer] = row;
     this.assetPath = assetPath as string | null;
+    // TODO(next ABI break): Require the authoring-layer field. Older ABI 11
+    // modules can still return a row ending at assetPath.
+    this.authoringLayer = typeof authoringLayer === "bigint" ? stage.layer(authoringLayer) : null;
     const entries = layers as [bigint, number, number, EditTargetKind | null][];
     this.arc = arc as ArcKind;
     this.site = site as string;

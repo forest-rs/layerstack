@@ -934,3 +934,35 @@ def "Offline" (prepend references = @./offline.usda@</Part>) {}
   );
   assert.deepEqual(stage.status().unresolved.map((asset) => asset.assetPath), ["./bad.usdc"]);
 });
+
+it("names the authoring layer of surviving arcs with identical authored asset paths", async () => {
+  const text = new TextEncoder();
+  const root = (deleteArc: boolean) => text.encode(`#usda 1.0
+(
+    subLayers = [@./a/site.usda@, @./b/site.usda@]
+)
+over "P" ${deleteArc ? "(delete references = @./a/part.usda@</Part>) " : ""}{}
+def "Resident" (prepend references = @./a/part.usda@</Part>) {}
+`);
+  const source = {
+    async fetch(identifier: string) {
+      return text.encode(identifier.endsWith("/site.usda")
+        ? '#usda 1.0\ndef "P" (prepend references = @./part.usda@</Part>) {}\n'
+        : '#usda 1.0\ndef "Part" {}\n');
+    },
+  };
+  using both = layerstack.open({ identifier: "root.usda", bytes: root(false) });
+  using onlyB = layerstack.open({ identifier: "root.usda", bytes: root(true) });
+  const arcs = (stage: Stage) => stage.prim("/P")!.compositionArcs()
+    .filter((arc) => arc.arc === "references")
+    .map((arc) => [arc.assetPath, arc.authoringLayer?.identifier, arc.layerStack.identifier]);
+  await both.resolve(source);
+  await onlyB.resolve(source);
+  assert.deepEqual(arcs(both), [
+    ["./part.usda", "a/site.usda", "a/part.usda"],
+    ["./part.usda", "b/site.usda", "b/part.usda"],
+  ]);
+  assert.ok(onlyB.layers().some((layer) => layer.identifier === "a/part.usda"), "still used by /Resident");
+  assert.deepEqual(arcs(onlyB), [["./part.usda", "b/site.usda", "b/part.usda"]]);
+  assert.equal(onlyB.prim("/P")!.compositionArcs()[0]!.authoringLayer, null);
+});

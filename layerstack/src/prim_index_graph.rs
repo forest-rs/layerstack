@@ -129,6 +129,7 @@ pub(crate) struct NodeArc {
     pub(crate) sibling_index: u16,
     /// For an external arc, the asset path the arc introduced.
     pub(crate) asset_path: Option<TokenId>,
+    pub(crate) authoring_layer: Option<LayerId>,
     /// `true` for an implied class arc (see [`PrimNode::is_implied`]).
     pub(crate) implied: bool,
     /// `true` for a node added where OpenUSD skips a node duplicating a
@@ -168,6 +169,7 @@ pub(crate) struct NodeShape<O = StackOffsets> {
     namespace_depth: u16,
     sibling_index: u16,
     asset_path: Option<TokenId>,
+    authoring_layer: LayerId,
     implied: bool,
     inert: bool,
     /// The offset from the layers of the node's layer stack to the stage,
@@ -225,6 +227,7 @@ impl<O: Borrow<StackOffsets>> NodeShape<O> {
             && self.namespace_depth == other.namespace_depth
             && self.sibling_index == other.sibling_index
             && self.asset_path == other.asset_path
+            && self.authoring_layer == other.authoring_layer
             && self.implied == other.implied
             && self.inert == other.inert
             && same_offset(&self.layer_offset, &other.layer_offset)
@@ -246,6 +249,7 @@ impl<O: Borrow<StackOffsets>> NodeShape<O> {
         self.namespace_depth.hash(state);
         self.sibling_index.hash(state);
         self.asset_path.hash(state);
+        self.authoring_layer.hash(state);
     }
 
     /// This node, without children, borrowing its offsets.
@@ -259,6 +263,7 @@ impl<O: Borrow<StackOffsets>> NodeShape<O> {
             namespace_depth: self.namespace_depth,
             sibling_index: self.sibling_index,
             asset_path: self.asset_path,
+            authoring_layer: self.authoring_layer,
             implied: self.implied,
             inert: self.inert,
             layer_offset: self.layer_offset,
@@ -279,6 +284,7 @@ impl NodeShape<&StackOffsets> {
             namespace_depth: self.namespace_depth,
             sibling_index: self.sibling_index,
             asset_path: self.asset_path,
+            authoring_layer: self.authoring_layer,
             implied: self.implied,
             inert: self.inert,
             layer_offset: self.layer_offset,
@@ -520,6 +526,17 @@ impl<'a> PrimNode<'a> {
     #[must_use]
     pub fn asset_path(self) -> Option<TokenId> {
         self.shape.asset_path
+    }
+
+    /// The layer credited with the surviving reference or payload list
+    /// item, as composed at the introducing site. Local nodes and other
+    /// arc kinds do not carry this information.
+    ///
+    /// Spec: AOUSD Core §10.3.2.1, §10.3.2.2 and §12.4.
+    /// OpenUSD: `UsdPrimCompositionQueryArc::GetIntroducingLayer`.
+    #[must_use]
+    pub fn authoring_layer(self) -> Option<LayerId> {
+        (self.shape.authoring_layer != LayerId::UNRESOLVED).then_some(self.shape.authoring_layer)
     }
 
     /// `true` for an implied class arc: an inherits or specializes arc
@@ -939,6 +956,7 @@ impl PrimIndexGraph {
             namespace_depth,
             sibling_index,
             asset_path,
+            authoring_layer,
             implied,
             skips_duplicates: _,
             inert,
@@ -952,6 +970,7 @@ impl PrimIndexGraph {
             namespace_depth,
             sibling_index,
             asset_path,
+            authoring_layer: authoring_layer.unwrap_or(LayerId::UNRESOLVED),
             implied,
             inert,
             layer_offset,
@@ -1322,6 +1341,7 @@ impl PrimIndexGraph {
             namespace_depth,
             sibling_index: 0,
             asset_path: None,
+            authoring_layer: None,
             implied: false,
             skips_duplicates: false,
             inert: false,
@@ -1392,6 +1412,7 @@ mod tests {
             namespace_depth,
             sibling_index,
             asset_path: None,
+            authoring_layer: None,
             implied: false,
             skips_duplicates: false,
             inert: false,

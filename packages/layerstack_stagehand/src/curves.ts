@@ -6,7 +6,8 @@
 // point, nothing to lay out).
 import type { ArrayData, Stage, Value } from "@forest-rs/layerstack";
 import type { CurvesBuilder, StagehandCurves as NativeCurves } from "../wasm/layerstack_stagehand.js";
-import { StagehandError, type StagehandMesh } from "./index.js";
+import type { StagehandMesh } from "./index.js";
+import { StagehandError, call, freeNative } from "./native.js";
 import type {
   ChannelState,
   CurveForm,
@@ -402,27 +403,30 @@ export function curvesExtent(points: Float32Array, widths: Float32Array | null):
 }
 
 /** Copies `input` into a new curves builder of the module. */
-export function gatherCurves(Builder: typeof CurvesBuilder, input: CurvesInput): CurvesBuilder {
+export function gatherCurves(Builder: typeof CurvesBuilder, operation: string, input: CurvesInput): CurvesBuilder {
   const form = input.form;
-  const builder =
+  const builder = call("argument.invalid", operation, () =>
     form.kind === "basis"
       ? new Builder("basis", form.type, form.basis, form.wrap, input.curveVertexCounts, input.points)
-      : new Builder(form.kind, "", "", "", input.curveVertexCounts, input.points);
+      : new Builder(form.kind, "", "", "", input.curveVertexCounts, input.points),
+  );
   try {
-    if (form.kind === "nurbs") builder.nurbs(form.order, form.knots, form.ranges, form.weights);
-    if (form.kind === "hermite") builder.tangents(form.tangents);
-    const set = (primvar: PrimvarInput | null | undefined, apply: (p: PrimvarInput) => void) => {
-      if (primvar != null) apply(primvar);
-    };
-    set(input.widths, (p) => builder.widths(p.values, p.indices ?? undefined, p.interpolation));
-    set(input.normals, (p) => builder.normals(p.values, p.indices ?? undefined, p.interpolation));
-    set(input.displayColor, (p) => builder.displayColor(p.values, p.indices ?? undefined, p.interpolation));
-    set(input.displayOpacity, (p) => builder.displayOpacity(p.values, p.indices ?? undefined, p.interpolation));
+    return call("argument.invalid", operation, () => {
+      if (form.kind === "nurbs") builder.nurbs(form.order, form.knots, form.ranges, form.weights);
+      if (form.kind === "hermite") builder.tangents(form.tangents);
+      const set = (primvar: PrimvarInput | null | undefined, apply: (p: PrimvarInput) => void) => {
+        if (primvar != null) apply(primvar);
+      };
+      set(input.widths, (p) => builder.widths(p.values, p.indices ?? undefined, p.interpolation));
+      set(input.normals, (p) => builder.normals(p.values, p.indices ?? undefined, p.interpolation));
+      set(input.displayColor, (p) => builder.displayColor(p.values, p.indices ?? undefined, p.interpolation));
+      set(input.displayOpacity, (p) => builder.displayOpacity(p.values, p.indices ?? undefined, p.interpolation));
+      return builder;
+    });
   } catch (error) {
-    builder.free();
+    freeNative(builder);
     throw error;
   }
-  return builder;
 }
 
 /**
@@ -494,8 +498,9 @@ export class StagehandCurves implements Disposable {
 
   /** Frees the plan in the module. Idempotent; the buffers stay. */
   dispose(): void {
-    this.#native?.free();
+    const native = this.#native;
     this.#native = null;
+    freeNative(native);
   }
 
   /** Frees the plan, for `using`. */

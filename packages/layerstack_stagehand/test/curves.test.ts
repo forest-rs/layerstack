@@ -228,6 +228,24 @@ def Xform "World" {
 `;
 
 describe("curves and points in a draw list", () => {
+  it("frees retained curve plans when the list is disposed", () => {
+    using stage = layerstack.open({ identifier: "scene.usda", bytes: new TextEncoder().encode(SCENE) });
+    using list = stagehand.drawList(stage, { time: 1 });
+    list.refresh();
+    const item = list.items().find((item) => item.prim === "/World/Path");
+    assert.ok(item);
+    const curves = list.buffers(item.buffer)?.curves;
+    const input = readCurves(stage, "/World/Path", { time: 2 });
+    assert.ok(curves && input);
+    try {
+      list.dispose();
+      assert.deepEqual(list.items(), []);
+      assert.equal(stagehand.refillCurves(curves, input), false);
+    } finally {
+      curves.dispose();
+    }
+  });
+
   it("refill for new values and lay out again for a new topology", () => {
     const stage = layerstack.open({ identifier: "scene.usda", bytes: new TextEncoder().encode(SCENE) });
     const heard: Changes[] = [];

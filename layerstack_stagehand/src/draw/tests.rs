@@ -489,6 +489,120 @@ def Scope "Looks" {
 }
 "#;
 
+/// Compares the live buffer against a fresh draw list after editing a UV
+/// channel the material was already reading.
+fn edit_welded_uv_set(
+    initial: Option<&str>,
+    interpolation: &str,
+    edited: &[[f32; 2]],
+    refills: u32,
+) {
+    let uv_line = r#"    texCoord2f[] primvars:st1 = [(0, 0), (2, 0), (2, 2), (0, 2), (5, 5), (5, 5)] (
+        interpolation = "faceVarying"
+    )
+"#;
+    let text = UV_SETS
+        .replace(uv_line, initial.unwrap_or_default())
+        .replace(
+            "    rel material:binding = </Looks/Tiled>",
+            "    int[] primvars:st:indices = [0, 1, 2, 3]\n    rel material:binding = </Looks/Tiled>",
+        );
+    let (mut store, mut live) = compose(&text);
+    let mut warm = DrawList::new(DrawOptions::default());
+    warm.refresh(&Scene::new(live.stage(), &store));
+    let key = warm.items().next().unwrap().buffer;
+    let initial_buffer = &warm.buffers(key).unwrap().buffers;
+    assert_eq!(initial_buffer.positions.len(), 4);
+    assert_eq!(initial_buffer.uv_sets.len(), usize::from(initial.is_some()));
+
+    let path = store.path("/Plate");
+    let value = layerstack_schemas::value::write_float2_array(edited, store.tokens());
+    let mut edit =
+        SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(LayerId(1))).unwrap();
+    let mesh = MeshEdit::new(&edit, path).unwrap().unwrap();
+    mesh.create_nonindexed_primvar(
+        &mut edit,
+        "st1",
+        PropertyType::parse("texCoord2f[]").unwrap(),
+        value,
+        interpolation,
+        1,
+    )
+    .unwrap();
+    let transaction = edit.finish();
+    let applied = live.apply(&mut store, &transaction).unwrap();
+    let scene = Scene::new(live.stage(), &store);
+    let diff = warm.apply_changes(&scene, &applied.changes);
+    let mut fresh = DrawList::new(DrawOptions::default());
+    fresh.refresh(&scene);
+    let warm_buffers = &warm.buffers(key).unwrap().buffers;
+    let fresh_buffers = &fresh
+        .buffers(fresh.items().next().unwrap().buffer)
+        .unwrap()
+        .buffers;
+    let per_corner = |buffer: &crate::MeshBuffers| {
+        buffer
+            .indices
+            .iter()
+            .enumerate()
+            .map(|(i, &index)| {
+                let vertex = index as usize;
+                (
+                    buffer.triangle_faces[i / 3],
+                    buffer.positions[vertex],
+                    buffer.st.as_ref().unwrap()[vertex],
+                    buffer.uv_sets.first().map(|uv| uv.values[vertex]),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let warm_corners = per_corner(warm_buffers);
+    let fresh_corners = per_corner(fresh_buffers);
+    assert_eq!(warm.items().next().unwrap().buffer, key);
+    assert_eq!(warm_corners, fresh_corners);
+    assert_eq!(warm_buffers.positions.len(), fresh_buffers.positions.len());
+    assert!(warm_corners.iter().all(|(_, p, st, _)| *st == [p[0], p[1]]));
+    let expected = if interpolation == "faceVarying" {
+        [1., 1.]
+    } else {
+        [2., 1.]
+    };
+    assert!(warm_corners.contains(&(0, [1., 1., 0.], [1., 1.], Some(expected))));
+    assert!(warm_corners.contains(&(1, [1., 1., 0.], [1., 1.], Some([2., 1.]))));
+    assert_eq!(diff.work.refills, refills);
+    assert_eq!(diff.work.triangulations, 1 - refills);
+}
+
+const WELDED_UV_SET: &str = r#"    texCoord2f[] primvars:st1 = [(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)] (
+        interpolation = "faceVarying"
+    )
+"#;
+const SPLIT_UVS: [[f32; 2]; 6] = [[0., 0.], [1., 0.], [1., 1.], [0., 0.], [2., 1.], [0., 1.]];
+
+#[test]
+fn live_uv_edit_splits_previously_shared_vertices() {
+    edit_welded_uv_set(Some(WELDED_UV_SET), "faceVarying", &SPLIT_UVS, 0);
+}
+
+#[test]
+fn live_uv_edit_adds_a_channel_the_material_already_reads() {
+    edit_welded_uv_set(None, "faceVarying", &SPLIT_UVS, 0);
+}
+
+#[test]
+fn live_uv_edit_refills_compatible_vertex_values() {
+    let initial = r#"    texCoord2f[] primvars:st1 = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+        interpolation = "vertex"
+    )
+"#;
+    edit_welded_uv_set(
+        Some(initial),
+        "vertex",
+        &[[0., 0.], [1., 0.], [2., 1.], [0., 1.]],
+        1,
+    );
+}
+
 /// A material reading `st1` gets the mesh a buffer channel of its own,
 /// planned once; making it read `st` instead plans the mesh again
 /// without it, listed as rebuilt.

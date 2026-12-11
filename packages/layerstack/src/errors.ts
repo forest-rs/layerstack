@@ -1,6 +1,8 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+import type { ResolveResult } from "./types.js";
+
 /**
  * The stable code of a {@link LayerstackError}: dotted lowercase, a family
  * and a case. A released code keeps its spelling and meaning.
@@ -22,7 +24,7 @@
  * - `registry.disposed`: the shader node registry was freed.
  * - `layer.affinity`: a layer of another stage was passed to this one.
  * - `argument.invalid`: an argument has the wrong type.
- * - `resolve.fetch`: the asset source's `fetch` threw or rejected.
+ * - `resolve.fetch`: the asset source could not fetch bytes or look up their size.
  * - `resolve.aborted`: the `signal` passed to `resolve` aborted.
  * - `resolve.stuck`: an asset was supplied but the stage still wants it.
  * - `resolve.limit`: `resolve` reached its `maxRounds`.
@@ -409,6 +411,8 @@ export interface ErrorDetails {
   edit?: number | undefined;
   /** The underlying error, such as the one an asset source's `fetch` threw. */
   cause?: unknown;
+  /** The reads and failures accumulated before a `Stage.resolve` rejection. */
+  partialResult?: ResolveResult;
 }
 
 /**
@@ -429,6 +433,8 @@ export class LayerstackError extends Error {
   readonly identifier: string | undefined;
   /** The index of the edit the failure is about, in the edits passed to `Stage.apply`, if any. */
   readonly edit: number | undefined;
+  /** The completed work of a rejected `Stage.resolve` call, when available. */
+  declare readonly partialResult?: ResolveResult;
 
   constructor(code: ErrorCode | HostErrorCode, operation: string, message: string, details: ErrorDetails = {}) {
     super(`${operation}: ${message}`, details.cause === undefined ? undefined : { cause: details.cause });
@@ -438,5 +444,6 @@ export class LayerstackError extends Error {
     this.path = details.path;
     this.identifier = details.identifier;
     this.edit = details.edit;
+    if (details.partialResult !== undefined) this.partialResult = details.partialResult;
   }
 }

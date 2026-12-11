@@ -453,7 +453,7 @@ impl Stage {
     }
 
     /// The composition arcs of the prim at `path`, strongest first, each
-    /// `[arc, site, layerStack, layers, implied, parent, kind, mapsOutside]`:
+    /// `[arc, site, layerStack, layers, implied, parent, kind, mapsOutside, assetPath, authoringLayer]`:
     /// the arc kind reaching the node, the spec path it reads, the root
     /// layer of its layer stack, each layer of that stack as
     /// `[layer, offset, scale, kind]` (the offset from that layer's times
@@ -464,7 +464,8 @@ impl Stage {
     /// (`null` for the prim's own, `local`, node), and the kind and
     /// root-identity of a target through it in the stack's first layer
     /// (`null` and `false` for a relocate node, whose specs never
-    /// contribute). The last field is the asset path of an external arc.
+    /// contribute). The trailing fields give the authored asset path and
+    /// the layer credited with the surviving reference or payload.
     ///
     /// Spec: AOUSD Core §10.4 (the prim index and strength ordering).
     /// OpenUSD: `UsdPrimCompositionQuery::GetCompositionArcs`.
@@ -515,6 +516,8 @@ impl Stage {
                     kind,
                     maps_outside,
                     Wire::text_or_null(node.asset_path().map(|path| store.tokens().resolve(path))),
+                    node.authoring_layer()
+                        .map_or(Wire::Null, |layer| Wire::UInt64(layer.0)),
                 ])
             })
             .collect();
@@ -804,6 +807,7 @@ def Xform "World" {
     #[test]
     fn composition_arcs_list_the_graph_and_their_targets() {
         let stage = open();
+        let scene = layer(&stage, "scene.usda");
         let robot = layer(&stage, "robot.usda");
         let arcs = stage.composition_arcs("/World/Robot").unwrap();
         let rows = arcs.as_list().unwrap();
@@ -844,6 +848,7 @@ def Xform "World" {
         );
         let reference = rows[2].as_list().unwrap();
         assert_eq!(reference[8], Wire::text("./robot.usda"));
+        assert_eq!(reference[9], Wire::UInt64(scene));
         assert_eq!(reference[2], Wire::UInt64(robot));
         assert_eq!(
             reference[3],

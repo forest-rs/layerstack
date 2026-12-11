@@ -2057,6 +2057,7 @@ fn prim_index(
             namespace_depth: node.namespace_depth,
             sibling_index: node.sibling_num,
             asset_path: node.asset_path,
+            authoring_layer: node.authoring_layer,
             implied: is_class_based(node.arc_kind) && node.origin != node.parent,
             skips_duplicates: false,
             inert: !node.can_contribute_specs(),

@@ -1386,7 +1386,9 @@ export class Stage implements Disposable {
    * A fetch that throws fails the loop with `resolve.fetch` (naming the
    * identifier) after what the other fetches of its round returned is
    * loaded. `signal` aborts it with `resolve.aborted`. Either way the
-   * stage composes what was read first. A byte budget stops the loop with
+   * stage composes what was read first. A rejected resolve carries the
+   * load report, including import failures, in `error.partialResult`.
+   * A byte budget stops the loop with
    * `budgetExhausted` and leaves any remaining assets available to resolve later.
    */
   async resolve(source: AssetSource, options: ResolveOptions = {}): Promise<ResolveResult> {
@@ -1436,6 +1438,9 @@ export class Stage implements Disposable {
         throw new LayerstackError("resolve.aborted", "resolve", "the signal aborted", { cause: signal.reason });
       }
     };
+    const result = (): ResolveResult => ({
+      loaded, failures, diagnostics, reads, compositions, rounds, fetched: fetched.size, bytes, budgetExhausted,
+    });
     try {
       for (;;) {
         const unavailable = [...new Set(this.unavailable().map((asset) => asset.identifier))];
@@ -1507,9 +1512,12 @@ export class Stage implements Disposable {
           // Reported as `error`.
         }
       }
+      if (error instanceof LayerstackError) {
+        Object.assign(error, { partialResult: result() });
+      }
       throw error;
     }
-    return { loaded, failures, diagnostics, reads, compositions, rounds, fetched: fetched.size, bytes, budgetExhausted };
+    return result();
   }
 
   /**

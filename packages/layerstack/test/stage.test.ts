@@ -903,3 +903,34 @@ def "Main" (prepend references = @../outside.usda@</Part>) {}
     ["set/model.usdz[../outside.usda]", "io.rejected"],
   ]);
 });
+
+it("keeps import failures on a rejected resolve", async () => {
+  const text = new TextEncoder();
+  const bytes = text.encode(`#usda 1.0
+def "Bad" (prepend references = @./bad.usdc@</Part>) {}
+def "Offline" (prepend references = @./offline.usda@</Part>) {}
+`);
+  using stage = layerstack.open({ identifier: "root.usda", bytes });
+  const offline = new Error("connection closed");
+  await assert.rejects(
+    stage.resolve({
+      async fetch(identifier) {
+        if (identifier === "offline.usda") throw offline;
+        return text.encode("PXR-USDC");
+      },
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof LayerstackError);
+      assert.equal(error.code, "resolve.fetch");
+      assert.equal(error.identifier, "offline.usda");
+      assert.equal(error.cause, offline);
+      assert.equal(error.partialResult?.fetched, 2);
+      const [failed] = error.partialResult?.failures ?? [];
+      assert.equal(failed?.identifier, "bad.usdc");
+      assert.equal(failed?.code, "io.rejected");
+      assert.match(failed?.message ?? "", /USDC|crate/i);
+      return true;
+    },
+  );
+  assert.deepEqual(stage.status().unresolved.map((asset) => asset.assetPath), ["./bad.usdc"]);
+});

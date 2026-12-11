@@ -17,9 +17,30 @@ export function decodeHalf(bits: number): number {
   return sign * (1 + fraction / 1024) * 2 ** (exponent - 15);
 }
 
-function scalar(value: boolean | number | bigint | string): string {
-  if (typeof value === "string") return JSON.stringify(value);
+/** A short decimal that rounds back to the same IEEE binary32 value. */
+function formatFloat(value: number): string {
+  const float = Math.fround(value);
+  if (!Number.isFinite(float) || float === 0) return Object.is(float, -0) ? "-0" : String(float);
+  for (let digits = 1; digits <= 9; digits++) {
+    const candidate = Number(float.toPrecision(digits));
+    if (Math.fround(candidate) === float) return String(candidate);
+  }
+  return String(float);
+}
+
+function scalar(value: boolean | number | bigint | string, asset = false, f32 = false): string {
+  if (typeof value === "string") {
+    // AOUSD Core §16.2, USDA asset literals. A path with @ uses triple delimiters.
+    if (asset) return value.includes("@") ? `@@@${value.replaceAll("@@@", "\\@@@")}@@@` : `@${value}@`;
+    return JSON.stringify(value);
+  }
+  if (f32 && typeof value === "number") return formatFloat(value);
   return Object.is(value, -0) ? "-0" : String(value);
+}
+
+/** USDA writes the real component first. The value and array APIs store it last. */
+function componentIndex(type: string, components: number, index: number): number {
+  return components === 4 && /^quat[dhf](?:\[\])?$/.test(type) ? (index + 3) % 4 : index;
 }
 
 function sequence<T>(values: Iterable<T>, length: number, limit: number, format: (value: T) => string): string {
@@ -42,8 +63,13 @@ function arrayValue(array: ArrayData, limit: number): string {
     for (let i = 0; i < length; i++) {
       const parts: string[] = [];
       for (let component = 0; component < array.components; component++) {
-        const value = values[i * array.components + component]!;
-        parts.push(scalar(array.scalar === "f16" ? decodeHalf(value as number) : array.scalar === "bool" ? value !== 0 : value));
+        const offset = componentIndex(array.type, array.components, component);
+        const value = values[i * array.components + offset]!;
+        parts.push(scalar(
+          array.scalar === "f16" ? decodeHalf(value as number) : array.scalar === "bool" ? value !== 0 : value,
+          array.type === "asset[]",
+          array.scalar === "f32",
+        ));
       }
       entries.push(array.components === 1 ? parts[0]! : `(${parts.join(", ")})`);
     }
@@ -65,8 +91,12 @@ export function formatValue(value: Value | null, maxElements = 16): string {
   const format = (current: Value | null): string => {
     if (current === null) return "None";
     switch (current.kind) {
-      case "scalar": return scalar(current.value);
-      case "tuple": return `(${current.value.map(scalar).join(", ")})`;
+      case "scalar": return scalar(current.value, current.type === "asset", current.type === "float");
+      case "tuple": {
+        const parts = current.value;
+        const f32 = /^(?:float[234]|quatf|[a-zA-Z]+[234]f)$/.test(current.type);
+        return `(${parts.map((_, index) => scalar(parts[componentIndex(current.type, parts.length, index)]!, false, f32)).join(", ")})`;
+      }
       case "array": return arrayValue(current.array, maxElements);
       case "list": return `[${sequence(current.value, current.value.length, maxElements, format)}]`;
       case "dictionary": return `{${sequence(current.value, current.value.size, maxElements,

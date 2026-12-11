@@ -286,7 +286,8 @@ await stage.resolve(source);
   only behaviour. A layer that does not parse keeps its content and is
   among the result's `failures` while the others reload, as in OpenUSD.
 - **Value display.** `formatValue(value, maxElements?)` formats values for
-  inspection, with bounded array and dictionary previews. Use
+  inspection, with short float32 decimals, real-first quaternions and USD
+  asset delimiters. Array and dictionary previews stay bounded. Use
   `decodeHalf(bits)` to read raw `f16` array scalars as numbers.
 - **Bounded resolution.** `stage.resolve(source, { maxBytes })` limits
   bytes supplied to Wasm. An optional `sizeOf(identifier, signal)` option

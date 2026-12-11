@@ -33,3 +33,35 @@ def "Prim" {
   assert.equal(formatValue({ kind: "scalar", type: "int64", value: 9007199254740993n }), "9007199254740993");
   assert.equal(formatValue(null), "None");
 });
+
+it("formats floats, quaternion tuples and asset paths as USD display text", async () => {
+  const layerstack = await loadLayerstack();
+  using stage = layerstack.open({
+    identifier: "display.usda",
+    bytes: new TextEncoder().encode(`#usda 1.0
+def "Prim" {
+    float opacity = 0.8
+    color3f color = (0.8, 0.2, 0.1)
+    quatf rotation = (1, 0.8, 0.2, 0.1)
+    quatf[] rotations = [(1, 0.8, 0.2, 0.1)]
+    asset texture = @image.png@
+    asset[] textures = [@image.png@, @@@image@2.png@@@]
+}
+`),
+  });
+  for (const [name, expected] of [
+    ["opacity", "0.8"],
+    ["color", "(0.8, 0.2, 0.1)"],
+    ["rotation", "(1, 0.8, 0.2, 0.1)"],
+    ["rotations", "[(1, 0.8, 0.2, 0.1)]"],
+    ["texture", "@image.png@"],
+    ["textures", "[@image.png@, @@@image@2.png@@@]"],
+  ]) {
+    const value = stage.attribute("/Prim." + name)?.get();
+    assert.ok(value);
+    using handle = value.kind === "array" ? value.array : undefined;
+    assert.equal(formatValue(value), expected, name);
+  }
+  assert.equal(formatValue({ kind: "scalar", type: "double", value: Math.fround(0.8) }), "0.800000011920929");
+  assert.equal(formatValue({ kind: "scalar", type: "float", value: -0 }), "-0");
+});

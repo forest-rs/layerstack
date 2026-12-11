@@ -229,6 +229,104 @@ void ls_bytes_free(ls_bytes_t *value);
 /* Frees an owned error handle. Null is accepted. */
 void ls_error_free(ls_error_t *value);
 
+/* Schema snapshots and the value sources they describe. */
+enum {
+    LS_SCHEMA_UNKNOWN = 0,
+    LS_SCHEMA_CONCRETE = 1,
+    LS_SCHEMA_ABSTRACT = 2,
+    LS_SCHEMA_SINGLE_APPLY = 3,
+    LS_SCHEMA_MULTIPLE_APPLY = 4
+};
+
+enum { LS_PROPERTY_ATTRIBUTE = 1, LS_PROPERTY_RELATIONSHIP = 2 };
+enum {
+    LS_PROPERTY_AUTHORED = 1,
+    LS_PROPERTY_SCHEMA_DEFINED = 2,
+    LS_PROPERTY_CUSTOM = 4,
+    LS_PROPERTY_UNIFORM = 8,
+    LS_PROPERTY_HAS_FALLBACK = 16
+};
+
+enum {
+    LS_SOURCE_NONE = 0,
+    LS_SOURCE_FALLBACK = 1,
+    LS_SOURCE_DEFAULT = 2,
+    LS_SOURCE_SAMPLES = 3,
+    LS_SOURCE_SPLINE = 4,
+    LS_SOURCE_CLIPS = 5
+};
+
+typedef struct ls_schema ls_schema_t;
+
+typedef struct {
+    ls_string_t type_name;
+    ls_string_t schema_type;
+    uint32_t kind;
+    size_t ancestry_count;
+    size_t applied_count;
+    size_t property_count;
+} ls_schema_view_t;
+
+typedef struct {
+    ls_string_t name;
+    ls_string_t type_name;
+    uint32_t kind;
+    uint32_t flags;
+} ls_property_info_t;
+
+typedef struct {
+    uint32_t kind;
+    uint32_t has_value;
+    uint32_t seeded_by_fallback;
+} ls_value_source_t;
+
+/* Lists registered schemas by name and kind. */
+ls_status_t ls_stage_schemas(const ls_stage_t *stage, ls_list_t **out, ls_error_t **error);
+
+/* Snapshots a registered schema definition. Multiple-apply properties retain their instance placeholders. */
+ls_status_t ls_stage_schema_definition(
+    const ls_stage_t *stage,
+    ls_string_t name,
+    ls_schema_t **out,
+    ls_error_t **error);
+
+/* Snapshots a prim's composed schema identity, applied APIs, and properties. */
+ls_status_t ls_stage_inspect_schema(
+    const ls_stage_t *stage,
+    ls_string_t path,
+    ls_schema_t **out,
+    ls_error_t **error);
+
+/* Borrows a schema snapshot's header. */
+ls_status_t ls_schema_view(const ls_schema_t *schema, ls_schema_view_t *out);
+
+/* Borrows a typed ancestor name from the snapshot. */
+ls_status_t ls_schema_ancestor(const ls_schema_t *schema, size_t index, ls_string_t *out);
+
+/* Borrows an applied schema name and its optional instance from the snapshot. */
+ls_status_t ls_schema_applied(const ls_schema_t *schema, size_t index, ls_list_entry_t *out);
+
+/* Borrows a property declaration from the snapshot. */
+ls_status_t ls_schema_property(const ls_schema_t *schema, size_t index, ls_property_info_t *out);
+
+/* Explains whether an attribute has a value and how composition found it. */
+ls_status_t ls_stage_value_source(
+    const ls_stage_t *stage,
+    ls_string_t path,
+    ls_time_t time,
+    ls_value_source_t *out,
+    ls_error_t **error);
+
+/* Snapshots a relationship's composed targets in list order. */
+ls_status_t ls_stage_relationship_targets(
+    const ls_stage_t *stage,
+    ls_string_t path,
+    ls_list_t **out,
+    ls_error_t **error);
+
+/* Frees an owned schema snapshot. Null is accepted. */
+void ls_schema_free(ls_schema_t *schema);
+
 #ifdef __cplusplus
 }
 #endif

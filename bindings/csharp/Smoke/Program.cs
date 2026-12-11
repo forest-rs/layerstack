@@ -16,6 +16,17 @@ using (var layer = stage.RootLayer())
 {
     Check(stage.Prims().Select(prim => prim.Path).SequenceEqual(["/World", "/World/Plate"]), "composed prims");
     Check(stage.ReadScalar("/World.label").Value is Scalar.String("café"), "UTF-8 attribute");
+    var schema = stage.InspectSchema("/World/Plate");
+    Check(schema.TypeName == "FutureMesh" && schema.SchemaType == "Mesh" && schema.IsA("Imageable"),
+        "effective schema and typed inheritance");
+    Check(stage.InspectSchema("/World").HasApi("CollectionAPI", "render"), "applied API instance");
+    Check(stage.RelationshipTargets("/World.renderTarget").SequenceEqual(["/World/Plate"]), "relationship targets");
+    var visibility = schema.Properties.Single(p => p.Name == "visibility");
+    Check(visibility.Flags.HasFlag(PropertyFlags.Authored | PropertyFlags.HasFallback), "authored declaration");
+    Check(stage.GetValueSource("/World/Plate.visibility").Kind == ValueSourceKind.Fallback,
+        "schema fallback on an authored declaration");
+    Check(stage.SchemaDefinition("CollectionAPI").Properties.Any(p => p.Name.Contains("__INSTANCE_NAME__")),
+        "registered API template");
     mesh = stage.ReadMesh("/World/Plate");
     stage.ApplyDefaults(layer, new DefaultEdit("/World.weight", new Scalar.Real(14.5)));
     Check(stage.ReadScalar("/World.weight").Value is Scalar.Real(14.5), "authored scalar");

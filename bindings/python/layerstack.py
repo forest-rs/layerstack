@@ -9,7 +9,7 @@ from array import array
 from contextlib import contextmanager
 import ctypes as c
 from dataclasses import dataclass
-from enum import IntEnum
+from enum import IntEnum, IntFlag
 from functools import lru_cache
 import os
 from threading import RLock
@@ -42,6 +42,88 @@ class ScalarKind(IntEnum):
 class LayerFormat(IntEnum):
     USDA = 1
     USDC = 2
+
+
+class SchemaKind(IntEnum):
+    UNKNOWN = 0
+    CONCRETE_TYPED = 1
+    ABSTRACT_TYPED = 2
+    SINGLE_APPLY = 3
+    MULTIPLE_APPLY = 4
+
+
+_SCHEMA_KINDS = {
+    "concreteTyped": SchemaKind.CONCRETE_TYPED,
+    "abstractTyped": SchemaKind.ABSTRACT_TYPED,
+    "singleApplyApi": SchemaKind.SINGLE_APPLY,
+    "multipleApplyApi": SchemaKind.MULTIPLE_APPLY,
+}
+
+
+class PropertyKind(IntEnum):
+    ATTRIBUTE = 1
+    RELATIONSHIP = 2
+
+
+class PropertyFlags(IntFlag):
+    AUTHORED = 1
+    SCHEMA_DEFINED = 2
+    CUSTOM = 4
+    UNIFORM = 8
+    HAS_FALLBACK = 16
+
+
+class ValueSourceKind(IntEnum):
+    NONE = 0
+    FALLBACK = 1
+    DEFAULT = 2
+    SAMPLES = 3
+    SPLINE = 4
+    CLIPS = 5
+
+
+@dataclass(frozen=True)
+class RegisteredSchema:
+    name: str
+    kind: SchemaKind
+
+
+@dataclass(frozen=True)
+class AppliedSchema:
+    name: str
+    instance: str | None
+
+
+@dataclass(frozen=True)
+class PropertyInfo:
+    name: str
+    type_name: str | None
+    kind: PropertyKind
+    flags: PropertyFlags
+
+
+@dataclass(frozen=True)
+class SchemaSnapshot:
+    type_name: str | None
+    schema_type: str | None
+    kind: SchemaKind
+    ancestry: tuple[str, ...]
+    applied: tuple[AppliedSchema, ...]
+    properties: tuple[PropertyInfo, ...]
+
+    def is_a(self, schema: str) -> bool:
+        return schema in self.ancestry
+
+    def has_api(self, schema: str, instance: str | None = None) -> bool:
+        return any(api.name == schema and (instance is None or api.instance == instance)
+                   for api in self.applied)
+
+
+@dataclass(frozen=True)
+class ValueSource:
+    kind: ValueSourceKind
+    has_value: bool
+    seeded_by_fallback: bool
 
 
 @dataclass(frozen=True)
@@ -166,6 +248,31 @@ class _Mesh(c.Structure):
         )
 
 
+class _Schema(c.Structure):
+    _fields_ = [
+        ("type_name", _String),
+        ("schema_type", _String),
+        ("kind", c.c_uint32),
+        ("ancestry_count", c.c_size_t),
+        ("applied_count", c.c_size_t),
+        ("property_count", c.c_size_t),
+    ]
+
+
+class _Property(c.Structure):
+    _fields_ = [
+        ("name", _String), ("type_name", _String),
+        ("kind", c.c_uint32), ("flags", c.c_uint32),
+    ]
+
+
+class _Source(c.Structure):
+    _fields_ = [
+        ("kind", c.c_uint32), ("has_value", c.c_uint32),
+        ("seeded_by_fallback", c.c_uint32),
+    ]
+
+
 class _Inputs:
     """Keep UTF-8 owners alive until a native call returns."""
 
@@ -230,6 +337,15 @@ def _library(path: str):
         "stage_apply_defaults": (status, pointer, pointer, c.POINTER(_Edit), size, out),
         "stage_export_layer": (status, pointer, pointer, status, out, out),
         "stage_read_mesh": (status, pointer, _String, _Time, out, out),
+        "stage_schemas": (status, pointer, out, out),
+        "stage_schema_definition": (status, pointer, _String, out, out),
+        "stage_inspect_schema": (status, pointer, _String, out, out),
+        "stage_value_source": (status, pointer, _String, _Time, c.POINTER(_Source), out),
+        "stage_relationship_targets": (status, pointer, _String, out, out),
+        "schema_view": (status, pointer, c.POINTER(_Schema)),
+        "schema_ancestor": (status, pointer, size, c.POINTER(_String)),
+        "schema_applied": (status, pointer, size, c.POINTER(_Entry)),
+        "schema_property": (status, pointer, size, c.POINTER(_Property)),
         "list_count": (size, pointer),
         "list_get": (status, pointer, size, c.POINTER(_Entry)),
         "value_type": (_String, pointer),
@@ -242,7 +358,7 @@ def _library(path: str):
     }
     signatures.update({
         kind + "_free": (None, pointer)
-        for kind in ("stage", "layer", "list", "value", "mesh", "bytes", "error")
+        for kind in ("stage", "layer", "list", "value", "mesh", "bytes", "error", "schema")
     })
     for name, (result, *arguments) in signatures.items():
         function = getattr(lib, "ls_" + name)
@@ -340,6 +456,35 @@ class Stage(_Owner):
     def pending_assets(self) -> list[AssetRequest]:
         return self._read_list(self._lib.ls_stage_pending_assets, AssetRequest)
 
+    def schemas(self) -> list[RegisteredSchema]:
+        """List typed and applied schemas registered on this stage."""
+        return self._read_list(self._lib.ls_stage_schemas, lambda name, kind: RegisteredSchema(
+            name, _SCHEMA_KINDS.get(kind, SchemaKind.UNKNOWN),
+        ))
+
+    def schema_definition(self, name: str) -> SchemaSnapshot:
+        """Read a registered definition, including multiple-apply templates."""
+        return self._read_schema(self._lib.ls_stage_schema_definition, name)
+
+    def inspect_schema(self, prim_path: str) -> SchemaSnapshot:
+        """Read the prim's effective schema and composed property declarations."""
+        return self._read_schema(self._lib.ls_stage_inspect_schema, prim_path)
+
+    def get_value_source(self, path: str, *, time: float | None = None) -> ValueSource:
+        """Explain how the attribute resolves independently of its declaration."""
+        inputs = _Inputs()
+        source, error = _Source(), c.c_void_p()
+        with self._borrow() as stage:
+            _check(self._lib, self._lib.ls_stage_value_source(
+                stage, inputs.string(path), _Time.from_optional(time), c.byref(source), c.byref(error),
+            ), error)
+        return ValueSource(ValueSourceKind(source.kind), bool(source.has_value), bool(source.seeded_by_fallback))
+
+    def relationship_targets(self, path: str) -> list[str]:
+        """Read composed relationship targets in list order."""
+        inputs = _Inputs()
+        return self._read_list(self._lib.ls_stage_relationship_targets, lambda target, _: target, inputs.string(path))
+
     def supply_asset(self, identifier: str, data: bytes | None):
         """Copy a resource or confirm absence with None."""
         inputs = _Inputs()
@@ -413,11 +558,33 @@ class Stage(_Owner):
             if release is not None:
                 release(result)
 
-    def _read_list(self, operation, make):
-        with self._owned_result(operation, release=self._lib.ls_list_free) as result:
+    def _read_list(self, operation, make, *args):
+        with self._owned_result(operation, *args, release=self._lib.ls_list_free) as result:
             entries = []
             for i in range(self._lib.ls_list_count(result)):
                 item = _Entry()
                 _check(self._lib, self._lib.ls_list_get(result, i, c.byref(item)))
                 entries.append(make(item.name.text(), item.detail.text()))
             return entries
+
+    def _read_schema(self, operation, name):
+        inputs = _Inputs()
+
+        def entries(access, count, layout, decode):
+            for index in range(count):
+                item = layout()
+                _check(self._lib, access(result, index, c.byref(item)))
+                yield decode(item)
+
+        with self._owned_result(operation, inputs.string(name), release=self._lib.ls_schema_free) as result:
+            header = _Schema()
+            _check(self._lib, self._lib.ls_schema_view(result, c.byref(header)))
+            return SchemaSnapshot(
+                header.type_name.text() or None, header.schema_type.text() or None, SchemaKind(header.kind),
+                tuple(entries(self._lib.ls_schema_ancestor, header.ancestry_count, _String, _String.text)),
+                tuple(entries(self._lib.ls_schema_applied, header.applied_count, _Entry,
+                              lambda item: AppliedSchema(item.name.text(), item.detail.text() or None))),
+                tuple(entries(self._lib.ls_schema_property, header.property_count, _Property,
+                              lambda item: PropertyInfo(item.name.text(), item.type_name.text() or None,
+                                                        PropertyKind(item.kind), PropertyFlags(item.flags)))),
+            )

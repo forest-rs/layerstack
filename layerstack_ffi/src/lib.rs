@@ -6,5 +6,9 @@
 
 mod abi;
 mod document;
+mod schema;
+
+mod schema_abi;
 
 pub use abi::*;
+pub use schema_abi::*;

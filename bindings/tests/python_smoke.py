@@ -4,7 +4,10 @@
 import sys
 import unittest
 
-from layerstack import DefaultEdit, LayerstackError, Scalar, ScalarKind, Stage
+from layerstack import (
+    DefaultEdit, LayerstackError, PropertyFlags, Scalar, ScalarKind, SchemaKind,
+    Stage, ValueSourceKind,
+)
 
 FIXTURE = sys.argv.pop(1)
 
@@ -14,6 +17,19 @@ class NativeSmoke(unittest.TestCase):
         with Stage.open(FIXTURE) as stage, stage.root_layer() as root:
             self.assertEqual([prim.path for prim in stage.prims()], ["/World", "/World/Plate"])
             self.assertEqual(stage.read_scalar("/World.label").value.value, "café")
+            schema = stage.inspect_schema("/World/Plate")
+            self.assertEqual((schema.type_name, schema.schema_type), ("FutureMesh", "Mesh"))
+            self.assertTrue(schema.is_a("Imageable"))
+            visible = next(prop for prop in schema.properties if prop.name == "visibility")
+            self.assertEqual(visible.flags & (PropertyFlags.AUTHORED | PropertyFlags.HAS_FALLBACK),
+                             PropertyFlags.AUTHORED | PropertyFlags.HAS_FALLBACK)
+            self.assertEqual(stage.get_value_source("/World/Plate.visibility").kind, ValueSourceKind.FALLBACK)
+            self.assertTrue(stage.inspect_schema("/World").has_api("CollectionAPI", "render"))
+            self.assertEqual(stage.relationship_targets("/World.renderTarget"), ["/World/Plate"])
+            self.assertTrue(any(info.name == "Mesh" and info.kind == SchemaKind.CONCRETE_TYPED
+                                for info in stage.schemas()))
+            collection = stage.schema_definition("CollectionAPI")
+            self.assertTrue(any("__INSTANCE_NAME__" in prop.name for prop in collection.properties))
             mesh = stage.read_mesh("/World/Plate")
             stage.apply_defaults(root, DefaultEdit("/World.weight", Scalar(ScalarKind.REAL, 42.0)))
             exported = stage.export_layer(root)

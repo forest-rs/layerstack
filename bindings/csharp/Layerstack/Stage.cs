@@ -67,7 +67,7 @@ public sealed record MeshBuffers(float[] Positions, float[] Normals, float[]? St
 }
 
 /// <summary>A native Layerstack stage. Dispose it when the document is closed.</summary>
-public sealed class Stage : IDisposable
+public sealed partial class Stage : IDisposable
 {
     private readonly NativeHandle handle;
 

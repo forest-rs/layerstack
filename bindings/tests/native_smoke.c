@@ -58,7 +58,17 @@ int main(int argc, char **argv)
     ls_list_entry_t prim;
     assert(ls_list_get(prims, 1, &prim) == LS_OK);
     assert(same(prim.name, "/World/Plate"));
-    assert(same(prim.detail, "Mesh"));
+    assert(same(prim.detail, "FutureMesh"));
+
+    ls_schema_t *schema = NULL;
+    check(ls_stage_inspect_schema(stage, TEXT("/World/Plate"), &schema, &error), &error);
+    ls_schema_view_t schema_view;
+    assert(ls_schema_view(schema, &schema_view) == LS_OK);
+    assert(same(schema_view.type_name, "FutureMesh") && same(schema_view.schema_type, "Mesh"));
+    ls_value_source_t source;
+    check(ls_stage_value_source(stage, TEXT("/World/Plate.visibility"), (ls_time_t){0},
+                                &source, &error), &error);
+    assert(source.kind == LS_SOURCE_FALLBACK && source.has_value);
 
     ls_mesh_t *mesh = NULL;
     check(ls_stage_read_mesh(stage, TEXT("/World/Plate"), (ls_time_t){0},
@@ -107,6 +117,8 @@ int main(int argc, char **argv)
     assert(memcmp(bytes.data, "PXR-USDC", 8) == 0);
     assert(view.indices[5] == 3 && view.positions[3] == 1);
     assert(same(prim.name, "/World/Plate"));
+    assert(same(schema_view.schema_type, "Mesh"));
+    ls_schema_free(schema);
     ls_mesh_free(mesh);
     ls_bytes_free(exported);
     ls_list_free(prims);

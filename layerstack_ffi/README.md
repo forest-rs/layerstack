@@ -37,6 +37,30 @@ The [C header](include/layerstack.h) documents pointer and handle
 ownership. Dispose C# stages and layers with `using` or manage their
 lifetimes with Python's `with`.
 
+## Schema discovery
+
+The registry and composed prim definitions are available at runtime.
+`Schemas` lists registered typed and applied schemas, and
+`SchemaDefinition` reads a definition, including multiple-apply
+templates. `InspectSchema` reads a concrete prim's effective type,
+typed ancestry, applied API instances, and property declarations.
+The authored type is also available when `fallbackPrimTypes` maps it
+to a different schema. Relationship targets are read in composed
+list order.
+
+A property may have an authored declaration and read its value from
+a schema fallback. The flags report the authored declaration and the
+availability of a fallback. `GetValueSource` reports what supplied the
+value at the query time. Inspection snapshots have their own lifetimes.
+
+Typed language wrappers can be generated from the compiled schema
+model in [layerstack_schemagen](../layerstack_schemagen/). That model
+retains naming information such as `apiName` for generation. The
+generated classes can use the same runtime calls for type checks,
+reads, and edits. A host loader for custom schema libraries can use
+Layerstack's existing generated-schema reader when constructing the
+stage's store-bound registry.
+
 ## C#
 
 Add a project reference to [Layerstack.csproj](../bindings/csharp/Layerstack/Layerstack.csproj).
@@ -49,6 +73,9 @@ using var layer = stage.RootLayer();
 stage.ApplyDefaults(layer, new DefaultEdit("/World.weight", new Scalar.Real(3.0)));
 File.WriteAllBytes("edited.usdc", stage.ExportLayer(layer, LayerFormat.Usdc));
 var mesh = stage.ReadMesh("/World/Plate");
+var definition = stage.InspectSchema("/World/Plate");
+Console.WriteLine(definition.IsA("Mesh"));
+Console.WriteLine(stage.GetValueSource("/World/Plate.visibility").Kind);
 ```
 
 ## Python
@@ -63,6 +90,7 @@ with Stage.open("stage.usda") as stage, stage.root_layer() as layer:
     stage.apply_defaults(layer, DefaultEdit("/World.weight", Scalar(ScalarKind.REAL, 3.0)))
     Path("edited.usda").write_bytes(stage.export_layer(layer))
     mesh = stage.read_mesh("/World/Plate")
+    assert stage.inspect_schema("/World/Plate").is_a("Mesh")
 ```
 
 ## Verification

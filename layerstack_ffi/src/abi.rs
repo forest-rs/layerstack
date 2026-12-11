@@ -28,7 +28,7 @@ pub struct LsString {
 }
 
 impl LsString {
-    const fn view(bytes: &[u8]) -> Self {
+    pub(crate) const fn view(bytes: &[u8]) -> Self {
         Self {
             data: if bytes.is_empty() {
                 ptr::null()
@@ -40,7 +40,7 @@ impl LsString {
     }
 
     // A foreign descriptor is trusted only for the duration of its call.
-    unsafe fn text(&self) -> Result<&str, Failure> {
+    pub(crate) unsafe fn text(&self) -> Result<&str, Failure> {
         let bytes = unsafe { input_slice(self.data, self.length) }?;
         str::from_utf8(bytes).map_err(|_| Failure::argument("text must be UTF-8"))
     }
@@ -57,7 +57,7 @@ pub struct LsTime {
 }
 
 impl LsTime {
-    fn read(self) -> Result<Time, Failure> {
+    pub(crate) fn read(self) -> Result<Time, Failure> {
         match self.kind {
             0 => Ok(Time::Default),
             1 if self.value.is_finite() => Ok(Time::at(self.value)),
@@ -167,7 +167,7 @@ pub struct LsLayer(LayerHandle);
 
 /// An owned list snapshot, opaque to C callers.
 #[derive(Debug)]
-pub struct LsList(Vec<(String, String)>);
+pub struct LsList(pub(crate) Vec<(String, String)>);
 
 /// An owned scalar snapshot, opaque to C callers.
 #[derive(Debug)]
@@ -233,14 +233,14 @@ unsafe fn input_slice<'a, T>(data: *const T, length: usize) -> Result<&'a [T], F
     Ok(unsafe { slice::from_raw_parts(data, length) })
 }
 
-unsafe fn handle<'a, T>(pointer: *const T) -> Result<&'a T, Failure> {
+pub(crate) unsafe fn handle<'a, T>(pointer: *const T) -> Result<&'a T, Failure> {
     if pointer.is_null() || !pointer.is_aligned() {
         return Err(Failure::argument("expected a live handle"));
     }
     Ok(unsafe { &*pointer })
 }
 
-fn locked<T>(
+pub(crate) fn locked<T>(
     stage: &LsStage,
     run: impl FnOnce(&mut Document) -> Result<T, Failure>,
 ) -> Result<T, Failure> {
@@ -256,7 +256,10 @@ fn locked<T>(
 
 // Error slots and result slots are independent, caller-owned storage.
 // Initialize them before executing foreign-data work or reporting a panic.
-unsafe fn call(error: *mut *mut LsError, run: impl FnOnce() -> Result<(), Failure>) -> u32 {
+pub(crate) unsafe fn call(
+    error: *mut *mut LsError,
+    run: impl FnOnce() -> Result<(), Failure>,
+) -> u32 {
     if !error.is_null() {
         if !error.is_aligned() {
             return document::INVALID_ARGUMENT;
@@ -279,7 +282,7 @@ unsafe fn call(error: *mut *mut LsError, run: impl FnOnce() -> Result<(), Failur
     status
 }
 
-unsafe fn output<T>(slot: *mut T, value: T) -> Result<(), Failure> {
+pub(crate) unsafe fn output<T>(slot: *mut T, value: T) -> Result<(), Failure> {
     if slot.is_null() || !slot.is_aligned() {
         return Err(Failure::argument("expected an aligned output pointer"));
     }
@@ -287,7 +290,7 @@ unsafe fn output<T>(slot: *mut T, value: T) -> Result<(), Failure> {
     Ok(())
 }
 
-unsafe fn owned<T>(
+pub(crate) unsafe fn owned<T>(
     slot: *mut *mut T,
     error: *mut *mut LsError,
     run: impl FnOnce() -> Result<T, Failure>,

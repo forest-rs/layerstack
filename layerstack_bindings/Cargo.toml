@@ -1,0 +1,16 @@
+[package]
+name = "layerstack_bindings"
+description = "Shared USD value and change representations for Layerstack language bindings."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["usd", "openusd", "bindings"]
+categories = ["graphics", "no-std"]
+
+[dependencies]
+layerstack = { workspace = true }
+
+[lints]
+workspace = true

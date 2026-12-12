@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "layerstack",
+    "layerstack_bindings",
     "layerstack_cli",
     "layerstack_clusters",
     "layerstack_clusters_examples",
@@ -38,6 +39,7 @@ hashbrown = { default-features = false, features = [
 ], version = "0.17.2" }
 invalidation = { default-features = false, version = "0.3.1" }
 layerstack = { path = "layerstack", version = "0.1.1" }
+layerstack_bindings = { path = "layerstack_bindings", version = "0.1.0" }
 layerstack_io = { default-features = false, path = "layerstack_io", version = "0.1.1" }
 layerstack_mesh_export = { path = "layerstack_mesh_export", version = "0.1.0" }
 layerstack_mtlx = { default-features = false, path = "layerstack_mtlx", version = "0.1.0" }

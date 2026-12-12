@@ -37,6 +37,7 @@ standalone = ["dep:dlmalloc"]
 # The host storage's identifier maps; the core crates already depend on it.
 hashbrown = { workspace = true }
 layerstack = { workspace = true }
+layerstack_bindings = { workspace = true }
 layerstack_io = { features = ["validation"], workspace = true }
 # MaterialX (.mtlx) reader registered as a host FileFormat for StageDocument.
 layerstack_mtlx = { features = ["io"], workspace = true }

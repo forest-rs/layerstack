@@ -12,6 +12,12 @@ The latest release notes for `layerstack` are for [0.1.1](#011-2026-12-11).
 
 ## [Unreleased]
 
+### Changed
+
+- Avoid temporary heap storage for common textual prim and property lookups.
+- Diff matching property and child layouts in linear time on reload. Preserve
+  equivalent bound references, payloads and sublayers without cloning a layer.
+
 ## [0.1.1][] (2026-12-11)
 
 ### Added

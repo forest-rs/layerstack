@@ -4,6 +4,7 @@
 """Build the native bindings and run the market examples or the test suite."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import shlex
@@ -54,12 +55,12 @@ def main():
             )
             run(binary, *args, stdout=stdout)
 
-        def dotnet(project, *args):
+        def dotnet(project, *args, stdout=None):
             # .NET 8's run --artifacts-path can still look in the default bin directory.
             output = build / project.stem
             run("dotnet", "build", project, "--artifacts-path", build / "dotnet",
                 "--output", output, env=env)
-            run("dotnet", output / (project.stem + ".dll"), *args, env=env)
+            run("dotnet", output / (project.stem + ".dll"), *args, env=env, stdout=stdout)
 
         market = (build if args.task == "test" else target) / "market"
         market.mkdir(exist_ok=True)
@@ -69,6 +70,16 @@ def main():
             with (market / "roofs.svg").open("wb") as svg:
                 c_program(EXAMPLES / "preview.c", market / "market.usda", stdout=svg)
             print("Preview", market / "roofs.svg")
+
+        scene = market / "market.usda"
+        with (market / "csharp.json").open("wb") as output:
+            dotnet(EXAMPLES / "Inspect" / "Inspect.csproj", scene, stdout=output)
+        with (market / "python.json").open("wb") as output:
+            run(sys.executable, EXAMPLES / "inspect_scene.py", scene, env=env, stdout=output)
+        meshes = json.loads((market / "python.json").read_bytes())
+        if meshes != json.loads((market / "csharp.json").read_bytes()):
+            raise SystemExit("C# and Python disagree on the mesh inventory")
+        print(f"Inspected {len(meshes)} meshes in {scene}")
 
         if args.task == "test":
             fixture = TESTS / "stage.usda"

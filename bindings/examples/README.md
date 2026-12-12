@@ -108,6 +108,12 @@ a row-major world matrix, aligned world bounds in stage units and the
 winning material target. A missing binding has a null target and a null
 resolution flag. A dangling binding keeps its target with `resolved: false`.
 
+The inspectors request per-row bounds diagnostics. Run any of them on
+[`../tests/inspection.usda`](../tests/inspection.usda) to see all three cases.
+The triangle has world bounds, the empty mesh has null bounds and no
+`boundsError`, and the mesh missing points reports `bounds.extent` with
+its path. The latter still has its transform and inherited material.
+
 The native runner compares `csharp.json` and `python.json` for the market.
 Both roofs inherit the Fabric binding. Their world-space X ranges are
 −4.25 to −0.25 and 0.25 to 4.25. Try inspecting the aisle after step 4.

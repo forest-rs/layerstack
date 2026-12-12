@@ -20,12 +20,13 @@ if (load.HasErrors || assets.Length != 0)
 }
 
 // Keep unresolved bindings visible. A target can exist without being a Material.
-var meshes = stage.Inspect().Where(row => row.IsMesh).Select(row => new
+var meshes = stage.Inspect(reportBoundsErrors: true).Where(row => row.IsMesh).Select(row => new
 {
     path = row.Path,
     matrix = row.WorldTransform,
     min = row.WorldBounds?.Minimum,
     max = row.WorldBounds?.Maximum,
+    boundsError = row.BoundsError is { } error ? new { code = error.Code, message = error.Message } : null,
     target = row.MaterialBinding?.Target,
     resolved = row.MaterialBinding?.Resolved
 });

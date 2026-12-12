@@ -138,7 +138,7 @@ impl BoundingBox {
 pub enum BoundsError {
     /// No composed prim exists at this path.
     MissingPrim(PathId),
-    /// This boundable needs an extent computation plugin, or has an invalid extent.
+    /// Neither an authored extent nor a computed one is available.
     ExtentUnavailable(PathId),
     /// Host evaluation or retained numeric input failed.
     ExtentProvider {
@@ -172,6 +172,22 @@ pub enum BoundsError {
     SingularTransform(PathId),
 }
 impl BoundsError {
+    /// Stable diagnostic code shared by native and Wasm bounds queries.
+    /// Use [`Self::display`] for the message with resolved scene paths.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::MissingPrim(_) => "prim.not_found",
+            Self::ExtentUnavailable(_) => "bounds.extent",
+            Self::ExtentProvider { .. } => "bounds.extent_provider",
+            Self::InvalidPointInstancer { .. } => "bounds.instancer",
+            Self::PointInstancerCycle(_) => "bounds.instancer_cycle",
+            Self::SingularTransform(_) => "bounds.singular",
+            Self::NotPointInstancer(_) => "instancer.not_instancer",
+            Self::InstanceOutOfRange { .. } => "instancer.instance_range",
+        }
+    }
+
     /// The error in words, its prims and properties written as paths with
     /// `store`, the store the stage was composed from. `Display` writes
     /// the same with ids.
@@ -187,7 +203,7 @@ impl Describe for BoundsError {
             Self::MissingPrim(prim) => write!(f, "no composed prim is at {}", names.path(*prim)),
             Self::ExtentUnavailable(prim) => write!(
                 f,
-                "the boundable {} has no valid `extent` and no registered extent provider",
+                "no usable authored or computed `extent` for {}",
                 names.path(*prim)
             ),
             Self::ExtentProvider { prim, source } => {

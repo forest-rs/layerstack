@@ -83,8 +83,9 @@ def main():
 
         if args.task == "test":
             fixture = TESTS / "stage.usda"
+            primvars = ROOT / "layerstack_conformance" / "fixtures" / "primvar_behavior.usda"
             if sys.platform != "win32":
-                c_program(TESTS / "native_smoke.c", fixture, TESTS / "geometry.usda")
+                c_program(TESTS / "native_smoke.c", fixture, TESTS / "geometry.usda", primvars)
             with (market / "pick.json").open("wb") as output:
                 run(sys.executable, EXAMPLES / "pick_triangle.py", TESTS / "geometry.usda",
                     "/Plate", "0", "--uv", "st1", env=env, stdout=output)
@@ -92,7 +93,7 @@ def main():
             if pick["face"] != 1 or pick["binding"]["target"] != "/Blue":
                 raise SystemExit("Triangle selection lost its source face or subset binding")
             run(sys.executable, TESTS / "python_smoke.py", fixture, market, "-v", env=env)
-            dotnet(BINDINGS / "csharp" / "Smoke" / "Smoke.csproj", fixture)
+            dotnet(BINDINGS / "csharp" / "Smoke" / "Smoke.csproj", fixture, primvars)
 
 
 if __name__ == "__main__":

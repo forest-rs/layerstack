@@ -9,6 +9,25 @@ static void Check(bool condition, string message)
         throw new InvalidOperationException(message);
 }
 
+using (var stage = Stage.Open(args[1]))
+{
+    var prim = stage.GetPrim("/Root/Group/Mesh");
+    var pv = prim.GetPrimvar("primvars:packed")!;
+    Check(pv is { Indexed: true, ElementSize: 2, UnauthoredValuesIndex: 1, Interpolation: "faceVarying" },
+        "primvar layout");
+    Check(pv.GetIndices()!.SequenceEqual([2, 0, 1]), "indices");
+    using var raw = pv.Attribute.ReadNumeric();
+    using var flat = pv.ComputeFlattened();
+    Check(raw.Copy<float>().SequenceEqual([10f, 20f, 30f, 40f, 50f, 60f]), "unexpanded values");
+    Check(flat.Copy<float>().SequenceEqual([50f, 60f, 10f, 20f, 30f, 40f]), "element groups");
+    Check(prim.GetPrimvar("tint") is null &&
+        prim.GetPrimvars(inherited: true).Single(p => p.Name == "tint").Prim.Path == "/Root",
+        "inherited source");
+    Check(prim.GetPrimvar("blockedIndices")!.GetIndices() is null, "blocked indices");
+    using var sampled = prim.GetPrimvar("animated")!.ComputeFlattened(1);
+    Check(sampled.Copy<float>().SequenceEqual([2f, 3f]), "animated primvar");
+}
+
 MeshBuffers packed;
 using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "geometry.usda")))
 {

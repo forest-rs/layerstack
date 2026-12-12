@@ -69,3 +69,36 @@ Existing mesh reads keep their defaults. If constructing a `MeshBuffers`
 record directly in C# or Python, supply the four additional fields in order
 after the face map (point map, optional colors, extra UV sets and ranges).
 Rebuild the native library alongside the wrappers. The C base view is unchanged.
+
+## Primvars before packing
+
+Inspect an authored primvar to keep its interpolation and indices. A mesh
+snapshot expands the drawn channels into vertex order. Flattening a primvar
+alone expands its indices in USD order, before triangulation or welding.
+
+| OpenUSD C++ and Python | C# | Python | TypeScript |
+| --- | --- | --- | --- |
+| `UsdGeomPrimvarsAPI::GetPrimvars` | `prim.GetPrimvars()` | `prim.primvars()` | `prim.primvars()` |
+| `FindPrimvarWithInheritance` | `prim.GetPrimvar("tint", inherited: true)` | `prim.primvar("tint", inherited=True)` | `prim.primvar("tint", {inherited: true})` |
+| `UsdGeomPrimvar::GetIndices` | `pv.GetIndices()` | `pv.indices()` | `pv.indices()` |
+| `ComputeFlattened` for numeric values | `pv.ComputeFlattened()` | `pv.flattened()` | `pv.flattened()` |
+
+Rust's `PrimView` and `Primvar` implement these queries. For C use
+`ls_stage_primvars`, `ls_stage_find_primvar` and `ls_stage_flatten_primvar`.
+Metadata captures the declaring prim at lookup, possibly an ancestor.
+Repeat the lookup after edits that may change inheritance. Reads on that
+path sample the current stage. Release native numeric snapshots with
+`ls_numeric_free`, C# `using` or Python `with`. Native flattening accepts
+types supported by the numeric API. TypeScript also handles nonnumeric
+values such as token arrays.
+
+The [OpenUSD fixture](../layerstack_conformance/fixtures/primvar_behavior.usda)
+gives `packed` an element size of two. Its indices `[2, 0, 1]` rearrange
+three pairs. The placeholder at index 1 remains in the result.
+
+```python
+pv = stage.prim("/Root/Group/Mesh").primvar("packed")
+with pv.attribute.read_numeric() as raw, pv.flattened() as expanded:
+    print(raw.copy().tolist())       # [10, 20, 30, 40, 50, 60]
+    print(expanded.copy().tolist())  # [50, 60, 10, 20, 30, 40]
+```

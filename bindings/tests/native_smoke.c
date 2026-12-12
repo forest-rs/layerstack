@@ -240,6 +240,40 @@ static void inspect_bounds_failures(void)
     ls_inspection_free(snapshot);
 }
 
+static void primvars(const char *filename)
+{
+    ls_error_t *error = NULL;
+    ls_stage_t *stage = NULL;
+    ls_primvars_t *vars = NULL;
+    ls_string_t file = {(const uint8_t *)filename, strlen(filename)};
+    ls_string_t path = TEXT("/Root/Group/Mesh");
+    check(ls_stage_open_file(file, &stage, &error), &error);
+    check(ls_stage_primvars(stage, path, 1, &vars, &error), &error);
+    assert(ls_primvars_count(vars) > 1);
+    ls_primvars_free(vars);
+    check(ls_stage_find_primvar(stage, path, TEXT("primvars:packed"), 0, &vars, &error), &error);
+    assert(ls_primvars_count(vars) == 1);
+    ls_primvar_view_t row;
+    assert(ls_primvars_get(vars, 1, &row) == LS_NOT_FOUND);
+    assert(ls_primvars_get(vars, 0, &row) == LS_OK);
+    ls_numeric_t *values = NULL;
+    assert(ls_stage_flatten_primvar(stage, path, TEXT("invalid"), (ls_time_t){0},
+                                    &values, &error) == LS_FAILED);
+    assert(!values && same(ls_error_code(error), "primvar.index"));
+    ls_error_free(error);
+    error = NULL;
+    check(ls_stage_flatten_primvar(stage, row.prim, row.name, (ls_time_t){0}, &values, &error), &error);
+    ls_stage_free(stage);
+    assert(same(row.name, "packed") && same(row.interpolation, "faceVarying"));
+    assert(row.indexed && row.element_size == 2 && row.unauthored_values_index == 1);
+    ls_primvars_free(vars);
+    ls_numeric_view_t view;
+    assert(ls_numeric_view(values, &view) == LS_OK && view.scalar_kind == LS_NUMERIC_F32);
+    const float expected[] = {50, 60, 10, 20, 30, 40};
+    assert(view.element_count == 6 && !memcmp(view.data, expected, sizeof expected));
+    ls_numeric_free(values);
+}
+
 static void geometry(const char *filename)
 {
     ls_error_t *error = NULL;
@@ -286,7 +320,8 @@ static void geometry(const char *filename)
 
 int main(int argc, char **argv)
 {
-    assert(argc == 3);
+    assert(argc == 4);
+    primvars(argv[3]);
     geometry(argv[2]);
     _Static_assert(LS_ABI_VERSION == 0x00010000u, "expected native ABI 1.0");
     assert(ls_abi_version() == LS_ABI_VERSION);

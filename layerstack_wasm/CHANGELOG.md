@@ -12,6 +12,11 @@ The latest release notes for `layerstack_wasm` are for [0.1.1](#011-2026-12-11).
 
 ## [Unreleased]
 
+### Changed
+
+- Share host storage, numeric array views and property change names with the
+  native bindings. The existing `HostStorage` and `Released` imports still work.
+
 ## [0.1.1][] (2026-12-11)
 
 ### Added

@@ -30,6 +30,7 @@ divergences and CI differential evidence.
 | [`layerstack_cli`](layerstack_cli/) | Command-line tool (`layerstack`) for authored/composed diffs, property explanations, inspection, dependency inventory, material tracing and stage checks |
 | [`layerstack_mesh_export`](layerstack_mesh_export/) | Meshes, Preview Surface materials, and static point instancers exported to USD and ARKit-compatible USDZ |
 | [`layerstack_optimize`](layerstack_optimize/) | Mesh normal generation, extent baking, and vertex counts on composed USD stages |
+| [`layerstack_bindings`](layerstack_bindings/) | Shared numeric layouts and change names for language adapters |
 | [`layerstack_wasm`](layerstack_wasm/) | WebAssembly bindings: the native side of the TypeScript package |
 | [`@forest-rs/layerstack`](packages/layerstack/) | TypeScript package: open, resolve, inspect, explain, edit and save stages in the browser or Node |
 | [`layerstack_stagehand`](layerstack_stagehand/) | Render-ready buffers from a stage: triangulated meshes, face-varying primvars, normals, subset draw ranges and tessellated implicit shapes, with reports |
@@ -131,12 +132,12 @@ or later:
 ```sh
 cargo package -p opinionated -p layerstack -p layerstack_schemas -p layerstack_io \
   -p layerstack_mtlx -p layerstack_cli -p layerstack_mesh_export -p layerstack_wasm \
-  -p layerstack_optimize -p layerstack_schemagen --locked --all-features
+  -p layerstack_bindings -p layerstack_optimize -p layerstack_schemagen --locked --all-features
 python3 .github/check_packages.py "${CARGO_TARGET_DIR:-target}/package"
 ```
 
 The dependency-compatible publication order starts with `layerstack`, then
-`layerstack_schemas`, then `layerstack_io`. Publish `layerstack_mtlx`,
+`layerstack_schemas`, then `layerstack_io`. Publish `layerstack_bindings`, `layerstack_mtlx`,
 `layerstack_mesh_export`, `layerstack_optimize`, and `layerstack_schemagen`
 next, then `layerstack_cli` and `layerstack_wasm`. The CLI crate installs the
 `layerstack` command. `opinionated` 0.2.0 is already available on crates.io.

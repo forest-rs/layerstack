@@ -14,6 +14,7 @@ env:
   RUST_MIN_VER_PKGS: >-
     -p opinionated
     -p layerstack
+    -p layerstack_bindings
     -p layerstack_schemas
     -p layerstack_io
     -p layerstack_cli

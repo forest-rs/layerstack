@@ -12,7 +12,7 @@
 //! Spec: AOUSD Core §6.2–§6.3 (array values).
 
 use alloc::{string::String, vec::Vec};
-use core::mem::size_of_val;
+use layerstack_bindings::{Storage, array_parts, storage};
 
 use layerstack::TypedArray;
 use wasm_bindgen::prelude::*;
@@ -44,57 +44,30 @@ pub(crate) struct Bytes {
 /// (`token[]`, `string[]`) and a deferred array, which have no flat buffer
 /// of scalars.
 pub(crate) fn numeric(array: &TypedArray) -> Option<(Layout, Bytes)> {
-    fn of<T>(
-        type_name: &'static str,
-        scalar: &'static str,
-        components: u32,
-        items: &[T],
-    ) -> (Layout, Bytes) {
-        (
-            Layout {
-                type_name,
-                scalar,
-                components,
-            },
-            Bytes {
-                address: items.as_ptr().addr(),
-                length: size_of_val(items),
-            },
-        )
-    }
-    Some(match array {
-        TypedArray::Bool(items) => of("bool[]", "bool", 1, items),
-        TypedArray::UChar(items) => of("uchar[]", "u8", 1, items),
-        TypedArray::Int(items) => of("int[]", "i32", 1, items),
-        TypedArray::UInt(items) => of("uint[]", "u32", 1, items),
-        TypedArray::Int64(items) => of("int64[]", "i64", 1, items),
-        TypedArray::UInt64(items) => of("uint64[]", "u64", 1, items),
-        TypedArray::Half(items) => of("half[]", "f16", 1, items),
-        TypedArray::Float(items) => of("float[]", "f32", 1, items),
-        TypedArray::Double(items) => of("double[]", "f64", 1, items),
-        TypedArray::TimeCode(items) => of("timecode[]", "f64", 1, items),
-        TypedArray::Duration(items) => of("duration[]", "f64", 1, items),
-        TypedArray::Vec2f(items) => of("float2[]", "f32", 2, items),
-        TypedArray::Vec3f(items) => of("float3[]", "f32", 3, items),
-        TypedArray::Vec4f(items) => of("float4[]", "f32", 4, items),
-        TypedArray::Quatf(items) => of("quatf[]", "f32", 4, items),
-        TypedArray::Vec2d(items) => of("double2[]", "f64", 2, items),
-        TypedArray::Vec3d(items) => of("double3[]", "f64", 3, items),
-        TypedArray::Vec4d(items) => of("double4[]", "f64", 4, items),
-        TypedArray::Quatd(items) => of("quatd[]", "f64", 4, items),
-        TypedArray::Matrix2d(items) => of("matrix2d[]", "f64", 4, items),
-        TypedArray::Matrix3d(items) => of("matrix3d[]", "f64", 9, items),
-        TypedArray::Matrix4d(items) => of("matrix4d[]", "f64", 16, items),
-        TypedArray::Vec2h(items) => of("half2[]", "f16", 2, items),
-        TypedArray::Vec3h(items) => of("half3[]", "f16", 3, items),
-        TypedArray::Vec4h(items) => of("half4[]", "f16", 4, items),
-        TypedArray::Quath(items) => of("quath[]", "f16", 4, items),
-        TypedArray::Vec2i(items) => of("int2[]", "i32", 2, items),
-        TypedArray::Vec3i(items) => of("int3[]", "i32", 3, items),
-        TypedArray::Vec4i(items) => of("int4[]", "i32", 4, items),
-        TypedArray::Token(_) | TypedArray::String(_) | TypedArray::Deferred(_) => return None,
-        _ => return None,
-    })
+    let parts = array_parts(array)?;
+    let scalar = match storage(parts.kind)? {
+        Storage::Bool => "bool",
+        Storage::U8 => "u8",
+        Storage::I32 => "i32",
+        Storage::U32 => "u32",
+        Storage::I64 => "i64",
+        Storage::U64 => "u64",
+        Storage::HalfBits => "f16",
+        Storage::F32 => "f32",
+        Storage::F64 => "f64",
+    };
+    let components = parts.kind.dimensions().iter().product::<usize>();
+    Some((
+        Layout {
+            type_name: parts.kind.array_name()?,
+            scalar,
+            components: u32::try_from(components).ok()?,
+        },
+        Bytes {
+            address: parts.data.pointer().addr(),
+            length: parts.data.byte_len(),
+        },
+    ))
 }
 
 /// The scalars of a numeric array as the [`InputData`] the wrapper would

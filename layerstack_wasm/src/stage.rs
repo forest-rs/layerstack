@@ -16,8 +16,8 @@ use layerstack::{
     ArcKind, AssetResolveError, ChangeCursor, Changes, CompositionLimits, Contribution, EditError,
     EditTarget, FlattenError, FlattenRequirements, IgnoreCause, InMemoryStore, Layer, LayerId,
     LayerMuteError, LayerStore, LoadPolicy, NamespaceEdit, NamespaceError, OpinionRole, PathField,
-    PathId, PayloadLoadRules, PayloadRule, PropertyField, ResolvedValue, SchemaKind, Specifier,
-    StageOptions, TargetPath, Time, Transaction, UnrepairedPath, Value, ValueSource, Variability,
+    PathId, PayloadLoadRules, PayloadRule, ResolvedValue, SchemaKind, Specifier, StageOptions,
+    TargetPath, Time, Transaction, UnrepairedPath, Value, ValueSource, Variability,
     asset_dependencies::{DependencyTarget, UnresolvedDependency},
     value_clips::{
         ClipAssetRequest, ClipAssetRole, ClipAssetStatus, ClipAssetUnavailable, ClipDemandReason,
@@ -4105,14 +4105,7 @@ fn changes_record(changes: &Changes, store: &InMemoryStore) -> Wire {
         .changed_properties
         .iter()
         .map(|change| {
-            let (field, metadata) = match change.field {
-                PropertyField::Default => ("default", None),
-                PropertyField::Animation => ("animation", None),
-                PropertyField::TimeSamples => ("timeSamples", None),
-                PropertyField::Targets => ("targets", None),
-                PropertyField::Metadata(key) => ("metadata", Some(key)),
-                _ => ("other", None),
-            };
+            let (field, metadata) = layerstack_bindings::property_field(change.field);
             Wire::List(vec![
                 Wire::Text(change.property.display(store.paths(), tokens)),
                 Wire::text(field),

@@ -389,6 +389,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "layerstack_bindings"
+version = "0.1.0"
+dependencies = [
+ "layerstack",
+]
+
+[[package]]
 name = "layerstack_cli"
 version = "0.1.0"
 dependencies = [
@@ -547,6 +554,7 @@ dependencies = [
  "dlmalloc",
  "hashbrown",
  "layerstack",
+ "layerstack_bindings",
  "layerstack_io",
  "layerstack_mtlx",
  "layerstack_schemas",

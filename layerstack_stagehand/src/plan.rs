@@ -18,7 +18,7 @@ use crate::report::{
 };
 use crate::triangulate::{FaceOutcome, Scratch, Triangulation, triangulate_face};
 
-/// No element: a channel that does not split vertices at a corner.
+/// A point that has not yet been visited. Valid vertex indices are smaller.
 const NONE: u32 = u32::MAX;
 
 /// How a plan is built.
@@ -173,7 +173,8 @@ pub struct MeshPlan {
     smooth: SmoothNormals,
     points: u32,
     faces: u32,
-    /// Per vertex: its point, a corner it stands for, and that corner's face.
+    /// Per vertex, its source point. Only retain the representative corner
+    /// and face maps when a drawn channel actually gathers through them.
     vertex_point: Vec<u32>,
     vertex_corner: Vec<u32>,
     vertex_face: Vec<u32>,
@@ -254,10 +255,10 @@ impl MeshPlan {
         plan.normals = normals.1;
         plan.st = st.1;
         plan.color = color.1;
-        let normal_keys = normals.1.and(input.normals.as_ref()).map(split_keys);
-        let st_keys = st.1.and(input.st.as_ref()).map(split_keys);
-        let color_keys = color.1.and(input.display_color.as_ref()).map(split_keys);
-        let mut uv_keys = Vec::new();
+        let mut splits = Vec::new();
+        add_split(&mut splits, normals.1.and(input.normals.as_ref()));
+        add_split(&mut splits, st.1.and(input.st.as_ref()));
+        add_split(&mut splits, color.1.and(input.display_color.as_ref()));
         for set in input.uv_sets {
             if set.name == "st" || report.uv_sets.iter().any(|seen| seen.name == set.name) {
                 continue;
@@ -269,24 +270,22 @@ impl MeshPlan {
             });
             if let Some(layout) = layout {
                 plan.uv_sets.push((set.name.into(), layout));
-                uv_keys.push(split_keys(&set.primvar));
+                add_split(&mut splits, Some(&set.primvar));
             }
         }
-        // The sets' elements at a corner, interned: one more key.
-        let mut uv_elements: HashMap<Vec<u32>, u32> = HashMap::new();
+        let keep_corner = splits.iter().any(|split| split.per_corner);
+        let keep_face = splits.iter().any(|split| !split.per_corner);
 
         // Faces to triangles, in face order, skipping holes and degenerate
         // faces as Hydra does (`HdMeshUtil::ComputeTriangleIndices`).
         let mut triangles: Vec<[u32; 3]> = Vec::with_capacity(corners);
         let mut face_triangles = vec![0_u32; faces as usize + 1];
-        let mut corner_face = vec![0_u32; corners];
         let mut scratch = Scratch::default();
         let mut hole = 0;
         let mut first = 0_u32;
         for (face, &count) in topology.face_vertex_counts.iter().enumerate() {
             let face = small(face);
             let count = count as u32;
-            corner_face[first as usize..(first + count) as usize].fill(face);
             face_triangles[face as usize] = small(triangles.len());
             let note = if count < 3 {
                 report.degenerate_faces += 1;
@@ -355,7 +354,9 @@ impl MeshPlan {
 
         // Triangles in range order, each corner a vertex keyed by its point
         // and its channels' elements.
-        let mut vertices: HashMap<[u32; 5], u32> = HashMap::with_capacity(corners);
+        let mut vertices = VertexMap::new(points as usize, corners, splits.len());
+        plan.indices.reserve_exact(3 * triangles.len());
+        plan.triangle_faces.reserve_exact(triangles.len());
         // The faces in range order, each range in face order (a stable sort).
         let mut order: Vec<u32> = (0..faces).collect();
         order.sort_by_key(|&face| owner[face as usize]);
@@ -379,30 +380,16 @@ impl MeshPlan {
                 for triangle in &triangles[span] {
                     for &corner in triangle {
                         let point = topology.face_vertex_indices[corner as usize] as u32;
-                        let face = corner_face[corner as usize];
-                        let uv = if uv_keys.is_empty() {
-                            NONE
-                        } else {
-                            let elements: Vec<u32> = uv_keys
-                                .iter()
-                                .map(|keys| key_of(Some(keys), corner, face, point))
-                                .collect();
-                            let next = small(uv_elements.len());
-                            *uv_elements.entry(elements).or_insert(next)
-                        };
-                        let key = [
-                            point,
-                            key_of(normal_keys.as_ref(), corner, face, point),
-                            key_of(st_keys.as_ref(), corner, face, point),
-                            key_of(color_keys.as_ref(), corner, face, point),
-                            uv,
-                        ];
                         let next = small(plan.vertex_point.len());
-                        let vertex = *vertices.entry(key).or_insert(next);
+                        let vertex = vertices.index(point, face, corner, &splits, next);
                         if vertex == next {
                             plan.vertex_point.push(point);
-                            plan.vertex_corner.push(corner);
-                            plan.vertex_face.push(face);
+                            if keep_corner {
+                                plan.vertex_corner.push(corner);
+                            }
+                            if keep_face {
+                                plan.vertex_face.push(face);
+                            }
                         }
                         plan.indices.push(vertex);
                     }
@@ -610,12 +597,12 @@ impl MeshPlan {
         Ok(Some(
             (0..self.vertex_point.len())
                 .map(|vertex| {
-                    let element = element(
-                        primvar.interpolation,
-                        self.vertex_corner[vertex],
-                        self.vertex_face[vertex],
-                        self.vertex_point[vertex],
-                    );
+                    let element = match layout.interpolation {
+                        Interpolation::Constant => 0,
+                        Interpolation::Uniform => self.vertex_face[vertex],
+                        Interpolation::Varying | Interpolation::Vertex => self.vertex_point[vertex],
+                        Interpolation::FaceVarying => self.vertex_corner[vertex],
+                    } as usize;
                     primvar.values[value_index(primvar, element)]
                 })
                 .collect(),
@@ -751,16 +738,6 @@ fn checked<T>(
     }
 }
 
-/// The element of a corner under `interpolation`.
-fn element(interpolation: Interpolation, corner: u32, face: u32, point: u32) -> usize {
-    match interpolation {
-        Interpolation::Constant => 0,
-        Interpolation::Uniform => face as usize,
-        Interpolation::Varying | Interpolation::Vertex => point as usize,
-        Interpolation::FaceVarying => corner as usize,
-    }
-}
-
 /// The value of `element`, through the indices when indexed; checked.
 fn value_index<T>(primvar: &Primvar<'_, T>, element: usize) -> usize {
     primvar
@@ -768,47 +745,104 @@ fn value_index<T>(primvar: &Primvar<'_, T>, element: usize) -> usize {
         .map_or(element, |indices| indices[element] as usize)
 }
 
-/// How a channel splits vertices: for a per-face or per-corner channel,
-/// each value index's first index with the same bits, so equal values do
-/// not split; nothing for a per-point or constant one.
-struct SplitKeys {
-    interpolation: Interpolation,
-    indices: Option<Vec<i32>>,
+/// For a per-face or per-corner primvar, each value's first index with
+/// identical bits. Indexed primvars borrow their checked element indices
+/// for the duration of planning. See `UsdGeomPrimvar` interpolation and
+/// `ComputeFlattened` for how elements select values.
+struct SplitKeys<'a> {
+    per_corner: bool,
+    indices: Option<&'a [i32]>,
     canonical: Vec<u32>,
 }
 
-fn split_keys<const N: usize>(primvar: &Primvar<'_, [f32; N]>) -> SplitKeys {
-    let splits = matches!(
-        primvar.interpolation,
-        Interpolation::Uniform | Interpolation::FaceVarying
-    );
-    let mut canonical = Vec::new();
-    if splits {
-        let mut first: HashMap<[u32; N], u32> = HashMap::with_capacity(primvar.values.len());
-        canonical.extend(
-            primvar.values.iter().enumerate().map(|(index, value)| {
-                *first.entry(value.map(f32::to_bits)).or_insert(small(index))
-            }),
-        );
-    }
-    SplitKeys {
-        interpolation: primvar.interpolation,
-        indices: primvar.indices.map(<[i32]>::to_vec),
+fn add_split<'a, const N: usize>(
+    splits: &mut Vec<SplitKeys<'a>>,
+    channel: Option<&Primvar<'a, [f32; N]>>,
+) {
+    let Some(primvar) = channel else { return };
+    let per_corner = match primvar.interpolation {
+        Interpolation::Uniform => false,
+        Interpolation::FaceVarying => true,
+        // These values cannot differ between uses of the same point.
+        Interpolation::Constant | Interpolation::Vertex | Interpolation::Varying => return,
+    };
+    let mut first: HashMap<[u32; N], u32> = HashMap::with_capacity(primvar.values.len());
+    let canonical = primvar
+        .values
+        .iter()
+        .enumerate()
+        .map(|(index, value)| *first.entry(value.map(f32::to_bits)).or_insert(small(index)))
+        .collect();
+    splits.push(SplitKeys {
+        per_corner,
+        indices: primvar.indices,
         canonical,
-    }
+    });
 }
 
-fn key_of(keys: Option<&SplitKeys>, corner: u32, face: u32, point: u32) -> u32 {
-    match keys {
-        Some(keys) if !keys.canonical.is_empty() => {
-            let element = element(keys.interpolation, corner, face, point);
-            let value = keys
-                .indices
-                .as_ref()
-                .map_or(element, |indices| indices[element] as usize);
-            keys.canonical[value]
+/// Map each distinct (point, splitting channels...) tuple to its first
+/// vertex in draw order. Bound point-indexed storage by the corner count
+/// even if a mesh references only a few of a large pool of points.
+enum VertexMap {
+    Points(Vec<u32>),
+    Packed(HashMap<[u32; 5], u32>),
+    Wide {
+        vertices: HashMap<Vec<u32>, u32>,
+        key: Vec<u32>,
+    },
+}
+
+impl VertexMap {
+    fn new(points: usize, corners: usize, channels: usize) -> Self {
+        if channels == 0 && points <= corners {
+            Self::Points(vec![NONE; points])
+        } else if channels <= 4 {
+            // Space for normals, st, displayColor and one more UV set.
+            Self::Packed(HashMap::with_capacity(corners))
+        } else {
+            Self::Wide {
+                vertices: HashMap::with_capacity(corners),
+                key: vec![0; 1 + channels],
+            }
         }
-        _ => NONE,
+    }
+
+    fn index(
+        &mut self,
+        point: u32,
+        face: u32,
+        corner: u32,
+        splits: &[SplitKeys<'_>],
+        next: u32,
+    ) -> u32 {
+        let fill = |key: &mut [u32]| {
+            key[0] = point;
+            for (slot, split) in key[1..].iter_mut().zip(splits) {
+                let element = if split.per_corner { corner } else { face } as usize;
+                let value = split
+                    .indices
+                    .map_or(element, |indices| indices[element] as usize);
+                *slot = split.canonical[value];
+            }
+        };
+        match self {
+            Self::Points(points) => {
+                let slot = &mut points[point as usize];
+                if *slot == NONE {
+                    *slot = next;
+                }
+                *slot
+            }
+            Self::Packed(vertices) => {
+                let mut key = [0; 5];
+                fill(&mut key);
+                *vertices.entry(key).or_insert(next)
+            }
+            Self::Wide { vertices, key } => {
+                fill(key);
+                *vertices.entry_ref(key.as_slice()).or_insert(next)
+            }
+        }
     }
 }
 

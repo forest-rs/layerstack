@@ -2069,6 +2069,7 @@ export type Edit =
   | RemoveAPIEdit
   | BindMaterialEdit
   | UnbindMaterialEdit
+  | SetPrimvarEdit
   | SetShaderInputEdit
   | ConnectToSourceEdit
   | DisconnectSourceEdit
@@ -2136,6 +2137,23 @@ export interface UnbindMaterialEdit {
   readonly path: string;
   readonly purpose?: string;
   readonly bindingName?: string;
+}
+
+/**
+ * Author a primvar default on the prim at `path`, including its interpolation.
+ * Supply indices to write an indexed array. An empty array of indices is
+ * distinct from omitting them, which blocks weaker indexing on array values.
+ * The value supplies the USD type. `elementSize` defaults to one.
+ */
+export interface SetPrimvarEdit {
+  readonly type: "setPrimvar";
+  readonly path: string;
+  /** Primvar name with or without the primvars: prefix. */
+  readonly name: string;
+  readonly value: ValueInput;
+  readonly interpolation: "constant" | "uniform" | "varying" | "vertex" | "faceVarying";
+  readonly elementSize?: number;
+  readonly indices?: Int32Array | readonly number[];
 }
 
 /**

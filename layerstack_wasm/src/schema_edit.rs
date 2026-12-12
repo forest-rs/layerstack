@@ -23,6 +23,7 @@
 use alloc::{
     format,
     string::{String, ToString},
+    sync::Arc,
     vec::Vec,
 };
 
@@ -74,6 +75,15 @@ pub(crate) enum SchemaInput {
         path: String,
         purpose: String,
         binding_name: Option<String>,
+    },
+    /// A complete default primvar declaration and its optional index sidecar.
+    SetPrimvar {
+        path: String,
+        name: String,
+        value: u32,
+        interpolation: String,
+        element_size: i32,
+        indices: Option<Arc<Vec<i32>>>,
     },
     /// `UsdShadeConnectableAPI::CreateInput(name, type).Set(value, time)`:
     /// the input takes the value's type.
@@ -163,6 +173,7 @@ impl SchemaInput {
             | Self::RemoveApi { path, .. }
             | Self::BindMaterial { path, .. }
             | Self::UnbindMaterial { path, .. }
+            | Self::SetPrimvar { path, .. }
             | Self::SetShaderInput { path, .. }
             | Self::ConnectToSource { path, .. }
             | Self::DisconnectSource { path, .. }
@@ -203,6 +214,15 @@ pub(crate) enum Prepared {
         prim: PathId,
         purpose: MaterialPurpose,
         binding_name: Option<String>,
+    },
+    SetPrimvar {
+        prim: PathId,
+        name: String,
+        ty: PropertyType,
+        value: Value,
+        interpolation: String,
+        element_size: i32,
+        indices: Option<Arc<Vec<i32>>>,
     },
     SetShaderInput {
         port: PropertyPath,
@@ -362,6 +382,21 @@ pub(crate) struct Inputs<'a> {
 }
 
 impl Inputs<'_> {
+    fn value_type(&self, value: u32) -> Result<PropertyType, Error> {
+        let slot = self.values.get(value as usize).ok_or_else(|| {
+            Error::new(
+                "argument.invalid",
+                "the edit names a value slot never filled",
+            )
+        })?;
+        PropertyType::parse(&slot.type_name).map_err(|_| {
+            Error::new(
+                "value.unknown_type",
+                format!("`{}` is not a registered value type name", slot.type_name),
+            )
+        })
+    }
+
     fn prim(&self, path: &str) -> Result<PathId, Error> {
         if path.contains('.') {
             return Err(Error::new(
@@ -498,6 +533,22 @@ pub(crate) fn prepare(input: &SchemaInput, inputs: &Inputs<'_>) -> Result<Prepar
             purpose: MaterialPurpose::from_token(purpose),
             binding_name: binding_name.clone(),
         },
+        SchemaInput::SetPrimvar {
+            path,
+            name,
+            value,
+            interpolation,
+            element_size,
+            indices,
+        } => Prepared::SetPrimvar {
+            prim: inputs.prim(path)?,
+            name: name.clone(),
+            ty: inputs.value_type(*value)?,
+            value: crate::value::decode_slot(inputs.values, *value, store.tokens())?,
+            interpolation: interpolation.clone(),
+            element_size: *element_size,
+            indices: indices.clone(),
+        },
         SchemaInput::SetShaderInput { path, time, value } => {
             let port = inputs.port(path)?;
             let name = store.tokens().resolve(port.property());
@@ -507,18 +558,7 @@ pub(crate) fn prepare(input: &SchemaInput, inputs: &Inputs<'_>) -> Result<Prepar
                     format!("`{path}` is not a shading input: its name has no `inputs:` namespace"),
                 ));
             };
-            let slot = inputs.values.get(*value as usize).ok_or_else(|| {
-                Error::new(
-                    "argument.invalid",
-                    "the edit names a value slot never filled",
-                )
-            })?;
-            let ty = PropertyType::parse(&slot.type_name).map_err(|_| {
-                Error::new(
-                    "value.unknown_type",
-                    format!("`{}` is not a registered value type name", slot.type_name),
-                )
-            })?;
+            let ty = inputs.value_type(*value)?;
             if let Some(time) = time
                 && !time.is_finite()
             {
@@ -670,6 +710,7 @@ pub(crate) enum Refusal {
     NotShader(PathId),
     NoPort(PropertyPath),
     Binding(MaterialBindingError),
+    Primvar(layerstack_schemas::primvar::PrimvarError),
     Port(PortError),
     Subset(SubsetAuthoringError),
     CoordSys(CoordSysError),
@@ -781,6 +822,7 @@ impl Refusal {
                 };
                 Error::new(code, error.display(store).to_string())
             }
+            Self::Primvar(error) => Error::new(error.code(), error.display(store).to_string()),
             Self::Port(error) => {
                 let code = match &error {
                     PortError::MissingPrim(_) => "prim.not_found",
@@ -905,6 +947,40 @@ pub(crate) fn author(edit: &mut SchemaEdit<'_>, prepared: Prepared) -> Result<()
                 Some(name) => handle.unbind_collection(edit, &name, &purpose),
             }
             .map_err(Refusal::Binding)
+        }
+        // AOUSD Core §7.6.4. Author metadata and the sidecar in the same
+        // group, including a block against weaker indices for plain arrays.
+        Prepared::SetPrimvar {
+            prim,
+            name,
+            ty,
+            value,
+            interpolation,
+            element_size,
+            indices,
+        } => {
+            let prim = PrimEdit::new(edit, prim)?.ok_or(Refusal::NoPrim(prim))?;
+            match indices {
+                Some(indices) => prim.create_indexed_primvar_shared(
+                    edit,
+                    &name,
+                    ty,
+                    value,
+                    indices,
+                    &interpolation,
+                    element_size,
+                ),
+                None => prim.create_nonindexed_primvar(
+                    edit,
+                    &name,
+                    ty,
+                    value,
+                    &interpolation,
+                    element_size,
+                ),
+            }
+            .map(|_| ())
+            .map_err(Refusal::Primvar)
         }
         Prepared::SetShaderInput {
             port,

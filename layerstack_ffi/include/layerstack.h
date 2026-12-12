@@ -628,6 +628,18 @@ ls_status_t ls_edit_set_scalar(ls_edit_batch_t *batch, ls_string_t path,
 ls_status_t ls_edit_set_numeric(ls_edit_batch_t *batch, ls_string_t path,
     ls_time_t time, const ls_numeric_t *value, ls_error_t **error);
 
+/* Write a numeric primvar default on the prim at path. The value supplies
+ * its USD type. Use element_size = 1 for ordinary values. A null indices
+ * descriptor blocks weaker indexing on arrays. A non-null descriptor with
+ * count = 0 authors an empty index array. The batch copies index data. */
+typedef struct {
+    const int32_t *data;
+    size_t count;
+} ls_primvar_indices_t;
+ls_status_t ls_edit_set_primvar(ls_edit_batch_t *batch, ls_string_t path,
+    ls_string_t name, const ls_numeric_t *value, ls_string_t interpolation,
+    int32_t element_size, const ls_primvar_indices_t *indices, ls_error_t **error);
+
 /* Apply in order in one local-layer transaction. Undo consumes the inverse
  * on commit and returns a new receipt for redo. Only the originating stage
  * may undo. All receipt views remain readable after undo or stage disposal. */

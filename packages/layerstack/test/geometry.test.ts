@@ -366,6 +366,34 @@ describe("primvars", () => {
     }
   });
 
+  it("author indexed, unindexed and empty primvars in reversible edits", async () => {
+    using stage = await openFixture("", "primvar_behavior.usda");
+    const path = "/Root/Group/New";
+    const set = {
+      type: "setPrimvar", path, name: "weight", interpolation: "vertex", elementSize: 2,
+      value: { type: "float[]", value: new Float32Array([1, 2, 3, 4]) },
+    } as const;
+    stage.apply([
+      { type: "definePrim", path, typeName: "Mesh" },
+      { ...set, indices: new Int32Array([1, 0]) },
+    ], stage.root).release();
+    const read = () => stage.primvar(path, "weight")!;
+    const flat = read().flattened();
+    assert.ok(flat?.kind === "array");
+    assert.deepEqual([...(flat.array.view() as Float32Array)], [3, 4, 1, 2]);
+    flat.array.release();
+    using replace = stage.apply([set], stage.root);
+    assert.equal(read().indices(), null);
+    replace.undo().release();
+    using restored = read().indices()!;
+    assert.deepEqual([...(restored.view() as Int32Array)], [1, 0]);
+    stage.apply([{ ...set, indices: [] }], stage.root).release();
+    using empty = read().indices()!;
+    assert.equal(empty.view().length, 0);
+    assert.throws(() => stage.apply([{ ...set, name: "before" }, { ...set, indices: [0], value: { type: "float", value: 1 } }], stage.root));
+    assert.equal(stage.primvar(path, "before"), null);
+  });
+
   it("view indices and flattened values as typed arrays", () => {
     const stage = layerstack.open({
       identifier: "rock.usda",

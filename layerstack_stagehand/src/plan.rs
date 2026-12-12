@@ -490,6 +490,33 @@ impl MeshPlan {
     ///
     /// [`PlanMismatch`] when `input` is shaped otherwise.
     pub fn buffers(&self, input: &MeshInput<'_>) -> Result<MeshBuffers, PlanMismatch> {
+        let mut buffers = self.vertex_buffers(input)?;
+        buffers.indices.clone_from(&self.indices);
+        buffers.triangle_faces.clone_from(&self.triangle_faces);
+        buffers.ranges.clone_from(&self.ranges);
+        Ok(buffers)
+    }
+
+    /// Consumes a one-shot plan, returning the same buffers as
+    /// [`Self::buffers`] and the [`Self::vertex_points`] map. Moves the
+    /// index, face, range and point arrays without copying them.
+    /// Keep the plan and use [`Self::buffers`] for repeated refills.
+    ///
+    /// # Errors
+    ///
+    /// [`PlanMismatch`] if the input layout differs from the plan's.
+    pub fn into_buffers(
+        self,
+        input: &MeshInput<'_>,
+    ) -> Result<(MeshBuffers, Vec<u32>), PlanMismatch> {
+        let mut buffers = self.vertex_buffers(input)?;
+        buffers.indices = self.indices;
+        buffers.triangle_faces = self.triangle_faces;
+        buffers.ranges = self.ranges;
+        Ok((buffers, self.vertex_point))
+    }
+
+    fn vertex_buffers(&self, input: &MeshInput<'_>) -> Result<MeshBuffers, PlanMismatch> {
         let st = self.gather("st", self.st, input.st.as_ref())?;
         let colors = self.gather("displayColor", self.color, input.display_color.as_ref())?;
         let mut uv_sets = Vec::with_capacity(self.uv_sets.len());
@@ -508,14 +535,10 @@ impl MeshPlan {
             });
         }
         let mut buffers = MeshBuffers {
-            positions: Vec::new(),
-            normals: Vec::new(),
             st,
             colors,
             uv_sets,
-            indices: self.indices.clone(),
-            triangle_faces: self.triangle_faces.clone(),
-            ranges: self.ranges.clone(),
+            ..MeshBuffers::default()
         };
         self.refill(&mut buffers, input.points, input.normals.as_ref())?;
         Ok(buffers)

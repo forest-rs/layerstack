@@ -34,6 +34,9 @@ fn plan(input: &MeshInput<'_>, triangulation: Triangulation) -> (MeshPlan, MeshB
     };
     let plan = MeshPlan::new(input, &options);
     let buffers = plan.buffers(input).unwrap();
+    let (snapshot, points) = MeshPlan::new(input, &options).into_buffers(input).unwrap();
+    assert_eq!(snapshot, buffers);
+    assert_eq!(points, plan.vertex_points());
     (plan, buffers)
 }
 

@@ -900,6 +900,10 @@ mod tests {
                 expected: "float3",
             })
         );
+        // Looking up the individual op in the pending order preserves its
+        // half precision without adding a second entry or any new opinion.
+        let op = xform.get_or_add_translate_op(&mut edit).unwrap();
+        assert_eq!(op.precision(), XformOpPrecision::Half);
         assert_eq!(edit.transaction(), &before);
         xform
             .set_common_component(&mut edit, CommonComponent::Pivot([1.0; 3]))

@@ -1092,6 +1092,16 @@ impl<'s> SchemaEdit<'s> {
         path.prim_path(self.store.paths(), self.store.tokens())
     }
 
+    /// Parses and interns an absolute prim or property target in this
+    /// edit's store. Targets may refer to a spec that does not yet exist
+    /// (AOUSD Core §7.6.5.1.1).
+    ///
+    /// # Errors
+    /// Returns the path syntax error for an invalid target.
+    pub fn parse_target(&self, text: &str) -> Result<TargetPath, layerstack::TargetPathError> {
+        TargetPath::parse(text, self.store.tokens(), self.store.paths())
+    }
+
     /// Whether the prim at `path` is of the typed schema `schema`, or of
     /// one derived from it (`IsA`), as this edit leaves it: the type of its
     /// last [`Self::define_prim`] in this edit, else its type on the stage.
@@ -1517,7 +1527,8 @@ impl<'s> SchemaEdit<'s> {
     /// The declared type of the attribute `name` of `path` as this edit
     /// leaves it, if the prim has such an attribute: one this edit creates,
     /// else the stage's (an opinion's declaration, else the schema's).
-    pub(crate) fn attribute_type(&mut self, path: PathId, name: &str) -> Option<PropertyType> {
+    /// This includes properties from schemas applied earlier in this edit.
+    pub fn attribute_type(&mut self, path: PathId, name: &str) -> Option<PropertyType> {
         let token = self.store.tokens().intern(name);
         if let Some((_, ty)) = self
             .pending

@@ -12,6 +12,11 @@ The latest release notes for `layerstack_schemas` are for [0.1.0](#010-2026-12-1
 
 ## [Unreleased]
 
+### Added
+
+- Query the pending attribute type and parse prim or property targets through
+  `SchemaEdit` while building an ordered transaction.
+
 ## [0.1.0][] (2026-12-10)
 
 This release has an [MSRV][] of 1.89.

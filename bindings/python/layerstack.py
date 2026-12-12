@@ -183,6 +183,23 @@ class ValueEdit:
 
 
 @dataclass(frozen=True)
+class DefinePrimEdit:
+    """Define an absolute prim and any undefined ancestors."""
+
+    path: str
+    schema: str = ""
+
+
+@dataclass(frozen=True)
+class ApplySchemaEdit:
+    """Apply a registered API schema with a separate multiple-apply instance name."""
+
+    path: str
+    schema: str
+    instance: str | None = None
+
+
+@dataclass(frozen=True)
 class PrimInfo:
     path: str
     type_name: str
@@ -251,9 +268,10 @@ class _Scalar(c.Structure):
         return Scalar(kind, value)
 
 
-class _ValueEdit(c.Structure):
+class _StageEdit(c.Structure):
     _fields_ = [
-        ("path", _String), ("time", _Time), ("kind", c.c_uint32),
+        ("kind", c.c_uint32), ("path", _String), ("schema", _String), ("instance", _String),
+        ("time", _Time),
         ("scalar", _Scalar), ("numeric", c.c_void_p),
     ]
 
@@ -383,7 +401,7 @@ def _library(path: str):
         "stage_supply_asset": (status, pointer, _String, pointer, size, status, out),
         "stage_load_supplied": (status, pointer, out),
         "stage_read_scalar": (status, pointer, _String, _Time, out, out),
-        "stage_apply_values": (status, pointer, pointer, c.POINTER(_ValueEdit), size, out),
+        "stage_apply_edits": (status, pointer, pointer, c.POINTER(_StageEdit), size, out),
         "stage_read_numeric": (status, pointer, _String, _Time, out, out),
         "numeric_create": (status, _String, status, pointer, size, out, out),
         "numeric_view": (status, pointer, c.POINTER(_NumericView)),
@@ -631,10 +649,17 @@ class Stage(_Owner):
 
     def apply_values(self, layer: Layer, *edits: ValueEdit):
         """Author scalar and numeric defaults or samples as one transaction."""
+        self.apply_edits(layer, *edits)
+
+    def apply_edits(self, layer: Layer, *edits: DefinePrimEdit | ApplySchemaEdit | ValueEdit):
+        """Author definitions, applied API schemas and values together in order."""
         self._check_layer(layer)
         inputs = _Inputs()
-        batch = (_ValueEdit * len(edits))()
-        owners = {id(edit.value): edit.value for edit in edits if isinstance(edit.value, NumericValue)}
+        batch = (_StageEdit * len(edits))()
+        owners = {
+            id(edit.value): edit.value for edit in edits
+            if isinstance(edit, ValueEdit) and isinstance(edit.value, NumericValue)
+        }
         if any(value._lib is not self._lib for value in owners.values()):
             raise ValueError("numeric values must come from the same native library")
         error = c.c_void_p()
@@ -643,12 +668,20 @@ class Stage(_Owner):
             numeric = {key: stack.enter_context(owners[key]._borrow()) for key in sorted(owners)}
             for index, edit in enumerate(edits):
                 path = inputs.string(edit.path)
-                time = _Time.from_optional(edit.time)
-                if isinstance(edit.value, NumericValue):
-                    batch[index] = _ValueEdit(path, time, 2, _Scalar(), numeric[id(edit.value)])
+                if isinstance(edit, DefinePrimEdit):
+                    batch[index] = _StageEdit(3, path, inputs.string(edit.schema))
+                elif isinstance(edit, ApplySchemaEdit):
+                    instance = _String() if edit.instance is None else inputs.string(edit.instance)
+                    batch[index] = _StageEdit(4, path, inputs.string(edit.schema), instance)
+                elif isinstance(edit, ValueEdit):
+                    time = _Time.from_optional(edit.time)
+                    if isinstance(edit.value, NumericValue):
+                        batch[index] = _StageEdit(2, path, time=time, numeric=numeric[id(edit.value)])
+                    else:
+                        batch[index] = _StageEdit(1, path, time=time, scalar=inputs.scalar(edit.value))
                 else:
-                    batch[index] = _ValueEdit(path, time, 1, inputs.scalar(edit.value), None)
-            _check(self._lib, self._lib.ls_stage_apply_values(
+                    raise TypeError("expected a DefinePrimEdit, ApplySchemaEdit or ValueEdit")
+            _check(self._lib, self._lib.ls_stage_apply_edits(
                 stage, target, batch, len(batch), c.byref(error),
             ), error)
 

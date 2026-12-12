@@ -13,7 +13,7 @@ use crate::{
         LsError, LsLayer, LsScalar, LsStage, LsString, LsTime, call, handle, input_slice, locked,
         output, owned,
     },
-    document::{self, EditValue, Failure, INVALID_ARGUMENT, OK, Scalar},
+    document::{self, Edit, EditValue, Failure, INVALID_ARGUMENT, OK, Scalar},
     numeric::{self, Components, Numeric, Storage},
 };
 
@@ -59,9 +59,45 @@ pub struct LsValueEdit {
     pub numeric: *const LsNumeric,
 }
 
+/// One operation in an ordered stage edit batch.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct LsStageEdit {
+    /// Operation discriminator from `enum ls_stage_edit_kind`.
+    pub kind: u32,
+    /// Absolute stage prim or property path, according to `kind`.
+    pub path: LsString,
+    /// Typed prim or applied API name for a schema operation.
+    pub schema: LsString,
+    /// Multiple-apply API instance name. Empty when there is no instance.
+    pub instance: LsString,
+    /// Default or finite stage time code for a value operation.
+    pub time: LsTime,
+    /// Data for an inline scalar edit.
+    pub scalar: LsScalar,
+    /// Borrowed handle for a numeric edit.
+    pub numeric: *const LsNumeric,
+}
+
 enum ParsedValue<'a> {
     Scalar(Scalar),
     Numeric(&'a Numeric),
+}
+
+enum ParsedEdit<'a> {
+    Value(&'a str, layerstack::Time, ParsedValue<'a>),
+    DefinePrim(&'a str, &'a str),
+    ApplySchema(&'a str, &'a str, Option<&'a str>),
+}
+
+impl ParsedEdit<'_> {
+    fn edit(&self) -> Edit<'_> {
+        match self {
+            Self::Value(path, time, value) => Edit::SetValue(path, *time, value.edit()),
+            Self::DefinePrim(path, schema) => Edit::DefinePrim(path, schema),
+            Self::ApplySchema(path, schema, instance) => Edit::ApplySchema(path, schema, *instance),
+        }
+    }
 }
 
 impl ParsedValue<'_> {
@@ -198,6 +234,56 @@ pub unsafe extern "C" fn ls_stage_apply_values(
                         .iter()
                         .map(|(path, time, value)| (*path, *time, value.edit())),
                 )
+            })
+        })
+    }
+}
+
+/// Applies ordered schema and value operations in one transaction.
+///
+/// # Safety
+/// The batch, strings, and numeric handles must live for the entire call.
+/// See `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_stage_apply_edits(
+    stage: *const LsStage,
+    layer: *const LsLayer,
+    edits: *const LsStageEdit,
+    count: usize,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        call(error, || {
+            let edits = input_slice(edits, count)?
+                .iter()
+                .map(|edit| {
+                    let path = edit.path.text()?;
+                    Ok(match edit.kind {
+                        1 => ParsedEdit::Value(
+                            path,
+                            edit.time.read()?,
+                            ParsedValue::Scalar(edit.scalar.read()?),
+                        ),
+                        2 => ParsedEdit::Value(
+                            path,
+                            edit.time.read()?,
+                            ParsedValue::Numeric(&handle(edit.numeric)?.0),
+                        ),
+                        3 => ParsedEdit::DefinePrim(path, edit.schema.text()?),
+                        4 => {
+                            let instance = edit.instance.text()?;
+                            ParsedEdit::ApplySchema(
+                                path,
+                                edit.schema.text()?,
+                                (!instance.is_empty()).then_some(instance),
+                            )
+                        }
+                        _ => return Err(Failure::argument("unknown stage edit kind")),
+                    })
+                })
+                .collect::<Result<Vec<_>, Failure>>()?;
+            locked(handle(stage)?, |doc| {
+                document::apply_edits(doc, &handle(layer)?.0, edits.iter().map(ParsedEdit::edit))
             })
         })
     }

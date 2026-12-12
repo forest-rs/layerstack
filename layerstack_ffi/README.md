@@ -61,6 +61,26 @@ reads, and edits. A host loader for custom schema libraries can use
 Layerstack's existing generated-schema reader when constructing the
 stage's store-bound registry.
 
+## Schema authoring
+
+An ordered edit batch can define a prim, apply a registered API schema,
+and write attributes supplied by either schema. The API schema name and
+multiple-apply instance are separate fields. Each operation sees the
+definitions and API applications earlier in the batch. A rejected
+operation leaves the authored layers unchanged. The caller selects the
+local destination layer for the whole batch.
+
+```csharp
+stage.ApplyEdits(layer,
+    new DefinePrimEdit("/World/Plate", "Mesh"),
+    new ApplySchemaEdit("/World/Plate", "CollectionAPI", "draw"),
+    new ValueEdit("/World/Plate.collection:draw:includeRoot", new Scalar.Boolean(true)));
+```
+
+Python uses the same operations with `stage.apply_edits`,
+`DefinePrimEdit`, `ApplySchemaEdit`, and `ValueEdit`. C uses
+`ls_stage_apply_edits` with an array of `ls_stage_edit_t` records.
+
 ## Numeric values
 
 Numeric values carry their declared USD type, scalar storage, and shape.

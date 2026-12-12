@@ -6,8 +6,8 @@ import unittest
 from array import array
 
 from layerstack import (
-    DefaultEdit, LayerstackError, NumericKind, NumericValue, PropertyFlags, Scalar,
-    ScalarKind, SchemaKind, Stage, ValueEdit, ValueSourceKind,
+    ApplySchemaEdit, DefaultEdit, DefinePrimEdit, LayerstackError, NumericKind, NumericValue,
+    PropertyFlags, Scalar, ScalarKind, SchemaKind, Stage, ValueEdit, ValueSourceKind,
 )
 
 FIXTURE = sys.argv.pop(1)
@@ -115,6 +115,48 @@ def Xform "Part" {
             self.assertEqual(empty.layout.type_name, "point3f[]")
             self.assertEqual(empty.layout.components, 3)
             self.assertEqual(empty.copy(), array("f"))
+
+    def test_schema_authoring_batch(self):
+        path = "/New/Plate"
+        with Stage.open(FIXTURE) as stage, stage.root_layer() as root:
+            before = stage.export_layer(root)
+            with self.assertRaises(LayerstackError) as invalid:
+                stage.apply_edits(root, DefinePrimEdit(path, "Mesh"),
+                                  ApplySchemaEdit(path, "CollectionAPI"))
+            self.assertEqual(invalid.exception.code, "schema.cannot_apply")
+            self.assertEqual(stage.export_layer(root), before)
+            with NumericValue.create("point3f[]", NumericKind.F32, array("f", [0, 0, 7])) as points:
+                stage.apply_edits(root, DefinePrimEdit(path, "Mesh"),
+                                  ApplySchemaEdit(path, "CollectionAPI", "draw"),
+                                  ValueEdit(path + ".collection:draw:includeRoot", Scalar(ScalarKind.BOOL, True)),
+                                  ValueEdit(path + ".points", points, time=3))
+            self.assertTrue(stage.inspect_schema(path).is_a("Mesh"))
+            self.assertTrue(stage.inspect_schema(path).has_api("CollectionAPI", "draw"))
+            self.assertTrue(stage.read_scalar(path + ".collection:draw:includeRoot").value.value)
+            raw = stage.export_layer(root)
+        with Stage.open_bytes("roundtrip.usda", raw) as reopened:
+            self.assertTrue(reopened.inspect_schema(path).has_api("CollectionAPI", "draw"))
+            with reopened.read_numeric(path + ".points", time=3) as points:
+                self.assertEqual(points.copy(), array("f", [0, 0, 7]))
+
+    def test_sample_maps_stage_time_to_selected_layer(self):
+        root = b'''#usda 1.0
+(subLayers = [@./edits.usda@ (offset = 10; scale = 2)])
+def Mesh "Plate" {}
+'''
+        with Stage.open_bytes("set/root.usda", root) as stage:
+            stage.supply_asset("set/edits.usda", b"#usda 1.0\n")
+            stage.load_supplied()
+            with stage.local_layer("set/edits.usda") as layer:
+                with NumericValue.create("point3f[]", NumericKind.F32, array("f", [0, 0, 7])) as points:
+                    stage.apply_values(layer, ValueEdit("/Plate.points", points, time=14))
+                with stage.read_numeric("/Plate.points", time=14) as read:
+                    self.assertEqual(read.copy(), array("f", [0, 0, 7]))
+                raw = stage.export_layer(layer)
+        with Stage.open_bytes("edits.usda", raw) as reopened:
+            with reopened.read_numeric("/Plate.points", time=2) as read:
+                self.assertEqual(read.copy(), array("f", [0, 0, 7]))
+        self.assertRegex(raw, rb"(?m)^\s*2:\s*\[")
 
 if __name__ == "__main__":
     unittest.main()

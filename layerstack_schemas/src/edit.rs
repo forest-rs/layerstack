@@ -1517,7 +1517,8 @@ impl<'s> SchemaEdit<'s> {
     /// The declared type of the attribute `name` of `path` as this edit
     /// leaves it, if the prim has such an attribute: one this edit creates,
     /// else the stage's (an opinion's declaration, else the schema's).
-    pub(crate) fn attribute_type(&mut self, path: PathId, name: &str) -> Option<PropertyType> {
+    /// This includes properties from schemas applied earlier in this edit.
+    pub fn attribute_type(&mut self, path: PathId, name: &str) -> Option<PropertyType> {
         let token = self.store.tokens().intern(name);
         if let Some((_, ty)) = self
             .pending

@@ -101,24 +101,47 @@ public sealed class NumericValue : IDisposable
     public void Dispose() => Handle.Dispose();
 }
 
-/// <summary>An attribute value to author at default time or a finite stage time code.</summary>
-public sealed class ValueEdit
+/// <summary>An operation in an ordered stage edit batch.</summary>
+public abstract class StageEdit
 {
-    public ValueEdit(string path, Scalar value, double? time = null)
+    private protected StageEdit(string path) => Path = path;
+
+    /// <summary>Absolute stage path for the prim or property being edited.</summary>
+    public string Path { get; }
+}
+
+/// <summary>Defines an absolute prim and any undefined ancestors.</summary>
+public sealed class DefinePrimEdit(string path, string schema = "") : StageEdit(path)
+{
+    /// <summary>The USD type name. An empty name defines an untyped prim.</summary>
+    public string Schema { get; } = schema;
+}
+
+/// <summary>Applies an API schema already registered with the stage.</summary>
+public sealed class ApplySchemaEdit(string path, string schema, string? instance = null) : StageEdit(path)
+{
+    /// <summary>The API schema name, without an instance suffix.</summary>
+    public string Schema { get; } = schema;
+
+    /// <summary>The instance name for a multiple-apply API.</summary>
+    public string? Instance { get; } = instance;
+}
+
+/// <summary>An attribute value to author at default time or a finite stage time code.</summary>
+public sealed class ValueEdit : StageEdit
+{
+    public ValueEdit(string path, Scalar value, double? time = null) : base(path)
     {
-        Path = path;
         Time = time;
         Scalar = value ?? throw new ArgumentNullException(nameof(value));
     }
 
-    public ValueEdit(string path, NumericValue value, double? time = null)
+    public ValueEdit(string path, NumericValue value, double? time = null) : base(path)
     {
-        Path = path;
         Time = time;
         Numeric = value ?? throw new ArgumentNullException(nameof(value));
     }
 
-    public string Path { get; }
     public double? Time { get; }
     internal Scalar? Scalar { get; }
     internal NumericValue? Numeric { get; }
@@ -136,7 +159,10 @@ public sealed partial class Stage
     }
 
     /// <summary>Applies scalar and numeric defaults or samples together in one transaction.</summary>
-    public unsafe void ApplyValues(Layer layer, params ValueEdit[] edits)
+    public void ApplyValues(Layer layer, params ValueEdit[] edits) => ApplyEdits(layer, edits);
+
+    /// <summary>Applies prim definitions, API schemas and values together in order.</summary>
+    public unsafe void ApplyEdits(Layer layer, params StageEdit[] edits)
     {
         var pins = new List<PinnedUtf8>();
         var retained = new List<NativeHandle>(edits.Length);
@@ -149,27 +175,36 @@ public sealed partial class Stage
                 return pin.View;
             }
 
-            var batch = new NativeValueEdit[edits.Length];
+            var batch = new NativeStageEdit[edits.Length];
             for (var i = 0; i < batch.Length; i++)
             {
                 var edit = edits[i];
                 var path = Pin(edit.Path);
-                var time = NativeTime.From(edit.Time);
-                if (edit.Numeric is { } numeric)
+                switch (edit)
                 {
-                    var borrowed = false;
-                    numeric.Handle.DangerousAddRef(ref borrowed);
-                    if (borrowed)
-                        retained.Add(numeric.Handle);
-                    batch[i] = new(path, time, 2, default, numeric.Handle.DangerousGetHandle());
-                }
-                else
-                {
-                    batch[i] = new(path, time, 1, EncodeScalar(edit.Scalar!, Pin), 0);
+                    case ValueEdit { Numeric: { } numeric } value:
+                        var borrowed = false;
+                        numeric.Handle.DangerousAddRef(ref borrowed);
+                        if (borrowed)
+                            retained.Add(numeric.Handle);
+                        batch[i] = new(2, path, default, default, NativeTime.From(value.Time),
+                                       default, numeric.Handle.DangerousGetHandle());
+                        break;
+                    case ValueEdit value:
+                        batch[i] = new(1, path, default, default, NativeTime.From(value.Time),
+                                       EncodeScalar(value.Scalar!, Pin), 0);
+                        break;
+                    case DefinePrimEdit define:
+                        batch[i] = new(3, path, Pin(define.Schema), default, default, default, 0);
+                        break;
+                    case ApplySchemaEdit apply:
+                        var instance = apply.Instance is { } name ? Pin(name) : default;
+                        batch[i] = new(4, path, Pin(apply.Schema), instance, default, default, 0);
+                        break;
                 }
             }
-            fixed (NativeValueEdit* input = batch)
-                Native.Check(Native.ApplyValues(handle, layer.Handle, input, (nuint)batch.Length, out var error), error);
+            fixed (NativeStageEdit* input = batch)
+                Native.Check(Native.ApplyEdits(handle, layer.Handle, input, (nuint)batch.Length, out var error), error);
         }
         finally
         {
@@ -199,8 +234,9 @@ internal readonly record struct NativeNumericView(
     nuint Dimension0, nuint Dimension1, uint ScalarKind, uint IsArray);
 
 [StructLayout(LayoutKind.Sequential)]
-internal readonly record struct NativeValueEdit(
-    NativeString Path, NativeTime Time, uint Kind, NativeScalar Scalar, nint Numeric);
+internal readonly record struct NativeStageEdit(
+    uint Kind, NativeString Path, NativeString Schema, NativeString Instance,
+    NativeTime Time, NativeScalar Scalar, nint Numeric);
 
 internal static partial class Native
 {
@@ -219,9 +255,9 @@ internal static partial class Native
     internal static partial uint NumericView(nint value, out NativeNumericView view);
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    [LibraryImport(Library, EntryPoint = "ls_stage_apply_values")]
-    internal static unsafe partial uint ApplyValues(
-        NativeHandle stage, NativeHandle layer, NativeValueEdit* edits, nuint count, out nint error);
+    [LibraryImport(Library, EntryPoint = "ls_stage_apply_edits")]
+    internal static unsafe partial uint ApplyEdits(
+        NativeHandle stage, NativeHandle layer, NativeStageEdit* edits, nuint count, out nint error);
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_numeric_free")]

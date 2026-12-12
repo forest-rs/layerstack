@@ -397,6 +397,35 @@ ls_status_t ls_stage_apply_values(
     size_t count,
     ls_error_t **error);
 
+enum ls_stage_edit_kind {
+    LS_STAGE_EDIT_SCALAR = 1,
+    LS_STAGE_EDIT_NUMERIC = 2,
+    LS_STAGE_EDIT_DEFINE_PRIM = 3,
+    LS_STAGE_EDIT_APPLY_SCHEMA = 4
+};
+
+typedef struct ls_stage_edit {
+    uint32_t kind; /* enum ls_stage_edit_kind */
+    ls_string_t path; /* absolute stage prim or property path */
+    ls_string_t schema; /* typed prim or API schema name */
+    ls_string_t instance; /* multiple-apply instance, empty when absent */
+    ls_time_t time; /* for value edits only */
+    ls_scalar_t scalar; /* for inline scalar edits only */
+    const ls_numeric_t *numeric; /* for numeric value edits only */
+} ls_stage_edit_t;
+
+/* Applies an ordered batch through a selected local layer. Definitions and
+ * applied API schemas are visible to subsequent operations in this batch.
+ * A rejected edit leaves all layer opinions unchanged. Use an empty schema
+ * name to define an untyped prim. The batch, strings, and numeric handles
+ * remain owned by the caller and must live for the duration of the call. */
+ls_status_t ls_stage_apply_edits(
+    const ls_stage_t *stage,
+    const ls_layer_t *layer,
+    const ls_stage_edit_t *edits,
+    size_t count,
+    ls_error_t **error);
+
 void ls_numeric_free(ls_numeric_t *value);
 
 #ifdef __cplusplus

@@ -3,12 +3,14 @@
 
 use std::{collections::BTreeSet, path::Path, sync::Arc};
 
-use layerstack::{LayerHandle, LayerStore, Time, Transaction, Value, encoded_bytes::EncodedBytes};
+use layerstack::{
+    LayerHandle, LayerStore, PropertyPath, Time, TokenInterner, Value, encoded_bytes::EncodedBytes,
+};
 use layerstack_io::{
     ApplyError, Filesystem, IoError, IoErrorKind, MemoryStorage, OpenOptions, StageDocument,
     Storage,
 };
-use layerstack_schemas::Scene;
+use layerstack_schemas::{PrimEdit, Scene, SchemaEdit};
 use layerstack_stagehand::{MeshBuffers, MeshOptions, MeshPlan, StageMesh};
 
 use crate::numeric::Numeric;
@@ -290,7 +292,7 @@ impl Scalar {
         clippy::cast_possible_truncation,
         reason = "a USD float intentionally rounds to binary32 after a range check"
     )]
-    fn as_value(&self, kind: &str, store: &impl LayerStore) -> Result<Value, Failure> {
+    fn as_value(&self, kind: &str, tokens: &TokenInterner) -> Result<Value, Failure> {
         let incompatible = || {
             Failure::new(
                 INVALID_ARGUMENT,
@@ -320,7 +322,7 @@ impl Scalar {
             ("timecode", Self::Real(value)) => Value::TimeCode(*value),
             ("duration", Self::Real(value)) => Value::Duration(*value),
             ("string", Self::String(value)) => Value::String(Arc::from(value.as_str())),
-            ("token", Self::Token(value)) => Value::Token(store.tokens().intern(value)),
+            ("token", Self::Token(value)) => Value::Token(tokens.intern(value)),
             ("asset", Self::Asset(value)) => Value::Asset(Arc::from(value.as_str())),
             _ => return Err(incompatible()),
         })
@@ -348,10 +350,30 @@ pub(crate) enum EditValue<'a> {
     Numeric(&'a Numeric),
 }
 
+pub(crate) enum Edit<'a> {
+    DefinePrim(&'a str, &'a str),
+    ApplySchema(&'a str, &'a str, Option<&'a str>),
+    SetValue(&'a str, Time, EditValue<'a>),
+}
+
 pub(crate) fn apply_values<'a>(
     document: &mut Document,
     layer: &LayerHandle,
     edits: impl IntoIterator<Item = (&'a str, Time, EditValue<'a>)>,
+) -> Result<(), Failure> {
+    apply_edits(
+        document,
+        layer,
+        edits
+            .into_iter()
+            .map(|(path, time, value)| Edit::SetValue(path, time, value)),
+    )
+}
+
+pub(crate) fn apply_edits<'a>(
+    document: &mut Document,
+    layer: &LayerHandle,
+    edits: impl IntoIterator<Item = Edit<'a>>,
 ) -> Result<(), Failure> {
     // AOUSD Core §12.2–12.3: author into the chosen local layer, using
     // its composition mapping for each destination property.
@@ -363,36 +385,35 @@ pub(crate) fn apply_values<'a>(
             "layer is not in this stage's local stack",
         )
     })?;
-    let mut transaction = Transaction::new();
-    for (path, time, input) in edits {
-        let attr = view
-            .attribute(path)
-            .ok_or_else(|| Failure::missing("attribute.not_found", path))?;
-        let kind = attr
-            .type_name()
-            .ok_or_else(|| Failure::unsupported("attribute has no declared type"))?;
-        let value = match input {
-            EditValue::Scalar(input) => input.as_value(kind, document.store())?,
-            EditValue::Numeric(input) if input.property_type.type_name() == kind => {
-                input.value.clone()
+    let (store, live) = document.parts_mut();
+    let mut author = SchemaEdit::new(live.stage(), store, target)
+        .map_err(|error| Failure::new(INVALID_ARGUMENT, "layer.edit_target", error.to_string()))?;
+    for edit in edits {
+        match edit {
+            Edit::DefinePrim(path, schema) => {
+                author.define_prim(path, schema).map_err(|error| {
+                    Failure::new(
+                        INVALID_ARGUMENT,
+                        "schema.cannot_edit",
+                        format!("{path}: {error}"),
+                    )
+                })?;
             }
-            EditValue::Numeric(input) => {
-                return Err(Failure::new(
-                    INVALID_ARGUMENT,
-                    "value.type",
-                    format!(
-                        "{path} declares {kind}, received {}",
-                        input.property_type.type_name()
-                    ),
-                ));
+            Edit::ApplySchema(path, schema, instance) => {
+                author.apply_api(path, schema, instance).map_err(|error| {
+                    let code =
+                        if matches!(error, layerstack_schemas::ApplySchemaError::CannotEdit(_)) {
+                            "schema.cannot_edit"
+                        } else {
+                            "schema.cannot_apply"
+                        };
+                    Failure::new(INVALID_ARGUMENT, code, format!("{path}: {error}"))
+                })?;
             }
-        };
-        let address = target.property(attr.path());
-        match time {
-            Time::Default => transaction.set_default(address, value),
-            Time::At { code, .. } => transaction.set_time_sample(address, code, value),
-        };
+            Edit::SetValue(path, time, value) => write_value(&mut author, path, time, value)?,
+        }
     }
+    let transaction = author.finish();
     document.apply(&transaction).map_err(|error| {
         let status = if matches!(error, ApplyError::Load { .. }) {
             APPLIED_LOAD_FAILED
@@ -406,6 +427,55 @@ pub(crate) fn apply_values<'a>(
         )
     })?;
     Ok(())
+}
+
+fn write_value(
+    author: &mut SchemaEdit<'_>,
+    path: &str,
+    time: Time,
+    input: EditValue<'_>,
+) -> Result<(), Failure> {
+    let (prim, name) =
+        PropertyPath::split(path).map_err(|error| Failure::argument(format!("{path}: {error}")))?;
+    let missing = || Failure::missing("attribute.not_found", path);
+    let prim = PrimEdit::new(author, prim)
+        .map_err(|error| {
+            Failure::new(
+                INVALID_ARGUMENT,
+                "schema.cannot_edit",
+                format!("{path}: {error}"),
+            )
+        })?
+        .ok_or_else(missing)?;
+    let ty = author
+        .attribute_type(prim.path(), name)
+        .ok_or_else(missing)?;
+    let kind = ty.type_name();
+    let value = match input {
+        EditValue::Scalar(input) => input.as_value(kind, author.tokens())?,
+        EditValue::Numeric(input) if input.property_type.type_name() == kind => input.value.clone(),
+        EditValue::Numeric(input) => {
+            return Err(Failure::new(
+                INVALID_ARGUMENT,
+                "value.type",
+                format!(
+                    "{path} declares {kind}, received {}",
+                    input.property_type.type_name()
+                ),
+            ));
+        }
+    };
+    match time {
+        Time::Default => prim.write_value(author, name, value),
+        Time::At { code, .. } => prim.write_value_at(author, name, code, value),
+    }
+    .map_err(|error| {
+        Failure::new(
+            INVALID_ARGUMENT,
+            "attribute.cannot_write",
+            format!("{path}: {error}"),
+        )
+    })
 }
 
 pub(crate) fn export(

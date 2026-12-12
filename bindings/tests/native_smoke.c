@@ -121,6 +121,15 @@ int main(int argc, char **argv)
          .kind = LS_EDIT_SCALAR, .scalar = {.kind = LS_REAL, .real_value = 20}},
     };
     check(ls_stage_apply_values(stage, root, values, 2, &error), &error);
+    ls_stage_edit_t schema_edits[] = {
+        {.kind = LS_STAGE_EDIT_DEFINE_PRIM, .path = TEXT("/New/Plate"), .schema = TEXT("Mesh")},
+        {.kind = LS_STAGE_EDIT_APPLY_SCHEMA, .path = TEXT("/New/Plate"),
+         .schema = TEXT("CollectionAPI"), .instance = TEXT("draw")},
+        {.kind = LS_STAGE_EDIT_SCALAR, .path = TEXT("/New/Plate.collection:draw:includeRoot"),
+         .scalar = {.kind = LS_BOOL, .unsigned_value = 1}},
+        {.kind = LS_STAGE_EDIT_NUMERIC, .path = TEXT("/New/Plate.points"), .numeric = points},
+    };
+    check(ls_stage_apply_edits(stage, root, schema_edits, 4, &error), &error);
     ls_numeric_free(points);
     ls_mesh_t *updated_mesh = NULL;
     check(ls_stage_read_mesh(stage, TEXT("/World/Plate"), (ls_time_t){0},
@@ -138,6 +147,13 @@ int main(int argc, char **argv)
     check(ls_stage_open_bytes(TEXT("roundtrip.usdc"), bytes.data, bytes.length,
                              &second, &error), &error);
     assert(weight(second) == 9.5);
+    ls_value_t *include_root = NULL;
+    check(ls_stage_read_scalar(second, TEXT("/New/Plate.collection:draw:includeRoot"),
+                               (ls_time_t){0}, &include_root, &error), &error);
+    ls_scalar_t boolean;
+    assert(ls_value_get(include_root, &boolean) == LS_OK);
+    assert(boolean.kind == LS_BOOL && boolean.unsigned_value == 1);
+    ls_value_free(include_root);
 
     assert(ls_stage_apply_defaults(second, root, edits, 1, &error) == LS_INVALID_ARGUMENT);
     assert(same(ls_error_code(error), "layer.outside_stack"));

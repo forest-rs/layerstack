@@ -41,6 +41,14 @@ using (var layer = stage.RootLayer())
     Check(stage.ReadMesh("/World/Plate").Positions[2] == 3f && original.Copy<float>()[2] == 0f,
         "independent mesh and numeric snapshots");
     Check(stage.ReadScalar("/World.weight", time: 2).Value is Scalar.Real(32.0), "mixed batch time sample");
+    stage.ApplyEdits(layer,
+        new DefinePrimEdit("/New/Plate", "Mesh"),
+        new ApplySchemaEdit("/New/Plate", "CollectionAPI", "draw"),
+        new ValueEdit("/New/Plate.collection:draw:includeRoot", new Scalar.Boolean(true)),
+        new ValueEdit("/New/Plate.points", lifted, time: 3));
+    Check(stage.InspectSchema("/New/Plate").HasApi("CollectionAPI", "draw"), "authored API instance");
+    Check(stage.ReadScalar("/New/Plate.collection:draw:includeRoot").Value is Scalar.Boolean(true),
+        "authored applied schema property");
     exported = stage.ExportLayer(layer, LayerFormat.Usdc);
 
     using var other = Stage.OpenBytes("other.usdc", exported);
@@ -58,6 +66,8 @@ Check(mesh.VertexCount == 4 && mesh.Indices.SequenceEqual([0u, 1u, 2u, 0u, 2u, 3
 using (var reopened = Stage.OpenBytes("roundtrip.usdc", exported))
 {
     Check(reopened.ReadScalar("/World.weight").Value is Scalar.Real(14.5), "USDC round trip");
+    using var points = reopened.ReadNumeric("/New/Plate.points", time: 3);
+    Check(points.Copy<float>()[2] == 3f, "time sample on a newly defined prim survives USDC round trip");
 }
 
 using (var stage = Stage.OpenBytes("set/scene.usda", """

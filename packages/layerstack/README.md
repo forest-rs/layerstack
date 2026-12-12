@@ -111,7 +111,11 @@ clears the local selection.
   Open with `{ schemas: [{ name: "RockMesh", base: "Mesh" }] }` to register
   typed schemas derived from registered ones, as codeless schemas declare
   them: a `RockMesh` prim is a `Mesh` to every `IsA` read, with `Mesh`'s
-  properties. `stage.primPaths({ isA: "Mesh" })` collects matching paths in
+  properties. Start at `stage.defaultPrim()` or `stage.pseudoRoot()`,
+  then use `prim.childPrims()` to read direct children and `prim.parent()`
+  to go up one level. `attribute.connections()` gives composed source paths.
+  See [scene navigation](../../bindings/) for the OpenUSD equivalents.
+  `stage.primPaths({ isA: "Mesh" })` collects matching paths in
   default traversal order for batch reads. Omit the filter to visit every
   active, loaded, defined, non-abstract prim. `prim.isA("Mesh")` (`UsdPrim::IsA`) is how a reader asks
   what a prim is, rather than comparing `prim.typeName`;

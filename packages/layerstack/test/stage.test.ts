@@ -622,6 +622,9 @@ def Sphere "Known" {
     assert.equal(mapped.typeName, "FutureMesh");
     assert.equal(mapped.schemaTypeName, "Mesh");
     assert.equal(mapped.isA("Mesh"), true);
+    assert.deepEqual(stage.primPaths(), ["/Mapped", "/Unmapped", "/Known"]);
+    assert.deepEqual(stage.primPaths({ isA: "Mesh" }), ["/Mapped"]);
+    assert.deepEqual(stage.primPaths({ isA: "Gprim" }), ["/Mapped", "/Known"]);
     assert.equal(stage.prim("/Unmapped")!.schemaTypeName, null);
     assert.equal(stage.prim("/Known")!.schemaTypeName, "Sphere");
     assert.equal(stage.prim("/")!.schemaTypeName, null);

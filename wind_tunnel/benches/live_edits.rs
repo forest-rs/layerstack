@@ -622,8 +622,65 @@ fn bench_bulk_loads(c: &mut Criterion) {
     group.finish();
 }
 
+/// Diff a reload with only one value change, or just one arc that the
+/// store can now resolve. Keep parsing and applying the edits out of scope.
+fn bench_transfer_content(c: &mut Criterion) {
+    use layerstack::{LayerOffset, ReferenceTarget};
+    let mut group = c.benchmark_group("transfer_content");
+    for width in [512, 2048, 4096] {
+        for case in ["properties", "children", "bound_reference"] {
+            let mut store = InMemoryStore::default();
+            let root = LayerId(1);
+            let part = LayerId(2);
+            let path = store.path("/Model");
+            let weight = store.tokens().intern("weight");
+            let scalar = PropertySpec::typed_attribute(PropertyType::parse("float").unwrap())
+                .with_default(Value::Float(1.0));
+            let mut prim = PrimSpec::def().with_property(weight, scalar.clone());
+            let mut layer = Layer::new(root);
+            for i in 0..width {
+                let name = store.tokens().intern(format!("P{i}"));
+                if case == "properties" {
+                    prim.set_property(name, scalar.clone());
+                } else {
+                    layer.insert_prim(store.paths().intern_child(path, name), PrimSpec::def());
+                    prim.authored_children.push(name);
+                }
+            }
+            let mut content = layer.clone();
+            let mut changed = prim.clone();
+            let bound = case == "bound_reference";
+            if bound {
+                store.insert_layer(Layer::new(part));
+                store.insert_asset_layer(root, "part.usda", part);
+                prim = prim.with_reference(Reference::deferred(
+                    root,
+                    "part.usda",
+                    ReferenceTarget::Prim(path),
+                    LayerOffset::IDENTITY,
+                ));
+                changed = changed.with_reference(Reference::with_asset(part, path, "part.usda"));
+            } else {
+                changed.property_mut(weight).unwrap().default = Some(Value::Float(2.0));
+            }
+            layer.insert_prim(path, prim);
+            content.insert_prim(path, changed);
+            store.insert_layer(layer);
+            let diff = || Transaction::transfer_content(&store, root, black_box(&content)).unwrap();
+            assert_eq!(
+                diff().len(),
+                usize::from(!bound),
+                "unexpected edit count for {case}"
+            );
+            group.bench_function(BenchmarkId::new(case, width), |b| b.iter(diff));
+        }
+    }
+    group.finish();
+}
+
 criterion_group!(
     benches,
+    bench_transfer_content,
     bench_live_edits,
     bench_local_structure,
     bench_batch_removals,

@@ -77,6 +77,24 @@ color each panel consistently across both triangles. The comparison uses
 local coordinates at the same scale. The scene's parent transforms do not
 enter this projection.
 
+## 4. Arrange an aisle in TypeScript (optional)
+
+[arrange_market.mts](arrange_market.mts) uses the Wasm package to place
+three copies of the Python layout. Each uses a different translation.
+The host reads just two files, `market.usda` and `canopy.usdc`. The example
+checks the points on all six roofs before exporting `aisle.usda`.
+
+With the [Wasm build tools](../../packages/layerstack/) and Node 24+
+installed, run these commands after generating the market. Substitute
+your output directory for `target/market` when using a custom target.
+
+```sh
+npm --prefix packages/layerstack ci
+npm --prefix packages/layerstack run build:wasm
+npm --prefix packages/layerstack run build
+node bindings/examples/arrange_market.mts target/market
+```
+
 ## Run the programs separately
 
 After the first build, the equivalent commands on macOS or Linux with the

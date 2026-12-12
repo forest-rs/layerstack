@@ -77,6 +77,113 @@ pub unsafe extern "C" fn ls_edit_define_prim(
     }
 }
 
+/// Adds an external reference. An empty target selects the asset's default prim.
+///
+/// # Safety
+/// The caller has exclusive access to the batch and follows `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_add_reference(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    asset: LsString,
+    target: LsString,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            let asset = asset.text()?;
+            if asset.is_empty() {
+                return Err(Failure::argument("expected an external asset path"));
+            }
+            Ok(Operation::AddReference(
+                asset.to_owned(),
+                target.text()?.to_owned(),
+            ))
+        })
+    }
+}
+
+/// Sets the local, unsuffixed translate op at default time or a stage time sample.
+///
+/// # Safety
+/// The caller has exclusive access to the batch and follows `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_translate(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    time: LsTime,
+    x: f64,
+    y: f64,
+    z: f64,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            if ![x, y, z].into_iter().all(f64::is_finite) {
+                return Err(Failure::argument("expected a finite translation"));
+            }
+            Ok(Operation::Translate(time.read()?, [x, y, z]))
+        })
+    }
+}
+
+/// Makes the named top-level prim the root layer's default prim.
+///
+/// # Safety
+/// The caller has exclusive access to the batch and follows `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_set_default_prim(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe { append(batch, path, error, || Ok(Operation::DefaultPrim)) }
+}
+
+/// Sets the stage up axis to Y or Z.
+///
+/// # Safety
+/// The caller has exclusive access to the batch and follows `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_set_up_axis(
+    batch: *mut LsEditBatch,
+    axis: LsString,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, LsString::view(b"/"), error, || {
+            let axis = match axis.text()? {
+                "Y" => layerstack::UpAxis::Y,
+                "Z" => layerstack::UpAxis::Z,
+                _ => return Err(Failure::argument("upAxis must be Y or Z")),
+            };
+            Ok(Operation::UpAxis(axis))
+        })
+    }
+}
+
+/// Sets the positive, finite number of meters per scene unit.
+///
+/// # Safety
+/// The caller has exclusive access to the batch and follows `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_set_meters_per_unit(
+    batch: *mut LsEditBatch,
+    meters: f64,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, LsString::view(b"/"), error, || {
+            if !meters.is_finite() || meters <= 0.0 {
+                return Err(Failure::argument(
+                    "metersPerUnit must be finite and positive",
+                ));
+            }
+            Ok(Operation::MetersPerUnit(meters))
+        })
+    }
+}
+
 /// Applies an API schema. Use an empty instance for single-apply APIs.
 ///
 /// # Safety

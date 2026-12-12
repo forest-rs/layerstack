@@ -32,6 +32,7 @@ divergences and CI differential evidence.
 | [`layerstack_optimize`](layerstack_optimize/) | Mesh normal generation, extent baking, and vertex counts on composed USD stages |
 | [`layerstack_bindings`](layerstack_bindings/) | Shared numeric layouts and change names for language adapters |
 | [`layerstack_wasm`](layerstack_wasm/) | WebAssembly bindings: the native side of the TypeScript package |
+| [`layerstack_ffi`](layerstack_ffi/) | Native C ABI and C# and Python adapters for stage inspection, authoring, and mesh buffers |
 | [`@forest-rs/layerstack`](packages/layerstack/) | TypeScript package: open, resolve, inspect, explain, edit and save stages in the browser or Node |
 | [`layerstack_stagehand`](layerstack_stagehand/) | Render-ready buffers from a stage: triangulated meshes, face-varying primvars, normals, subset draw ranges and tessellated implicit shapes, with reports |
 | [`layerstack_stagehand_wasm`](layerstack_stagehand_wasm/) | WebAssembly module of the stagehand TypeScript package |

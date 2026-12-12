@@ -3,14 +3,80 @@
 
 //! Shared, safe representations for native and WebAssembly language bindings.
 //! The adapters own foreign handles and wire formats. This crate describes
-//! materialized USD values without copying their storage.
+//! materialized USD values without copying their storage and identifies
+//! authored reference and payload list entries in the edit target.
 #![no_std]
 
 extern crate alloc;
 
 use alloc::sync::Arc;
 use core::slice;
-use layerstack::{PropertyField, TokenId, TypedArray, Value, ValueType};
+use layerstack::{
+    EditTarget, Layer, LayerStore, ListOp, PathId, PathInterner, PropertyField, Reference,
+    SpecPath, TokenId, TypedArray, Value, ValueType,
+};
+
+/// Finds the existing reference or payload at the edit target's mapped spec
+/// path. Matches the authored asset path, target, layer offset and custom data.
+///
+/// OpenUSD's `UsdReferences::AddReference` moves an existing list item.
+/// A resolved reference can carry a different layer identity from a new
+/// reference constructed from the same asset path. Reuse the stored item so
+/// list equality moves it without creating a duplicate. Search only the
+/// authoring layer because each layer anchors its own asset paths.
+///
+/// See AOUSD Core §10.3.2.1 (reference fields), §12.3.2.1 (layer offsets),
+/// §12.4 (list operations) and §16.2.17.5 (reference custom data).
+#[must_use]
+pub fn held_arc(
+    store: &dyn LayerStore,
+    target: &EditTarget,
+    path: PathId,
+    payload: bool,
+    wanted: &Reference,
+) -> Option<Reference> {
+    let paths = store.paths();
+    let site = target.map_to_spec_path(path, paths)?;
+    let list = authored_arcs(store.layer(target.layer())?, &site, paths, payload)?;
+    let wanted_asset = wanted.asset_path();
+    list.explicit
+        .iter()
+        .flatten()
+        .chain(&list.prepend)
+        .chain(&list.append)
+        .chain(&list.add)
+        .chain(&list.delete)
+        .filter(|item| {
+            item.target == wanted.target
+                && item.layer_offset == wanted.layer_offset
+                && item.asset_path() == wanted_asset
+        })
+        .find(|item| {
+            // The item with the custom data wanted is the item itself.
+            let mut named = (*item).clone();
+            named.custom_data.clone_from(&wanted.custom_data);
+            named == **item
+        })
+        .cloned()
+}
+
+/// Returns the reference or payload list authored on a prim or variant spec.
+#[must_use]
+pub fn authored_arcs<'l>(
+    layer: &'l Layer,
+    site: &SpecPath,
+    paths: &PathInterner,
+    payload: bool,
+) -> Option<&'l ListOp<Reference>> {
+    let (references, payloads) = match layer.prim_at(site) {
+        Some(prim) => (&prim.references, &prim.payloads),
+        None => {
+            let variant = layer.variant_spec_at(site, paths)?;
+            (&variant.references, &variant.payloads)
+        }
+    };
+    Some(if payload { payloads } else { references })
+}
 
 /// Field spelling and optional metadata key for a change notice (AOUSD Core §12).
 #[must_use]

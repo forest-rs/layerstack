@@ -23,11 +23,12 @@ use alloc::{
 };
 
 use layerstack::{
-    Address, EditTarget, FieldValue, InMemoryStore, Layer, LayerId, LayerOffset, ListOp,
-    ListPosition, PathId, PathInterner, PropertyDeclaration, PropertyKind, PropertyPath,
-    PropertyType, Reference, ReferenceSource, ReferenceTarget, Relocate, SpecPath, Specifier,
-    StageView, SublayerEntry, TargetPath, TokenId, Transaction, Value, Variability,
+    Address, EditTarget, FieldValue, InMemoryStore, LayerId, LayerOffset, ListOp, ListPosition,
+    PathId, PropertyDeclaration, PropertyKind, PropertyPath, PropertyType, Reference,
+    ReferenceSource, ReferenceTarget, Relocate, SpecPath, Specifier, StageView, SublayerEntry,
+    TargetPath, TokenId, Transaction, Value, Variability,
 };
+use layerstack_bindings::{authored_arcs, held_arc};
 use wasm_bindgen::prelude::*;
 
 use crate::{
@@ -1502,7 +1503,7 @@ fn lower_one(
             let path_id = prim(path)?;
             let internal = asset.as_deref().is_none_or(str::is_empty);
             if (!internal || scope.target.maps_to_itself(path_id, store.paths()))
-                && let Some(held) = held_arc(scope, path_id, *payload, &arc)
+                && let Some(held) = held_arc(scope.store, scope.target, path_id, *payload, &arc)
             {
                 arc = held;
             }
@@ -2087,8 +2088,7 @@ fn authored_arc(
     payload: bool,
     wanted: &Reference,
 ) -> Option<Reference> {
-    let asset = authored_asset;
-    let wanted_asset = asset(wanted);
+    let wanted_asset = wanted.asset_path();
     let paths = scope.store.paths();
     let layer = scope.target.layer();
     let order: Vec<LayerId> = core::iter::once(layer)
@@ -2120,7 +2120,7 @@ fn authored_arc(
                 .filter(|arc| {
                     arc.target == wanted.target
                         && arc.layer_offset == wanted.layer_offset
-                        && asset(arc) == wanted_asset
+                        && arc.asset_path() == wanted_asset
                 });
             // Each item as it would be with the custom data wanted: the
             // first that is an item of the list, else the first.
@@ -2139,93 +2139,6 @@ fn authored_arc(
         }
     }
     None
-}
-
-/// The asset path an arc was authored with (an expression's text for an
-/// expression arc); `None` for an internal arc.
-fn authored_asset(arc: &Reference) -> Option<String> {
-    match arc.source() {
-        ReferenceSource::Layer {
-            asset_path: asset, ..
-        } => asset.map(ToString::to_string),
-        ReferenceSource::Asset { path, .. } | ReferenceSource::Unresolved { path } => {
-            Some(path.to_string())
-        }
-        ReferenceSource::Expression { text, .. } => Some(text.to_string()),
-    }
-}
-
-/// The item of the target layer's own list on `path` that is the arc
-/// `wanted` in full (its asset path as authored, its target, its layer
-/// offset and its custom data), as that list holds it; `None` when the
-/// list holds no such item.
-///
-/// An add of an arc a list already holds moves that item to where the
-/// add puts it and authors no second one (OpenUSD's
-/// `UsdReferences::AddReference`, through `Usd_InsertListItem`; a list
-/// holding one item twice is one OpenUSD's text parser refuses to read).
-/// The list finds the item by equality, which covers how the arc was
-/// resolved: an item whose asset the importer resolved as it read the
-/// layer (a layer referencing itself by its asset path) is not equal to
-/// the same arc built from the asset path alone, so the add names the
-/// item as it is held. Only the target layer at the spec path the target
-/// maps `path` to is searched: an asset path is anchored at the layer
-/// that authors it, and an add writes nowhere else.
-///
-/// Spec: AOUSD Core §10.3.2.1 (reference fields), §12.3.2.1 (layer
-/// offsets), §12.4 (list ops), §16.2.17.5 (reference custom data).
-fn held_arc(
-    scope: &Scope<'_>,
-    path: PathId,
-    payload: bool,
-    wanted: &Reference,
-) -> Option<Reference> {
-    let paths = scope.store.paths();
-    let site = scope.target.map_to_spec_path(path, paths)?;
-    let list = authored_arcs(
-        scope.store.layer(scope.target.layer())?,
-        &site,
-        paths,
-        payload,
-    )?;
-    let wanted_asset = authored_asset(wanted);
-    list.explicit
-        .iter()
-        .flatten()
-        .chain(&list.prepend)
-        .chain(&list.append)
-        .chain(&list.add)
-        .chain(&list.delete)
-        .filter(|item| {
-            item.target == wanted.target
-                && item.layer_offset == wanted.layer_offset
-                && authored_asset(item) == wanted_asset
-        })
-        .find(|item| {
-            // The item with the custom data wanted is the item itself.
-            let mut named = (*item).clone();
-            named.custom_data.clone_from(&wanted.custom_data);
-            named == **item
-        })
-        .cloned()
-}
-
-/// The references (or payloads) the prim or variant spec at `site` in
-/// `layer` authors.
-fn authored_arcs<'l>(
-    layer: &'l Layer,
-    site: &SpecPath,
-    paths: &PathInterner,
-    payload: bool,
-) -> Option<&'l ListOp<Reference>> {
-    let (references, payloads) = match layer.prim_at(site) {
-        Some(prim) => (&prim.references, &prim.payloads),
-        None => {
-            let variant = layer.variant_spec_at(site, paths)?;
-            (&variant.references, &variant.payloads)
-        }
-    };
-    Some(if payload { payloads } else { references })
 }
 
 #[cfg(test)]

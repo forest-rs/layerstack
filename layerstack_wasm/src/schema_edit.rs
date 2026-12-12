@@ -135,6 +135,12 @@ pub(crate) enum SchemaInput {
         key: String,
         value: Option<String>,
     },
+    /// The unsuffixed op in an arbitrary Xformable stack.
+    SetTranslateOp {
+        path: String,
+        time: Option<f64>,
+        value: Vec<f64>,
+    },
     /// `UsdGeomXformCommonAPI::SetXformVectors` with every component, or
     /// `SetTranslate`, `SetRotate`, `SetScale` or `SetPivot` with one; at
     /// `time`, or the default with `None`.
@@ -167,6 +173,7 @@ impl SchemaInput {
             | Self::BlockCoordSys { path, .. }
             | Self::ClearCoordSys { path, .. }
             | Self::SetSdrMetadata { path, .. }
+            | Self::SetTranslateOp { path, .. }
             | Self::SetCommonTransform { path, .. } => path,
         }
     }
@@ -251,16 +258,17 @@ pub(crate) enum Prepared {
         key: String,
         value: Option<String>,
     },
-    SetCommonTransform {
+    SetTransform {
         prim: PathId,
         time: Option<f64>,
-        write: CommonWrite,
+        write: TransformWrite,
     },
 }
 
-/// What a common-transform edit writes: the whole stack, or one component.
+/// An individual op, the whole common stack, or one common component.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum CommonWrite {
+pub(crate) enum TransformWrite {
+    TranslateOp([f64; 3]),
     All(CommonTransform),
     One(CommonComponent),
 }
@@ -309,7 +317,7 @@ fn common_write(
     order: Option<&str>,
     scale: Option<&[f64]>,
     pivot: Option<&[f64]>,
-) -> Result<CommonWrite, Error> {
+) -> Result<TransformWrite, Error> {
     let translate = translate.map(|v| vector3("translate", v)).transpose()?;
     let rotate = rotate.map(|v| vector3("rotate", v)).transpose()?;
     let scale = scale.map(|v| vector3("scale", v)).transpose()?;
@@ -317,7 +325,7 @@ fn common_write(
     let order = rotation_order(order)?;
     Ok(match (translate, rotate, scale, pivot) {
         (Some(translation), Some(rotation), Some(scale), Some(pivot)) => {
-            CommonWrite::All(CommonTransform {
+            TransformWrite::All(CommonTransform {
                 translation,
                 rotation: float3(rotation),
                 scale: float3(scale),
@@ -326,14 +334,18 @@ fn common_write(
             })
         }
         (Some(translation), None, None, None) => {
-            CommonWrite::One(CommonComponent::Translate(translation))
+            TransformWrite::One(CommonComponent::Translate(translation))
         }
-        (None, Some(rotation), None, None) => CommonWrite::One(CommonComponent::Rotate {
+        (None, Some(rotation), None, None) => TransformWrite::One(CommonComponent::Rotate {
             degrees: float3(rotation),
             order,
         }),
-        (None, None, Some(scale), None) => CommonWrite::One(CommonComponent::Scale(float3(scale))),
-        (None, None, None, Some(pivot)) => CommonWrite::One(CommonComponent::Pivot(float3(pivot))),
+        (None, None, Some(scale), None) => {
+            TransformWrite::One(CommonComponent::Scale(float3(scale)))
+        }
+        (None, None, None, Some(pivot)) => {
+            TransformWrite::One(CommonComponent::Pivot(float3(pivot)))
+        }
         _ => {
             return Err(Error::new(
                 "argument.invalid",
@@ -611,6 +623,11 @@ pub(crate) fn prepare(input: &SchemaInput, inputs: &Inputs<'_>) -> Result<Prepar
             name: name.clone(),
             remove_spec: *remove_spec,
         },
+        SchemaInput::SetTranslateOp { path, time, value } => Prepared::SetTransform {
+            prim: inputs.prim(path)?,
+            time: *time,
+            write: TransformWrite::TranslateOp(vector3("translate", value)?),
+        },
         SchemaInput::SetCommonTransform {
             path,
             time,
@@ -619,7 +636,7 @@ pub(crate) fn prepare(input: &SchemaInput, inputs: &Inputs<'_>) -> Result<Prepar
             order,
             scale,
             pivot,
-        } => Prepared::SetCommonTransform {
+        } => Prepared::SetTransform {
             prim: inputs.prim(path)?,
             time: *time,
             write: common_write(
@@ -659,6 +676,7 @@ pub(crate) enum Refusal {
     Metadata(MetadataError),
     NotXformable(PathId),
     CommonTransform(CommonTransformError),
+    TransformOp(layerstack_schemas::XformOpError),
     /// A connection edit of a property an earlier edit of the batch
     /// created as a relationship.
     NotAnAttribute(PropertyPath),
@@ -719,6 +737,17 @@ impl Refusal {
             Self::NotXformable(prim) => Error::new(
                 "xform.not_xformable",
                 format!("{} is not Xformable", path(prim)),
+            ),
+            Self::TransformOp(error) => Error::new(
+                if matches!(
+                    error,
+                    layerstack_schemas::XformOpError::AlreadyInOrder { .. }
+                ) {
+                    "xform.op_listed"
+                } else {
+                    "xform.attribute_type"
+                },
+                error.to_string(),
             ),
             Self::CommonTransform(error) => Error::new(
                 match error {
@@ -1003,7 +1032,7 @@ pub(crate) fn author(edit: &mut SchemaEdit<'_>, prepared: Prepared) -> Result<()
                 .map(|_| ())
                 .map_err(Refusal::CoordSys)
         }
-        Prepared::SetCommonTransform { prim, time, write } => {
+        Prepared::SetTransform { prim, time, write } => {
             let Some(xform) = XformableEdit::new(edit, prim)? else {
                 return Err(if PrimEdit::new(edit, prim)?.is_some() {
                     Refusal::NotXformable(prim)
@@ -1012,12 +1041,25 @@ pub(crate) fn author(edit: &mut SchemaEdit<'_>, prepared: Prepared) -> Result<()
                 });
             };
             let written = match (write, time) {
-                (CommonWrite::All(value), None) => xform.set_common_transform(edit, &value),
-                (CommonWrite::All(value), Some(t)) => {
+                (TransformWrite::TranslateOp(value), time) => {
+                    let op = xform
+                        .get_or_add_translate_op(edit)
+                        .map_err(Refusal::TransformOp)?;
+                    return match time {
+                        None => op.set(edit, value),
+                        Some(t) => op.set_at(edit, t, value),
+                    }
+                    .map(|_| ())
+                    .map_err(Refusal::TransformOp);
+                }
+                (TransformWrite::All(value), None) => xform.set_common_transform(edit, &value),
+                (TransformWrite::All(value), Some(t)) => {
                     xform.set_common_transform_at(edit, t, &value)
                 }
-                (CommonWrite::One(component), None) => xform.set_common_component(edit, component),
-                (CommonWrite::One(component), Some(t)) => {
+                (TransformWrite::One(component), None) => {
+                    xform.set_common_component(edit, component)
+                }
+                (TransformWrite::One(component), Some(t)) => {
                     xform.set_common_component_at(edit, t, component)
                 }
             };
@@ -1079,13 +1121,13 @@ mod tests {
         let one = [1.0, 2.0, 3.0];
         assert!(matches!(
             super::common_write(Some(&one), None, None, None, None),
-            Ok(super::CommonWrite::One(_))
+            Ok(super::TransformWrite::One(_))
         ));
         assert!(matches!(
             super::common_write(Some(&one), Some(&one), Some("ZYX"), Some(&one), Some(&one)),
-            Ok(super::CommonWrite::All(_))
+            Ok(super::TransformWrite::All(_))
         ));
-        let code = |result: Result<super::CommonWrite, crate::error::Error>| {
+        let code = |result: Result<super::TransformWrite, crate::error::Error>| {
             result.err().map(|error| error.code)
         };
         // Two components, none, a short vector, a bad number, a bad order.

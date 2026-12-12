@@ -12,10 +12,19 @@ The latest release notes for `layerstack_wasm` are for [0.1.1](#011-2026-12-11).
 
 ## [Unreleased]
 
+### Added
+
+- Create an empty stage and author the default prim and an individual
+  translate op. Existing ABI 11 records are unchanged.
+
 ### Changed
 
 - Share host storage, numeric array views and property change names with the
   native bindings. The existing `HostStorage` and `Released` imports still work.
+
+### Fixed
+
+- Reject invalid variant selections during editing before they can prevent USDA export.
 
 ## [0.1.1][] (2026-12-11)
 

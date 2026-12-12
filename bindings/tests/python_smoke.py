@@ -40,6 +40,39 @@ class NativeSmoke(unittest.TestCase):
                 seam[data.triangle_faces[i // 3]] = tuple(data.uv_sets["st1"][2*vertex:2*vertex+2])
         self.assertEqual(seam, {0: (1, 1), 1: (2, 1)})
 
+    def test_primvar_values_match_openusd(self):
+        fixture = Path(__file__).resolve().parents[2] / "layerstack_conformance/fixtures/primvar_behavior.usda"
+        oracle = json.loads(fixture.with_suffix(".json").read_bytes())
+        with Stage.open(fixture) as stage:
+            prim = stage.prim("/Root/Group/Mesh")
+            self.assertIsNone(prim.primvar("tint"))
+            tint = prim.primvar("tint", inherited=True)
+            self.assertEqual(tint.prim.path, "/Root")
+            self.assertIn(tint, prim.primvars(inherited=True))
+            self.assertNotIn(tint, prim.primvars())
+            self.assertIsNone(prim.primvar("barrier", inherited=True))
+            self.assertIsNone(prim.primvar("packed:indices"))
+            self.assertIsNone(prim.primvar("blockedIndices").indices())
+            self.assertEqual(prim.primvar("empty").indices().tolist(), [])
+            pv = prim.primvar("primvars:packed")
+            self.assertEqual(pv.indices().tolist(), [2, 0, 1])
+            self.assertEqual((pv.element_size, pv.unauthored_values_index), (2, 1))
+            with pv.attribute.read_numeric() as raw:
+                self.assertEqual(raw.copy().tolist(), [10, 20, 30, 40, 50, 60])
+            for name in ("packed", "blockedIndices", "empty"):
+                with prim.primvar(name).flattened() as flat:
+                    self.assertEqual(flat.copy().tolist(), oracle[name]["default"])
+            for name, code in (("invalid", "primvar.index"), ("tag", "value.unsupported"),
+                               ("displayColor", "value.not_found")):
+                with self.assertRaises(LayerstackError) as error:
+                    prim.primvar(name).flattened()
+                self.assertEqual(error.exception.code, code)
+            animated = prim.primvar("animated")
+            self.assertTrue(animated.might_be_time_varying)
+            result = animated.flattened(time=1)
+        with result:
+            self.assertEqual(result.copy().tolist(), oracle["animated"]["at1"])
+
     def test_scene_navigation(self):
         with Stage.open(Path(FIXTURE).with_name("navigation.usda")) as stage:
             root = stage.pseudo_root()

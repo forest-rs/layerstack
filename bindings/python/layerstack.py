@@ -464,6 +464,19 @@ class _Entry(c.Structure):
     _fields_ = [("name", _String), ("detail", _String)]
 
 
+class _PrimvarView(c.Structure):
+    _fields_ = [
+        ("prim", _String), ("name", _String), ("type_name", _String), ("interpolation", _String),
+        ("element_size", c.c_int32), ("unauthored_values_index", c.c_int32),
+        ("indexed", c.c_uint32), ("id_target", c.c_uint32), ("might_be_time_varying", c.c_uint32),
+    ]
+
+    def copy(self, stage: Stage) -> Primvar:
+        return Primvar(Prim(stage, self.prim.text()), self.name.text(), self.type_name.text(),
+                       self.interpolation.text(), self.element_size, self.unauthored_values_index,
+                       bool(self.indexed), bool(self.id_target), bool(self.might_be_time_varying))
+
+
 class _MeshChannels(c.Structure):
     _fields_ = [("vertex_points", c.c_void_p), ("colors", c.c_void_p),
                 ("uv_set_count", c.c_size_t), ("range_count", c.c_size_t)]
@@ -616,6 +629,11 @@ def _library(path: str):
         "stage_time_samples": (status, pointer, _String, out, out),
         "stage_attribute_connections": (status, pointer, _String, out, out),
         "stage_forwarded_targets": (status, pointer, _String, out, out),
+        "stage_primvars": (status, pointer, _String, c.c_uint32, out, out),
+        "stage_find_primvar": (status, pointer, _String, _String, c.c_uint32, out, out),
+        "stage_flatten_primvar": (status, pointer, _String, _String, _Time, out, out),
+        "primvars_count": (size, pointer),
+        "primvars_get": (status, pointer, size, c.POINTER(_PrimvarView)),
         "stage_prim_is_a": (status, pointer, _String, _String, c.POINTER(c.c_uint32), out),
         "stage_inspect": (status, pointer, c.POINTER(_String), size, c.c_uint32, _Time, _String, out, out),
         "inspection_bounds_error": (_BoundsErrorView, pointer, size),
@@ -687,7 +705,7 @@ def _library(path: str):
         kind + "_free": (None, pointer)
         for kind in (
             "stage", "layer", "list", "value", "mesh", "bytes", "error", "schema", "numeric",
-            "load_report", "receipt", "edit_batch", "asset_status", "inspection",
+            "load_report", "receipt", "edit_batch", "asset_status", "inspection", "primvars",
         )
     })
     for name, (result, *arguments) in signatures.items():
@@ -948,6 +966,29 @@ class Prim:
             ), error)
         return bool(result.value)
 
+    def primvars(self, *, inherited: bool = False) -> list[Primvar]:
+        """List local declarations or effective primvars with inheritance."""
+        return self._primvars(None, inherited)
+
+    def primvar(self, name: str, *, inherited: bool = False) -> Primvar | None:
+        """Look up a primvar with or without the primvars: prefix."""
+        if not isinstance(name, str):
+            raise TypeError("expected a primvar name")
+        return next(iter(self._primvars(name, inherited)), None)
+
+    def _primvars(self, name, inherited):
+        inputs = _Inputs()
+        lib = self.stage._lib
+        query = (lib.ls_stage_primvars, inputs.string(self.path)) if name is None else (
+            lib.ls_stage_find_primvar, inputs.string(self.path), inputs.string(name))
+        with self.stage._owned_result(*query, inherited, release=lib.ls_primvars_free) as snapshot:
+            rows = []
+            for i in range(lib.ls_primvars_count(snapshot)):
+                view = _PrimvarView()
+                _check(lib, lib.ls_primvars_get(snapshot, i, c.byref(view)))
+                rows.append(view.copy(self.stage))
+            return rows
+
     def as_mesh(self) -> Mesh | None:
         """Return a mesh reader if this prim currently conforms to Mesh."""
         return Mesh(self) if self.is_a("Mesh") else None
@@ -968,6 +1009,49 @@ class Prim:
         """Return the resolved Material, if any."""
         binding = self.material_binding(purpose)
         return Prim(self.stage, binding.target) if binding and binding.resolved else None
+
+
+@dataclass(frozen=True)
+class Primvar:
+    """Metadata captured at lookup. Reads sample the live declaring prim.
+
+    Repeat the lookup after changing inheritance or interpolation. The
+    unauthored values index defaults to -1 and flattening retains its value.
+    """
+    prim: Prim
+    name: str
+    type_name: str
+    interpolation: str
+    element_size: int
+    unauthored_values_index: int
+    indexed: bool
+    id_target: bool
+    might_be_time_varying: bool
+
+    @property
+    def attribute(self) -> Attribute:
+        """Live attribute holding the original, unexpanded values."""
+        return Attribute(self.prim.stage, f"{self.prim.path}.primvars:{self.name}")
+
+    def indices(self, *, time: float | None = None) -> array | None:
+        """Copy the indices at time, or return None if no indices resolve."""
+        try:
+            with self.prim.stage.read_numeric(self.attribute.path + ":indices", time=time) as values:
+                return values.copy() if values.layout.type_name == "int[]" else None
+        except LayerstackError as error:
+            if error.code in ("attribute.not_found", "value.not_found"):
+                return None
+            raise
+
+    def flattened(self, *, time: float | None = None) -> NumericValue:
+        """Expand numeric values in element_size groups. Close the owned result."""
+        inputs = _Inputs()
+        stage = self.prim.stage
+        with stage._owned_result(
+            stage._lib.ls_stage_flatten_primvar, inputs.string(self.prim.path),
+            inputs.string(self.name), _Time.from_optional(time),
+        ) as value:
+            return NumericValue(stage._lib, value)
 
 
 @dataclass(frozen=True)

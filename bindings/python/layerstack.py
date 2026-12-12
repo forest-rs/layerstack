@@ -667,8 +667,17 @@ class NumericValue(_Owner):
     @classmethod
     def create(cls, type_name: str, kind: NumericKind, data: array, *, library=None) -> NumericValue:
         """Copy native scalars into an owned value with the specified USD type."""
-        lib = _load(library)
-        kind = NumericKind(kind)
+        return cls._from_components(_load(library), type_name, NumericKind(kind), data)
+
+    def with_components(self, data: array) -> NumericValue:
+        """Copy new components into a separate value with the same USD role and storage.
+
+        Arrays may change length. The component count must form complete elements.
+        """
+        return self._from_components(self._lib, self.layout.type_name, self.layout.kind, data)
+
+    @classmethod
+    def _from_components(cls, lib, type_name, kind, data):
         typecode, size = _ARRAY_STORAGE[kind]
         if data.typecode != typecode or data.itemsize != size:
             raise ValueError(f"{kind.name} requires array({typecode!r}) with {size}-byte scalars")

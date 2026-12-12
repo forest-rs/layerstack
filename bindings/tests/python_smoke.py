@@ -257,7 +257,15 @@ def "Later" (references = @./later.usda@</Part>) {}
                                        ValueEdit("/World/Plate.points", wrong_role))
                 self.assertEqual(error.exception.code, "value.type")
             self.assertEqual(stage.read_scalar("/World.weight").value.value, 2.5)
-            with NumericValue.create("point3f[]", NumericKind.F32, values) as points:
+            with self.assertRaises(ValueError):
+                original.with_components(array("d", values))
+            with self.assertRaises(LayerstackError):
+                original.with_components(values[:-1])
+            with original.with_components(array("f")) as empty:
+                self.assertEqual(empty.layout.element_count, 0)
+                self.assertEqual(empty.layout.type_name, "point3f[]")
+            with original.with_components(values) as points:
+                self.assertEqual(points.layout, original.layout)
                 stage.apply_values(root, ValueEdit("/World/Plate.points", points),
                                    ValueEdit("/World.weight", Scalar(ScalarKind.REAL, 8.0), time=1))
             self.assertEqual(stage.read_scalar("/World.weight", time=1).value.value, 8.0)

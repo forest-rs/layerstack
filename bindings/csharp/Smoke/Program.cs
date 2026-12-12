@@ -41,7 +41,8 @@ using (var layer = stage.RootLayer())
     var xyz = original.Copy<float>();
     for (var i = 2; i < xyz.Length; i += 3)
         xyz[i] = 3f;
-    using var lifted = NumericValue.Create("point3f[]", xyz);
+    using var lifted = original.WithComponents(xyz);
+    Check(lifted.Layout == original.Layout, "replacement preserves USD role and storage");
     using var mixedValues = stage.ApplyValues(layer, new ValueEdit("/World/Plate.points", lifted),
         new ValueEdit("/World.weight", new Scalar.Real(32.0), time: 2));
     Check(stage.ReadMesh("/World/Plate").Positions[2] == 3f && original.Copy<float>()[2] == 0f,

@@ -319,6 +319,8 @@ impl From<CannotApply> for ApplySchemaError {
 /// light.light_api().set_intensity(&mut edit, 500.0);
 /// let shaping = ShapingApi::apply(&mut edit, path).expect("any prim may be shaped");
 /// shaping.set_shaping_cone_angle(&mut edit, 30.0);
+/// // Queries on the composed scene see the stage before this transaction.
+/// assert!(SphereLight::get(&edit.scene(), path).is_none());
 /// let transaction = edit.finish();
 /// live.apply(&mut store, &transaction).expect("applies");
 ///
@@ -850,7 +852,14 @@ impl<'s> SchemaEdit<'s> {
         self.store.tokens()
     }
 
-    pub(crate) fn scene(&self) -> crate::Scene<'_> {
+    /// Borrows the composed scene the edit started from. Use this to inspect
+    /// existing opinions, such as the reference list on the target layer.
+    ///
+    /// Pending operations are not composed into this view. To inspect a
+    /// pending definition or declaration, use [`Self::is_a`] or
+    /// [`Self::attribute_type`] on the edit itself.
+    #[must_use]
+    pub fn scene(&self) -> crate::Scene<'_> {
         crate::Scene::new(self.stage, self.store)
     }
 

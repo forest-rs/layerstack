@@ -104,10 +104,11 @@ typedef struct {
 
 /* High 16 bits major, low 16 bits minor. Check the major before querying
  * capabilities. New minor versions may add functions and feature bits. */
-#define LS_ABI_VERSION 0x00010001u
+#define LS_ABI_VERSION 0x00010002u
 #define LS_FEATURE_LOAD_REPORTS UINT64_C(1)
 #define LS_FEATURE_EDIT_RECEIPTS UINT64_C(2)
 #define LS_FEATURE_CREATE_STAGE UINT64_C(4)
+#define LS_FEATURE_SCENE_AUTHORING UINT64_C(8)
 uint32_t ls_abi_version(void);
 uint64_t ls_abi_features(void);
 
@@ -467,9 +468,23 @@ typedef struct ls_receipt ls_receipt_t;
 
 ls_status_t ls_edit_batch_create(ls_edit_batch_t **out, ls_error_t **error);
 void ls_edit_batch_free(ls_edit_batch_t *batch);
-/* Empty schema defines an untyped prim. Empty instance for single-apply APIs. */
+/* Empty schema defines an untyped prim. */
 ls_status_t ls_edit_define_prim(ls_edit_batch_t *batch, ls_string_t path,
     ls_string_t schema, ls_error_t **error);
+/* ABI 1.2, LS_FEATURE_SCENE_AUTHORING. A reference is added at the back
+ * of the prepend list. Use an empty target for the asset's default prim.
+ * Translate sets the unsuffixed op, appending it when absent. The final
+ * three calls require the root layer. Supply an absolute root prim path,
+ * a Y or Z token and a positive number of meters per scene unit. */
+ls_status_t ls_edit_add_reference(ls_edit_batch_t *batch, ls_string_t path,
+    ls_string_t asset, ls_string_t target, ls_error_t **error);
+ls_status_t ls_edit_translate(ls_edit_batch_t *batch, ls_string_t path,
+    ls_time_t time, double x, double y, double z, ls_error_t **error);
+ls_status_t ls_edit_set_default_prim(ls_edit_batch_t *batch, ls_string_t path, ls_error_t **error);
+ls_status_t ls_edit_set_up_axis(ls_edit_batch_t *batch, ls_string_t axis, ls_error_t **error);
+ls_status_t ls_edit_set_meters_per_unit(ls_edit_batch_t *batch, double meters, ls_error_t **error);
+
+/* Empty instance for single-apply APIs. */
 ls_status_t ls_edit_apply_api(ls_edit_batch_t *batch, ls_string_t path,
     ls_string_t schema, ls_string_t instance, ls_error_t **error);
 ls_status_t ls_edit_create_attribute(ls_edit_batch_t *batch, ls_string_t path,

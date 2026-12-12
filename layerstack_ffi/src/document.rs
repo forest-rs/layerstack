@@ -4,15 +4,17 @@
 use std::{path::Path, sync::Arc};
 
 use layerstack::{
-    EditError, LayerHandle, LayerStore, PropertyDeclaration, PropertyKind, PropertyPath,
-    PropertyType, Time, TokenInterner, Transaction, Value, Variability,
-    encoded_bytes::EncodedBytes,
+    EditError, LayerHandle, LayerOffset, LayerStore, ListPosition, PrimPathArg,
+    PropertyDeclaration, PropertyKind, PropertyPath, PropertyType, Reference, ReferenceTarget,
+    Time, TokenInterner, Transaction, UpAxis, Value, Variability, encoded_bytes::EncodedBytes,
 };
 use layerstack_io::{
     ApplyError, ApplyReport, Filesystem, HostStorage, IoError, IoErrorKind, OpenOptions,
     StageDocument, Storage,
 };
-use layerstack_schemas::{PrimEdit, Scene, SchemaEdit};
+use layerstack_schemas::{
+    PrimEdit, Scene, SchemaEdit, XformOpPrecision, XformOpType, usd_geom::XformableEdit,
+};
 use layerstack_stagehand::{MeshBuffers, MeshOptions, MeshPlan, StageMesh};
 
 use crate::numeric::Numeric;
@@ -325,6 +327,11 @@ pub(crate) fn read_scalar(
 #[derive(Debug)]
 pub(crate) enum Operation {
     Define(String),
+    AddReference(String, String),
+    Translate(Time, [f64; 3]),
+    DefaultPrim,
+    UpAxis(UpAxis),
+    MetersPerUnit(f64),
     ApplyApi(String, Option<String>),
     CreateAttribute(PropertyType, bool, bool),
     SetTargets(Vec<String>),
@@ -391,6 +398,102 @@ pub(crate) fn commit(
     })
 }
 
+// AOUSD Core §10.3.2.1, §12.4. An external target is in the asset's
+// namespace. Resolve it after commit, relative to the actual authoring layer.
+fn add_reference(
+    author: &mut SchemaEdit<'_>,
+    path: &str,
+    asset: &str,
+    source: &str,
+) -> Result<(), Failure> {
+    let prim = PrimEdit::new(author, path)
+        .map_err(|e| Failure::argument(e.to_string()))?
+        .ok_or_else(|| Failure::missing("prim.not_found", path))?;
+    let store = author.scene().store();
+    let source = match source {
+        "" => ReferenceTarget::DefaultPrim,
+        "/" => {
+            return Err(Failure::argument(
+                "a reference cannot target the pseudo-root",
+            ));
+        }
+        _ => ReferenceTarget::Prim(
+            source
+                .intern_prim_path(store.paths(), store.tokens())
+                .map_err(|error| Failure::argument(format!("{source}: {error}")))?,
+        ),
+    };
+    let target = author.target();
+    let wanted = Reference::deferred(target.layer(), asset, source, LayerOffset::IDENTITY);
+    let arc =
+        layerstack_bindings::held_arc(store, target, prim.path(), false, &wanted).unwrap_or(wanted);
+    let mut txn = Transaction::new();
+    txn.add_reference(target.prim(prim.path()), arc, ListPosition::BackOfPrepend);
+    author.append(txn);
+    Ok(())
+}
+
+// AOUSD Core §7.6.1. These stage fields are authored on the root layer.
+fn metadata(author: &mut SchemaEdit<'_>, name: &str, value: Value) -> Result<(), Failure> {
+    if author.scene().stage().root_layer() != Some(author.target().layer()) {
+        return Err(Failure::argument("stage metadata requires the root layer"));
+    }
+    let mut txn = Transaction::new();
+    txn.set_layer_metadata(
+        author.target().layer(),
+        author.tokens().intern(name),
+        value.into(),
+    );
+    author.append(txn);
+    Ok(())
+}
+
+// UsdGeomXformable::GetXformOp / AddTranslateOp. Preserve precision,
+// reset markers and every other operation in the ordered stack.
+fn translate(
+    author: &mut SchemaEdit<'_>,
+    path: &str,
+    time: Time,
+    xyz: [f64; 3],
+) -> Result<(), Failure> {
+    let prim = XformableEdit::new(author, path)
+        .map_err(|e| Failure::argument(e.to_string()))?
+        .ok_or_else(|| {
+            Failure::new(
+                INVALID_ARGUMENT,
+                "xform.not_xformable",
+                "expected an Xformable prim",
+            )
+        })?;
+    let name = "xformOp:translate";
+    if author.property_kind(prim.path(), name).is_some()
+        && !author
+            .attribute_type(prim.path(), name)
+            .is_some_and(|ty| matches!(ty.type_name(), "double3" | "float3" | "half3"))
+    {
+        return Err(Failure::new(
+            INVALID_ARGUMENT,
+            "xform.type",
+            "incompatible xformOp:translate declaration",
+        ));
+    }
+    let invalid = |error: layerstack_schemas::XformOpError| {
+        Failure::new(INVALID_ARGUMENT, "xform.op", error.to_string())
+    };
+    let op = match prim.get_op(author, XformOpType::Translate, None, false) {
+        Some(op) => op,
+        None => prim
+            .add_translate_op(author, XformOpPrecision::Double)
+            .map_err(invalid)?,
+    };
+    match time {
+        Time::Default => op.set(author, xyz),
+        Time::At { code, .. } => op.set_at(author, code, xyz),
+    }
+    .map_err(invalid)?;
+    Ok(())
+}
+
 fn collect(author: &mut SchemaEdit<'_>, edit: &Edit) -> Result<(), Failure> {
     let path = edit.path.as_str();
     let cannot_edit = |error: layerstack_schemas::CannotEdit| {
@@ -400,6 +503,28 @@ fn collect(author: &mut SchemaEdit<'_>, edit: &Edit) -> Result<(), Failure> {
         Operation::Define(schema) => {
             author.define_prim(path, schema).map_err(cannot_edit)?;
             return Ok(());
+        }
+        Operation::AddReference(asset, source) => {
+            return add_reference(author, path, asset, source);
+        }
+        Operation::Translate(time, xyz) => return translate(author, path, *time, *xyz),
+        Operation::DefaultPrim => {
+            let name = path
+                .strip_prefix('/')
+                .filter(|name| !name.is_empty() && !name.contains('/'))
+                .ok_or_else(|| Failure::argument("expected an absolute top-level prim path"))?;
+            PrimEdit::new(author, path)
+                .map_err(cannot_edit)?
+                .ok_or_else(|| Failure::missing("prim.not_found", path))?;
+            let token = author.tokens().intern(name);
+            return metadata(author, "defaultPrim", Value::Token(token));
+        }
+        Operation::UpAxis(axis) => {
+            let token = author.tokens().intern(axis.token());
+            return metadata(author, "upAxis", Value::Token(token));
+        }
+        Operation::MetersPerUnit(meters) => {
+            return metadata(author, "metersPerUnit", Value::Double(*meters));
         }
         Operation::ApplyApi(schema, instance) => {
             author
@@ -483,7 +608,7 @@ fn collect(author: &mut SchemaEdit<'_>, edit: &Edit) -> Result<(), Failure> {
             }
             (*time, numeric.value.clone())
         }
-        Operation::Define(_) | Operation::ApplyApi(..) => unreachable!(),
+        _ => unreachable!("non-property operation"),
     };
     match time {
         Time::Default => prim.write_value(author, name, value),

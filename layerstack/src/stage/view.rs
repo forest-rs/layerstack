@@ -11,7 +11,7 @@ use crate::{
     EditTarget, LayerHandle, LayerId, SpecPath, TypedArray, Value,
     doc::LayerStore,
     interner::{TokenId, TokenInterner},
-    path::{PathError, PathId, PathInterner, PropertyPath},
+    path::{PathError, PathId, PathInterner, PropertyPath, Segments},
 };
 
 /// A composed [`Stage`] bound to the [`LayerStore`] it was composed from.
@@ -267,8 +267,12 @@ impl PropertyPathArg for &String {
 
 /// The interned absolute prim path `text`, without interning anything.
 fn lookup_prim(text: &str, paths: &PathInterner, tokens: &TokenInterner) -> Option<PathId> {
-    let rest = text.strip_prefix('/')?;
-    let mut names: Vec<TokenId> = Vec::new();
+    lookup_names(text.strip_prefix('/')?, paths, tokens)
+}
+
+/// Resolve the prim names after the leading slash. A defaultPrim may omit it.
+fn lookup_names(rest: &str, paths: &PathInterner, tokens: &TokenInterner) -> Option<PathId> {
+    let mut names = Segments::new();
     if !rest.is_empty() {
         for name in rest.split('/') {
             if name.is_empty() {
@@ -419,10 +423,11 @@ impl<'a> StageView<'a> {
         let tokens = self.store.tokens();
         let token = self.store.layer(self.stage.root_layer()?)?.default_prim()?;
         let text = tokens.resolve(token);
-        let id = if text.starts_with('/') {
-            lookup_prim(text, self.store.paths(), tokens)
+        let paths = self.store.paths();
+        let id = if !text.is_empty() && !text.contains('/') {
+            paths.lookup_segments(&[token])
         } else {
-            lookup_prim(&alloc::format!("/{text}"), self.store.paths(), tokens)
+            lookup_names(text.strip_prefix('/').unwrap_or(text), paths, tokens)
         }?;
         self.stage.prim(id, self.store)
     }
@@ -780,6 +785,30 @@ mod tests {
                 .paths
                 .lookup(&crate::Path::parse_absolute("/World", &store.tokens).unwrap())
         );
+    }
+
+    #[test]
+    fn deep_text_and_default_paths_lookup_without_interning() {
+        for prefix in ["", "/"] {
+            let mut store = InMemoryStore::default();
+            let mut layer = Layer::new(LayerId(1));
+            let mut text = String::new();
+            for _ in 0..17 {
+                text.push_str("/P");
+                layer.insert_prim(store.path(&text), PrimSpec::def());
+            }
+            let name = alloc::format!("{prefix}{}", &text[1..]);
+            layer.set_default_prim(Some(store.tokens().intern(name)));
+            store.insert_layer(layer);
+            let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
+            let view = stage.view(&store);
+            let before = (store.paths.len(), store.tokens.len());
+            let path = view.prim(&text).unwrap().path();
+            assert_eq!(view.default_prim().unwrap().path(), path);
+            text.push_str("/P");
+            assert!(view.prim(&text).is_none());
+            assert_eq!((store.paths.len(), store.tokens.len()), before);
+        }
     }
 
     #[test]

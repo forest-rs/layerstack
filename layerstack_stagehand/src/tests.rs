@@ -11,7 +11,8 @@ use alloc::vec::Vec;
 use crate::{
     ChannelState, DrawRange, DropReason, FaceNoteKind, FaceSubsets, Interpolation, MeshBuffers,
     MeshInput, MeshOptions, MeshPlan, MeshTopology, NormalsSource, Orientation, PlanMismatch,
-    Primvar, Shape, SmoothNormals, Tessellation, TopologyProblem, Triangulation, tessellate,
+    Primvar, Shape, SmoothNormals, Tessellation, TopologyProblem, Triangulation, UvSetInput,
+    tessellate,
 };
 
 fn mesh<'a>(counts: &'a [i32], indices: &'a [i32], points: &'a [[f32; 3]]) -> MeshInput<'a> {
@@ -438,6 +439,57 @@ fn face_varying_and_indexed_primvars_split_only_where_values_differ() {
     {
         let expected = if face == 0 { colors[1] } else { colors[0] };
         assert!(t.iter().all(|&v| drawn[v as usize] == expected));
+    }
+}
+
+#[test]
+fn point_channels_keep_first_use_order_for_dense_and_sparse_meshes() {
+    let points = [[0.0; 3]; 8];
+    let uv = [[0., 1.], [1., 0.]];
+    let indices = [0, 0, 1, 1, 0, 0, 0, 0];
+    for count in [4, 8] {
+        let sets = [UvSetInput {
+            name: "extra",
+            primvar: Primvar::new(&uv, Interpolation::Varying).with_indices(&indices[..count]),
+        }];
+        let mut input = mesh(&[3, 3], &[3, 2, 1, 3, 1, 0], &points[..count]);
+        input.uv_sets = &sets;
+        input.st = Some(Primvar::new(&uv[..1], Interpolation::Constant));
+        input.subsets = FaceSubsets {
+            faces: &[1],
+            ends: &[1],
+        };
+        let (plan, buffers) = plan(&input, Triangulation::HydraFan);
+        assert_eq!(plan.vertex_points(), [3, 1, 0, 2]);
+        assert_eq!(buffers.triangle_faces, [1, 0]);
+        assert_eq!(buffers.indices, [0, 1, 2, 0, 3, 1]);
+        assert_eq!(buffers.uv_sets[0].values, [uv[1], uv[0], uv[0], uv[1]]);
+        assert_eq!(buffers.st.unwrap(), [uv[0]; 4]);
+    }
+}
+
+#[test]
+fn every_uv_set_participates_in_the_weld_even_beyond_the_inline_key() {
+    let points = [[0.0; 3]; 4];
+    let mut input = mesh(&[3, 3], &[0, 1, 2, 0, 2, 3], &points);
+    let values = [[0., 1.], [-0., 1.], [0., 1.]];
+    let uniform = Primvar::new(&values, Interpolation::Uniform).with_indices(&[0, 2]);
+    let seam = Primvar::new(&values, Interpolation::FaceVarying).with_indices(&[0, 0, 0, 2, 1, 0]);
+    let mut sets = ["a", "b", "c", "d", "e"].map(|name| UvSetInput {
+        name,
+        primvar: uniform,
+    });
+    sets[4].primvar = seam;
+    for channels in [&sets[1..], &sets[..]] {
+        input.uv_sets = channels;
+        let (plan, buffers) = plan(&input, Triangulation::HydraFan);
+        // Equal values with different indices weld. Signed zero stays distinct.
+        assert_eq!(plan.vertex_points(), [0, 1, 2, 2, 3]);
+        assert_eq!(buffers.indices, [0, 1, 2, 0, 3, 4]);
+        assert_eq!(buffers.uv_sets[0].values, [values[0]; 5]);
+        let last = &buffers.uv_sets.last().unwrap().values;
+        assert_eq!(last[2][0].to_bits(), 0.0_f32.to_bits());
+        assert_eq!(last[3][0].to_bits(), (-0.0_f32).to_bits());
     }
 }
 

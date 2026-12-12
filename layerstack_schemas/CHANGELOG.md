@@ -14,6 +14,7 @@ The latest release notes for `layerstack_schemas` are for [0.1.0](#010-2026-12-1
 
 ### Added
 
+- `PrimvarError::code()` identifies the same read failure in Rust, native and Wasm.
 - `BoundsError::code()` identifies the same failure across Rust, native and Wasm queries.
 - `XformableEdit::get_or_add_translate_op` preserves the authored stack and precision.
 - Borrow the original composed scene with `SchemaEdit::scene()`. Existing

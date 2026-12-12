@@ -40,7 +40,7 @@ use layerstack_schemas::{
     bounds::{BoundingBox, BoundsCache, BoundsError, BoundsOptions, BoundsStats, Range3d},
     camera::ConformWindowPolicy,
     point_instancer::{InstanceTransformOptions, PointInstancerError},
-    primvar::{Primvar, PrimvarError},
+    primvar::Primvar,
     usd_geom::{Camera, CameraProjection, Imageable, ImageablePurpose, PointInstancer, Xformable},
 };
 
@@ -242,18 +242,6 @@ fn instancer_code(error: &PointInstancerError) -> &'static str {
     }
 }
 
-/// The code of a primvar failure.
-fn primvar_code(error: &PrimvarError) -> &'static str {
-    match error {
-        PrimvarError::MissingIndices => "primvar.indices",
-        PrimvarError::InvalidIndex { .. } => "primvar.index",
-        PrimvarError::Decode { .. } => "value.decode",
-        PrimvarError::MissingPrim(_) => "prim.not_found",
-        // A failure this build does not name.
-        _ => "primvar.invalid",
-    }
-}
-
 /// The purposes of a bounds query: `default` alone when none are given.
 fn bounds_key(purposes: &[String], hints: bool, ignore_visibility: bool) -> BoundsKey {
     let mut purposes: Vec<String> = if purposes.is_empty() {
@@ -271,12 +259,13 @@ fn bounds_key(purposes: &[String], hints: bool, ignore_visibility: bool) -> Boun
 }
 
 /// A primvar as a record: `[prim, name, typeName, interpolation,
-/// elementSize, indexed, idTarget, mightBeTimeVarying]`, the prim whose
+/// elementSize, indexed, idTarget, mightBeTimeVarying, unauthoredValuesIndex]`, the prim whose
 /// attribute it is (an ancestor's for an inherited primvar), its name
 /// without `primvars:`, its attribute's value type, its interpolation
 /// (`constant` when unauthored), its element size (1 when unauthored),
-/// whether it has `:indices`, whether it is an id-target string, and
-/// whether its value (or indices) might vary over time.
+/// whether it has `:indices`, whether it is an id-target string,
+/// whether its value (or indices) might vary over time and the placeholder
+/// index for unauthored elements (-1 when absent).
 fn primvar_record(view: StageView<'_>, store: &InMemoryStore, primvar: &Primvar<'_>) -> Wire {
     let property = primvar.property();
     let type_name = view
@@ -292,6 +281,7 @@ fn primvar_record(view: StageView<'_>, store: &InMemoryStore, primvar: &Primvar<
         Wire::Bool(primvar.is_indexed()),
         Wire::Bool(primvar.is_id_target()),
         Wire::Bool(primvar.might_be_time_varying()),
+        Wire::Number(f64::from(primvar.unauthored_values_index())),
     ])
 }
 
@@ -813,7 +803,7 @@ impl Stage {
             primvar.value(time)
         }
         .map_err(|error| {
-            Error::new(primvar_code(&error), error.display(store).to_string()).at_path(path)
+            Error::new(error.code(), error.display(store).to_string()).at_path(path)
         })?;
         let Some(value) = value else {
             return Ok(Wire::Null);
@@ -1344,14 +1334,14 @@ def PointInstancer "Rocks" {
         let stage = open(SCENE);
         assert_eq!(
             show(&stage.primvars("/Robot/Arm/Hand", false).unwrap()),
-            "[[/Robot/Arm/Hand, displayColor, color3f[], constant, 1, false, false, false], \
-             [/Robot/Arm/Hand, displayOpacity, float[], constant, 1, false, false, false], \
-             [/Robot/Arm/Hand, st, float2[], faceVarying, 1, true, false, false]]"
+            "[[/Robot/Arm/Hand, displayColor, color3f[], constant, 1, false, false, false, -1], \
+             [/Robot/Arm/Hand, displayOpacity, float[], constant, 1, false, false, false, -1], \
+             [/Robot/Arm/Hand, st, float2[], faceVarying, 1, true, false, false, -1]]"
         );
         assert_eq!(
             show(&stage.primvars("/Robot/Arm/Hand", true).unwrap()),
-            "[[/Robot, displayColor, color3f[], constant, 1, false, false, false], \
-             [/Robot/Arm/Hand, st, float2[], faceVarying, 1, true, false, false]]"
+            "[[/Robot, displayColor, color3f[], constant, 1, false, false, false, -1], \
+             [/Robot/Arm/Hand, st, float2[], faceVarying, 1, true, false, false, -1]]"
         );
         assert_eq!(
             show(
@@ -1359,7 +1349,7 @@ def PointInstancer "Rocks" {
                     .primvar("/Robot/Arm/Hand", "displayColor", true)
                     .unwrap()
             ),
-            "[/Robot, displayColor, color3f[], constant, 1, false, false, false]"
+            "[/Robot, displayColor, color3f[], constant, 1, false, false, false, -1]"
         );
         // The mesh's own `displayColor` is the schema's, without a value.
         assert_eq!(

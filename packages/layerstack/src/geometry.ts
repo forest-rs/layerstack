@@ -112,10 +112,12 @@ export class Primvar {
   readonly idTarget: boolean;
   /** Whether its value or indices might vary over time. */
   readonly mightBeTimeVarying: boolean;
+  /** Placeholder index for unauthored elements, or -1. Flattening retains its value. */
+  readonly unauthoredValuesIndex: number;
 
   /** @internal */
   constructor(stage: Stage, row: Row) {
-    const [prim, name, typeName, interpolation, elementSize, indexed, idTarget, varying] = row;
+    const [prim, name, typeName, interpolation, elementSize, indexed, idTarget, varying, placeholder] = row;
     this.stage = stage;
     this.prim = prim as string;
     this.name = name as string;
@@ -126,6 +128,7 @@ export class Primvar {
     this.indexed = indexed as boolean;
     this.idTarget = idTarget as boolean;
     this.mightBeTimeVarying = varying as boolean;
+    this.unauthoredValuesIndex = placeholder as number;
     Object.freeze(this);
   }
 

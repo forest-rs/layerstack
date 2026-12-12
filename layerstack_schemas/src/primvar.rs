@@ -173,6 +173,18 @@ pub enum PrimvarError {
     IdTargetUnsupported,
 }
 impl PrimvarError {
+    /// Stable diagnostic code used by both native and WebAssembly readers.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::MissingIndices => "primvar.indices",
+            Self::InvalidIndex { .. } => "primvar.index",
+            Self::Decode { .. } => "value.decode",
+            Self::MissingPrim(_) => "prim.not_found",
+            _ => "primvar.invalid",
+        }
+    }
+
     /// The error in words, its prim or attribute written as a path with
     /// `store`, the store the stage was composed from. `Display` writes the same with ids.
     #[must_use]

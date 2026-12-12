@@ -295,6 +295,7 @@ describe("primvars", () => {
       assert.equal(primvar.interpolation, expected[name].interpolation, name);
       assert.equal(primvar.elementSize, expected[name].elementSize, name);
       assert.equal(primvar.indexed, expected[name].indexed, name);
+      assert.equal(primvar.unauthoredValuesIndex, name === "packed" ? 1 : -1, name);
       const value = primvar.flattened();
       const flat = (v: typeof value) =>
         v === null

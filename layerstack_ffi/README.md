@@ -12,7 +12,7 @@ and Stagehand APIs. The ABI owns the foreign handles and error records.
 
 Run the [market examples](../bindings/examples/) with
 `python3 bindings/run.py examples`. C# builds an asset from scratch, Python
-overrides one use of it, and C draws a comparison from the exported files.
+places it twice and overrides one use, and C draws a comparison from the exported files.
 
 Build the native library with `cargo build --locked -p layerstack_ffi`.
 It produces `liblayerstack_ffi.so` on Linux, `liblayerstack_ffi.dylib` on
@@ -137,6 +137,44 @@ generated classes can use the same runtime calls for type checks,
 reads, and edits. A host loader for custom schema libraries can use
 Layerstack's existing generated-schema reader when constructing the
 stage's store-bound registry.
+
+## Authoring a scene
+
+Start a session with `stage.Edit()` in C# or `stage.edit()` in Python.
+It writes to the root by default. Pass a local layer to edit that layer
+instead. Keep the stage and any explicit layer open through commit.
+
+```csharp
+using var stage = Stage.Create("market.usda");
+using var edit = stage.Edit();
+edit.SetUpAxis("Y");
+edit.SetMetersPerUnit(1);
+edit.DefineXform("/Market").MakeDefault();
+var roof = edit.DefineMesh("/Market/East/Roof");
+roof.AddReference("./canopy.usdc", "/Canopy");
+roof.Translate(2.25, 0, 0);
+using var receipt = edit.Commit();
+```
+
+A prim handle is a path in this session. Use `edit.Prim(path)` for a prim
+that already exists. Each append retains its inputs immediately, so a
+numeric value can be disposed after `roof.Set("points", points)`. Commit
+checks the ordered operations, writes them together and returns one undo
+receipt. It closes the session even on rejection. Disposing a session
+without committing discards it. Leaving a Python `with` block never commits.
+
+External references use the asset's default prim if you omit the target.
+The edit adds the arc at the back of the prepend list. Host-backed stages
+expose new requests after commit. Supply the asset before reading its
+properties, as in the [Python example](../bindings/examples/raise_roof.py).
+Translation sets the unsuffixed `xformOp:translate` at default or stage
+time, preserving existing op order and precision. A new op uses double
+precision. Default prim, up axis and metres per unit require a root-layer
+session.
+
+These five operations are additive in ABI 1.2 (`LS_FEATURE_SCENE_AUTHORING`).
+Existing batch callers need no changes. Use `edit.Add(operation)` or
+`edit.add(operation)` to mix the operations below into the same session.
 
 ## Schema authoring
 

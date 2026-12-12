@@ -294,8 +294,7 @@ fn errors_name_paths_and_tokens_with_the_store() {
         ),
         (
             BoundsError::ExtentUnavailable(lamp),
-            "cannot compute bounds: the boundable /World/Lamp has no valid `extent` and no \
-             registered extent provider",
+            "cannot compute bounds: no usable authored or computed `extent` for /World/Lamp",
         ),
         (
             BoundsError::ExtentProvider {

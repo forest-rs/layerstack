@@ -188,6 +188,7 @@ int main(int argc, char **argv)
     assert(ls_abi_features() & LS_FEATURE_CREATE_STAGE);
     assert(ls_abi_features() & LS_FEATURE_SCENE_AUTHORING);
     assert(ls_abi_features() & LS_FEATURE_COMPOSITION_EDITS);
+    assert(ls_abi_features() & LS_FEATURE_SCENE_INSPECTION);
     scene_authoring();
     load_report();
     ls_error_t *error = NULL;
@@ -195,6 +196,28 @@ int main(int argc, char **argv)
     ls_string_t path = {(const uint8_t *)argv[1], strlen(argv[1])};
     check(ls_stage_open_file(path, &stage, &error), &error);
     assert(weight(stage) == 2.5);
+
+    ls_inspection_t *inspection = NULL;
+    ls_string_t plate = TEXT("/World/Plate");
+    uint32_t is_mesh = 0;
+    check(ls_stage_prim_is_a(stage, plate, TEXT("Mesh"), &is_mesh, &error), &error);
+    assert(is_mesh);
+    assert(ls_stage_inspect(stage, NULL, 1, 0, (ls_time_t){0}, TEXT(""),
+                            &inspection, NULL) == LS_INVALID_ARGUMENT);
+    assert(ls_stage_inspect(stage, &plate, 1, LS_INSPECT_TRAVERSE, (ls_time_t){0},
+                            TEXT(""), &inspection, NULL) == LS_INVALID_ARGUMENT);
+    assert(inspection == NULL);
+    check(ls_stage_inspect(stage, &plate, 1, 0, (ls_time_t){0}, TEXT(""),
+                           &inspection, &error), &error);
+    ls_prim_view_t row;
+    assert(ls_inspection_get(inspection, 0, &row) == LS_OK && row.is_mesh);
+    assert(!row.world_bounds && !row.world_transform);
+    ls_inspection_free(inspection);
+    check(ls_stage_inspect(stage, NULL, 0, LS_INSPECT_TRAVERSE | LS_INSPECT_TRANSFORM |
+                           LS_INSPECT_BOUNDS, (ls_time_t){0}, TEXT(""), &inspection, &error), &error);
+    assert(ls_inspection_count(inspection) == 2);
+    assert(ls_inspection_get(inspection, 2, &row) == LS_NOT_FOUND);
+    assert(ls_inspection_get(inspection, 1, &row) == LS_OK);
 
     ls_list_t *prims = NULL;
     check(ls_stage_prims(stage, &prims, &error), &error);
@@ -325,6 +348,9 @@ int main(int argc, char **argv)
     ls_stage_free(stage);
 
     /* Output owners continue to hold the data after both stages close. */
+    assert(same(row.path, "/World/Plate") && same(row.type_name, "FutureMesh"));
+    assert(row.world_transform[15] == 1 && row.world_bounds && row.world_bounds[3] == 1);
+    ls_inspection_free(inspection);
     assert(memcmp(bytes.data, "PXR-USDC", 8) == 0);
     assert(view.indices[5] == 3 && view.positions[3] == 1);
     assert(((const float *)original.data)[2] == 0.0f);

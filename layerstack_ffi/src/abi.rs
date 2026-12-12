@@ -13,7 +13,6 @@ use std::{
 };
 
 use layerstack::{LayerHandle, Time};
-use layerstack_stagehand::MeshBuffers;
 
 use crate::document::{self, Document, Failure, OK, PANIC, Scalar};
 
@@ -182,10 +181,6 @@ pub struct LsValue(String, Scalar);
 #[derive(Debug)]
 pub struct LsBytes(Vec<u8>);
 
-/// An owned mesh snapshot, opaque to C callers.
-#[derive(Debug)]
-pub struct LsMesh(MeshBuffers);
-
 /// An owned error, opaque to C callers.
 #[derive(Debug)]
 pub struct LsError(Failure);
@@ -198,26 +193,6 @@ pub struct LsListEntry {
     pub name: LsString,
     /// Prim type name or authored asset path.
     pub detail: LsString,
-}
-
-/// Buffer views borrowed from an owned mesh.
-#[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub struct LsMeshView {
-    /// Packed positions, three floats per vertex.
-    pub positions: *const f32,
-    /// Packed normals, three floats per vertex.
-    pub normals: *const f32,
-    /// Packed `st`, two floats per vertex, or null.
-    pub st: *const f32,
-    /// Number of packed vertices.
-    pub vertex_count: usize,
-    /// Three indices per triangle.
-    pub indices: *const u32,
-    /// Number of indices.
-    pub index_count: usize,
-    /// Authored face number per triangle.
-    pub triangle_faces: *const u32,
 }
 
 /// The native ABI version, independent of package versions.
@@ -585,28 +560,6 @@ pub unsafe extern "C" fn ls_stage_export_layer(
     }
 }
 
-/// Builds an owned renderer-ready mesh snapshot.
-///
-/// # Safety
-/// The caller must honor the pointer, ownership, and concurrency contract
-/// in `include/layerstack.h`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ls_stage_read_mesh(
-    stage: *const LsStage,
-    path: LsString,
-    time: LsTime,
-    out: *mut *mut LsMesh,
-    error: *mut *mut LsError,
-) -> u32 {
-    unsafe {
-        owned(out, error, || {
-            locked(handle(stage)?, |doc| {
-                Ok(LsMesh(document::mesh(doc, path.text()?, time.read()?)?))
-            })
-        })
-    }
-}
-
 /// Returns the number of entries in an owned list.
 ///
 /// # Safety
@@ -692,32 +645,6 @@ pub unsafe extern "C" fn ls_bytes_view(bytes: *const LsBytes) -> LsString {
     unsafe { bytes.as_ref() }.map_or(LsString::view(&[]), |bytes| LsString::view(&bytes.0))
 }
 
-/// Borrows packed mesh data. The views remain valid until the mesh is freed.
-///
-/// # Safety
-/// The caller must honor the pointer, ownership, and concurrency contract
-/// in `include/layerstack.h`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ls_mesh_view(mesh: *const LsMesh, out: *mut LsMeshView) -> u32 {
-    let Some(mesh) = (unsafe { mesh.as_ref() }) else {
-        return document::INVALID_ARGUMENT;
-    };
-    let buffers = &mesh.0;
-    let view = LsMeshView {
-        positions: buffers.positions.as_ptr().cast(),
-        normals: buffers.normals.as_ptr().cast(),
-        st: buffers
-            .st
-            .as_ref()
-            .map_or(ptr::null(), |st| st.as_ptr().cast()),
-        vertex_count: buffers.positions.len(),
-        indices: buffers.indices.as_ptr(),
-        index_count: buffers.indices.len(),
-        triangle_faces: buffers.triangle_faces.as_ptr(),
-    };
-    unsafe { output(out, view) }.map_or_else(|error| error.status, |()| OK)
-}
-
 /// Borrows the error's stable symbolic code.
 ///
 /// # Safety
@@ -785,18 +712,6 @@ pub unsafe extern "C" fn ls_list_free(value: *mut LsList) {
 /// in `include/layerstack.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ls_value_free(value: *mut LsValue) {
-    if !value.is_null() {
-        drop(unsafe { Box::from_raw(value) });
-    }
-}
-
-/// Frees an owned mesh handle. Null is accepted.
-///
-/// # Safety
-/// The caller must honor the pointer, ownership, and concurrency contract
-/// in `include/layerstack.h`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ls_mesh_free(value: *mut LsMesh) {
     if !value.is_null() {
         drop(unsafe { Box::from_raw(value) });
     }

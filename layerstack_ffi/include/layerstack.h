@@ -102,6 +102,22 @@ typedef struct {
     const uint32_t *triangle_faces;
 } ls_mesh_view_t;
 
+typedef struct {
+    const uint32_t *vertex_points; /* Source USD point number per packed vertex. */
+    const float *colors; /* Linear displayColor RGB per vertex or NULL. */
+    size_t uv_set_count, range_count;
+} ls_mesh_channels_t;
+
+typedef struct {
+    ls_string_t name;
+    const float *values; /* Two floats per vertex. */
+} ls_mesh_uv_set_t;
+
+typedef struct {
+    ls_string_t subset_path; /* Empty for faces outside materialBind face subsets. */
+    uint32_t first, count; /* Measured in indices, not triangles or bytes. */
+} ls_mesh_range_t;
+
 /* ABI 1.0 includes every function in this header. The high 16 bits are
  * the major version and the low 16 bits are the minor version. Check the
  * major version before using an independently installed library. */
@@ -310,6 +326,14 @@ ls_status_t ls_stage_read_mesh(
     ls_mesh_t **out,
     ls_error_t **error);
 
+/* As above, also drawing the named UV primvars (e.g. "st1"). Names omit
+ * "primvars:". Missing, unreadable and duplicate sets are skipped. "st"
+ * stays in the base view. UV seams can split vertices, so use the indices
+ * and source point numbers from the same snapshot. */
+ls_status_t ls_stage_read_mesh_with_uv_sets(
+    const ls_stage_t *stage, ls_string_t path, ls_time_t time,
+    const ls_string_t *names, size_t count, ls_mesh_t **out, ls_error_t **error);
+
 /* Returns the number of entries in an owned list. */
 size_t ls_list_count(const ls_list_t *list);
 
@@ -330,6 +354,12 @@ ls_string_t ls_bytes_view(const ls_bytes_t *bytes);
 
 /* Borrows packed mesh data. The views remain valid until the mesh is freed. */
 ls_status_t ls_mesh_view(const ls_mesh_t *mesh, ls_mesh_view_t *out);
+ls_status_t ls_mesh_channels(const ls_mesh_t *mesh, ls_mesh_channels_t *out);
+/* The indexed views return LS_NOT_FOUND past the corresponding channel count.
+ * UV sets follow request order. Ranges follow subset order, then the remaining
+ * faces. Empty ranges are included. All views borrow from the mesh. */
+ls_status_t ls_mesh_uv_set(const ls_mesh_t *mesh, size_t index, ls_mesh_uv_set_t *out);
+ls_status_t ls_mesh_range(const ls_mesh_t *mesh, size_t index, ls_mesh_range_t *out);
 
 /* Borrows the error's stable symbolic code. */
 ls_string_t ls_error_code(const ls_error_t *error);

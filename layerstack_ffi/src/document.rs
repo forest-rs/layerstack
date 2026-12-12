@@ -13,7 +13,7 @@ use layerstack_io::{
     StageDocument, Storage,
 };
 use layerstack_schemas::{PrimEdit, Scene, SchemaEdit, XformOpError, usd_geom::XformableEdit};
-use layerstack_stagehand::{MeshBuffers, MeshOptions, MeshPlan, StageMesh};
+use layerstack_stagehand::{MeshBuffers, MeshInput, MeshOptions, MeshPlan, StageMesh};
 
 use crate::numeric::Numeric;
 
@@ -648,12 +648,38 @@ pub(crate) fn export(
     Ok(document.encode_layer(layer, identifier)?)
 }
 
-pub(crate) fn mesh(document: &Document, path: &str, time: Time) -> Result<MeshBuffers, Failure> {
-    let scene = Scene::new(document.stage().stage(), document.store());
-    let mesh = StageMesh::read(&scene, path, time)
+#[derive(Debug)]
+pub(crate) struct MeshSnapshot {
+    pub buffers: MeshBuffers,
+    pub vertex_points: Vec<u32>,
+    pub subset_paths: Vec<String>,
+}
+
+pub(crate) fn mesh(
+    document: &Document,
+    path: &str,
+    time: Time,
+    uv_sets: &[String],
+) -> Result<MeshSnapshot, Failure> {
+    let store = document.store();
+    let scene = Scene::new(document.stage().stage(), store);
+    let mesh = StageMesh::read_with_uv_sets(&scene, path, time, uv_sets)
         .ok_or_else(|| Failure::missing("mesh.not_found", path))?;
-    let input = mesh.input();
-    MeshPlan::new(&input, &MeshOptions::default())
-        .buffers(&input)
-        .map_err(|error| Failure::new(FAILED, "mesh.plan", error.to_string()))
+    let input = MeshInput {
+        uv_sets: &mesh.uv_sets(),
+        ..mesh.input()
+    };
+    let (buffers, vertex_points) = MeshPlan::new(&input, &MeshOptions::default())
+        .into_buffers(&input)
+        .map_err(|error| Failure::new(FAILED, "mesh.plan", error.to_string()))?;
+    let subset_paths = mesh
+        .subset_paths()
+        .iter()
+        .map(|&id| store.paths().display(id, store.tokens()))
+        .collect();
+    Ok(MeshSnapshot {
+        buffers,
+        vertex_points,
+        subset_paths,
+    })
 }

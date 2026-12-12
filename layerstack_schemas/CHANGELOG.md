@@ -14,6 +14,8 @@ The latest release notes for `layerstack_schemas` are for [0.1.0](#010-2026-12-1
 
 ### Added
 
+- Borrow the original composed scene with `SchemaEdit::scene()`. Existing
+  pending-edit queries are unchanged and need no migration.
 - Query the pending attribute type and parse prim or property targets through
   `SchemaEdit` while building an ordered transaction.
 

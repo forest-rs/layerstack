@@ -14,6 +14,7 @@ The latest release notes for `layerstack_wasm` are for [0.1.1](#011-2026-12-11).
 
 ### Added
 
+- Include the unauthored values index in primvar metadata.
 - Navigate from the default prim and read typed children and attribute
   connections. Existing child path reads stay unchanged.
 - Use `inspectWorldBounds` to report unavailable bounds by input position.

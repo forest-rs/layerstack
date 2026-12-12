@@ -1,0 +1,511 @@
+/* Copyright 2026 the LayerStack Authors
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ */
+
+#ifndef LAYERSTACK_H
+#define LAYERSTACK_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/*
+ * Ownership and threading
+ *
+ * A function returning an opaque handle transfers one ownership reference.
+ * Release it with its matching ls_*_free. Free accepts null; use a handle
+ * only while it is live. Do not free a handle while a call is using it.
+ * Calls sharing a stage are serialized internally. Lists, layers, scalars,
+ * exported bytes, meshes and load reports have their own lifetimes. A layer selection
+ * can author only in the stage that created it. Use ls_abi_version before
+ * calling an independently installed library.
+ *
+ * Strings are UTF-8, may contain NUL, and do not need a terminator. A
+ * nonempty input span must be aligned and readable for its entire length.
+ * Output pointers must be aligned and writable. Input spans must not
+ * overlap output slots. Borrowed views are immutable and valid until the
+ * owning handle is freed. Copy them to keep them beyond that point.
+ *
+ * Fallible functions can return an owned error through a nonnull error
+ * slot. Release it with ls_error_free. A slot does not transfer ownership
+ * of anything previously stored in it. On failure a valid output handle
+ * slot is cleared. LS_APPLIED_LOAD_FAILED means the edit took effect before
+ * a subsequent load failed. On LS_PANIC, discard the affected stage.
+ */
+
+typedef uint32_t ls_status_t;
+enum {
+    LS_OK = 0,
+    LS_INVALID_ARGUMENT = 1,
+    LS_NOT_FOUND = 2,
+    LS_UNSUPPORTED = 3,
+    LS_FAILED = 4,
+    LS_PANIC = 5,
+    LS_APPLIED_LOAD_FAILED = 6
+};
+
+enum {
+    LS_BOOL = 1,
+    LS_SIGNED = 2,
+    LS_UNSIGNED = 3,
+    LS_REAL = 4,
+    LS_STRING = 5,
+    LS_TOKEN = 6,
+    LS_ASSET = 7
+};
+
+enum { LS_TIME_DEFAULT = 0, LS_TIME_CODE = 1 };
+enum { LS_USDA = 1, LS_USDC = 2 };
+
+typedef struct ls_stage ls_stage_t;
+typedef struct ls_layer ls_layer_t;
+typedef struct ls_asset_status ls_asset_status_t;
+typedef struct ls_list ls_list_t;
+typedef struct ls_value ls_value_t;
+typedef struct ls_bytes ls_bytes_t;
+typedef struct ls_mesh ls_mesh_t;
+typedef struct ls_error ls_error_t;
+
+typedef struct {
+    const uint8_t *data;
+    size_t length;
+} ls_string_t;
+
+typedef struct {
+    double value;
+    uint32_t kind;
+} ls_time_t;
+
+typedef struct {
+    uint32_t kind;
+    int64_t signed_value;
+    uint64_t unsigned_value;
+    double real_value;
+    ls_string_t text;
+} ls_scalar_t;
+
+typedef struct {
+    ls_string_t name;
+    ls_string_t detail;
+} ls_list_entry_t;
+
+typedef struct {
+    const float *positions;
+    const float *normals;
+    const float *st;
+    size_t vertex_count;
+    const uint32_t *indices;
+    size_t index_count;
+    const uint32_t *triangle_faces;
+} ls_mesh_view_t;
+
+/* High 16 bits major, low 16 bits minor. Check the major before querying
+ * capabilities. New minor versions may add functions and feature bits. */
+#define LS_ABI_VERSION 0x00010000u
+#define LS_FEATURE_LOAD_REPORTS UINT64_C(1)
+#define LS_FEATURE_EDIT_RECEIPTS UINT64_C(2)
+uint32_t ls_abi_version(void);
+uint64_t ls_abi_features(void);
+
+/* Zero-based failing edit, or SIZE_MAX when unrelated or unavailable. */
+size_t ls_error_edit_index(const ls_error_t *error);
+/* Stage-local identifier used by receipts. */
+uint64_t ls_layer_id(const ls_layer_t *layer);
+
+/* Opens a filesystem-backed stage with USD schema fallbacks. */
+ls_status_t ls_stage_open_file(ls_string_t path, ls_stage_t **out, ls_error_t **error);
+
+/* Opens a host-backed stage and copies the initial source. */
+ls_status_t ls_stage_open_bytes(
+    ls_string_t identifier,
+    const uint8_t *data,
+    size_t length,
+    ls_stage_t **out,
+    ls_error_t **error);
+
+/* Returns an owned selection of the stage's root layer. */
+ls_status_t ls_stage_root_layer(const ls_stage_t *stage, ls_layer_t **out, ls_error_t **error);
+
+/* Selects a local layer by its exact storage identifier. */
+ls_status_t ls_stage_local_layer(
+    const ls_stage_t *stage,
+    ls_string_t identifier,
+    ls_layer_t **out,
+    ls_error_t **error);
+
+/* Takes a snapshot of the stage's default USD traversal. */
+ls_status_t ls_stage_prims(const ls_stage_t *stage, ls_list_t **out, ls_error_t **error);
+
+/* Takes a snapshot of currently unanswered asset requests. */
+ls_status_t ls_stage_pending_assets(const ls_stage_t *stage, ls_list_t **out, ls_error_t **error);
+
+/* Local layer identifiers (entry.name), strongest first, for ls_stage_local_layer. */
+ls_status_t ls_stage_local_layers(const ls_stage_t *stage, ls_list_t **out, ls_error_t **error);
+
+/* Current dependencies, pending first, then unresolved. All views and prim
+ * lists borrow from the status. Absent strings have null data. */
+typedef struct {
+    ls_string_t identifier, asset_path, anchor_identifier, used_by, reason;
+    const ls_list_t *prims; /* entry.name is a composed prim path */
+    uint64_t anchor;
+    uint32_t unresolved;
+} ls_asset_view_t;
+ls_status_t ls_stage_asset_status(const ls_stage_t *stage, ls_asset_status_t **out, ls_error_t **error);
+size_t ls_asset_status_count(const ls_asset_status_t *status);
+ls_status_t ls_asset_status_get(const ls_asset_status_t *status, size_t index, ls_asset_view_t *out);
+void ls_asset_status_free(ls_asset_status_t *status);
+
+/* Copies a host-provided resource into storage, or marks it absent. */
+ls_status_t ls_stage_supply_asset(
+    const ls_stage_t *stage,
+    ls_string_t identifier,
+    const uint8_t *data,
+    size_t length,
+    uint32_t present,
+    ls_error_t **error);
+
+typedef struct ls_load_report ls_load_report_t;
+
+typedef struct {
+    size_t loaded_count, failure_count, read_count, composition_count, diagnostic_count;
+    uint32_t has_errors; /* Any asset failure or error diagnostic. */
+} ls_load_report_view_t;
+
+typedef struct {
+    ls_string_t asset_path, code, message, identifier;
+    uint64_t anchor;
+    uint32_t has_anchor;
+} ls_asset_failure_t;
+
+typedef struct {
+    uint64_t layer;
+    ls_string_t identifier;
+    uint64_t bytes, prims;
+    double start_ms, end_ms, own_ms;
+    uint32_t has_time;
+} ls_layer_read_t;
+
+typedef struct {
+    uint64_t layers;
+    double start_ms, end_ms;
+    uint32_t has_time;
+} ls_composition_t;
+
+typedef struct {
+    ls_string_t identifier, member, message;
+    uint32_t is_error; /* 0 for warning, 1 for error. */
+} ls_import_diagnostic_t;
+
+/* Initial import evidence retained by the document, including missing dependencies. */
+ls_status_t ls_stage_open_report(
+    const ls_stage_t *stage, ls_load_report_t **out, ls_error_t **error);
+
+/* Revisit unresolved dependencies and changed sources. Refuses dirty layers. */
+ls_status_t ls_stage_reload(
+    const ls_stage_t *stage, ls_load_report_t **out, ls_error_t **error);
+
+/* Loads supplied dependencies and composes accepted layers, reporting rejected
+ * dependencies individually. LS_OK means a report was produced: inspect
+ * has_errors and failures. Unanswered assets stay pending, not failed.
+ * Reports cover this call only and remain valid after subsequent loads or stage
+ * disposal. Caller and operation-level errors use status/error and clear out.
+ * AOUSD Core section 10.6: unresolved dependencies are composition errors. */
+ls_status_t ls_stage_load_supplied(
+    const ls_stage_t *stage, ls_load_report_t **out, ls_error_t **error);
+
+/* All strings borrow from the report. Optional identifiers have null data when
+ * absent. anchor is meaningful only with has_anchor == 1. Layer IDs are local
+ * to the originating stage; rejected reads may name nonresident layers.
+ * Times are milliseconds on the host clock, meaningful only with has_time == 1;
+ * native stages currently have no clock. Counts remain available without one.
+ * Indexed accessors return LS_NOT_FOUND out of range and leave out unchanged. */
+ls_status_t ls_load_report_view(const ls_load_report_t *report, ls_load_report_view_t *out);
+ls_status_t ls_load_report_loaded(const ls_load_report_t *report, size_t index, uint64_t *out);
+ls_status_t ls_load_report_failure(const ls_load_report_t *report, size_t index, ls_asset_failure_t *out);
+ls_status_t ls_load_report_read(const ls_load_report_t *report, size_t index, ls_layer_read_t *out);
+ls_status_t ls_load_report_composition(const ls_load_report_t *report, size_t index, ls_composition_t *out);
+ls_status_t ls_load_report_diagnostic(const ls_load_report_t *report, size_t index, ls_import_diagnostic_t *out);
+void ls_load_report_free(ls_load_report_t *report);
+
+/* Reads an attribute into an owned scalar snapshot. */
+ls_status_t ls_stage_read_scalar(
+    const ls_stage_t *stage,
+    ls_string_t path,
+    ls_time_t time,
+    ls_value_t **out,
+    ls_error_t **error);
+
+/* Exports the selected layer to owned USDA or USDC bytes. */
+ls_status_t ls_stage_export_layer(
+    const ls_stage_t *stage,
+    const ls_layer_t *layer,
+    uint32_t format,
+    ls_bytes_t **out,
+    ls_error_t **error);
+
+/* Builds an owned renderer-ready mesh snapshot. */
+ls_status_t ls_stage_read_mesh(
+    const ls_stage_t *stage,
+    ls_string_t path,
+    ls_time_t time,
+    ls_mesh_t **out,
+    ls_error_t **error);
+
+/* Returns the number of entries in an owned list. */
+size_t ls_list_count(const ls_list_t *list);
+
+/* Reads a list entry. Both strings are valid until the list is freed. */
+ls_status_t ls_list_get(const ls_list_t *list, size_t index, ls_list_entry_t *out);
+
+/* Borrows the scalar's declared USD type name. */
+ls_string_t ls_value_type(const ls_value_t *value);
+
+/* Borrows the scalar's payload. Its text is valid until the value is freed. */
+ls_status_t ls_value_get(const ls_value_t *value, ls_scalar_t *out);
+
+/* Borrows the layer's source identifier. */
+ls_string_t ls_layer_identifier(const ls_layer_t *layer);
+
+/* Borrows exported bytes. The view is valid until its owner is freed. */
+ls_string_t ls_bytes_view(const ls_bytes_t *bytes);
+
+/* Borrows packed mesh data. The views remain valid until the mesh is freed. */
+ls_status_t ls_mesh_view(const ls_mesh_t *mesh, ls_mesh_view_t *out);
+
+/* Borrows the error's stable symbolic code. */
+ls_string_t ls_error_code(const ls_error_t *error);
+
+/* Borrows the error's human-readable message. */
+ls_string_t ls_error_message(const ls_error_t *error);
+
+/* Frees an owned stage handle. Null is accepted. */
+void ls_stage_free(ls_stage_t *value);
+
+/* Frees an owned layer handle. Null is accepted. */
+void ls_layer_free(ls_layer_t *value);
+
+/* Frees an owned list handle. Null is accepted. */
+void ls_list_free(ls_list_t *value);
+
+/* Frees an owned value handle. Null is accepted. */
+void ls_value_free(ls_value_t *value);
+
+/* Frees an owned mesh handle. Null is accepted. */
+void ls_mesh_free(ls_mesh_t *value);
+
+/* Frees an owned bytes handle. Null is accepted. */
+void ls_bytes_free(ls_bytes_t *value);
+
+/* Frees an owned error handle. Null is accepted. */
+void ls_error_free(ls_error_t *value);
+
+/* Schema snapshots and the value sources they describe. */
+enum {
+    LS_SCHEMA_UNKNOWN = 0,
+    LS_SCHEMA_CONCRETE = 1,
+    LS_SCHEMA_ABSTRACT = 2,
+    LS_SCHEMA_SINGLE_APPLY = 3,
+    LS_SCHEMA_MULTIPLE_APPLY = 4
+};
+
+enum { LS_PROPERTY_ATTRIBUTE = 1, LS_PROPERTY_RELATIONSHIP = 2 };
+enum {
+    LS_PROPERTY_AUTHORED = 1,
+    LS_PROPERTY_SCHEMA_DEFINED = 2,
+    LS_PROPERTY_CUSTOM = 4,
+    LS_PROPERTY_UNIFORM = 8,
+    LS_PROPERTY_HAS_FALLBACK = 16
+};
+
+enum {
+    LS_SOURCE_NONE = 0,
+    LS_SOURCE_FALLBACK = 1,
+    LS_SOURCE_DEFAULT = 2,
+    LS_SOURCE_SAMPLES = 3,
+    LS_SOURCE_SPLINE = 4,
+    LS_SOURCE_CLIPS = 5
+};
+
+typedef struct ls_schema ls_schema_t;
+
+typedef struct {
+    ls_string_t type_name;
+    ls_string_t schema_type;
+    uint32_t kind;
+    size_t ancestry_count;
+    size_t applied_count;
+    size_t property_count;
+} ls_schema_view_t;
+
+typedef struct {
+    ls_string_t name;
+    ls_string_t type_name;
+    uint32_t kind;
+    uint32_t flags;
+} ls_property_info_t;
+
+typedef struct {
+    uint32_t kind;
+    uint32_t has_value;
+    uint32_t seeded_by_fallback;
+} ls_value_source_t;
+
+/* Lists registered schemas by name and kind. */
+ls_status_t ls_stage_schemas(const ls_stage_t *stage, ls_list_t **out, ls_error_t **error);
+
+/* Snapshots a registered schema definition. Multiple-apply properties retain their instance placeholders. */
+ls_status_t ls_stage_schema_definition(
+    const ls_stage_t *stage,
+    ls_string_t name,
+    ls_schema_t **out,
+    ls_error_t **error);
+
+/* Snapshots a prim's composed schema identity, applied APIs, and properties. */
+ls_status_t ls_stage_inspect_schema(
+    const ls_stage_t *stage,
+    ls_string_t path,
+    ls_schema_t **out,
+    ls_error_t **error);
+
+/* Borrows a schema snapshot's header. */
+ls_status_t ls_schema_view(const ls_schema_t *schema, ls_schema_view_t *out);
+
+/* Borrows a typed ancestor name from the snapshot. */
+ls_status_t ls_schema_ancestor(const ls_schema_t *schema, size_t index, ls_string_t *out);
+
+/* Borrows an applied schema name and its optional instance from the snapshot. */
+ls_status_t ls_schema_applied(const ls_schema_t *schema, size_t index, ls_list_entry_t *out);
+
+/* Borrows a property declaration from the snapshot. */
+ls_status_t ls_schema_property(const ls_schema_t *schema, size_t index, ls_property_info_t *out);
+
+/* Explains whether an attribute has a value and how composition found it. */
+ls_status_t ls_stage_value_source(
+    const ls_stage_t *stage,
+    ls_string_t path,
+    ls_time_t time,
+    ls_value_source_t *out,
+    ls_error_t **error);
+
+/* Snapshots a relationship's composed targets in list order. */
+ls_status_t ls_stage_relationship_targets(
+    const ls_stage_t *stage,
+    ls_string_t path,
+    ls_list_t **out,
+    ls_error_t **error);
+
+/* Frees an owned schema snapshot. Null is accepted. */
+void ls_schema_free(ls_schema_t *schema);
+
+/*
+ * Packed numeric values use native byte order. Matrices are row-major,
+ * quaternions store imaginary components first (i, j, k, real), and
+ * half-precision scalars retain their IEEE binary16 bits. Boolean input
+ * bytes must be zero or one. The type name retains the USD role and the
+ * array suffix even when an array is empty.
+ */
+enum ls_numeric_kind {
+    LS_NUMERIC_BOOL = 1,
+    LS_NUMERIC_U8 = 2,
+    LS_NUMERIC_I32 = 3,
+    LS_NUMERIC_U32 = 4,
+    LS_NUMERIC_I64 = 5,
+    LS_NUMERIC_U64 = 6,
+    LS_NUMERIC_HALF_BITS = 7,
+    LS_NUMERIC_F32 = 8,
+    LS_NUMERIC_F64 = 9
+};
+
+typedef struct ls_numeric ls_numeric_t;
+
+typedef struct {
+    ls_string_t type_name;
+    const void *data;
+    size_t element_count;
+    size_t components;
+    size_t dimension0;
+    size_t dimension1;
+    uint32_t scalar_kind;
+    uint32_t is_array;
+} ls_numeric_view_t;
+
+/* Copies scalar_count packed scalars into an owned value. */
+ls_status_t ls_numeric_create(
+    ls_string_t type_name,
+    uint32_t scalar_kind,
+    const void *data,
+    size_t scalar_count,
+    ls_numeric_t **out,
+    ls_error_t **error);
+
+/* Reads a composed numeric value, sharing native array storage when available. */
+ls_status_t ls_stage_read_numeric(
+    const ls_stage_t *stage,
+    ls_string_t path,
+    ls_time_t time,
+    ls_numeric_t **out,
+    ls_error_t **error);
+
+/* The view borrows element_count * components scalars from the numeric owner. */
+ls_status_t ls_numeric_view(const ls_numeric_t *value, ls_numeric_view_t *out);
+
+void ls_numeric_free(ls_numeric_t *value);
+
+/* Each append needs exclusive access to the batch. Arguments are copied
+ * or retained before return. Failed appends leave the prior batch intact.
+ * A completed batch may be reused and freed independently of receipts. */
+typedef struct ls_edit_batch ls_edit_batch_t;
+typedef struct ls_receipt ls_receipt_t;
+
+ls_status_t ls_edit_batch_create(ls_edit_batch_t **out, ls_error_t **error);
+void ls_edit_batch_free(ls_edit_batch_t *batch);
+/* Empty schema defines an untyped prim. Empty instance for single-apply APIs. */
+ls_status_t ls_edit_define_prim(ls_edit_batch_t *batch, ls_string_t path,
+    ls_string_t schema, ls_error_t **error);
+ls_status_t ls_edit_apply_api(ls_edit_batch_t *batch, ls_string_t path,
+    ls_string_t schema, ls_string_t instance, ls_error_t **error);
+ls_status_t ls_edit_create_attribute(ls_edit_batch_t *batch, ls_string_t path,
+    ls_string_t type_name, uint32_t uniform, uint32_t custom, ls_error_t **error);
+ls_status_t ls_edit_set_targets(ls_edit_batch_t *batch, ls_string_t path,
+    const ls_string_t *targets, size_t count, ls_error_t **error);
+ls_status_t ls_edit_set_scalar(ls_edit_batch_t *batch, ls_string_t path,
+    ls_time_t time, ls_scalar_t value, ls_error_t **error);
+ls_status_t ls_edit_set_numeric(ls_edit_batch_t *batch, ls_string_t path,
+    ls_time_t time, const ls_numeric_t *value, ls_error_t **error);
+
+/* Apply in order in one local-layer transaction. Undo consumes the inverse
+ * on commit and returns a new receipt for redo. Only the originating stage
+ * may undo. All receipt views remain readable after undo or stage disposal. */
+ls_status_t ls_stage_apply(const ls_stage_t *stage, const ls_layer_t *layer,
+    const ls_edit_batch_t *batch, ls_receipt_t **out, ls_error_t **error);
+ls_status_t ls_stage_undo(const ls_stage_t *stage, const ls_receipt_t *receipt,
+    ls_receipt_t **out, ls_error_t **error);
+
+typedef struct {
+    uint64_t target;
+    const uint64_t *written;
+    size_t written_count;
+    size_t change_count;
+    const ls_load_report_t *load; /* borrowed, never free separately */
+} ls_receipt_view_t;
+
+typedef struct {
+    /* created, removed, resynced, resyncedProperty, changedInfoOnly,
+     * primField or propertyField. */
+    ls_string_t kind;
+    ls_string_t path;
+    ls_string_t field; /* empty for structural changes */
+} ls_change_t;
+
+ls_status_t ls_receipt_view(const ls_receipt_t *receipt, ls_receipt_view_t *out);
+ls_status_t ls_receipt_change(const ls_receipt_t *receipt, size_t index, ls_change_t *out);
+void ls_receipt_free(ls_receipt_t *receipt);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

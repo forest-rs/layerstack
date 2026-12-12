@@ -1,0 +1,21 @@
+// Copyright 2026 the LayerStack Authors
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+
+//! The native C ABI for Layerstack. See `include/layerstack.h` for the
+//! public declarations and ownership contract.
+
+mod abi;
+mod document;
+mod edit_abi;
+mod load_abi;
+mod numeric;
+mod numeric_abi;
+mod schema;
+
+mod schema_abi;
+
+pub use abi::*;
+pub use edit_abi::*;
+pub use load_abi::*;
+pub use numeric_abi::*;
+pub use schema_abi::*;

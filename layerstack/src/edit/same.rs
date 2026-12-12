@@ -349,12 +349,23 @@ impl Same for VariantSetSpec {
 
 impl Same for PrimSpec {
     fn same(&self, other: &Self) -> bool {
+        self.same_structure(other)
+            && self.fields.same(&other.fields)
+            && self.properties.same(&other.properties)
+            && self.authored_children == other.authored_children
+    }
+}
+
+impl PrimSpec {
+    /// Compare everything except the metadata fields, properties and child
+    /// names that a content transfer can edit individually.
+    pub(super) fn same_structure(&self, other: &Self) -> bool {
         let Self {
             specifier,
             type_name,
-            fields,
-            properties,
-            authored_children,
+            fields: _,
+            properties: _,
+            authored_children: _,
             references,
             payloads,
             instanceable,
@@ -368,9 +379,6 @@ impl Same for PrimSpec {
         };
         *specifier == other.specifier
             && *type_name == other.type_name
-            && fields.same(&other.fields)
-            && properties.same(&other.properties)
-            && *authored_children == other.authored_children
             && *references == other.references
             && *payloads == other.payloads
             && *instanceable == other.instanceable

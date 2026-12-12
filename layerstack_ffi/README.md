@@ -20,6 +20,11 @@ macOS, and `layerstack_ffi.dll` on Windows. Set
 `LAYERSTACK_NATIVE_LIBRARY` to its absolute path for C# and Python.
 C callers include the header and link to the library.
 
+ABI 1.0 includes every function in the header. `ls_abi_version()` returns
+`0x00010000` with the major version in the high 16 bits. C# and Python
+check the major version before using the library. When updating a
+development build, rebuild the library and adapters together.
+
 - **Open and inspect.** Open USDA, USDC, or USDZ from a file or supplied
   bytes. Enumerate prims in default USD traversal order. Read scalar
   booleans, integers, float32 and float64 values, time codes, durations,
@@ -48,9 +53,7 @@ Use `Stage.Create("roof.usdc")`, `Stage.create("roof.usdc")` or
 `ls_stage_create` to start from an empty root layer. Its identifier anchors
 relative assets. Creation never reads or overwrites the file. Choose the
 encoding explicitly when exporting the layer and write the returned bytes
-in the host application. This is an additive ABI 1.1 feature
-(`LS_FEATURE_CREATE_STAGE`). Existing ABI 1.0 operations still work with
-the older library.
+in the host application.
 
 ## Load reports
 
@@ -105,15 +108,6 @@ Native byte stages and Wasm share `layerstack_io::HostStorage`. Relative
 identifiers resolve beside their author, so `left/model.usda` and
 `right/model.usda` can each reference a different `part.usda`.
 
-## Draft API changes
-
-Build all three adapters against the same draft. Check the high 16 bits of
-`ls_abi_version()` for major version 1, then check `ls_abi_features()` for
-load reports and receipts. C# and Python do this before using the API.
-The earlier draft's flat C edit arrays are replaced by `ls_edit_batch_t`.
-`ls_stage_load_supplied` now requires a report output slot. Managed load
-methods return a report and managed edits return a disposable receipt.
-
 ## Schema discovery
 
 The registry and composed prim definitions are available at runtime.
@@ -140,7 +134,6 @@ stage's store-bound registry.
 
 ## Inspecting a composed scene
 
-ABI 1.3 adds `LS_FEATURE_SCENE_INSPECTION`. Existing callers need no changes.
 Use a live prim to read one piece of data at a time, or inspect many prims
 at one revision. Lookups of missing prims raise a Layerstack error.
 
@@ -214,15 +207,15 @@ time, preserving existing op order and precision. A new op uses double
 precision. Default prim, up axis and metres per unit require a root-layer
 session.
 
-ABI 1.2 advertises the five operations above with `LS_FEATURE_SCENE_AUTHORING`.
-With `LS_FEATURE_COMPOSITION_EDITS`, use `roof.AddPayload("./detail.usdc")`
-or `roof.add_payload("./detail.usdc")` for an external payload. Select a
-variant with `roof.SetVariantSelection("finish", "oak")` or
+Add an external payload with `roof.AddPayload("./detail.usdc")` or
+`roof.add_payload("./detail.usdc")`. Select a variant with
+`roof.SetVariantSelection("finish", "oak")` or
 `roof.set_variant_selection("finish", "oak")`. Pass `null` or `None` to
 clear the local selection and let a weaker opinion show through. The C
 equivalent uses an empty variant name.
-Existing batch callers need no changes. Use `edit.Add(operation)` or
-`edit.add(operation)` to mix the operations below into the same session.
+
+Use `edit.Add(operation)` or `edit.add(operation)` to mix the operations
+below into the same session.
 
 ## Schema authoring
 

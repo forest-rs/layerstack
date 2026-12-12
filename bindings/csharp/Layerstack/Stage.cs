@@ -83,8 +83,6 @@ public sealed partial class Stage : IDisposable
     public static Stage Create(string identifier)
     {
         Native.RequireAbi();
-        if ((Native.AbiFeatures() & 4) == 0) // LS_FEATURE_CREATE_STAGE
-            throw new NotSupportedException("Creating an empty stage requires Layerstack ABI 1.1 or later.");
         using var text = new PinnedUtf8(identifier);
         Native.Check(Native.CreateStage(text.View, out var pointer, out var error), error);
         return new(pointer);

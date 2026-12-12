@@ -217,10 +217,6 @@ internal readonly record struct NativeChange(NativeString Kind, NativeString Pat
 internal static partial class Native
 {
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    [LibraryImport(Library, EntryPoint = "ls_abi_features")]
-    internal static partial ulong AbiFeatures();
-
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_error_edit_index")]
     internal static partial nuint ErrorEditIndex(NativeHandle error);
 

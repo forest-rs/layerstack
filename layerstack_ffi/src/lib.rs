@@ -15,6 +15,8 @@ mod navigation;
 mod navigation_abi;
 mod numeric;
 mod numeric_abi;
+mod primvar;
+mod primvar_abi;
 mod schema;
 
 mod schema_abi;
@@ -26,4 +28,5 @@ pub use load_abi::*;
 pub use mesh_abi::*;
 pub use navigation_abi::*;
 pub use numeric_abi::*;
+pub use primvar_abi::*;
 pub use schema_abi::*;

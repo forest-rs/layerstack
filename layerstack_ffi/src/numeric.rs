@@ -117,7 +117,7 @@ impl Numeric {
         Self::snapshot(property_type, value)
     }
 
-    fn snapshot(property_type: PropertyType, value: Value) -> Result<Self, Failure> {
+    pub(crate) fn snapshot(property_type: PropertyType, value: Value) -> Result<Self, Failure> {
         let (kind, storage) = registered_storage(&property_type)?;
         let decode = |error: &layerstack::ArrayReadError| {
             Failure::new(FAILED, "value.decode", error.to_string())

@@ -555,6 +555,35 @@ ls_status_t ls_numeric_view(const ls_numeric_t *value, ls_numeric_view_t *out);
 
 void ls_numeric_free(ls_numeric_t *value);
 
+/* Primvar declarations. The snapshot survives stage edits and disposal.
+ * All four strings borrow from it. prim names the declaring prim, including
+ * when a constant primvar was inherited. name omits the "primvars:" prefix. */
+typedef struct ls_primvars ls_primvars_t;
+typedef struct {
+    ls_string_t prim, name, type_name, interpolation;
+    int32_t element_size, unauthored_values_index; /* Defaults to 1 and -1. */
+    uint32_t indexed, id_target, might_be_time_varying;
+} ls_primvar_view_t;
+
+/* inherited = 0 for local declarations, 1 for FindPrimvarsWithInheritance.
+ * Named lookup accepts either spelling of the name and returns zero or one
+ * rows. FindPrimvarWithInheritance can also find an unauthored local
+ * declaration when no value is inherited. */
+ls_status_t ls_stage_primvars(const ls_stage_t *stage, ls_string_t path,
+    uint32_t inherited, ls_primvars_t **out, ls_error_t **error);
+ls_status_t ls_stage_find_primvar(const ls_stage_t *stage, ls_string_t path,
+    ls_string_t name, uint32_t inherited, ls_primvars_t **out, ls_error_t **error);
+size_t ls_primvars_count(const ls_primvars_t *vars);
+ls_status_t ls_primvars_get(const ls_primvars_t *vars, size_t index, ls_primvar_view_t *out);
+void ls_primvars_free(ls_primvars_t *vars);
+
+/* Sample on the declaring prim and expand indices in element_size groups.
+ * Release with ls_numeric_free. Returns LS_NOT_FOUND for missing values and
+ * LS_UNSUPPORTED for types without numeric storage. For the raw values and
+ * indices, read the attribute and its :indices sidecar with ls_stage_read_numeric. */
+ls_status_t ls_stage_flatten_primvar(const ls_stage_t *stage, ls_string_t prim,
+    ls_string_t name, ls_time_t time, ls_numeric_t **out, ls_error_t **error);
+
 /* Each append needs exclusive access to the batch. Arguments are copied
  * or retained before return. Failed appends leave the prior batch intact.
  * A completed batch may be reused and freed independently of receipts. */

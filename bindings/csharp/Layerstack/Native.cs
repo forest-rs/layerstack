@@ -164,10 +164,6 @@ internal static partial class Native
     internal static unsafe partial uint SupplyAsset(NativeHandle stage, NativeString identifier, byte* data, nuint length, uint present, out nint error);
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    [LibraryImport(Library, EntryPoint = "ls_stage_load_supplied")]
-    internal static partial uint LoadSupplied(NativeHandle stage, out nint error);
-
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_stage_read_scalar")]
     internal static partial uint ReadScalar(NativeHandle stage, NativeString path, NativeTime time, out nint value, out nint error);
 

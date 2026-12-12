@@ -23,7 +23,8 @@ C callers include the header and link to the library.
   type names.
 - **Supply dependencies.** For a stage opened from bytes, fetch the
   listed identifiers, supply bytes or confirm absence, and load the
-  batch. Repeat until the request list is empty. A USDZ is supplied as
+  batch. Inspect the returned report for failed assets and completed work,
+  then repeat until the request list is empty. A USDZ is supplied as
   one source. The host can fetch asynchronously between native calls.
 - **Author and export.** Apply scalar or numeric defaults and time
   samples through a store-bound local layer handle. Export that layer as
@@ -36,6 +37,54 @@ C callers include the header and link to the library.
 The [C header](include/layerstack.h) documents pointer and handle
 ownership. Dispose C# stages and layers with `using` or manage their
 lifetimes with Python's `with`.
+
+## Load reports
+
+`Stage.LoadSupplied()` in C# and `stage.load_supplied()` in Python return a
+`LoadReport` for that call. C uses `ls_stage_load_supplied_report`, then
+`ls_load_report_view` and the indexed accessors, and releases the snapshot
+with `ls_load_report_free`. Its strings and records remain valid across
+later loads and stage disposal; C# and Python copy them into owned records.
+
+The report matches the information exposed by Wasm:
+
+| Field | Meaning |
+| --- | --- |
+| `Loaded` / `loaded` | Newly materialized layer IDs, local to the originating stage |
+| `Failures` / `failures` | Authored asset path, optional authoring layer ID, stable I/O code, message, and optional attempted storage identifier |
+| `Reads` / `reads` | Layer IDs and optional identifiers, decoded bytes, prim counts, and optional timings, including rejected reads |
+| `Compositions` / `compositions` | Layers added by each composition and optional timings |
+| `Diagnostics` / `diagnostics` | Source/member identity, severity, and formatted import diagnostics with span/path detail |
+
+A malformed dependency appears as `io.rejected`; confirmed absence appears
+as `io.not_found`. Accepted dependencies still compose. Unanswered assets
+remain pending and do not appear as failures. The import policy still
+rejects malformed layers; collecting their failures does not enable recovery.
+`LS_OK` means the report was produced, so inspect `has_errors` (C),
+`HasErrors` (C#), or `has_errors` (Python) before treating a batch as successful.
+A later call reports only its own work, not failures from previous calls.
+
+Caller errors and operation-level failures still use the status/error channel
+(or throw in C# and Python); no report is returned on that path. This is not
+an atomic-load or unconditional partial-result guarantee. Native stages do
+not currently configure a timing clock: work counts remain available, while
+times are absent, not measured zeros. Available times use milliseconds on
+the host's clock, as in Wasm.
+
+```python
+report = stage.load_supplied()
+for failure in report.failures:
+    print(failure.asset_path, failure.identifier, failure.code, failure.message)
+# Successfully loaded layers are already composed, even when report.has_errors.
+```
+
+The ABI addition preserves the existing C `ls_stage_load_supplied` signature
+and strict behavior. That legacy function discards reports and may fail after
+an earlier round has committed. New callers should use the report-returning
+entry point. The C# and Python methods now return reports instead of returning
+nothing; callers that previously caught per-asset import exceptions should
+inspect `Failures` / `failures` instead. Use the wrappers with the native
+library built from the same revision.
 
 ## Schema discovery
 
@@ -145,6 +194,8 @@ with Stage.open("stage.usda") as stage, stage.root_layer() as layer:
 Run `python3 bindings/tests/run_smoke.py` from the workspace root. It
 builds the native library and exercises traversal, editing, serialization,
 mesh buffers, and host-supplied assets through the bindings. The C test
-also checks atomic failure and snapshot lifetime. Windows runs the C#
+also checks atomic failure and snapshot lifetime. Mixed load batches exercise
+successful composition, malformed and missing dependencies, pending assets,
+per-call work counts, and reports retained after later loads and stage disposal. Windows runs the C#
 and Python tests against the DLL. Linux and macOS also build the C
 harness with `CC` or `cc`.

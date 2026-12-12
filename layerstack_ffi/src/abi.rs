@@ -463,6 +463,10 @@ pub unsafe extern "C" fn ls_stage_supply_asset(
 
 /// Reads supplied assets and composes the result.
 ///
+/// Legacy strict entry point: discards completed-work evidence and may return
+/// an error after some dependencies loaded. Prefer
+/// [`crate::ls_stage_load_supplied_report`] for per-asset failures and work.
+///
 /// # Safety
 /// The caller must honor the pointer, ownership, and concurrency contract
 /// in `include/layerstack.h`.

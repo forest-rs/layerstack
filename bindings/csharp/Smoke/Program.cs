@@ -83,10 +83,58 @@ using (var stage = Stage.OpenBytes("set/scene.usda", """
             custom token material = "oak"
         }
         """u8.ToArray());
-    stage.LoadSupplied();
+    var loaded = stage.LoadSupplied();
+    Check(loaded.Loaded.Length == 1 && !loaded.HasErrors, "successful report");
     Check(stage.PendingAssets().Length == 0, "remaining dependencies");
     Check(stage.ReadScalar("/Model.material").Value is Scalar.Token("oak"), "supplied composition");
     using var selected = stage.LocalLayer("set/scene.usda");
     Check(selected.Identifier == "set/scene.usda", "select a local layer by identifier");
 }
+LoadReport mixed;
+using (var stage = Stage.OpenBytes("set/root.usda", """
+    #usda 1.0
+    def "Good" (references = @./good.usda@</Part>) {}
+    def "Bad" (references = @./bad.usda@</Part>) {}
+    def "Missing" (references = @./missing.usda@</Part>) {}
+    def "Later" (references = @./later.usda@</Part>) {}
+    """u8))
+{
+    var good = "#usda 1.0\ndef \"Part\" {\n custom int answer = 42\n}\n"u8.ToArray();
+    var bad = "#usda 1.0\ndef \"Part\" {\n float[] size = [1,\n}\n"u8.ToArray();
+    stage.SupplyAsset("set/good.usda", good);
+    stage.SupplyAsset("set/bad.usda", bad);
+    stage.SupplyAsset("set/missing.usda", null);
+    mixed = stage.LoadSupplied();
+    Check(mixed.HasErrors && mixed.Loaded.Length == 1 && mixed.Failures.Length == 2, "mixed report");
+    var rejected = mixed.Failures.Single(item => item.Identifier == "set/bad.usda");
+    var missing = mixed.Failures.Single(item => item.Identifier == "set/missing.usda");
+    Check(rejected.Code == "io.rejected" && rejected.AssetPath == "./bad.usda" && rejected.Message.Length > 0,
+        "rejected asset identity");
+    Check(missing.Code == "io.not_found" && missing.AssetPath == "./missing.usda" && missing.Message.Length > 0,
+        "confirmed missing asset identity");
+    Check(rejected.Anchor is not null && rejected.Anchor == missing.Anchor, "authoring layer identity");
+    var read = mixed.Reads.Single(item => item.Identifier == "set/good.usda");
+    Check(read.Layer == mixed.Loaded[0] && read.Bytes == (ulong)good.Length && read.Prims == 1, "completed read");
+    var failedRead = mixed.Reads.Single(item => item.Identifier == "set/bad.usda");
+    Check(failedRead.Bytes == (ulong)bad.Length && failedRead.Prims == 0 && !mixed.Loaded.Contains(failedRead.Layer),
+        "rejected read work");
+    Check(mixed.Reads.All(item => item.StartMs is null && item.EndMs is null && item.OwnMs is null), "untimed reads");
+    Check(mixed.Compositions.Sum(item => checked((long)item.Layers)) == 1 &&
+        mixed.Compositions.All(item => item.StartMs is null && item.EndMs is null), "composition work");
+    Check(mixed.Diagnostics.Length > 0 && mixed.Diagnostics.All(item => item.Identifier == "set/bad.usda" &&
+        item.Member == "set/bad.usda" && item.IsError && item.Message.Contains("USDA parse error at bytes")), "import diagnostics");
+    Check(stage.ReadScalar("/Good.answer").Value is Scalar.Signed(42), "successful layer composed despite rejection");
+    Check(stage.PendingAssets().Single().Identifier == "set/later.usda", "unanswered stays pending");
+    var waiting = stage.LoadSupplied();
+    Check(!waiting.HasErrors && waiting.Loaded.Length == 0 && waiting.Reads.Length == 0 && waiting.Diagnostics.Length == 0,
+        "report is per call");
+    stage.SupplyAsset("set/later.usda", good);
+    var later = stage.LoadSupplied();
+    Check(!later.HasErrors && later.Loaded.Length == 1 && later.Loaded[0] != mixed.Loaded[0], "later batch");
+    Check(stage.ReadScalar("/Later.answer").Value is Scalar.Signed(42), "later batch composed");
+    var empty = stage.LoadSupplied();
+    Check(empty.Loaded.Length == 0 && empty.Failures.Length == 0 && empty.Reads.Length == 0 &&
+        empty.Compositions.Length == 0 && empty.Diagnostics.Length == 0, "empty batch");
+}
+Check(mixed.Failures[0].Message.Length > 0 && mixed.Diagnostics[0].Message.Length > 0, "report survives stage disposal");
 Console.WriteLine("C#: traverse, author, round-trip USDC, supply assets and copy mesh buffers passed");

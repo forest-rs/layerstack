@@ -62,7 +62,11 @@ def Xform "Part" {
             stage.supply_asset("set/part.usda", part)
             stage.supply_asset("set/absent.usda", None)
             stage.supply_asset("set/edits.usda", b'#usda 1.0\nover "Model" {\n custom double weight = 1\n}\n')
-            stage.load_supplied()
+            report = stage.load_supplied()
+            self.assertEqual(len(report.loaded), 2)
+            self.assertTrue(report.has_errors)
+            self.assertEqual([(item.identifier, item.code) for item in report.failures],
+                             [("set/absent.usda", "io.not_found")])
             self.assertEqual(stage.pending_assets(), [])
             self.assertEqual(stage.read_scalar("/Model.material").value, Scalar(ScalarKind.TOKEN, "oak"))
             with stage.local_layer("set/edits.usda") as layer, stage.root_layer() as root_layer:
@@ -73,6 +77,70 @@ def Xform "Part" {
             with self.assertRaises(LayerstackError) as missing:
                 stage.read_scalar("/Missing.material")
             self.assertEqual(missing.exception.code, "attribute.not_found")
+
+    def test_load_report_preserves_mixed_batch_and_later_rounds(self):
+        root = b'''#usda 1.0
+def "Good" (references = @./good.usda@</Part>) {}
+def "Bad" (references = @./bad.usda@</Part>) {}
+def "Missing" (references = @./missing.usda@</Part>) {}
+def "Later" (references = @./later.usda@</Part>) {}
+'''
+        good = b'#usda 1.0\ndef "Part" {\n custom int answer = 42\n}\n'
+        bad = b'#usda 1.0\ndef "Part" {\n float[] size = [1,\n}\n'
+        with Stage.open_bytes("set/root.usda", root) as stage:
+            stage.supply_asset("set/good.usda", good)
+            stage.supply_asset("set/bad.usda", bad)
+            stage.supply_asset("set/missing.usda", None)
+            report = stage.load_supplied()
+            self.assertTrue(report.has_errors)
+            self.assertEqual(len(report.loaded), 1)
+            failures = {item.identifier: item for item in report.failures}
+            self.assertEqual(set(failures), {"set/bad.usda", "set/missing.usda"})
+            self.assertEqual(failures["set/bad.usda"].code, "io.rejected")
+            self.assertEqual(failures["set/bad.usda"].asset_path, "./bad.usda")
+            self.assertEqual(failures["set/missing.usda"].code, "io.not_found")
+            self.assertEqual(failures["set/missing.usda"].asset_path, "./missing.usda")
+            self.assertIsNotNone(failures["set/bad.usda"].anchor)
+            self.assertEqual(failures["set/bad.usda"].anchor, failures["set/missing.usda"].anchor)
+            self.assertTrue(all(item.message for item in report.failures))
+            reads = {item.identifier: item for item in report.reads}
+            self.assertEqual(set(reads), {"set/good.usda", "set/bad.usda"})
+            self.assertEqual((reads["set/good.usda"].bytes, reads["set/good.usda"].prims), (len(good), 1))
+            self.assertEqual(reads["set/good.usda"].layer, report.loaded[0])
+            self.assertEqual((reads["set/bad.usda"].bytes, reads["set/bad.usda"].prims), (len(bad), 0))
+            self.assertNotIn(reads["set/bad.usda"].layer, report.loaded)
+            self.assertTrue(all((item.start_ms, item.end_ms, item.own_ms) == (None, None, None)
+                                for item in report.reads))
+            self.assertEqual(sum(item.layers for item in report.compositions), 1)
+            self.assertTrue(all((item.start_ms, item.end_ms) == (None, None) for item in report.compositions))
+            self.assertTrue(report.diagnostics)
+            self.assertTrue(all(item.identifier == "set/bad.usda" and item.member == "set/bad.usda"
+                                and item.is_error and "USDA parse error at bytes" in item.message
+                                for item in report.diagnostics))
+            self.assertEqual(stage.read_scalar("/Good.answer").value.value, 42)
+            with self.assertRaises(LayerstackError):
+                stage.read_scalar("/Bad.size")
+            self.assertEqual([item.identifier for item in stage.pending_assets()], ["set/later.usda"])
+            waiting = stage.load_supplied()
+            self.assertEqual((waiting.loaded, waiting.failures, waiting.reads, waiting.diagnostics), ((), (), (), ()))
+            self.assertFalse(waiting.has_errors)
+            stage.supply_asset("set/later.usda", good)
+            later = stage.load_supplied()
+            self.assertEqual(len(later.loaded), 1)
+            self.assertEqual(later.failures, ())
+            self.assertFalse(later.has_errors)
+            self.assertEqual(stage.read_scalar("/Later.answer").value.value, 42)
+            self.assertEqual(stage.pending_assets(), [])
+            empty = stage.load_supplied()
+            self.assertEqual((empty.loaded, empty.failures, empty.reads, empty.compositions, empty.diagnostics),
+                             ((), (), (), (), ()))
+        # Both native reports were freed by the wrapper; copied evidence survives closure.
+        self.assertEqual(failures["set/bad.usda"].identifier, "set/bad.usda")
+        self.assertEqual(reads["set/good.usda"].bytes, len(good))
+        self.assertTrue(report.diagnostics[0].message)
+        self.assertNotEqual(report.loaded, later.loaded)
+        with self.assertRaisesRegex(RuntimeError, "closed"):
+            stage.load_supplied()
 
     def test_numeric_roles_and_mixed_batch(self):
         with Stage.open(FIXTURE) as stage, stage.root_layer() as root:

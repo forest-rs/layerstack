@@ -21,7 +21,7 @@ extern "C" {
  * Release it with its matching ls_*_free. Free accepts null; use a handle
  * only while it is live. Do not free a handle while a call is using it.
  * Calls sharing a stage are serialized internally. Lists, layers, scalars,
- * exported bytes and meshes have their own lifetimes. A layer selection
+ * exported bytes, meshes and load reports have their own lifetimes. A layer selection
  * can author only in the stage that created it. Use ls_abi_version before
  * calling an independently installed library.
  *
@@ -146,8 +146,64 @@ ls_status_t ls_stage_supply_asset(
     uint32_t present,
     ls_error_t **error);
 
-/* Reads supplied assets and composes the result. */
+/* Reads supplied assets and composes the result. Legacy strict call: discards work evidence, and may fail after some loads.
+ * Prefer ls_stage_load_supplied_report for per-asset failures. */
 ls_status_t ls_stage_load_supplied(const ls_stage_t *stage, ls_error_t **error);
+
+typedef struct ls_load_report ls_load_report_t;
+
+typedef struct {
+    size_t loaded_count, failure_count, read_count, composition_count, diagnostic_count;
+    uint32_t has_errors; /* Any asset failure or error diagnostic. */
+} ls_load_report_view_t;
+
+typedef struct {
+    ls_string_t asset_path, code, message, identifier;
+    uint64_t anchor;
+    uint32_t has_anchor;
+} ls_asset_failure_t;
+
+typedef struct {
+    uint64_t layer;
+    ls_string_t identifier;
+    uint64_t bytes, prims;
+    double start_ms, end_ms, own_ms;
+    uint32_t has_time;
+} ls_layer_read_t;
+
+typedef struct {
+    uint64_t layers;
+    double start_ms, end_ms;
+    uint32_t has_time;
+} ls_composition_t;
+
+typedef struct {
+    ls_string_t identifier, member, message;
+    uint32_t is_error; /* 0 for warning, 1 for error. */
+} ls_import_diagnostic_t;
+
+/* Loads supplied dependencies and composes accepted layers, reporting rejected
+ * dependencies individually. LS_OK means a report was produced: inspect
+ * has_errors and failures. Unanswered assets stay pending, not failed.
+ * Reports cover this call only and remain valid after subsequent loads or stage
+ * disposal. Caller and operation-level errors use status/error and clear out.
+ * AOUSD Core section 10.6: unresolved dependencies are composition errors. */
+ls_status_t ls_stage_load_supplied_report(
+    const ls_stage_t *stage, ls_load_report_t **out, ls_error_t **error);
+
+/* All strings borrow from the report. Optional identifiers have null data when
+ * absent. anchor is meaningful only with has_anchor == 1. Layer IDs are local
+ * to the originating stage; rejected reads may name nonresident layers.
+ * Times are milliseconds on the host clock, meaningful only with has_time == 1;
+ * native stages currently have no clock. Counts remain available without one.
+ * Indexed accessors return LS_NOT_FOUND out of range and leave out unchanged. */
+ls_status_t ls_load_report_view(const ls_load_report_t *report, ls_load_report_view_t *out);
+ls_status_t ls_load_report_loaded(const ls_load_report_t *report, size_t index, uint64_t *out);
+ls_status_t ls_load_report_failure(const ls_load_report_t *report, size_t index, ls_asset_failure_t *out);
+ls_status_t ls_load_report_read(const ls_load_report_t *report, size_t index, ls_layer_read_t *out);
+ls_status_t ls_load_report_composition(const ls_load_report_t *report, size_t index, ls_composition_t *out);
+ls_status_t ls_load_report_diagnostic(const ls_load_report_t *report, size_t index, ls_import_diagnostic_t *out);
+void ls_load_report_free(ls_load_report_t *report);
 
 /* Reads an attribute into an owned scalar snapshot. */
 ls_status_t ls_stage_read_scalar(

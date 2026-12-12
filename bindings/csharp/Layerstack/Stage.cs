@@ -134,9 +134,6 @@ public sealed partial class Stage : IDisposable
         }
     }
 
-    /// <summary>Reads supplied dependencies and updates composition.</summary>
-    public void LoadSupplied() => Native.Check(Native.LoadSupplied(handle, out var error), error);
-
     /// <summary>Reads a composed scalar at default time or a finite time code.</summary>
     public AttributeValue ReadScalar(string path, double? time = null)
     {

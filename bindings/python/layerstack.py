@@ -226,6 +226,59 @@ class MeshBuffers:
         return len(self.positions) // 3
 
 
+@dataclass(frozen=True)
+class AssetFailure:
+    """A missing or rejected dependency, with authored and storage identities."""
+    asset_path: str
+    anchor: int | None
+    code: str
+    message: str
+    identifier: str | None
+
+
+@dataclass(frozen=True)
+class LayerRead:
+    """Read work; times are milliseconds on the host clock, or None without one."""
+    layer: int
+    identifier: str | None
+    bytes: int
+    prims: int
+    start_ms: float | None
+    end_ms: float | None
+    own_ms: float | None
+
+
+@dataclass(frozen=True)
+class Composition:
+    """Composition work; times are milliseconds on the host clock, or None."""
+    layers: int
+    start_ms: float | None
+    end_ms: float | None
+
+
+@dataclass(frozen=True)
+class ImportDiagnostic:
+    """Import evidence with source/member identity and formatted span/path detail."""
+    identifier: str | None
+    member: str
+    message: str
+    is_error: bool
+
+
+@dataclass(frozen=True)
+class LoadReport:
+    """Evidence from one call, copied into Python. IDs belong to the originating stage."""
+    loaded: tuple[int, ...]
+    failures: tuple[AssetFailure, ...]
+    reads: tuple[LayerRead, ...]
+    compositions: tuple[Composition, ...]
+    diagnostics: tuple[ImportDiagnostic, ...]
+
+    @property
+    def has_errors(self) -> bool:
+        return bool(self.failures) or any(diagnostic.is_error for diagnostic in self.diagnostics)
+
+
 class _String(c.Structure):
     _fields_ = [("data", c.c_void_p), ("length", c.c_size_t)]
 
@@ -234,6 +287,33 @@ class _String(c.Structure):
 
     def text(self) -> str:
         return self.copy().decode("utf-8")
+
+
+class _LoadReportView(c.Structure):
+    _fields_ = [("loaded_count", c.c_size_t), ("failure_count", c.c_size_t),
+                ("read_count", c.c_size_t), ("composition_count", c.c_size_t),
+                ("diagnostic_count", c.c_size_t), ("has_errors", c.c_uint32)]
+
+
+class _AssetFailure(c.Structure):
+    _fields_ = [("asset_path", _String), ("code", _String), ("message", _String),
+                ("identifier", _String), ("anchor", c.c_uint64), ("has_anchor", c.c_uint32)]
+
+
+class _LayerRead(c.Structure):
+    _fields_ = [("layer", c.c_uint64), ("identifier", _String), ("bytes", c.c_uint64),
+                ("prims", c.c_uint64), ("start_ms", c.c_double), ("end_ms", c.c_double),
+                ("own_ms", c.c_double), ("has_time", c.c_uint32)]
+
+
+class _Composition(c.Structure):
+    _fields_ = [("layers", c.c_uint64), ("start_ms", c.c_double),
+                ("end_ms", c.c_double), ("has_time", c.c_uint32)]
+
+
+class _ImportDiagnostic(c.Structure):
+    _fields_ = [("identifier", _String), ("member", _String),
+                ("message", _String), ("is_error", c.c_uint32)]
 
 
 class _Time(c.Structure):
@@ -399,7 +479,13 @@ def _library(path: str):
         "stage_prims": (status, pointer, out, out),
         "stage_pending_assets": (status, pointer, out, out),
         "stage_supply_asset": (status, pointer, _String, pointer, size, status, out),
-        "stage_load_supplied": (status, pointer, out),
+        "stage_load_supplied_report": (status, pointer, out, out),
+        "load_report_view": (status, pointer, c.POINTER(_LoadReportView)),
+        "load_report_loaded": (status, pointer, size, c.POINTER(c.c_uint64)),
+        "load_report_failure": (status, pointer, size, c.POINTER(_AssetFailure)),
+        "load_report_read": (status, pointer, size, c.POINTER(_LayerRead)),
+        "load_report_composition": (status, pointer, size, c.POINTER(_Composition)),
+        "load_report_diagnostic": (status, pointer, size, c.POINTER(_ImportDiagnostic)),
         "stage_read_scalar": (status, pointer, _String, _Time, out, out),
         "stage_apply_edits": (status, pointer, pointer, c.POINTER(_StageEdit), size, out),
         "stage_read_numeric": (status, pointer, _String, _Time, out, out),
@@ -428,7 +514,7 @@ def _library(path: str):
     }
     signatures.update({
         kind + "_free": (None, pointer)
-        for kind in ("stage", "layer", "list", "value", "mesh", "bytes", "error", "schema", "numeric")
+        for kind in ("stage", "layer", "list", "value", "mesh", "bytes", "error", "schema", "numeric", "load_report")
     })
     for name, (result, *arguments) in signatures.items():
         function = getattr(lib, "ls_" + name)
@@ -619,11 +705,51 @@ class Stage(_Owner):
                 int(data is not None), c.byref(error),
             ), error)
 
-    def load_supplied(self):
-        """Read supplied sources and update composition."""
-        error = c.c_void_p()
-        with self._borrow() as stage:
-            _check(self._lib, self._lib.ls_stage_load_supplied(stage, c.byref(error)), error)
+    def load_supplied(self) -> LoadReport:
+        """Compose accepted dependencies and return this call's owned evidence.
+
+        Missing and rejected assets are individual failures in the report;
+        unanswered assets stay pending. Caller and operation-level failures
+        raise LayerstackError. The result survives later calls and stage closure.
+        """
+        with self._owned_result(
+            self._lib.ls_stage_load_supplied_report, release=self._lib.ls_load_report_free,
+        ) as report:
+            view = _LoadReportView()
+            _check(self._lib, self._lib.ls_load_report_view(report, c.byref(view)))
+
+            def entries(operation, kind, count, decode):
+                result = []
+                for index in range(count):
+                    entry = kind()
+                    _check(self._lib, operation(report, index, c.byref(entry)))
+                    result.append(decode(entry))
+                return tuple(result)
+
+            def optional(text):
+                return text.text() if text.data else None
+
+            loaded = entries(self._lib.ls_load_report_loaded, c.c_uint64, view.loaded_count,
+                             lambda item: item.value)
+            failures = entries(self._lib.ls_load_report_failure, _AssetFailure, view.failure_count,
+                               lambda item: AssetFailure(
+                                   item.asset_path.text(), item.anchor if item.has_anchor else None,
+                                   item.code.text(), item.message.text(), optional(item.identifier)))
+            reads = entries(self._lib.ls_load_report_read, _LayerRead, view.read_count,
+                            lambda item: LayerRead(
+                                item.layer, optional(item.identifier), item.bytes, item.prims,
+                                item.start_ms if item.has_time else None,
+                                item.end_ms if item.has_time else None,
+                                item.own_ms if item.has_time else None))
+            compositions = entries(self._lib.ls_load_report_composition, _Composition, view.composition_count,
+                                   lambda item: Composition(
+                                       item.layers, item.start_ms if item.has_time else None,
+                                       item.end_ms if item.has_time else None))
+            diagnostics = entries(self._lib.ls_load_report_diagnostic, _ImportDiagnostic, view.diagnostic_count,
+                                  lambda item: ImportDiagnostic(
+                                      optional(item.identifier), item.member.text(), item.message.text(),
+                                      bool(item.is_error)))
+            return LoadReport(loaded, failures, reads, compositions, diagnostics)
 
     def read_scalar(self, path: str, *, time: float | None = None) -> AttributeValue:
         inputs = _Inputs()

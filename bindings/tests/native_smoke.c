@@ -42,9 +42,113 @@ static double weight(ls_stage_t *stage)
     return scalar.real_value;
 }
 
+static void load_report(void)
+{
+    const char root[] = "#usda 1.0\n"
+        "def \"Good\" (references = @./good.usda@</Part>) {}\n"
+        "def \"Bad\" (references = @./bad.usda@</Part>) {}\n"
+        "def \"Missing\" (references = @./missing.usda@</Part>) {}\n"
+        "def \"Later\" (references = @./later.usda@</Part>) {}\n";
+    const char good[] = "#usda 1.0\ndef \"Part\" {\n custom int answer = 42\n}\n";
+    const char bad[] = "#usda 1.0\ndef \"Part\" {\n float[] size = [1,\n}\n";
+    ls_stage_t *stage = NULL;
+    ls_error_t *error = NULL;
+    check(ls_stage_open_bytes(TEXT("set/root.usda"), (const uint8_t *)root, sizeof(root) - 1,
+                              &stage, &error), &error);
+    check(ls_stage_supply_asset(stage, TEXT("set/good.usda"), (const uint8_t *)good,
+                               sizeof(good) - 1, 1, &error), &error);
+    check(ls_stage_supply_asset(stage, TEXT("set/bad.usda"), (const uint8_t *)bad,
+                               sizeof(bad) - 1, 1, &error), &error);
+    check(ls_stage_supply_asset(stage, TEXT("set/missing.usda"), NULL, 0, 0, &error), &error);
+
+    /* Preserve the legacy signature and strict behavior. Its failed round
+     * remains available to the report-returning API. */
+    assert(ls_stage_load_supplied(stage, &error) == LS_FAILED);
+    assert(same(ls_error_code(error), "io.rejected"));
+    ls_error_free(error);
+    error = NULL;
+    assert(ls_stage_load_supplied_report(stage, NULL, &error) == LS_INVALID_ARGUMENT);
+    ls_error_free(error);
+    error = NULL;
+
+    ls_load_report_t *report = NULL;
+    check(ls_stage_load_supplied_report(stage, &report, &error), &error);
+    ls_load_report_view_t view;
+    assert(ls_load_report_view(report, &view) == LS_OK);
+    assert(view.loaded_count == 1 && view.failure_count == 2 && view.has_errors);
+    assert(view.read_count == 2 && view.composition_count == 1 && view.diagnostic_count > 0);
+    uint64_t loaded = 0;
+    assert(ls_load_report_loaded(report, 0, &loaded) == LS_OK);
+    uint64_t unchanged = loaded;
+    assert(ls_load_report_loaded(report, view.loaded_count, &unchanged) == LS_NOT_FOUND);
+    assert(unchanged == loaded);
+    assert(ls_load_report_loaded(report, 0, NULL) == LS_INVALID_ARGUMENT);
+    assert(ls_load_report_view(NULL, &view) == LS_INVALID_ARGUMENT);
+
+    ls_asset_failure_t rejected = {0}, missing = {0};
+    for (size_t i = 0; i < view.failure_count; i++) {
+        ls_asset_failure_t failure;
+        assert(ls_load_report_failure(report, i, &failure) == LS_OK);
+        if (same(failure.code, "io.rejected")) rejected = failure;
+        if (same(failure.code, "io.not_found")) missing = failure;
+    }
+    assert(same(rejected.asset_path, "./bad.usda") && same(rejected.identifier, "set/bad.usda"));
+    assert(same(missing.asset_path, "./missing.usda") && same(missing.identifier, "set/missing.usda"));
+    assert(rejected.has_anchor && missing.has_anchor && rejected.anchor == missing.anchor);
+    assert(rejected.message.length && missing.message.length);
+    assert(ls_load_report_failure(report, view.failure_count, &missing) == LS_NOT_FOUND);
+    for (size_t i = 0; i < view.read_count; i++) {
+        ls_layer_read_t read;
+        assert(ls_load_report_read(report, i, &read) == LS_OK);
+        assert(!read.has_time);
+        if (same(read.identifier, "set/good.usda")) {
+            assert(read.layer == loaded && read.bytes == sizeof(good) - 1 && read.prims == 1);
+        } else {
+            assert(same(read.identifier, "set/bad.usda"));
+            assert(read.layer != loaded && read.bytes == sizeof(bad) - 1 && read.prims == 0);
+        }
+    }
+    ls_composition_t composition;
+    assert(ls_load_report_composition(report, 0, &composition) == LS_OK);
+    assert(composition.layers == 1 && !composition.has_time);
+    ls_import_diagnostic_t diagnostic;
+    assert(ls_load_report_diagnostic(report, 0, &diagnostic) == LS_OK);
+    assert(diagnostic.is_error && diagnostic.message.length);
+    assert(same(diagnostic.identifier, "set/bad.usda") && same(diagnostic.member, "set/bad.usda"));
+
+    ls_list_t *pending = NULL;
+    check(ls_stage_pending_assets(stage, &pending, &error), &error);
+    ls_list_entry_t request;
+    assert(ls_list_count(pending) == 1 && ls_list_get(pending, 0, &request) == LS_OK);
+    assert(same(request.name, "set/later.usda"));
+    ls_list_free(pending);
+    check(ls_stage_supply_asset(stage, TEXT("set/later.usda"), (const uint8_t *)good,
+                               sizeof(good) - 1, 1, &error), &error);
+    ls_load_report_t *later = NULL;
+    check(ls_stage_load_supplied_report(stage, &later, &error), &error);
+    assert(ls_load_report_view(later, &view) == LS_OK);
+    assert(view.loaded_count == 1 && !view.has_errors && !view.failure_count);
+    ls_load_report_free(later);
+    ls_stage_free(stage);
+
+    /* Borrowed views and getters remain valid after later calls and disposal. */
+    assert(same(rejected.identifier, "set/bad.usda"));
+    assert(same(diagnostic.member, "set/bad.usda"));
+    assert(ls_load_report_view(report, &view) == LS_OK && view.failure_count == 2);
+    assert(ls_load_report_failure(report, 0, &rejected) == LS_OK && rejected.message.length);
+    ls_load_report_free(report);
+    ls_load_report_free(NULL);
+
+    report = (ls_load_report_t *)&view;
+    assert(ls_stage_load_supplied_report(NULL, &report, &error) == LS_INVALID_ARGUMENT);
+    assert(report == NULL && same(ls_error_code(error), "argument.invalid"));
+    ls_error_free(error);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
+    load_report();
     assert(ls_abi_version() == LS_ABI_VERSION);
     ls_error_t *error = NULL;
     ls_stage_t *stage = NULL;

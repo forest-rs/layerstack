@@ -238,5 +238,34 @@ fn bench_animation_variation(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_resolve, bench_animation_variation);
+/// Textual prim lookup at, below and above the inline path capacity.
+fn bench_prim_lookup(c: &mut Criterion) {
+    let mut group = c.benchmark_group("prim_lookup");
+    let mut store = InMemoryStore::default();
+    let mut layer = Layer::new(LayerId(1));
+    layer.set_default_prim(Some(store.tokens().intern("P")));
+    for depth in 1..=32 {
+        layer.insert_prim(store.path(&"/P".repeat(depth)), PrimSpec::def());
+    }
+    store.insert_layer(layer);
+    let stage = Stage::compose(&mut store, LayerId(1), StageOptions::default());
+    let view = stage.view(&store);
+    group.bench_function("default", |b| {
+        b.iter(|| black_box(view).default_prim().unwrap());
+    });
+    for depth in [3, 5, 16, 17, 32] {
+        let path = "/P".repeat(depth);
+        group.bench_function(depth.to_string(), |b| {
+            b.iter(|| view.prim(black_box(&path)).unwrap());
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    bench_resolve,
+    bench_animation_variation,
+    bench_prim_lookup
+);
 criterion_main!(benches);

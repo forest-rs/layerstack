@@ -448,7 +448,7 @@ impl<B: Storage> StageDocument<B> {
         // reload resolves it with no anchor, as `SdfLayer::Reload` does
         // with no context bound.
         let mut bound_to: BoundAssets = HashMap::new();
-        if !root_closure {
+        if !root_closure && !self.storage.stable_identifiers() {
             for (anchor, asset, layer) in self.store.asset_bindings() {
                 if roots.contains(&layer) {
                     bound_to
@@ -627,7 +627,16 @@ impl<B: Storage> StageDocument<B> {
                 // Compared by its bytes, it is decoded whatever they are.
                 if let Some(digest) = reader.unchanged.remove(&root) {
                     decoded.insert(root, digest);
-                } else if !read.contains(&root) && !dirty_layers.contains(&root) {
+                } else if !read.contains(&root)
+                    && !dirty_layers.contains(&root)
+                    && !reader.catalog.source(root).is_some_and(|source| {
+                        reader
+                            .storage
+                            .is_released(FormatArgs::strip(&source.identifier))
+                    })
+                {
+                    // An unchanged released source is still resident. A deferred
+                    // arc there picks up the new binding through `found` (Core §10.6).
                     again.insert(root);
                 }
             }

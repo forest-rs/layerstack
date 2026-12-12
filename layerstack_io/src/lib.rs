@@ -185,6 +185,9 @@ pub use package::{PackageInclusion, PackagePreparationLimits, PackageRewrite, Pr
 pub use timing::{Clock, Composition, LayerRead, LoadClock, ReadTime, TimeSpan};
 pub use udim::{UdimDiscovery, UdimDiscoveryWork, UdimTileAsset, UdimTiles};
 
+mod host;
+pub use host::{HostStorage, Released};
+
 mod memory;
 pub use memory::MemoryStorage;
 
@@ -484,6 +487,21 @@ pub trait Storage: layerstack::MaybeSync {
     /// path that finds another file first, as `SdfLayer::Reload`
     /// re-resolves a layer's identifier.
     fn identify(&self, asset: &str, anchor: Option<&str>) -> Result<String, IoError>;
+
+    /// Whether an asset and anchor always identify the same source, even
+    /// after sources appear or disappear. Reload can skip search-path
+    /// resolution for such storage. Source contents may still change.
+    fn stable_identifiers(&self) -> bool {
+        false
+    }
+
+    /// Whether this storage intentionally released the previously read source.
+    /// A reload can rebind deferred arcs in its resident layer without trying
+    /// to decode the released bytes again.
+    fn is_released(&self, _identifier: &str) -> bool {
+        false
+    }
+
     /// Reads a complete source.
     fn read(&self, identifier: &str) -> Result<Vec<u8>, IoError>;
     /// Reads immutable encoded storage, permitting an ownership-preserving

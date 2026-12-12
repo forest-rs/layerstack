@@ -9,6 +9,25 @@ static void Check(bool condition, string message)
         throw new InvalidOperationException(message);
 }
 
+using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "navigation.usda")))
+{
+    var set = stage.GetDefaultPrim()!;
+    Check(set.GetParent()?.Path == "/" && stage.GetPseudoRoot().GetParent() is null, "namespace root");
+    Check(set.GetChildren().Select(p => p.Name).SequenceEqual(["Animated", "Plate"]), "default children");
+    Check(set.GetChildren(includeAll: true).Select(p => p.Name)
+        .SequenceEqual(["Animated", "Base", "Undeclared", "Off", "Plate"]), "populated children");
+    var size = stage.GetAttribute("/Set/Animated.size")!;
+    Check(size.GetTimeSamples().SequenceEqual([-0.5, 1.5]), "composed time samples");
+    Check(size.ReadScalar(0.5).Value is Scalar.Real(4) && size.Prim.Name == "Animated", "interpolation");
+    Check(set.GetAttribute("signal")!.GetConnections().Single() == "/Set.source", "attribute connection");
+    var focus = set.GetRelationship("focus")!;
+    Check(focus.GetTargets().Single() == "/Set.proxy" && focus.GetTargets(true).Single() == "/Set/Animated",
+        "forwarded relationship");
+    Check(set.GetAttribute("focus") is null && set.GetRelationship("source") is null, "property kind");
+    Check(set.GetRelationships(true).Length == 2 && set.GetAttributes(true).Length == 2, "authored properties");
+    Check(stage.Traverse("Mesh").Single().Name == "Plate", "filtered traversal");
+}
+
 using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "inspection.usda")))
 {
     try

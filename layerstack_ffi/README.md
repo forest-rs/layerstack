@@ -132,6 +132,35 @@ reads, and edits. A host loader for custom schema libraries can use
 Layerstack's existing generated-schema reader when constructing the
 stage's store-bound registry.
 
+## Navigating a stage
+
+Start at `stage.GetDefaultPrim()` or `stage.default_prim()` for the root
+layer's designated entry point. A stage without one returns null or None.
+The pseudo-root always addresses the namespace root. Default traversal
+accepts a schema filter, including inherited and fallback types.
+
+```csharp
+using var stage = Stage.Open("navigation.usda");
+foreach (var prim in stage.Traverse("Gprim"))
+    foreach (var attr in prim.GetAttributes(authoredOnly: true))
+        foreach (var time in attr.GetTimeSamples())
+            Console.WriteLine($"{attr.Path} at {time}");
+```
+
+```python
+with Stage.open("navigation.usda") as stage:
+    group = stage.default_prim()
+    if group and (focus := group.relationship("focus")):
+        print(focus.targets(forwarded=True))
+```
+
+Property lookup returns null or None for an absent or wrong-kind property.
+Attribute and relationship handles retain the stage and path. Read them
+again after an edit to see the current value, connections or targets.
+A list of sample times is a copy in stage time. See the [navigation
+comparison](../bindings/) for equivalent OpenUSD and TypeScript queries.
+These additions require a matching native build. Existing calls are unchanged.
+
 ## Inspecting a composed scene
 
 Use a live prim to read one piece of data at a time, or inspect many prims

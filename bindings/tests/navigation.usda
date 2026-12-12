@@ -1,0 +1,22 @@
+#usda 1.0
+(
+    defaultPrim = "Set"
+)
+def Xform "Set" {
+    custom rel focus = </Set.proxy>
+    custom rel proxy = </Set/Animated>
+    custom double source = 1
+    custom double signal.connect = </Set.source>
+    def Cube "Animated" {
+        double size.timeSamples = {
+            -0.5: 2,
+            1.5: 6,
+        }
+    }
+    class "Base" {}
+    over "Undeclared" {}
+    def "Off" (active = false) {}
+    def Mesh "Plate" {
+        point3f[] points = []
+    }
+}

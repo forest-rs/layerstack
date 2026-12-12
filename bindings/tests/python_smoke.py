@@ -19,6 +19,48 @@ MARKET = Path(sys.argv.pop(1))
 
 
 class NativeSmoke(unittest.TestCase):
+    def test_scene_navigation(self):
+        with Stage.open(Path(FIXTURE).with_name("navigation.usda")) as stage:
+            root = stage.pseudo_root()
+            self.assertIsNone(root.parent())
+            group = stage.default_prim()
+            self.assertEqual(group.parent(), root)
+            self.assertEqual(group, root.children()[0])
+            self.assertEqual([p.name for p in group.children()], ["Animated", "Plate"])
+            self.assertEqual([p.name for p in group.children(include_all=True)],
+                             ["Animated", "Base", "Undeclared", "Off", "Plate"])
+            self.assertEqual([p.path for p in stage.traverse(is_a="Mesh")], ["/Set/Plate"])
+            self.assertEqual({a.name for a in group.attributes(authored_only=True)}, {"source", "signal"})
+            self.assertEqual({r.name for r in group.relationships(authored_only=True)}, {"focus", "proxy"})
+            self.assertIsNone(group.attribute("focus"))
+            self.assertIsNone(group.relationship("source"))
+            self.assertIsNone(stage.attribute("/Set.absent"))
+            self.assertEqual(group.attribute("signal").connections(), ["/Set.source"])
+            self.assertEqual(group.attribute("source").time_samples(), [])
+            self.assertEqual(group.relationship("focus").targets(), ["/Set.proxy"])
+            self.assertEqual(group.relationship("focus").targets(forwarded=True), ["/Set/Animated"])
+            size = stage.attribute("/Set/Animated.size")
+            self.assertEqual(size.prim.name, "Animated")
+            self.assertEqual(size.time_samples(), [-0.5, 1.5])
+            self.assertEqual(size.read_scalar(time=0.5).value.value, 4)
+            self.assertTrue(size.prim.schema().is_a("Cube"))
+            self.assertTrue(size.prim.attribute("visibility").value_source().has_value)
+            with stage.edit() as edit:
+                edit.prim(group.path).set_targets("focus", "/Set/Plate")
+                with edit.commit() as receipt:
+                    self.assertEqual(group.relationship("focus").targets(), ["/Set/Plate"])
+                    with stage.undo(receipt):
+                        self.assertEqual(group.relationship("focus").targets(), ["/Set.proxy"])
+        with self.assertRaises(RuntimeError):
+            size.time_samples()
+        with Stage.create("empty.usda") as stage:
+            self.assertIsNone(stage.default_prim())
+        with Stage.open(FIXTURE) as stage:
+            [plate] = stage.traverse(is_a="Mesh")
+            self.assertEqual(plate.schema().type_name, "FutureMesh")
+            with plate.attribute("points").read_numeric() as points:
+                self.assertEqual(len(points.copy()), 12)
+
     def test_live_prim_and_detached_inspection(self):
         with Stage.open(FIXTURE) as stage:
             world, plate = stage.traverse()

@@ -182,13 +182,8 @@ static void scene_authoring(void)
 int main(int argc, char **argv)
 {
     assert(argc == 2);
+    _Static_assert(LS_ABI_VERSION == 0x00010000u, "expected native ABI 1.0");
     assert(ls_abi_version() == LS_ABI_VERSION);
-    assert(ls_abi_features() & LS_FEATURE_LOAD_REPORTS);
-    assert(ls_abi_features() & LS_FEATURE_EDIT_RECEIPTS);
-    assert(ls_abi_features() & LS_FEATURE_CREATE_STAGE);
-    assert(ls_abi_features() & LS_FEATURE_SCENE_AUTHORING);
-    assert(ls_abi_features() & LS_FEATURE_COMPOSITION_EDITS);
-    assert(ls_abi_features() & LS_FEATURE_SCENE_INSPECTION);
     scene_authoring();
     load_report();
     ls_error_t *error = NULL;

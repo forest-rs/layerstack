@@ -550,17 +550,19 @@ def _library(path: str):
     abi = lib.ls_abi_version()
     if abi >> 16 != 1:
         raise RuntimeError(f"Layerstack ABI 1.x is required. The loaded library reports {abi:#x}")
-    lib.ls_abi_features.restype = c.c_uint64
-    if lib.ls_abi_features() & 3 != 3:
-        raise RuntimeError("Layerstack requires native load reports and edit receipts")
     signatures = {
         "error_edit_index": (size, pointer),
         "layer_id": (c.c_uint64, pointer),
+        "stage_create": (status, _String, out, out),
         "stage_open_file": (status, _String, out, out),
         "stage_open_bytes": (status, _String, pointer, size, out, out),
         "stage_root_layer": (status, pointer, out, out),
         "stage_local_layer": (status, pointer, _String, out, out),
         "stage_prims": (status, pointer, out, out),
+        "stage_prim_is_a": (status, pointer, _String, _String, c.POINTER(c.c_uint32), out),
+        "stage_inspect": (status, pointer, c.POINTER(_String), size, c.c_uint32, _Time, _String, out, out),
+        "inspection_count": (size, pointer),
+        "inspection_get": (status, pointer, size, c.POINTER(_PrimView)),
         "stage_asset_status": (status, pointer, out, out),
         "asset_status_count": (size, pointer),
         "asset_status_get": (status, pointer, size, c.POINTER(_AssetView)),
@@ -579,6 +581,13 @@ def _library(path: str):
         "stage_read_scalar": (status, pointer, _String, _Time, out, out),
         "edit_batch_create": (status, out, out),
         "edit_define_prim": (status, pointer, _String, _String, out),
+        "edit_add_reference": (status, pointer, _String, _String, _String, out),
+        "edit_add_payload": (status, pointer, _String, _String, _String, out),
+        "edit_set_variant_selection": (status, pointer, _String, _String, _String, out),
+        "edit_translate": (status, pointer, _String, _Time, c.c_double, c.c_double, c.c_double, out),
+        "edit_set_default_prim": (status, pointer, _String, out),
+        "edit_set_up_axis": (status, pointer, _String, out),
+        "edit_set_meters_per_unit": (status, pointer, c.c_double, out),
         "edit_apply_api": (status, pointer, _String, _String, _String, out),
         "edit_set_scalar": (status, pointer, _String, _Time, _Scalar, out),
         "edit_set_numeric": (status, pointer, _String, _Time, pointer, out),
@@ -612,30 +621,12 @@ def _library(path: str):
         "error_code": (_String, pointer),
         "error_message": (_String, pointer),
     }
-    if lib.ls_abi_features() & 4:  # LS_FEATURE_CREATE_STAGE, added in ABI 1.1
-        signatures["stage_create"] = (status, _String, out, out)
-    if lib.ls_abi_features() & 8:  # LS_FEATURE_SCENE_AUTHORING, added in ABI 1.2
-        signatures.update({
-            "edit_add_reference": (status, pointer, _String, _String, _String, out),
-            "edit_translate": (status, pointer, _String, _Time, c.c_double, c.c_double, c.c_double, out),
-            "edit_set_default_prim": (status, pointer, _String, out),
-            "edit_set_up_axis": (status, pointer, _String, out),
-            "edit_set_meters_per_unit": (status, pointer, c.c_double, out),
-        })
-    if lib.ls_abi_features() & 16:  # LS_FEATURE_COMPOSITION_EDITS
-        signatures["edit_add_payload"] = (status, pointer, _String, _String, _String, out)
-        signatures["edit_set_variant_selection"] = (status, pointer, _String, _String, _String, out)
-    if lib.ls_abi_features() & 32:  # LS_FEATURE_SCENE_INSPECTION, ABI 1.3
-        signatures.update({
-            "stage_prim_is_a": (status, pointer, _String, _String, c.POINTER(c.c_uint32), out),
-            "stage_inspect": (status, pointer, c.POINTER(_String), size, c.c_uint32, _Time, _String, out, out),
-            "inspection_count": (size, pointer),
-            "inspection_get": (status, pointer, size, c.POINTER(_PrimView)),
-            "inspection_free": (None, pointer),
-        })
     signatures.update({
         kind + "_free": (None, pointer)
-        for kind in ("stage", "layer", "list", "value", "mesh", "bytes", "error", "schema", "numeric", "load_report", "receipt", "edit_batch", "asset_status")
+        for kind in (
+            "stage", "layer", "list", "value", "mesh", "bytes", "error", "schema", "numeric",
+            "load_report", "receipt", "edit_batch", "asset_status", "inspection",
+        )
     })
     for name, (result, *arguments) in signatures.items():
         function = getattr(lib, "ls_" + name)
@@ -840,7 +831,7 @@ class Prim:
 
     def is_a(self, schema: str) -> bool:
         """Test typed schema ancestry, including fallback prim types."""
-        lib = self.stage._inspection_library()
+        lib = self.stage._lib
         inputs, result, error = _Inputs(), c.c_uint32(), c.c_void_p()
         with self.stage._borrow() as stage:
             _check(lib, lib.ls_stage_prim_is_a(
@@ -890,8 +881,6 @@ class Stage(_Owner):
     def create(cls, identifier: str, *, library=None) -> Stage:
         """Create an empty host-backed stage. Only export_layer produces bytes."""
         lib = _load(library)
-        if not lib.ls_abi_features() & 4:
-            raise RuntimeError("Creating an empty stage requires Layerstack ABI 1.1 or later")
         inputs = _Inputs()
         stage, error = c.c_void_p(), c.c_void_p()
         _check(lib, lib.ls_stage_create(inputs.string(identifier), c.byref(stage), c.byref(error)), error)
@@ -949,13 +938,8 @@ class Stage(_Owner):
         """
         return self._inspect(paths, _TRANSFORM | _BOUNDS | _MATERIAL, time, purpose)
 
-    def _inspection_library(self):
-        if not self._lib.ls_abi_features() & 32:
-            raise RuntimeError("Scene inspection requires Layerstack ABI 1.3 or later")
-        return self._lib
-
     def _inspect(self, paths, flags, time, purpose):
-        lib, inputs = self._inspection_library(), _Inputs()
+        lib, inputs = self._lib, _Inputs()
         if paths is None:
             flags |= _TRAVERSE
             paths = ()
@@ -1199,9 +1183,7 @@ class EditSession(_Owner):
         with self._borrow() as batch:
             _check(self._lib, operation(batch, *args, c.byref(error)), error)
 
-    def _scene(self, name: str, strings: tuple[str, ...], *args, feature=8):
-        if not self._lib.ls_abi_features() & feature:
-            raise RuntimeError("Scene authoring requires Layerstack ABI 1.2 or later")
+    def _scene(self, name: str, strings: tuple[str, ...], *args):
         inputs = _Inputs()
         self._append(getattr(self._lib, "ls_edit_" + name),
                      *(inputs.string(text) for text in strings), *args)
@@ -1295,11 +1277,11 @@ class PrimEdit:
 
     def add_payload(self, asset: str, target: str = ""):
         """Prepend an external payload, optionally naming its target prim."""
-        self._session._scene("add_payload", (self.path, asset, target), feature=16)
+        self._session._scene("add_payload", (self.path, asset, target))
 
     def set_variant_selection(self, set_name: str, variant: str | None):
         """Select a variant or pass None to clear the local opinion."""
-        self._session._scene("set_variant_selection", (self.path, set_name, "" if variant is None else variant), feature=16)
+        self._session._scene("set_variant_selection", (self.path, set_name, "" if variant is None else variant))
 
     def translate(self, x: float, y: float, z: float, *, time: float | None = None):
         """Set the local translate op, optionally at a stage time code."""

@@ -102,20 +102,14 @@ typedef struct {
     const uint32_t *triangle_faces;
 } ls_mesh_view_t;
 
-/* High 16 bits major, low 16 bits minor. Check the major before querying
- * capabilities. New minor versions may add functions and feature bits. */
-#define LS_ABI_VERSION 0x00010003u
-#define LS_FEATURE_LOAD_REPORTS UINT64_C(1)
-#define LS_FEATURE_EDIT_RECEIPTS UINT64_C(2)
-#define LS_FEATURE_CREATE_STAGE UINT64_C(4)
-#define LS_FEATURE_SCENE_AUTHORING UINT64_C(8)
-#define LS_FEATURE_COMPOSITION_EDITS UINT64_C(16)
-#define LS_FEATURE_SCENE_INSPECTION UINT64_C(32)
+/* ABI 1.0 includes every function in this header. The high 16 bits are
+ * the major version and the low 16 bits are the minor version. Check the
+ * major version before using an independently installed library. */
+#define LS_ABI_VERSION 0x00010000u
 uint32_t ls_abi_version(void);
-uint64_t ls_abi_features(void);
 
-/* Since ABI 1.1. Create an empty host-backed stage with a .usda, .usdc or
- * .usd identifier. No filesystem I/O. Persist with ls_stage_export_layer. */
+/* Create an empty host-backed stage with a .usda, .usdc or .usd identifier.
+ * No filesystem I/O. Persist with ls_stage_export_layer. */
 ls_status_t ls_stage_create(ls_string_t identifier, ls_stage_t **out, ls_error_t **error);
 
 /* Zero-based failing edit, or SIZE_MAX when unrelated or unavailable. */
@@ -147,8 +141,8 @@ ls_status_t ls_stage_local_layer(
 /* Takes a snapshot of the stage's default USD traversal. */
 ls_status_t ls_stage_prims(const ls_stage_t *stage, ls_list_t **out, ls_error_t **error);
 
-/* ABI 1.3, LS_FEATURE_SCENE_INSPECTION. Typed schema ancestry includes
- * fallback prim types. A missing prim returns LS_NOT_FOUND. */
+/* Typed schema ancestry includes fallback prim types.
+ * A missing prim returns LS_NOT_FOUND. */
 ls_status_t ls_stage_prim_is_a(const ls_stage_t *stage, ls_string_t path,
     ls_string_t schema, uint32_t *out, ls_error_t **error);
 
@@ -505,8 +499,8 @@ void ls_edit_batch_free(ls_edit_batch_t *batch);
 /* Empty schema defines an untyped prim. */
 ls_status_t ls_edit_define_prim(ls_edit_batch_t *batch, ls_string_t path,
     ls_string_t schema, ls_error_t **error);
-/* ABI 1.2, LS_FEATURE_SCENE_AUTHORING. A reference is added at the back
- * of the prepend list. Use an empty target for the asset's default prim.
+/* Add the reference at the back of the prepend list.
+ * Use an empty target for the asset's default prim.
  * Translate sets the unsuffixed op, appending it when absent. The final
  * three calls require the root layer. Supply an absolute root prim path,
  * a Y or Z token and a positive number of meters per scene unit. */
@@ -518,9 +512,9 @@ ls_status_t ls_edit_set_default_prim(ls_edit_batch_t *batch, ls_string_t path, l
 ls_status_t ls_edit_set_up_axis(ls_edit_batch_t *batch, ls_string_t axis, ls_error_t **error);
 ls_status_t ls_edit_set_meters_per_unit(ls_edit_batch_t *batch, double meters, ls_error_t **error);
 
-/* ABI 1.2, LS_FEATURE_COMPOSITION_EDITS. External payloads use the same
- * position and target rules as references. An empty variant clears the
- * local selection, allowing weaker opinions to show through. */
+/* External payloads use the same position and target rules as references.
+ * An empty variant clears the local selection, allowing weaker opinions
+ * to show through. */
 ls_status_t ls_edit_add_payload(ls_edit_batch_t *batch, ls_string_t path,
     ls_string_t asset, ls_string_t target, ls_error_t **error);
 ls_status_t ls_edit_set_variant_selection(ls_edit_batch_t *batch, ls_string_t path,

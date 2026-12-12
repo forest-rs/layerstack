@@ -130,8 +130,6 @@ internal static partial class Native
         var actual = AbiVersion();
         if (actual >> 16 != 1)
             throw new NotSupportedException($"Layerstack ABI 1.x is required. The loaded library reports 0x{actual:X}.");
-        if ((AbiFeatures() & 3) != 3)
-            throw new NotSupportedException("Layerstack requires native load reports and edit receipts.");
     }
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]

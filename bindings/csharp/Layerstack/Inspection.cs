@@ -80,15 +80,8 @@ public sealed partial class Stage
         string purpose = "") =>
         ReadRows(paths, InspectFields.Transform | InspectFields.Bounds | InspectFields.Material, time, purpose);
 
-    private static void RequireInspection()
-    {
-        if ((Native.AbiFeatures() & 32) == 0)
-            throw new NotSupportedException("Scene inspection requires Layerstack ABI 1.3 or later.");
-    }
-
     internal bool IsA(string path, string schema)
     {
-        RequireInspection();
         using var name = new PinnedUtf8(path);
         using var type = new PinnedUtf8(schema);
         Native.Check(Native.PrimIsA(handle, name.View, type.View, out var result, out var error), error);
@@ -98,7 +91,6 @@ public sealed partial class Stage
     internal unsafe PrimInspection[] ReadRows(IReadOnlyList<string>? paths, InspectFields fields,
         double? time, string purpose)
     {
-        RequireInspection();
         using var token = new PinnedUtf8(purpose);
         if (paths is null) fields |= InspectFields.Traverse;
         var names = new NativeString[paths?.Count ?? 0];

@@ -223,13 +223,7 @@ pub struct LsMeshView {
 /// The native ABI version, independent of package versions.
 #[unsafe(no_mangle)]
 pub extern "C" fn ls_abi_version() -> u32 {
-    (1 << 16) | 3
-}
-
-/// Supported optional surfaces, using the `LS_FEATURE_*` bits in `layerstack.h`.
-#[unsafe(no_mangle)]
-pub extern "C" fn ls_abi_features() -> u64 {
-    1 | 2 | 4 | 8 | 16 | 32
+    1 << 16
 }
 
 /// Returns the zero-based offending edit, or `usize::MAX` when unavailable.

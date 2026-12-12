@@ -78,6 +78,18 @@ public sealed partial class Stage : IDisposable
 
     private Stage(nint pointer) => handle = new(pointer, Native.StageFree);
 
+    /// <summary>Create an empty host-backed stage. No file is opened or written.</summary>
+    /// <param name="identifier">Root identifier used for relative assets, such as models/roof.usdc.</param>
+    public static Stage Create(string identifier)
+    {
+        Native.RequireAbi();
+        if ((Native.AbiFeatures() & 4) == 0) // LS_FEATURE_CREATE_STAGE
+            throw new NotSupportedException("Creating an empty stage requires Layerstack ABI 1.1 or later.");
+        using var text = new PinnedUtf8(identifier);
+        Native.Check(Native.CreateStage(text.View, out var pointer, out var error), error);
+        return new(pointer);
+    }
+
     /// <summary>Opens a stage file and reads dependencies through the filesystem.</summary>
     public static Stage Open(string path)
     {

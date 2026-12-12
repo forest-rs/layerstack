@@ -104,11 +104,16 @@ typedef struct {
 
 /* High 16 bits major, low 16 bits minor. Check the major before querying
  * capabilities. New minor versions may add functions and feature bits. */
-#define LS_ABI_VERSION 0x00010000u
+#define LS_ABI_VERSION 0x00010001u
 #define LS_FEATURE_LOAD_REPORTS UINT64_C(1)
 #define LS_FEATURE_EDIT_RECEIPTS UINT64_C(2)
+#define LS_FEATURE_CREATE_STAGE UINT64_C(4)
 uint32_t ls_abi_version(void);
 uint64_t ls_abi_features(void);
+
+/* Since ABI 1.1. Create an empty host-backed stage with a .usda, .usdc or
+ * .usd identifier. No filesystem I/O. Persist with ls_stage_export_layer. */
+ls_status_t ls_stage_create(ls_string_t identifier, ls_stage_t **out, ls_error_t **error);
 
 /* Zero-based failing edit, or SIZE_MAX when unrelated or unavailable. */
 size_t ls_error_edit_index(const ls_error_t *error);

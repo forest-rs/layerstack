@@ -152,6 +152,15 @@ impl Storage for Input {
     }
 }
 
+pub(crate) fn create(identifier: &str) -> Result<Document, Failure> {
+    let options = OpenOptions::default().with_schemas(layerstack_schemas::openusd);
+    Ok(StageDocument::create(
+        Input::Host(HostStorage::new()),
+        identifier,
+        options,
+    )?)
+}
+
 pub(crate) fn open_file(path: &str) -> Result<Document, Failure> {
     let path = Path::new(path);
     let name = path

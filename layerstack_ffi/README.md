@@ -38,6 +38,16 @@ The [C header](include/layerstack.h) documents pointer and handle
 ownership. Dispose C# stages, layers, numeric values and receipts with `using` or manage their
 lifetimes with Python's `with`.
 
+## Creating a stage
+
+Use `Stage.Create("roof.usdc")`, `Stage.create("roof.usdc")` or
+`ls_stage_create` to start from an empty root layer. Its identifier anchors
+relative assets. Creation never reads or overwrites the file. Choose the
+encoding explicitly when exporting the layer and write the returned bytes
+in the host application. This is an additive ABI 1.1 feature
+(`LS_FEATURE_CREATE_STAGE`). Existing ABI 1.0 operations still work with
+the older library.
+
 ## Load reports
 
 `Stage.LoadSupplied()` in C# and `stage.load_supplied()` in Python return a

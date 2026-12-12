@@ -157,6 +157,8 @@ static void scene_authoring(void)
     check(ls_edit_set_up_axis(batch, TEXT("Z"), &error), &error);
     check(ls_edit_set_meters_per_unit(batch, 0.01, &error), &error);
     check(ls_edit_add_reference(batch, TEXT("/Model"), TEXT("./part.usda"), TEXT(""), &error), &error);
+    check(ls_edit_add_payload(batch, TEXT("/Model"), TEXT("./detail.usda"), TEXT("/Detail"), &error), &error);
+    check(ls_edit_set_variant_selection(batch, TEXT("/Model"), TEXT("style"), TEXT("oak"), &error), &error);
     check(ls_edit_translate(batch, TEXT("/Model"), (ls_time_t){0}, 1, 2, 3, &error), &error);
     check(ls_stage_apply(stage, root, batch, &receipt, &error), &error);
     ls_edit_batch_free(batch);
@@ -164,8 +166,14 @@ static void scene_authoring(void)
     ls_list_t *pending = NULL;
     check(ls_stage_pending_assets(stage, &pending, &error), &error);
     ls_list_entry_t request;
-    assert(ls_list_count(pending) == 1 && ls_list_get(pending, 0, &request) == LS_OK);
-    assert(same(request.name, "set/part.usda"));
+    assert(ls_list_count(pending) == 2);
+    int part = 0, detail = 0;
+    for (size_t i = 0; i < ls_list_count(pending); ++i) {
+        assert(ls_list_get(pending, i, &request) == LS_OK);
+        part += same(request.name, "set/part.usda");
+        detail += same(request.name, "set/detail.usda");
+    }
+    assert(part == 1 && detail == 1);
     ls_list_free(pending);
     ls_layer_free(root);
     ls_stage_free(stage);
@@ -179,6 +187,7 @@ int main(int argc, char **argv)
     assert(ls_abi_features() & LS_FEATURE_EDIT_RECEIPTS);
     assert(ls_abi_features() & LS_FEATURE_CREATE_STAGE);
     assert(ls_abi_features() & LS_FEATURE_SCENE_AUTHORING);
+    assert(ls_abi_features() & LS_FEATURE_COMPOSITION_EDITS);
     scene_authoring();
     load_report();
     ls_error_t *error = NULL;

@@ -17,11 +17,14 @@ using (var stage = Stage.Create("set/market.usda"))
     var roof = edit.DefineMesh("/Market/East/Roof");
     roof.AddReference("./canopy.usdc", "/Canopy");
     roof.Translate(2.25, 0, 0);
+    roof.AddPayload("./detail.usda");
+    roof.SetVariantSelection("finish", "oak");
     using (var value = NumericValue.Create("point3f[]", new float[] { 1, 2, 3 }))
         roof.Set("points", value);
     Check(stage.Prims().Length == 0, "uncommitted sessions have no effect");
     using var receipt = edit.Commit();
-    Check(stage.PendingAssets().Single().Identifier == "set/canopy.usdc", "anchored reference");
+    Check(stage.PendingAssets().Select(a => a.Identifier).Order().SequenceEqual(
+        ["set/canopy.usdc", "set/detail.usda"]), "anchored reference and payload");
     using var translation = stage.ReadNumeric(roof.Path + ".xformOp:translate");
     Check(translation.Copy<double>().SequenceEqual([2.25, 0, 0]), "authored translation");
     using var points = stage.ReadNumeric(roof.Path + ".points");

@@ -89,15 +89,68 @@ pub unsafe extern "C" fn ls_edit_add_reference(
     target: LsString,
     error: *mut *mut LsError,
 ) -> u32 {
+    unsafe { append_arc(batch, path, asset, target, false, error) }
+}
+
+/// Adds an external payload. An empty target selects the asset's default prim.
+///
+/// # Safety
+/// The caller has exclusive access to the batch and follows `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_add_payload(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    asset: LsString,
+    target: LsString,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe { append_arc(batch, path, asset, target, true, error) }
+}
+
+unsafe fn append_arc(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    asset: LsString,
+    target: LsString,
+    payload: bool,
+    error: *mut *mut LsError,
+) -> u32 {
     unsafe {
         append(batch, path, error, || {
             let asset = asset.text()?;
             if asset.is_empty() {
                 return Err(Failure::argument("expected an external asset path"));
             }
-            Ok(Operation::AddReference(
-                asset.to_owned(),
-                target.text()?.to_owned(),
+            Ok(Operation::AddArc {
+                payload,
+                asset: asset.to_owned(),
+                source: target.text()?.to_owned(),
+            })
+        })
+    }
+}
+
+/// Selects a variant. An empty variant clears the local selection.
+///
+/// # Safety
+/// The caller has exclusive access to the batch and follows `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_set_variant_selection(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    set: LsString,
+    variant: LsString,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            let set = set.text()?;
+            if set.is_empty() {
+                return Err(Failure::argument("expected a variant set name"));
+            }
+            Ok(Operation::VariantSelection(
+                set.to_owned(),
+                variant.text()?.to_owned(),
             ))
         })
     }

@@ -601,6 +601,9 @@ def _library(path: str):
             "edit_set_up_axis": (status, pointer, _String, out),
             "edit_set_meters_per_unit": (status, pointer, c.c_double, out),
         })
+    if lib.ls_abi_features() & 16:  # LS_FEATURE_COMPOSITION_EDITS
+        signatures["edit_add_payload"] = (status, pointer, _String, _String, _String, out)
+        signatures["edit_set_variant_selection"] = (status, pointer, _String, _String, _String, out)
     signatures.update({
         kind + "_free": (None, pointer)
         for kind in ("stage", "layer", "list", "value", "mesh", "bytes", "error", "schema", "numeric", "load_report", "receipt", "edit_batch", "asset_status")
@@ -1053,8 +1056,8 @@ class EditSession(_Owner):
         with self._borrow() as batch:
             _check(self._lib, operation(batch, *args, c.byref(error)), error)
 
-    def _scene(self, name: str, strings: tuple[str, ...], *args):
-        if not self._lib.ls_abi_features() & 8:
+    def _scene(self, name: str, strings: tuple[str, ...], *args, feature=8):
+        if not self._lib.ls_abi_features() & feature:
             raise RuntimeError("Scene authoring requires Layerstack ABI 1.2 or later")
         inputs = _Inputs()
         self._append(getattr(self._lib, "ls_edit_" + name),
@@ -1146,6 +1149,14 @@ class PrimEdit:
     def add_reference(self, asset: str, target: str = ""):
         """Prepend an external reference, using the asset's default prim if omitted."""
         self._session._scene("add_reference", (self.path, asset, target))
+
+    def add_payload(self, asset: str, target: str = ""):
+        """Prepend an external payload, optionally naming its target prim."""
+        self._session._scene("add_payload", (self.path, asset, target), feature=16)
+
+    def set_variant_selection(self, set_name: str, variant: str | None):
+        """Select a variant or pass None to clear the local opinion."""
+        self._session._scene("set_variant_selection", (self.path, set_name, "" if variant is None else variant), feature=16)
 
     def translate(self, x: float, y: float, z: float, *, time: float | None = None):
         """Set the local translate op, optionally at a stage time code."""

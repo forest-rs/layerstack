@@ -109,6 +109,7 @@ typedef struct {
 #define LS_FEATURE_EDIT_RECEIPTS UINT64_C(2)
 #define LS_FEATURE_CREATE_STAGE UINT64_C(4)
 #define LS_FEATURE_SCENE_AUTHORING UINT64_C(8)
+#define LS_FEATURE_COMPOSITION_EDITS UINT64_C(16)
 uint32_t ls_abi_version(void);
 uint64_t ls_abi_features(void);
 
@@ -483,6 +484,14 @@ ls_status_t ls_edit_translate(ls_edit_batch_t *batch, ls_string_t path,
 ls_status_t ls_edit_set_default_prim(ls_edit_batch_t *batch, ls_string_t path, ls_error_t **error);
 ls_status_t ls_edit_set_up_axis(ls_edit_batch_t *batch, ls_string_t axis, ls_error_t **error);
 ls_status_t ls_edit_set_meters_per_unit(ls_edit_batch_t *batch, double meters, ls_error_t **error);
+
+/* ABI 1.2, LS_FEATURE_COMPOSITION_EDITS. External payloads use the same
+ * position and target rules as references. An empty variant clears the
+ * local selection, allowing weaker opinions to show through. */
+ls_status_t ls_edit_add_payload(ls_edit_batch_t *batch, ls_string_t path,
+    ls_string_t asset, ls_string_t target, ls_error_t **error);
+ls_status_t ls_edit_set_variant_selection(ls_edit_batch_t *batch, ls_string_t path,
+    ls_string_t set, ls_string_t variant, ls_error_t **error);
 
 /* Empty instance for single-apply APIs. */
 ls_status_t ls_edit_apply_api(ls_edit_batch_t *batch, ls_string_t path,

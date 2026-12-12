@@ -7,6 +7,8 @@
 mod abi;
 mod document;
 mod edit_abi;
+mod inspection;
+mod inspection_abi;
 mod load_abi;
 mod numeric;
 mod numeric_abi;
@@ -16,6 +18,7 @@ mod schema_abi;
 
 pub use abi::*;
 pub use edit_abi::*;
+pub use inspection_abi::*;
 pub use load_abi::*;
 pub use numeric_abi::*;
 pub use schema_abi::*;

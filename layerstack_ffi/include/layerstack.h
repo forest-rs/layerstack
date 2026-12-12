@@ -104,12 +104,13 @@ typedef struct {
 
 /* High 16 bits major, low 16 bits minor. Check the major before querying
  * capabilities. New minor versions may add functions and feature bits. */
-#define LS_ABI_VERSION 0x00010002u
+#define LS_ABI_VERSION 0x00010003u
 #define LS_FEATURE_LOAD_REPORTS UINT64_C(1)
 #define LS_FEATURE_EDIT_RECEIPTS UINT64_C(2)
 #define LS_FEATURE_CREATE_STAGE UINT64_C(4)
 #define LS_FEATURE_SCENE_AUTHORING UINT64_C(8)
 #define LS_FEATURE_COMPOSITION_EDITS UINT64_C(16)
+#define LS_FEATURE_SCENE_INSPECTION UINT64_C(32)
 uint32_t ls_abi_version(void);
 uint64_t ls_abi_features(void);
 
@@ -145,6 +146,38 @@ ls_status_t ls_stage_local_layer(
 
 /* Takes a snapshot of the stage's default USD traversal. */
 ls_status_t ls_stage_prims(const ls_stage_t *stage, ls_list_t **out, ls_error_t **error);
+
+/* ABI 1.3, LS_FEATURE_SCENE_INSPECTION. Typed schema ancestry includes
+ * fallback prim types. A missing prim returns LS_NOT_FOUND. */
+ls_status_t ls_stage_prim_is_a(const ls_stage_t *stage, ls_string_t path,
+    ls_string_t schema, uint32_t *out, ls_error_t **error);
+
+typedef struct ls_inspection ls_inspection_t;
+#define LS_INSPECT_TRANSFORM 1u
+#define LS_INSPECT_BOUNDS 2u
+#define LS_INSPECT_MATERIAL 4u
+#define LS_INSPECT_TRAVERSE 8u
+
+typedef struct {
+    ls_string_t path, type_name; /* Composed path and type before fallback. */
+    ls_string_t relationship, target; /* Empty if unbound or not requested. */
+    const double *world_transform; /* 16 row-major doubles, translation at 12..14. */
+    const double *world_bounds; /* Aligned min xyz then max xyz, null if empty. */
+    uint32_t is_mesh, resolved; /* Effective Mesh type, target resolves to Material. */
+} ls_prim_view_t;
+
+/* Read one stage revision in path order, preserving duplicates. With
+ * LS_INSPECT_TRAVERSE, pass NULL and zero to read the default traversal.
+ * Combine flags with |. Unrequested arrays are null. Bounds use default
+ * purpose and visibility. The purpose string selects the material binding
+ * (empty for all-purpose). A missing prim fails the entire batch.
+ * The snapshot owns all strings and arrays and can outlive the stage. */
+ls_status_t ls_stage_inspect(const ls_stage_t *stage, const ls_string_t *paths,
+    size_t count, uint32_t flags, ls_time_t time, ls_string_t purpose,
+    ls_inspection_t **out, ls_error_t **error);
+size_t ls_inspection_count(const ls_inspection_t *snapshot);
+ls_status_t ls_inspection_get(const ls_inspection_t *snapshot, size_t index, ls_prim_view_t *out);
+void ls_inspection_free(ls_inspection_t *snapshot);
 
 /* Takes a snapshot of currently unanswered asset requests. */
 ls_status_t ls_stage_pending_assets(const ls_stage_t *stage, ls_list_t **out, ls_error_t **error);

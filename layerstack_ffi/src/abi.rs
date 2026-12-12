@@ -142,13 +142,28 @@ impl LsScalar {
 
 /// An owned stage handle, opaque to C callers.
 #[derive(Debug)]
-pub struct LsStage(Mutex<Document>);
+pub struct LsStage(Mutex<StageState>);
+
+#[derive(Debug)]
+pub(crate) struct StageState {
+    pub(crate) document: Document,
+    pub(crate) geometry: Option<Box<crate::inspection::Geometry>>,
+}
+
+impl LsStage {
+    fn new(document: Document) -> Self {
+        Self(Mutex::new(StageState {
+            document,
+            geometry: None,
+        }))
+    }
+}
 
 // A host may move a stage to another thread or call it from several
 // threads. Mutex creation alone would not enforce the Send requirement.
 const _: fn() = || {
     fn assert_send<T: Send>() {}
-    assert_send::<Document>();
+    assert_send::<StageState>();
 };
 
 /// An owned store-bound layer selection, opaque to C callers.
@@ -208,13 +223,13 @@ pub struct LsMeshView {
 /// The native ABI version, independent of package versions.
 #[unsafe(no_mangle)]
 pub extern "C" fn ls_abi_version() -> u32 {
-    (1 << 16) | 2
+    (1 << 16) | 3
 }
 
 /// Supported optional surfaces, using the `LS_FEATURE_*` bits in `layerstack.h`.
 #[unsafe(no_mangle)]
 pub extern "C" fn ls_abi_features() -> u64 {
-    1 | 2 | 4 | 8 | 16
+    1 | 2 | 4 | 8 | 16 | 32
 }
 
 /// Returns the zero-based offending edit, or `usize::MAX` when unavailable.
@@ -260,14 +275,21 @@ pub(crate) fn locked<T>(
     stage: &LsStage,
     run: impl FnOnce(&mut Document) -> Result<T, Failure>,
 ) -> Result<T, Failure> {
-    let mut document = stage.0.lock().map_err(|_| {
+    locked_state(stage, |state| run(&mut state.document))
+}
+
+pub(crate) fn locked_state<T>(
+    stage: &LsStage,
+    run: impl FnOnce(&mut StageState) -> Result<T, Failure>,
+) -> Result<T, Failure> {
+    let mut state = stage.0.lock().map_err(|_| {
         Failure::new(
             PANIC,
             "native.poisoned",
             "this stage cannot be used after an internal panic",
         )
     })?;
-    run(&mut document)
+    run(&mut state)
 }
 
 // Error slots and result slots are independent, caller-owned storage.
@@ -334,7 +356,7 @@ pub unsafe extern "C" fn ls_stage_create(
 ) -> u32 {
     unsafe {
         owned(out, error, || {
-            Ok(LsStage(Mutex::new(document::create(identifier.text()?)?)))
+            Ok(LsStage::new(document::create(identifier.text()?)?))
         })
     }
 }
@@ -352,7 +374,7 @@ pub unsafe extern "C" fn ls_stage_open_file(
 ) -> u32 {
     unsafe {
         owned(out, error, || {
-            Ok(LsStage(Mutex::new(document::open_file(path.text()?)?)))
+            Ok(LsStage::new(document::open_file(path.text()?)?))
         })
     }
 }
@@ -373,7 +395,7 @@ pub unsafe extern "C" fn ls_stage_open_bytes(
     unsafe {
         owned(out, error, || {
             let document = document::open_bytes(identifier.text()?, input_slice(data, length)?)?;
-            Ok(LsStage(Mutex::new(document)))
+            Ok(LsStage::new(document))
         })
     }
 }

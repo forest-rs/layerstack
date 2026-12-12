@@ -332,7 +332,11 @@ class _String(c.Structure):
         return self.copy().decode("utf-8")
 
 
-_TRANSFORM, _BOUNDS, _MATERIAL, _TRAVERSE = 1, 2, 4, 8
+_TRANSFORM, _BOUNDS, _MATERIAL, _TRAVERSE, _REPORT_BOUNDS_ERRORS = 1, 2, 4, 8, 16
+
+
+class _BoundsErrorView(c.Structure):
+    _fields_ = [("code", _String), ("message", _String)]
 
 
 class _PrimView(c.Structure):
@@ -342,13 +346,14 @@ class _PrimView(c.Structure):
         ("bounds", c.POINTER(c.c_double)), ("is_mesh", c.c_uint32), ("resolved", c.c_uint32),
     ]
 
-    def copy(self) -> PrimInspection:
+    def copy(self, bounds_error: BoundsFailure | None) -> PrimInspection:
         return PrimInspection(
             self.path.text(), self.type_name.text(), bool(self.is_mesh),
             tuple(self.transform[:16]) if self.transform else (),
             Bounds3d(tuple(self.bounds[:3]), tuple(self.bounds[3:6])) if self.bounds else None,
             MaterialBinding(self.relationship.text(), self.target.text(), bool(self.resolved))
             if self.relationship.length else None,
+            bounds_error,
         )
 
 
@@ -561,6 +566,7 @@ def _library(path: str):
         "stage_prims": (status, pointer, out, out),
         "stage_prim_is_a": (status, pointer, _String, _String, c.POINTER(c.c_uint32), out),
         "stage_inspect": (status, pointer, c.POINTER(_String), size, c.c_uint32, _Time, _String, out, out),
+        "inspection_bounds_error": (_BoundsErrorView, pointer, size),
         "inspection_count": (size, pointer),
         "inspection_get": (status, pointer, size, c.POINTER(_PrimView)),
         "stage_asset_status": (status, pointer, out, out),
@@ -815,12 +821,20 @@ class MaterialBinding:
 
 
 @dataclass(frozen=True)
+class BoundsFailure:
+    """Why a requested bound could not be computed, including the offending path."""
+    code: str
+    message: str
+
+
+@dataclass(frozen=True)
 class PrimInspection(PrimInfo):
     """Detached scene data. The row-major matrix uses row vectors."""
     is_mesh: bool
     world_transform: tuple[float, ...]
     world_bounds: Bounds3d | None
     material_binding: MaterialBinding | None
+    bounds_error: BoundsFailure | None = None
 
 
 @dataclass(frozen=True)
@@ -931,12 +945,17 @@ class Stage(_Owner):
         return Prim(self, path)
 
     def inspect(self, paths: Sequence[str] | None = None, *, time: float | None = None,
-                purpose: str = "") -> list[PrimInspection]:
+                purpose: str = "", report_bounds_errors: bool = False) -> list[PrimInspection]:
         """Snapshot one revision in path order, or the default traversal if omitted.
 
         An empty sequence selects nothing. Purpose selects the material binding.
+        Set report_bounds_errors to keep rows with a bounds_error instead of
+        raising on the first unavailable bound. Missing paths always raise.
         """
-        return self._inspect(paths, _TRANSFORM | _BOUNDS | _MATERIAL, time, purpose)
+        flags = _TRANSFORM | _BOUNDS | _MATERIAL
+        if report_bounds_errors:
+            flags |= _REPORT_BOUNDS_ERRORS
+        return self._inspect(paths, flags, time, purpose)
 
     def _inspect(self, paths, flags, time, purpose):
         lib, inputs = self._lib, _Inputs()
@@ -955,7 +974,12 @@ class Stage(_Owner):
             for i in range(lib.ls_inspection_count(snapshot)):
                 view = _PrimView()
                 _check(lib, lib.ls_inspection_get(snapshot, i, c.byref(view)))
-                rows.append(view.copy())
+                failure = None
+                if flags & _REPORT_BOUNDS_ERRORS and not view.bounds:
+                    error = lib.ls_inspection_bounds_error(snapshot, i)
+                    if error.code.length:
+                        failure = BoundsFailure(error.code.text(), error.message.text())
+                rows.append(view.copy(failure))
             return rows
 
     def local_layers(self) -> list[str]:

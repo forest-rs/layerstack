@@ -63,6 +63,39 @@ class NativeSmoke(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             plate.world_bounds()
 
+    def test_bounds_failures_are_local_to_each_row(self):
+        with Stage.open(Path(FIXTURE).with_name("inspection.usda")) as stage:
+            with self.assertRaises(LayerstackError) as strict:
+                stage.inspect()
+            self.assertEqual(strict.exception.code, "bounds.failed")
+            paths = ["/World", "/World/Broken", "/World/Empty", "/World/Triangle", "/World/Broken"]
+            rows = stage.inspect(paths, report_bounds_errors=True)
+            self.assertEqual([row.path for row in rows], paths)
+            self.assertEqual(rows[1], rows[4])
+            self.assertIsNone(rows[2].world_bounds)
+            self.assertIsNone(rows[2].bounds_error)
+            self.assertEqual(rows[3].world_bounds.maximum, (6, 1, 0))
+            self.assertIsNone(rows[3].bounds_error)
+            self.assertEqual(rows[1].world_transform[12], 5)
+            self.assertEqual(rows[1].material_binding.target, "/World/Fabric")
+            with self.assertRaises(LayerstackError) as missing:
+                stage.inspect(["/World/Broken", "/Gone"], report_bounds_errors=True)
+            self.assertEqual(missing.exception.code, "prim.not_found")
+            with self.assertRaises(LayerstackError):
+                stage.prim("/World/Broken").world_bounds()
+
+            # Repair the mesh after warming both the parent and child queries.
+            with stage.read_numeric("/World/Triangle.points") as points, stage.edit() as edit:
+                edit.prim("/World/Broken").set("points", points)
+                with edit.commit():
+                    for row in stage.inspect(paths[:2], report_bounds_errors=True):
+                        self.assertIsNone(row.bounds_error)
+                        self.assertEqual(row.world_bounds.maximum, (6, 1, 0))
+        for row in rows[:2]:
+            self.assertIsNone(row.world_bounds)
+            self.assertEqual(row.bounds_error.code, "bounds.extent")
+            self.assertIn("/World/Broken", row.bounds_error.message)
+
     def test_inspection_time_changes(self):
         scene = b"""#usda 1.0
 def Cube "Box" {

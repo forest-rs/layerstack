@@ -179,11 +179,38 @@ static void scene_authoring(void)
     ls_stage_free(stage);
 }
 
+static void inspect_bounds_failures(void)
+{
+    const char scene[] = "#usda 1.0\ndef Mesh \"Broken\" {}\ndef Cube \"Box\" {}\n";
+    ls_stage_t *stage = NULL;
+    ls_error_t *error = NULL;
+    check(ls_stage_open_bytes(TEXT("mixed.usda"), (const uint8_t *)scene, sizeof(scene) - 1,
+                              &stage, &error), &error);
+    ls_inspection_t *snapshot = NULL;
+    uint32_t flags = LS_INSPECT_TRAVERSE | LS_INSPECT_REPORT_BOUNDS_ERRORS;
+    assert(ls_stage_inspect(stage, NULL, 0, flags, (ls_time_t){0}, TEXT(""),
+                            &snapshot, NULL) == LS_INVALID_ARGUMENT);
+    check(ls_stage_inspect(stage, NULL, 0, flags | LS_INSPECT_BOUNDS, (ls_time_t){0},
+                           TEXT(""), &snapshot, &error), &error);
+    ls_stage_free(stage);
+
+    ls_prim_view_t row;
+    assert(ls_inspection_get(snapshot, 0, &row) == LS_OK && !row.world_bounds);
+    ls_bounds_error_view_t failure = ls_inspection_bounds_error(snapshot, 0);
+    assert(same(failure.code, "bounds.extent") && failure.message.length);
+    assert(ls_inspection_get(snapshot, 1, &row) == LS_OK && row.world_bounds);
+    assert(!ls_inspection_bounds_error(snapshot, 1).code.length);
+    assert(!ls_inspection_bounds_error(snapshot, 2).code.length);
+    assert(!ls_inspection_bounds_error(NULL, 0).code.length);
+    ls_inspection_free(snapshot);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
     _Static_assert(LS_ABI_VERSION == 0x00010000u, "expected native ABI 1.0");
     assert(ls_abi_version() == LS_ABI_VERSION);
+    inspect_bounds_failures();
     scene_authoring();
     load_report();
     ls_error_t *error = NULL;

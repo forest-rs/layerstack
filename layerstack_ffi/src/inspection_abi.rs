@@ -36,7 +36,7 @@ pub struct LsPrimView {
     pub target: LsString,
     /// Sixteen doubles in row-major order or null when not requested.
     pub world_transform: *const f64,
-    /// Aligned min xyz then max xyz, null for an empty or unrequested bound.
+    /// Aligned min xyz then max xyz, null for an empty, failed or unrequested bound.
     pub world_bounds: *const f64,
     /// Whether the composed schema is a Mesh.
     pub is_mesh: u32,
@@ -139,11 +139,42 @@ pub unsafe extern "C" fn ls_inspection_get(
         world_bounds: row
             .bounds
             .as_ref()
+            .ok()
+            .and_then(Option::as_ref)
             .map_or(ptr::null(), |b| b.as_ptr().cast()),
         is_mesh: u32::from(row.is_mesh),
         resolved: u32::from(binding.is_some_and(|b| b.resolved)),
     };
     unsafe { output(out, view) }.map_or_else(|e| e.status, |()| OK)
+}
+
+/// Bounds diagnostic borrowed from a snapshot. Both strings are empty on success.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct LsBoundsErrorView {
+    /// Machine-readable diagnostic code.
+    pub code: LsString,
+    /// Message including the offending scene path.
+    pub message: LsString,
+}
+
+/// Looks up a bounds failure recorded in reporting mode. An absent failure,
+/// null snapshot or out-of-range index returns two empty strings.
+///
+/// # Safety
+/// Pass null or a live snapshot. Keep the snapshot alive while reading the strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_inspection_bounds_error(
+    snapshot: *const LsInspection,
+    index: usize,
+) -> LsBoundsErrorView {
+    let failure = unsafe { snapshot.as_ref() }
+        .and_then(|s| s.0.get(index))
+        .and_then(|row| row.bounds.as_ref().err());
+    LsBoundsErrorView {
+        code: LsString::view(failure.map_or(&[][..], |e| e.code.as_bytes())),
+        message: LsString::view(failure.map_or(&[][..], |e| e.message.as_bytes())),
+    }
 }
 
 /// Releases a snapshot and invalidates all its views.

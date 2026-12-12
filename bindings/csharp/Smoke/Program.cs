@@ -9,6 +9,26 @@ static void Check(bool condition, string message)
         throw new InvalidOperationException(message);
 }
 
+using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "inspection.usda")))
+{
+    try
+    {
+        stage.Inspect();
+        throw new InvalidOperationException("expected strict inspection to fail");
+    }
+    catch (LayerstackException error) when (error.Code == "bounds.failed") { }
+
+    var rows = stage.Inspect(reportBoundsErrors: true);
+    var broken = rows.Single(row => row.Path == "/World/Broken");
+    Check(broken.BoundsError?.Code == "bounds.extent" && broken.WorldBounds is null, "unavailable bounds");
+    Check(broken.MaterialBinding?.Target == "/World/Fabric" && broken.WorldTransform[12] == 5,
+        "preserve material and transform");
+    Check(rows.Single(row => row.Path == "/World/Empty") is { WorldBounds: null, BoundsError: null },
+        "empty bounds are valid");
+    Check(rows.Single(row => row.Path == "/World/Triangle").WorldBounds?.Maximum[0] == 6,
+        "valid sibling after unavailable bounds");
+}
+
 using (var stage = Stage.Create("set/market.usda"))
 {
     using (var discarded = stage.Edit())

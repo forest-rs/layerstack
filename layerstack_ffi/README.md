@@ -167,7 +167,19 @@ prims with no contributing geometry. Purpose selects the material binding.
 The examples in [the market walkthrough](../bindings/examples/) show how
 to inventory an entire scene.
 
-In C, combine the `LS_INSPECT_*` flags to select the work performed under
+By default, an unavailable bound fails the whole batch. For a partial report,
+use `stage.Inspect(reportBoundsErrors: true)` or
+`stage.inspect(report_bounds_errors=True)`. Each affected row keeps its
+transform and material, with a null bound and a `BoundsError` or
+`bounds_error` carrying a code and message. A valid empty range has neither
+a bound nor an error. An unavailable child can also prevent its parent's
+aggregate bound from being computed. Missing prim paths still fail the batch.
+
+In C, combine `LS_INSPECT_REPORT_BOUNDS_ERRORS` with `LS_INSPECT_BOUNDS`,
+then call `ls_inspection_bounds_error(snapshot, index)` for a null bound.
+The returned strings borrow the snapshot. An empty code means no failure.
+
+Combine the `LS_INSPECT_*` flags to select the work performed under
 one stage lock. Release the owned `ls_inspection_t` with `ls_inspection_free`
 after using its borrowed views. Geometry caches are allocated on first
 use and updated from stage changes. Material binding results are cached

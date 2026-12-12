@@ -12,9 +12,16 @@ public sealed record Bounds3d(double[] Minimum, double[] Maximum);
 /// <summary>The winning relationship and target, retained even for dangling bindings.</summary>
 public sealed record MaterialBinding(string Relationship, string Target, bool Resolved);
 
+/// <summary>Why a requested bound could not be computed, including the offending path.</summary>
+public sealed record BoundsFailure(string Code, string Message);
+
 /// <summary>Detached scene data. The row-major matrix uses row vectors.</summary>
 public sealed record PrimInspection(string Path, string TypeName, bool IsMesh,
-    double[] WorldTransform, Bounds3d? WorldBounds, MaterialBinding? MaterialBinding);
+    double[] WorldTransform, Bounds3d? WorldBounds, MaterialBinding? MaterialBinding)
+{
+    /// <summary>Present only when the bounds query failed in reporting mode.</summary>
+    public BoundsFailure? BoundsError { get; init; }
+}
 
 /// <summary>A live stage path. Reads observe later edits and require an open stage.</summary>
 public sealed class Prim
@@ -60,7 +67,7 @@ public sealed class Mesh
 }
 
 [Flags]
-internal enum InspectFields : uint { Transform = 1, Bounds = 2, Material = 4, Traverse = 8 }
+internal enum InspectFields : uint { Transform = 1, Bounds = 2, Material = 4, Traverse = 8, ReportBoundsErrors = 16 }
 
 public sealed partial class Stage
 {
@@ -75,10 +82,15 @@ public sealed partial class Stage
     }
 
     /// <summary>Snapshot one revision in path order or the default traversal if omitted.
-    /// An empty list selects nothing. Purpose selects the material binding.</summary>
+    /// An empty list selects nothing. Purpose selects the material binding.
+    /// Set reportBoundsErrors to keep rows with a BoundsError. Missing paths always throw.</summary>
     public PrimInspection[] Inspect(IReadOnlyList<string>? paths = null, double? time = null,
-        string purpose = "") =>
-        ReadRows(paths, InspectFields.Transform | InspectFields.Bounds | InspectFields.Material, time, purpose);
+        string purpose = "", bool reportBoundsErrors = false)
+    {
+        var fields = InspectFields.Transform | InspectFields.Bounds | InspectFields.Material;
+        if (reportBoundsErrors) fields |= InspectFields.ReportBoundsErrors;
+        return ReadRows(paths, fields, time, purpose);
+    }
 
     internal bool IsA(string path, string schema)
     {
@@ -118,6 +130,12 @@ public sealed partial class Stage
         {
             Native.Check(Native.InspectionGet(snapshot, (nuint)i, out var row));
             rows[i] = row.Copy();
+            if (row.Bounds == 0 && (fields & InspectFields.ReportBoundsErrors) != 0)
+            {
+                var failure = Native.InspectionBoundsError(snapshot, (nuint)i);
+                if (failure.Code.Length != 0)
+                    rows[i] = rows[i] with { BoundsError = new(failure.Code.Decode(), failure.Message.Decode()) };
+            }
         }
         return rows;
     }
@@ -137,8 +155,15 @@ internal readonly struct NativePrimView
         Relationship.Length == 0 ? null : new MaterialBinding(Relationship.Decode(), Target.Decode(), Resolved != 0));
 }
 
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct NativeBoundsError(NativeString Code, NativeString Message);
+
 internal static partial class Native
 {
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_inspection_bounds_error")]
+    internal static partial NativeBoundsError InspectionBoundsError(NativeHandle snapshot, nuint index);
+
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_stage_prim_is_a")]
     internal static partial uint PrimIsA(NativeHandle stage, NativeString path, NativeString schema,

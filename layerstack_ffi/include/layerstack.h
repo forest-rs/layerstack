@@ -151,12 +151,16 @@ typedef struct ls_inspection ls_inspection_t;
 #define LS_INSPECT_BOUNDS 2u
 #define LS_INSPECT_MATERIAL 4u
 #define LS_INSPECT_TRAVERSE 8u
+/* Combine with LS_INSPECT_BOUNDS to keep rows whose bounds cannot be
+ * computed. Their world_bounds is null. Query ls_inspection_bounds_error
+ * to distinguish a failure from a genuinely empty range. */
+#define LS_INSPECT_REPORT_BOUNDS_ERRORS 16u
 
 typedef struct {
     ls_string_t path, type_name; /* Composed path and type before fallback. */
     ls_string_t relationship, target; /* Empty if unbound or not requested. */
     const double *world_transform; /* 16 row-major doubles, translation at 12..14. */
-    const double *world_bounds; /* Aligned min xyz then max xyz, null if empty. */
+    const double *world_bounds; /* Aligned min xyz then max xyz, null if empty or unavailable. */
     uint32_t is_mesh, resolved; /* Effective Mesh type, target resolves to Material. */
 } ls_prim_view_t;
 
@@ -171,6 +175,12 @@ ls_status_t ls_stage_inspect(const ls_stage_t *stage, const ls_string_t *paths,
     ls_inspection_t **out, ls_error_t **error);
 size_t ls_inspection_count(const ls_inspection_t *snapshot);
 ls_status_t ls_inspection_get(const ls_inspection_t *snapshot, size_t index, ls_prim_view_t *out);
+/* Strings borrow the snapshot. Both are empty if no failure was recorded
+ * for this index, including a null snapshot or an out-of-range index. */
+typedef struct {
+    ls_string_t code, message;
+} ls_bounds_error_view_t;
+ls_bounds_error_view_t ls_inspection_bounds_error(const ls_inspection_t *snapshot, size_t index);
 void ls_inspection_free(ls_inspection_t *snapshot);
 
 /* Takes a snapshot of currently unanswered asset requests. */

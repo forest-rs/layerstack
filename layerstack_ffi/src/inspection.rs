@@ -18,6 +18,7 @@ pub(crate) const TRANSFORM: u32 = 1;
 pub(crate) const BOUNDS: u32 = 2;
 pub(crate) const MATERIAL: u32 = 4;
 pub(crate) const TRAVERSE: u32 = 8;
+pub(crate) const REPORT_BOUNDS_ERRORS: u32 = 16;
 
 /// Retain geometry across batches, as the Wasm adapter does. A binding cache
 /// lives for one batch because forwarded relationships may cross subtrees.
@@ -62,7 +63,7 @@ pub(crate) struct Row {
     pub(crate) type_name: String,
     pub(crate) is_mesh: bool,
     pub(crate) transform: Option<[[f64; 4]; 4]>,
-    pub(crate) bounds: Option<[[f64; 3]; 2]>,
+    pub(crate) bounds: Result<Option<[[f64; 3]; 2]>, Box<Failure>>,
     pub(crate) binding: Option<Material>,
 }
 
@@ -83,7 +84,8 @@ pub(crate) fn inspect(
     time: Time,
     purpose: &str,
 ) -> Result<Vec<Row>, Failure> {
-    if flags & !(TRANSFORM | BOUNDS | MATERIAL | TRAVERSE) != 0
+    if flags & !(TRANSFORM | BOUNDS | MATERIAL | TRAVERSE | REPORT_BOUNDS_ERRORS) != 0
+        || (flags & REPORT_BOUNDS_ERRORS != 0 && flags & BOUNDS == 0)
         || (flags & TRAVERSE != 0 && !paths.is_empty())
     {
         return Err(Failure::argument(
@@ -117,7 +119,7 @@ pub(crate) fn inspect(
             type_name: prim.type_name().unwrap_or_default().to_owned(),
             is_mesh: scene.is_a(id, "Mesh"),
             transform: None,
-            bounds: None,
+            bounds: Ok(None),
             binding: None,
         };
         if let Some(cache) = geometry.as_mut() {
@@ -130,16 +132,19 @@ pub(crate) fn inspect(
                 );
             }
             if flags & BOUNDS != 0 {
-                let range = cache
-                    .bounds
-                    .world_bound(&scene, id)
-                    .map_err(|e| {
-                        Failure::new(FAILED, "bounds.failed", e.display(store).to_string())
-                    })?
-                    .aligned_range();
-                if !range.is_empty() {
-                    row.bounds = Some([range.min, range.max]);
-                }
+                row.bounds = match cache.bounds.world_bound(&scene, id) {
+                    Ok(bound) => {
+                        let range = bound.aligned_range();
+                        Ok((!range.is_empty()).then_some([range.min, range.max]))
+                    }
+                    Err(error) => {
+                        let message = error.display(store).to_string();
+                        if flags & REPORT_BOUNDS_ERRORS == 0 {
+                            return Err(Failure::new(FAILED, "bounds.failed", message));
+                        }
+                        Err(Box::new(Failure::new(FAILED, error.code(), message)))
+                    }
+                };
             }
         }
         if let Some(cache) = materials.as_mut() {

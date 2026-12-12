@@ -3,7 +3,7 @@
 
 //! The transaction that gives a layer another layer's content, spec by spec.
 
-use alloc::{boxed::Box, vec::Vec};
+use alloc::{borrow::Cow, boxed::Box, vec::Vec};
 
 use super::{
     apply::{AnimationState, Guarded, Raw},
@@ -13,7 +13,8 @@ use super::{
 };
 use crate::{
     doc::{
-        FieldEntry, FieldValue, Layer, LayerId, LayerStore, PrimSpec, Reference, Value, VariantSets,
+        FieldEntry, FieldValue, Layer, LayerId, LayerStore, PrimSpec, Reference, SublayerEntry,
+        Value, VariantSets,
     },
     interner::TokenId,
     listop::ListOp,
@@ -71,17 +72,16 @@ impl Transaction {
         content: &Layer,
     ) -> Option<Self> {
         let current = store.layer(layer)?;
-        let normalized = bound_forms(store, layer, current, content);
-        let content = normalized.as_ref().unwrap_or(content);
         let mut ops = Vec::new();
         let mut guarded = |step: Raw, written: Raw| {
             ops.push(Op::Raw(Box::new(Guarded { step, written })));
         };
-        if current.sublayers != content.sublayers {
+        let sublayers = bound_sublayers(store, layer, &current.sublayers, &content.sublayers);
+        if current.sublayers != *sublayers {
             guarded(
                 Raw::Sublayers {
                     layer,
-                    sublayers: content.sublayers.clone(),
+                    sublayers: sublayers.into_owned(),
                 },
                 Raw::Sublayers {
                     layer,
@@ -116,23 +116,32 @@ impl Transaction {
             let (main, branches) = (current.prims.get(&path), current.variant_prims.get(&path));
             let (new_main, new_branches) =
                 (content.prims.get(&path), content.variant_prims.get(&path));
-            if same(main, new_main) && same(branches, new_branches) {
+            let same_branches = same(branches, new_branches);
+            if same_branches && same(main, new_main) {
                 continue;
             }
-            if same(branches, new_branches)
-                && let (Some(old), Some(new)) = (main, new_main)
-                && let Some(steps) = spec_steps(layer, path, old, new)
-            {
-                for (step, written) in steps {
-                    guarded(step, written);
+            // A changed resolution may leave all authored opinions identical.
+            // Normalize only this spec, including when replacing its branches.
+            let normalized = main
+                .zip(new_main)
+                .and_then(|(old, new)| bound_prim(store, layer, old, new));
+            let incoming = normalized.as_ref().or(new_main);
+            if same_branches && let (Some(old), Some(new)) = (main, incoming) {
+                if normalized.is_some() && old.same(new) {
+                    continue;
                 }
-                continue;
+                if let Some(steps) = spec_steps(layer, path, old, new) {
+                    for (step, written) in steps {
+                        guarded(step, written);
+                    }
+                    continue;
+                }
             }
             guarded(
                 Raw::PrimSlots {
                     layer,
                     path,
-                    main: new_main.cloned(),
+                    main: normalized.or_else(|| new_main.cloned()),
                     branches: new_branches.cloned(),
                 },
                 Raw::PrimSlots {
@@ -488,36 +497,16 @@ fn metadata_steps(
     fields.as_slice().same(after).then_some(())
 }
 
-/// `content` with each sublayer and arc that is the one `current` holds,
-/// in another form (resolved where `current`'s is deferred, through the
-/// store's binding of its asset, or the reverse), in `current`'s form;
-/// `None` when no arc needs it.
-fn bound_forms(
+/// Retain the held form of each sublayer whose binding is unchanged.
+/// Only the sublayer list can need a copy here.
+fn bound_sublayers<'a>(
     store: &dyn LayerStore,
     layer: LayerId,
-    current: &Layer,
-    content: &Layer,
-) -> Option<Layer> {
-    // The same arc: one resolved to the layer the store binds the other's
-    // asset to.
-    let same = |old: &Reference, new: &Reference| {
-        if old.deferred == new.deferred {
-            return false;
-        }
-        let (deferred, resolved) = if old.deferred { (old, new) } else { (new, old) };
-        let bound = deferred.layer == layer
-            && deferred
-                .asset
-                .as_deref()
-                .and_then(|asset| store.asset_layer(layer, asset))
-                == Some(resolved.layer);
-        let mut as_old = new.clone();
-        as_old.layer = old.layer;
-        as_old.deferred = old.deferred;
-        bound && *old == as_old
-    };
-    let mut normalized: Option<Layer> = None;
-    for (at, (old, new)) in current.sublayers.iter().zip(&content.sublayers).enumerate() {
+    current: &[SublayerEntry],
+    content: &'a [SublayerEntry],
+) -> Cow<'a, [SublayerEntry]> {
+    let mut normalized = Cow::Borrowed(content);
+    for (at, (old, new)) in current.iter().zip(content).enumerate() {
         let bound = old.asset_path == new.asset_path
             && old.offset == new.offset
             && old.is_unresolved() != new.is_unresolved()
@@ -531,34 +520,57 @@ fn bound_forms(
                     old.layer
                 });
         if bound {
-            normalized.get_or_insert_with(|| content.clone()).sublayers[at] = old.clone();
-        }
-    }
-    for (path, old) in current.prims.iter() {
-        let Some(new) = content.prims.get(path) else {
-            continue;
-        };
-        let pairs = |a: &ListOp<Reference>, b: &ListOp<Reference>| {
-            arc_pairs(a, b).any(|(old, new)| same(old, new))
-        };
-        let references = pairs(&old.references, &new.references);
-        let payloads = pairs(&old.payloads, &new.payloads);
-        let variants = variant_arcs_differ(old.variant_sets(), new.variant_sets(), &same);
-        if !(references || payloads || variants) {
-            continue;
-        }
-        let spec = normalized
-            .get_or_insert_with(|| content.clone())
-            .prims
-            .get_mut(path)
-            .expect("a spec of the content");
-        keep_forms(&old.references, &mut spec.references, &same);
-        keep_forms(&old.payloads, &mut spec.payloads, &same);
-        if variants && let Some(rare) = spec.authored_rare_mut() {
-            keep_variant_forms(old.variant_sets(), &mut rare.variant_sets, &same);
+            normalized.to_mut()[at].clone_from(old);
         }
     }
     normalized
+}
+
+/// The incoming spec with bound arcs in their held form, if any differ.
+/// AOUSD Core §9.4, §10.3. Compare bindings relative to the authoring layer.
+fn bound_prim(
+    store: &dyn LayerStore,
+    layer: LayerId,
+    old: &PrimSpec,
+    new: &PrimSpec,
+) -> Option<PrimSpec> {
+    // The same arc: one resolved to the layer the store binds the other's
+    // asset to.
+    let same = |old: &Reference, new: &Reference| {
+        if old.deferred == new.deferred {
+            return false;
+        }
+        let (deferred, resolved) = if old.deferred { (old, new) } else { (new, old) };
+        let bound = deferred.layer == layer
+            && deferred
+                .asset
+                .as_deref()
+                .and_then(|asset| store.asset_layer(layer, asset))
+                == Some(resolved.layer);
+        if !bound {
+            return false;
+        }
+        let mut as_old = new.clone();
+        as_old.layer = old.layer;
+        as_old.deferred = old.deferred;
+        *old == as_old
+    };
+    let pairs = |a: &ListOp<Reference>, b: &ListOp<Reference>| {
+        arc_pairs(a, b).any(|(old, new)| same(old, new))
+    };
+    let references = pairs(&old.references, &new.references);
+    let payloads = pairs(&old.payloads, &new.payloads);
+    let variants = variant_arcs_differ(old.variant_sets(), new.variant_sets(), &same);
+    if !(references || payloads || variants) {
+        return None;
+    }
+    let mut spec = new.clone();
+    keep_forms(&old.references, &mut spec.references, &same);
+    keep_forms(&old.payloads, &mut spec.payloads, &same);
+    if variants && let Some(rare) = spec.authored_rare_mut() {
+        keep_variant_forms(old.variant_sets(), &mut rare.variant_sets, &same);
+    }
+    Some(spec)
 }
 
 /// The lists of `op`, in a fixed order, `None` for an explicit list not
@@ -979,6 +991,65 @@ mod tests {
         store.insert_asset_layer(LayerId(1), "ref.usda", LayerId(2));
         let edit = Transaction::transfer_content(&store, LayerId(1), &resolved).unwrap();
         assert!(edit.is_empty());
+    }
+
+    #[test]
+    fn transfer_retains_bound_arcs_alongside_real_changes() {
+        use crate::{
+            LayerOffset, Reference, ReferenceTarget, SublayerEntry, VariantSetSpec, VariantSpec,
+            Variants,
+        };
+        let mut store = InMemoryStore::default();
+        let root = LayerId(1);
+        let part = LayerId(2);
+        let sub = LayerId(3);
+        let a = store.path("/A");
+        let target = store.path("/Part");
+        let set = store.tokens().intern("look");
+        let variant = store.tokens().intern("green");
+        let layer = |arc: Reference, entry: SublayerEntry, value| {
+            let mut layer = scene(&store, value, false);
+            layer.sublayers.push(entry);
+            let spec = layer.prim_mut(a).unwrap();
+            spec.add_payload(arc.clone());
+            let mut branch = VariantSpec::default();
+            branch.references.make_mut().append.push(arc);
+            let mut variants = Variants::new();
+            variants.insert(variant, branch);
+            spec.rare_mut()
+                .variant_sets
+                .insert(set, VariantSetSpec { variants });
+            layer
+        };
+        let deferred = Reference::deferred(
+            root,
+            "part.usda",
+            ReferenceTarget::Prim(target),
+            LayerOffset::IDENTITY,
+        );
+        let unresolved = SublayerEntry::unresolved("sub.usda", LayerOffset::IDENTITY);
+        let original = layer(deferred.clone(), unresolved.clone(), 1.0);
+        let expected = layer(deferred, unresolved, 2.0);
+        let incoming = layer(
+            Reference::with_asset(part, target, "part.usda"),
+            SublayerEntry::with_asset(sub, "sub.usda", LayerOffset::IDENTITY),
+            2.0,
+        );
+        store.insert_layer(original.clone());
+        let mut referenced = Layer::new(part);
+        referenced.insert_prim(target, PrimSpec::def());
+        store.insert_layer(referenced);
+        store.insert_layer(Layer::new(sub));
+        store.insert_asset_layer(root, "part.usda", part);
+        store.insert_asset_layer(root, "sub.usda", sub);
+        let mut live = LiveStage::compose(&mut store, root, StageOptions::default());
+        let txn = Transaction::transfer_content(&store, root, &incoming).unwrap();
+        assert_eq!(txn.len(), 1);
+        let applied = live.apply(&mut store, &txn).unwrap();
+        assert_eq!(store.layer(root), Some(&expected));
+        assert_eq!(applied.changes.changed_properties.len(), 1);
+        live.apply(&mut store, &applied.inverse).unwrap();
+        assert_eq!(store.layer(root), Some(&original));
     }
 
     #[test]

@@ -38,12 +38,12 @@ public sealed class EditSession : IDisposable
 
     // The C contract requires exclusive access while appending, including
     // protection against a concurrent commit or disposal.
-    internal void AppendScene(Action<NativeHandle> append)
+    internal void AppendScene(Action<NativeHandle> append, ulong feature = 8)
     {
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(batch.IsClosed, this);
-            if ((Native.AbiFeatures() & 8) == 0) // LS_FEATURE_SCENE_AUTHORING
+            if ((Native.AbiFeatures() & feature) == 0)
                 throw new NotSupportedException("Scene authoring requires Layerstack ABI 1.2 or later.");
             append(batch);
         }
@@ -134,6 +134,24 @@ public sealed class PrimEdit
         Native.Check(Native.AddReference(batch, path.View, identifier.View, source.View, out var error), error);
     });
 
+    /// <summary>Prepend an external payload, optionally naming a target prim.</summary>
+    public void AddPayload(string asset, string target = "") => session.AppendScene(batch =>
+    {
+        using var path = new PinnedUtf8(Path);
+        using var identifier = new PinnedUtf8(asset);
+        using var source = new PinnedUtf8(target);
+        Native.Check(Native.AddPayload(batch, path.View, identifier.View, source.View, out var error), error);
+    }, feature: 16);
+
+    /// <summary>Select a variant or pass null to clear the local opinion.</summary>
+    public void SetVariantSelection(string set, string? variant) => session.AppendScene(batch =>
+    {
+        using var path = new PinnedUtf8(Path);
+        using var name = new PinnedUtf8(set);
+        using var value = new PinnedUtf8(variant ?? "");
+        Native.Check(Native.SetVariantSelection(batch, path.View, name.View, value.View, out var error), error);
+    }, feature: 16);
+
     /// <summary>Set the local translate op, optionally at a stage time code.</summary>
     public void Translate(double x, double y, double z, double? time = null) => session.AppendScene(batch =>
     {
@@ -160,6 +178,16 @@ public sealed class PrimEdit
 
 internal static partial class Native
 {
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_edit_add_payload")]
+    internal static partial uint AddPayload(
+        NativeHandle batch, NativeString path, NativeString asset, NativeString target, out nint error);
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_edit_set_variant_selection")]
+    internal static partial uint SetVariantSelection(
+        NativeHandle batch, NativeString path, NativeString set, NativeString variant, out nint error);
+
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_edit_add_reference")]
     internal static partial uint AddReference(

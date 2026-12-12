@@ -12,9 +12,7 @@ use layerstack_io::{
     ApplyError, ApplyReport, Filesystem, HostStorage, IoError, IoErrorKind, OpenOptions,
     StageDocument, Storage,
 };
-use layerstack_schemas::{
-    PrimEdit, Scene, SchemaEdit, XformOpPrecision, XformOpType, usd_geom::XformableEdit,
-};
+use layerstack_schemas::{PrimEdit, Scene, SchemaEdit, XformOpError, usd_geom::XformableEdit};
 use layerstack_stagehand::{MeshBuffers, MeshOptions, MeshPlan, StageMesh};
 
 use crate::numeric::Numeric;
@@ -327,7 +325,12 @@ pub(crate) fn read_scalar(
 #[derive(Debug)]
 pub(crate) enum Operation {
     Define(String),
-    AddReference(String, String),
+    AddArc {
+        payload: bool,
+        asset: String,
+        source: String,
+    },
+    VariantSelection(String, String),
     Translate(Time, [f64; 3]),
     DefaultPrim,
     UpAxis(UpAxis),
@@ -400,9 +403,10 @@ pub(crate) fn commit(
 
 // AOUSD Core §10.3.2.1, §12.4. An external target is in the asset's
 // namespace. Resolve it after commit, relative to the actual authoring layer.
-fn add_reference(
+fn add_arc(
     author: &mut SchemaEdit<'_>,
     path: &str,
+    payload: bool,
     asset: &str,
     source: &str,
 ) -> Result<(), Failure> {
@@ -413,9 +417,7 @@ fn add_reference(
     let source = match source {
         "" => ReferenceTarget::DefaultPrim,
         "/" => {
-            return Err(Failure::argument(
-                "a reference cannot target the pseudo-root",
-            ));
+            return Err(Failure::argument("an arc cannot target the pseudo-root"));
         }
         _ => ReferenceTarget::Prim(
             source
@@ -425,10 +427,15 @@ fn add_reference(
     };
     let target = author.target();
     let wanted = Reference::deferred(target.layer(), asset, source, LayerOffset::IDENTITY);
-    let arc =
-        layerstack_bindings::held_arc(store, target, prim.path(), false, &wanted).unwrap_or(wanted);
+    let arc = layerstack_bindings::held_arc(store, target, prim.path(), payload, &wanted)
+        .unwrap_or(wanted);
     let mut txn = Transaction::new();
-    txn.add_reference(target.prim(prim.path()), arc, ListPosition::BackOfPrepend);
+    let at = target.prim(prim.path());
+    if payload {
+        txn.add_payload(at, arc, ListPosition::BackOfPrepend);
+    } else {
+        txn.add_reference(at, arc, ListPosition::BackOfPrepend);
+    }
     author.append(txn);
     Ok(())
 }
@@ -465,27 +472,15 @@ fn translate(
                 "expected an Xformable prim",
             )
         })?;
-    let name = "xformOp:translate";
-    if author.property_kind(prim.path(), name).is_some()
-        && !author
-            .attribute_type(prim.path(), name)
-            .is_some_and(|ty| matches!(ty.type_name(), "double3" | "float3" | "half3"))
-    {
-        return Err(Failure::new(
-            INVALID_ARGUMENT,
-            "xform.type",
-            "incompatible xformOp:translate declaration",
-        ));
-    }
-    let invalid = |error: layerstack_schemas::XformOpError| {
-        Failure::new(INVALID_ARGUMENT, "xform.op", error.to_string())
+    let invalid = |error: XformOpError| {
+        let code = if matches!(error, XformOpError::ValueKind { .. }) {
+            "xform.type"
+        } else {
+            "xform.op"
+        };
+        Failure::new(INVALID_ARGUMENT, code, error.to_string())
     };
-    let op = match prim.get_op(author, XformOpType::Translate, None, false) {
-        Some(op) => op,
-        None => prim
-            .add_translate_op(author, XformOpPrecision::Double)
-            .map_err(invalid)?,
-    };
+    let op = prim.get_or_add_translate_op(author).map_err(invalid)?;
     match time {
         Time::Default => op.set(author, xyz),
         Time::At { code, .. } => op.set_at(author, code, xyz),
@@ -504,8 +499,28 @@ fn collect(author: &mut SchemaEdit<'_>, edit: &Edit) -> Result<(), Failure> {
             author.define_prim(path, schema).map_err(cannot_edit)?;
             return Ok(());
         }
-        Operation::AddReference(asset, source) => {
-            return add_reference(author, path, asset, source);
+        Operation::AddArc {
+            payload,
+            asset,
+            source,
+        } => {
+            return add_arc(author, path, *payload, asset, source);
+        }
+        // AOUSD Core §10 (variants). As in UsdVariantSet::SetVariantSelection,
+        // an empty name clears the selection and reveals weaker opinions.
+        Operation::VariantSelection(set, variant) => {
+            if !layerstack_io::usda::writer::is_variant_selection(variant) {
+                return Err(Failure::argument("invalid variant selection"));
+            }
+            let prim = PrimEdit::new(author, path)
+                .map_err(cannot_edit)?
+                .ok_or_else(|| Failure::missing("prim.not_found", path))?;
+            let set = author.tokens().intern(set);
+            let selection = (!variant.is_empty()).then(|| author.tokens().intern(variant));
+            let mut txn = Transaction::new();
+            txn.set_variant_selection(author.target().prim(prim.path()), set, selection);
+            author.append(txn);
+            return Ok(());
         }
         Operation::Translate(time, xyz) => return translate(author, path, *time, *xyz),
         Operation::DefaultPrim => {

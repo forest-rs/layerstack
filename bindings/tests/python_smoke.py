@@ -76,9 +76,56 @@ class NativeSmoke(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "closed"):
                     edit.commit()
 
+    def test_external_payload_and_variant_selection(self):
+        asset = b"""#usda 1.0
+(defaultPrim = "Asset")
+def Xform "Asset" (
+    variants = { string finish = "plain" }
+    prepend variantSets = "finish"
+) {
+    variantSet "finish" = {
+        "plain" {
+            def "Paint" {}
+        }
+        "oak" {
+            def "Wood" {}
+        }
+    }
+}
+"""
+        with Stage.create("set/model.usda") as stage, stage.root_layer() as root:
+            with stage.edit() as edit:
+                model = edit.define_xform("/Model")
+                model.add_payload("./asset.usda")
+                model.set_variant_selection("finish", "oak")
+                with edit.commit():
+                    self.assertEqual(stage.pending_assets()[0].identifier, "set/asset.usda")
+            stage.supply_asset("set/asset.usda", asset)
+            self.assertFalse(stage.load_supplied().failures)
+
+            def paths():
+                return [prim.path for prim in stage.prims()]
+
+            self.assertIn("/Model/Wood", paths())
+            with stage.edit() as edit:
+                model = edit.prim("/Model")
+                model.add_payload("./asset.usda")
+                model.set_variant_selection("finish", None)
+                with edit.commit() as receipt:
+                    self.assertEqual(stage.export_layer(root).count(b"@./asset.usda@"), 1)
+                    self.assertIn("/Model/Paint", paths())
+                    with stage.undo(receipt):
+                        self.assertIn("/Model/Wood", paths())
+
     def test_scene_session_rejection(self):
         with Stage.create("model.usda") as stage, stage.root_layer() as root:
             before = stage.export_layer(root)
+            with stage.edit() as edit:
+                edit.define_mesh("/Model").set_variant_selection("finish", "foo bar")
+                with self.assertRaises(LayerstackError) as rejected:
+                    edit.commit()
+                self.assertEqual(rejected.exception.edit_index, 1)
+                self.assertEqual(stage.export_layer(root), before)
             for target in ["/", "relative", "/Part.attr", "/Part{v=bad}"]:
                 with self.subTest(target=target), stage.edit() as edit:
                     edit.set_up_axis("Y")

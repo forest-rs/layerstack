@@ -172,7 +172,13 @@ time, preserving existing op order and precision. A new op uses double
 precision. Default prim, up axis and metres per unit require a root-layer
 session.
 
-These five operations are additive in ABI 1.2 (`LS_FEATURE_SCENE_AUTHORING`).
+ABI 1.2 advertises the five operations above with `LS_FEATURE_SCENE_AUTHORING`.
+With `LS_FEATURE_COMPOSITION_EDITS`, use `roof.AddPayload("./detail.usdc")`
+or `roof.add_payload("./detail.usdc")` for an external payload. Select a
+variant with `roof.SetVariantSelection("finish", "oak")` or
+`roof.set_variant_selection("finish", "oak")`. Pass `null` or `None` to
+clear the local selection and let a weaker opinion show through. The C
+equivalent uses an empty variant name.
 Existing batch callers need no changes. Use `edit.Add(operation)` or
 `edit.add(operation)` to mix the operations below into the same session.
 

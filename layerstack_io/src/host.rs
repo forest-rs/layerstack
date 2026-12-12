@@ -11,9 +11,9 @@ use alloc::{
 
 use core::fmt;
 
+use crate::{IoError, IoErrorKind, SourceVersion, Storage};
 use hashbrown::HashMap;
 use layerstack::{encoded_bytes::EncodedBytes, sort};
-use layerstack_io::{IoError, IoErrorKind, SourceVersion, Storage};
 
 /// What the host said about one identifier.
 #[derive(Clone, Debug)]
@@ -46,7 +46,7 @@ pub struct Released {
 ///
 /// A read of an identifier the host has not answered yet fails with
 /// [`IoErrorKind::Unavailable`], which leaves the arc or sublayer waiting
-/// rather than missing ([`layerstack_io::StageDocument::unavailable_assets`]
+/// rather than missing ([`crate::StageDocument::unavailable_assets`]
 /// lists it); one the host confirmed absent ([`Self::confirm_absent`])
 /// fails with [`IoErrorKind::NotFound`], which composition reports as
 /// missing. A USDZ package is one supplied source; its members resolve
@@ -66,14 +66,14 @@ pub struct Released {
 /// [`StageDocument::read_asset_bytes`] read stay. So do the source of a
 /// layer its format built from other files, and those files, such as a
 /// `.mtlx` document and its includes
-/// ([`layerstack_io::FormatSource::read_asset`]), while the layer is
+/// ([`crate::FormatSource::read_asset`]), while the layer is
 /// resident: when the host supplies one of them anew, a reload reads the
 /// layer again from what it holds. They go when the layer is released.
 ///
 /// A released source reads as one the host has not supplied
 /// ([`IoErrorKind::Unavailable`]): an arc that asks for it again (another
 /// layer of the same source, under other format arguments) waits in
-/// [`layerstack_io::StageDocument::unavailable_assets`] until the host
+/// [`crate::StageDocument::unavailable_assets`] until the host
 /// supplies it again; a reload that must read it (forced, or for a
 /// version the host gave anew) reports it failed with
 /// [`IoErrorKind::Unavailable`] and keeps its layer as it was, and a
@@ -83,7 +83,7 @@ pub struct Released {
 /// reading the layer again once it arrives. [`Self::released`] counts
 /// what was released.
 ///
-/// [`StageDocument::read_asset_bytes`]: layerstack_io::StageDocument::read_asset_bytes
+/// [`StageDocument::read_asset_bytes`]: crate::StageDocument::read_asset_bytes
 ///
 /// # Versions
 ///
@@ -154,7 +154,7 @@ impl HostStorage {
 
     /// Supplies `bytes` as the source `identifier`, replacing any earlier
     /// answer, a released one included. A stage that wants it reads it at
-    /// its next load ([`layerstack_io::StageDocument::load_requested_assets`]);
+    /// its next load ([`crate::StageDocument::load_requested_assets`]);
     /// a layer already read from it stays as it was read.
     pub fn supply(&mut self, identifier: &str, bytes: Vec<u8>) {
         let version = SourceVersion::of_bytes(&bytes);
@@ -263,6 +263,14 @@ impl HostStorage {
 }
 
 impl Storage for HostStorage {
+    fn stable_identifiers(&self) -> bool {
+        true
+    }
+
+    fn is_released(&self, identifier: &str) -> bool {
+        Self::is_released(self, identifier)
+    }
+
     fn identify(&self, asset: &str, anchor: Option<&str>) -> Result<String, IoError> {
         Ok(identify(asset, anchor))
     }
@@ -513,5 +521,39 @@ mod tests {
         assert!(!storage.is_released("a.usda"));
         assert_eq!(storage.read("a.usda").unwrap(), b"#usda 1.0\n");
         assert_eq!(storage.supplied_bytes(), 28);
+    }
+
+    #[test]
+    fn reload_rebinds_an_absent_dependency_without_reading_a_released_anchor() {
+        use crate::{ReloadPolicy, StageDocument};
+        use layerstack::StageOptions;
+
+        let mut storage = HostStorage::new();
+        let root = "set/root.usda";
+        storage.supply(
+            root,
+            b"#usda 1.0\ndef \"A\" (references = @part.usda@</Part>) {}\n".to_vec(),
+        );
+        let mut doc = StageDocument::open(storage, root, StageOptions::default()).unwrap();
+        assert!(doc.storage().is_released(root));
+        assert_eq!(doc.unavailable_assets()[0].identifier, "set/part.usda");
+        doc.storage_mut().confirm_absent("set/part.usda");
+        assert!(
+            doc.load_requested_assets_with_failures()
+                .unwrap()
+                .has_errors()
+        );
+        doc.storage_mut().supply(
+            "set/part.usda",
+            b"#usda 1.0\ndef \"Part\" {\n int answer = 42\n}\n".to_vec(),
+        );
+        let report = doc
+            .prepare_reload(ReloadPolicy::PreserveDirty)
+            .unwrap()
+            .commit();
+        assert!(!report.has_errors(), "{report:?}");
+        assert_eq!(report.reads.len(), 1);
+        assert!(doc.view().attribute("/A.answer").is_some());
+        assert!(doc.asset_status().is_complete());
     }
 }

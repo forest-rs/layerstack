@@ -104,7 +104,6 @@ mod schemas;
 mod sdr;
 mod skel;
 mod stage;
-mod storage;
 mod target;
 mod validation;
 mod value;
@@ -204,11 +203,11 @@ pub fn path_kind(path: &str) -> u8 {
 pub use array::ArrayHandle;
 pub use edit::EditBatch;
 pub use error::Error;
+pub use layerstack_io::{HostStorage, Released};
 pub use receipt::EditReceipt;
 pub use sdr::ShaderNodeRegistry;
 pub use skel::{skin_normals, skin_points, skin_transform};
 pub use stage::{BROWSER_LIMITS, SessionLayer, Stage, TypedSchema};
-pub use storage::{HostStorage, Released};
 
 use alloc::string::String;
 use alloc::vec;

@@ -32,10 +32,10 @@ use layerstack_io::{
 use wasm_bindgen::prelude::*;
 
 use crate::{
+    HostStorage,
     edit::{self, EditBatch},
     error::Error,
     receipt::EditReceipt,
-    storage::HostStorage,
     target::TargetInput,
     value,
     wire::Wire,
@@ -6272,12 +6272,10 @@ def "Lone" (
             assert!(storage.is_released(identifier), "{identifier}");
             assert_eq!(storage.bytes(identifier), None);
         }
+        assert_eq!(storage.released().sources, 3);
         assert_eq!(
-            storage.released(),
-            crate::Released {
-                sources: 3,
-                bytes: (ROOT.len() + SUB.len() + BALL.len()) as u64,
-            }
+            storage.released().bytes,
+            (ROOT.len() + SUB.len() + BALL.len()) as u64
         );
         assert_eq!(stage.released_bytes(), storage.released().bytes);
         assert_eq!(

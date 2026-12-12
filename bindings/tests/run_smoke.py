@@ -51,9 +51,11 @@ def main():
             run(binary, fixture)
         run(sys.executable, TESTS / "python_smoke.py", fixture, "-v", env=env)
         run(
-            "dotnet", "run", "--project", ROOT / "bindings" / "csharp" / "Smoke" / "Smoke.csproj",
-            "--artifacts-path", temporary / "dotnet", "--", fixture, env=env,
+            "dotnet", "build", ROOT / "bindings" / "csharp" / "Smoke" / "Smoke.csproj",
+            "--artifacts-path", temporary / "dotnet", "--output", temporary / "smoke", env=env,
         )
+        # .NET 8's `run --artifacts-path` can still look in the default bin directory.
+        run("dotnet", temporary / "smoke" / "Smoke.dll", fixture, env=env)
 
 
 if __name__ == "__main__":

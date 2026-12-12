@@ -223,22 +223,6 @@ fn visibility_name(visibility: Visibility) -> &'static str {
     visibility.as_str()
 }
 
-/// The code of a bounds failure.
-fn bounds_code(error: &BoundsError) -> &'static str {
-    match error {
-        BoundsError::MissingPrim(_) => "prim.not_found",
-        BoundsError::ExtentUnavailable(_) => "bounds.extent",
-        BoundsError::ExtentProvider { .. } => "bounds.extent_provider",
-        BoundsError::InvalidPointInstancer { .. } => "bounds.instancer",
-        BoundsError::PointInstancerCycle(_) => "bounds.instancer_cycle",
-        BoundsError::SingularTransform(_) => "bounds.singular",
-        BoundsError::NotPointInstancer(_) => "instancer.not_instancer",
-        BoundsError::InstanceOutOfRange { .. } => "instancer.instance_range",
-        // A failure this build does not name.
-        _ => "bounds.invalid",
-    }
-}
-
 /// The code of a point-instancer failure: the `instancer.*` codes of the
 /// [`Error`] docs, `value.decode` for an array that does not
 /// decode, and `instancer.invalid` for a case this module does not know
@@ -895,6 +879,42 @@ impl Stage {
         ignore_visibility: bool,
         space: &str,
     ) -> Result<Wire, Error> {
+        self.read_bounds(
+            paths,
+            time,
+            bounds_key(purposes, hints, ignore_visibility),
+            space,
+            false,
+        )
+    }
+
+    /// Same box layout as [`Self::bounds`] plus a sparse list of failures,
+    /// each carrying its input position, diagnostic code and message.
+    pub(crate) fn inspect_world_bounds(
+        &mut self,
+        paths: &[String],
+        time: Option<f64>,
+        purposes: &[String],
+        hints: bool,
+        ignore_visibility: bool,
+    ) -> Result<Wire, Error> {
+        self.read_bounds(
+            paths,
+            time,
+            bounds_key(purposes, hints, ignore_visibility),
+            "world",
+            true,
+        )
+    }
+
+    fn read_bounds(
+        &mut self,
+        paths: &[String],
+        time: Option<f64>,
+        key: BoundsKey,
+        space: &str,
+        report_errors: bool,
+    ) -> Result<Wire, Error> {
         let prims = self.prim_ids(paths)?;
         if !matches!(space, "world" | "local" | "untransformed") {
             return Err(Error::new(
@@ -905,30 +925,46 @@ impl Stage {
         let (document, geom) = self.document_and_geom();
         let store = document.store();
         let live = document.stage();
-        let key = bounds_key(purposes, hints, ignore_visibility);
         let cache = geom.bounds_at(live, store, key, time_of(time));
         let scene = Scene::new(live.stage(), store);
+        let mut failures = Vec::new();
         let mut ranges = Vec::with_capacity(6 * prims.len());
         let mut matrices = Vec::with_capacity(16 * prims.len());
         let mut aligned = Vec::with_capacity(6 * prims.len());
-        for (prim, path) in prims.into_iter().zip(paths) {
+        for (index, (prim, path)) in prims.into_iter().zip(paths).enumerate() {
             let bound: Result<BoundingBox, BoundsError> = match space {
                 "world" => cache.world_bound(&scene, prim),
                 "local" => cache.local_bound(&scene, prim),
                 _ => cache.untransformed_bound(&scene, prim),
             };
-            let bound = bound.map_err(|error| {
-                Error::new(bounds_code(&error), error.display(store).to_string()).at_path(path)
-            })?;
+            let bound = match bound {
+                Ok(bound) => bound,
+                Err(error) => {
+                    let message = error.display(store).to_string();
+                    if !report_errors {
+                        return Err(Error::new(error.code(), message).at_path(path));
+                    }
+                    failures.push(Wire::List(vec![
+                        Wire::Number(index as f64),
+                        Wire::text(error.code()),
+                        Wire::text(message),
+                    ]));
+                    BoundingBox::default()
+                }
+            };
             push_range(&mut ranges, &bound.range);
             push_matrix(&mut matrices, &bound.matrix);
             push_range(&mut aligned, &bound.aligned_range());
         }
-        Ok(Wire::List(vec![
+        let mut result = vec![
             Wire::Floats(ranges),
             Wire::Floats(matrices),
             Wire::Floats(aligned),
-        ]))
+        ];
+        if report_errors {
+            result.push(Wire::List(failures));
+        }
+        Ok(Wire::List(result))
     }
 
     /// The bound of each instance of the point instancer at `path` that
@@ -999,7 +1035,7 @@ impl Stage {
             _ => cache.point_instance_untransformed_bounds(&scene, instancer, &instances),
         }
         .map_err(|error| {
-            Error::new(bounds_code(&error), error.display(store).to_string()).at_path(path)
+            Error::new(error.code(), error.display(store).to_string()).at_path(path)
         })?;
         let mut ranges = Vec::with_capacity(6 * bounds.len());
         let mut matrices = Vec::with_capacity(16 * bounds.len());
@@ -1043,7 +1079,7 @@ impl Stage {
         let cache = geom.bounds_at(live, store, key, time_of(time));
         let scene = Scene::new(live.stage(), store);
         let hint = cache.compute_extents_hint(&scene, prim).map_err(|error| {
-            Error::new(bounds_code(&error), error.display(store).to_string()).at_path(path)
+            Error::new(error.code(), error.display(store).to_string()).at_path(path)
         })?;
         Ok(hint
             .as_flattened()
@@ -1355,6 +1391,31 @@ def PointInstancer "Rocks" {
                 .unwrap_err()
                 .code,
             "primvar.not_found"
+        );
+    }
+
+    #[test]
+    fn bounds_report_keeps_each_failed_input_position() {
+        let mut stage = open("#usda 1.0\ndef Mesh \"MissingPoints\" {}\ndef Cube \"Cube\" {}\n");
+        let paths = ["/MissingPoints", "/Cube", "/MissingPoints"].map(String::from);
+        let report = stage
+            .inspect_world_bounds(&paths, None, &[], false, false)
+            .unwrap();
+        let Wire::List(result) = report else {
+            panic!("expected a bounds report")
+        };
+        let Wire::List(errors) = &result[3] else {
+            panic!("expected failures")
+        };
+        assert_eq!(errors.len(), 2);
+        assert!(show(&errors[0]).starts_with("[0, "));
+        assert!(show(&errors[1]).starts_with("[2, "));
+        assert_eq!(
+            stage
+                .bounds(&paths, None, &[], false, false, "world")
+                .unwrap_err()
+                .code,
+            "bounds.extent"
         );
     }
 

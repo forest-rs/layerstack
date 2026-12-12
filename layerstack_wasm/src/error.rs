@@ -114,8 +114,7 @@ use crate::wire::Wire;
 ///   a read meets: `primvar.indices`, `primvar.index`, `primvar.invalid`.
 /// - `bounds.*`: the cases of `layerstack_schemas::bounds::BoundsError`:
 ///   `bounds.extent`, `bounds.extent_provider`, `bounds.instancer`,
-///   `bounds.instancer_cycle`, `bounds.singular`, and `bounds.invalid`
-///   for a case this module does not know.
+///   `bounds.instancer_cycle` and `bounds.singular`.
 /// - `instancer.*`: `instancer.not_instancer` (the prim is not a
 ///   `PointInstancer`), `instancer.instance_range` (a point-instance
 ///   bounds query names a position past the instances), and the cases of

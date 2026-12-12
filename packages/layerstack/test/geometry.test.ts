@@ -447,6 +447,30 @@ describe("bounds", () => {
     assert.ok(checked > 40, `${checked} hints checked`);
   });
 
+  it("keeps sibling bounds and reports each failed position without weakening strict queries", () => {
+    using stage = layerstack.open({
+      identifier: "inspection.usda",
+      bytes: readFileSync(new URL("../../../bindings/tests/inspection.usda", import.meta.url)),
+    });
+    const paths = ["/World", "/World/Broken", "/World/Empty", "/World/Triangle", "/World/Broken"];
+    const report = stage.inspectWorldBounds(paths);
+    assert.equal(report.count, paths.length);
+    assert.deepEqual(report.failures.map(({ index, path, code }) => [index, path, code]), [
+      [0, "/World", "bounds.extent"],
+      [1, "/World/Broken", "bounds.extent"],
+      [4, "/World/Broken", "bounds.extent"],
+    ]);
+    for (const error of report.failures) assert.match(error.message, /\/World\/Broken/);
+    for (const index of [0, 1, 2, 4]) {
+      const offset = index * 6;
+      assert.ok(report.alignedRanges[offset]! > report.alignedRanges[offset + 3]!);
+    }
+    assert.deepEqual([...report.alignedRanges.slice(18, 24)], [5, 0, 0, 6, 1, 0]);
+    assert.equal(failure(() => stage.worldBounds(paths)).code, "bounds.extent");
+    assert.equal(failure(() => stage.inspectWorldBounds(["/Gone"])).code, "prim.not_found");
+    assert.deepEqual(stage.inspectWorldBounds([]).failures, []);
+  });
+
   it("frame a batch, with the root counted even when invisible", () => {
     const stage = layerstack.open({
       identifier: "lamp.usda",

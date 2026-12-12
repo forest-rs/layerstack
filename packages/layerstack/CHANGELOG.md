@@ -14,6 +14,8 @@ The latest release notes for `@forest-rs/layerstack` are for [0.1.1](#011-2026-1
 
 ### Added
 
+- Use `stage.inspectWorldBounds` to report unavailable bounds by input position.
+  Existing `worldBounds` queries still throw on the first bounds error.
 - Start an empty scene with `layerstack.create`. Collect ordered edits with
   `stage.edit()` and prim handles. Existing `stage.apply` calls remain valid.
 - Set a top-level default prim with `setDefaultPrim`. Use `setTranslateOp`

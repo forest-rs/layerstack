@@ -602,6 +602,7 @@ JS-owned typed array.
 | `stage.visibilities(paths, { time?, purpose? })`, `prim.visibility(...)` | `inherited` or `invisible` (`ComputeVisibility`), or with a purpose `visible` among them (`ComputeEffectiveVisibility`); `null` for a prim that is not `Imageable` |
 | `stage.purposeInfos(paths)`, `prim.purposeInfo()` | `PurposeInfo \| null`: `purpose`, `inheritable`, `authoredOn` |
 | `stage.primvars(path, { inherited? })`, `stage.primvar(path, name, { inherited? })`, `prim.primvars(...)`, `prim.primvar(...)` | `Primvar`: `prim`, `name`, `typeName`, `interpolation`, `elementSize`, `indexed`, `idTarget`, `mightBeTimeVarying`; `get(time?)`, `flattened(time?)` (through its indices), `indices(time?)` |
+| `stage.inspectWorldBounds(paths, options)` | `BoundsReport` includes the boxes plus `failures` in input order with index, path, code and message. Failed slots hold empty boxes. A valid empty box has no failure. Invalid or missing paths still throw. |
 | `stage.worldBounds(paths, options)`, `localBounds`, `untransformedBounds` | `BoundingBoxes`: `ranges` (6 per prim), `matrices` (16), `alignedRanges` (6), with `options` `{ time?, purposes?, useExtentsHint?, ignoreVisibility? }` |
 | `stage.extentsHint(path, options)` | `Float64Array`: the `extentsHint` OpenUSD computes, 6 numbers per purpose |
 | `stage.pointInstances(path, { time?, baseTime?, includePrototypeTransform?, applyMask? })` | `PointInstances`: `prototypes`, `matrices` (16 per instance), `prototypeIndices`, `ids`, `indices` |

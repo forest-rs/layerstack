@@ -73,9 +73,6 @@ internal readonly record struct NativeScalar(
 }
 
 [StructLayout(LayoutKind.Sequential)]
-internal readonly record struct NativeEdit(NativeString Path, NativeScalar Value);
-
-[StructLayout(LayoutKind.Sequential)]
 internal readonly record struct NativeListEntry(NativeString Name, NativeString Detail);
 
 [StructLayout(LayoutKind.Sequential)]
@@ -173,10 +170,6 @@ internal static partial class Native
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_stage_read_scalar")]
     internal static partial uint ReadScalar(NativeHandle stage, NativeString path, NativeTime time, out nint value, out nint error);
-
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    [LibraryImport(Library, EntryPoint = "ls_stage_apply_defaults")]
-    internal static unsafe partial uint ApplyDefaults(NativeHandle stage, NativeHandle layer, NativeEdit* edits, nuint count, out nint error);
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_stage_export_layer")]

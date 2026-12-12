@@ -25,9 +25,9 @@ C callers include the header and link to the library.
   listed identifiers, supply bytes or confirm absence, and load the
   batch. Repeat until the request list is empty. A USDZ is supplied as
   one source. The host can fetch asynchronously between native calls.
-- **Author and export.** Apply a batch of scalar defaults to existing
-  attributes through a store-bound local layer handle. Export that layer
-  as USDA or USDC bytes for the host to persist.
+- **Author and export.** Apply scalar or numeric defaults and time
+  samples through a store-bound local layer handle. Export that layer as
+  USDA or USDC bytes for the host to persist.
 - **Read packed meshes.** A snapshot holds positions, normals, optional
   `st`, triangle indices, and source face numbers. The C views remain
   valid until their owner is freed, including after edits and stage
@@ -61,6 +61,22 @@ reads, and edits. A host loader for custom schema libraries can use
 Layerstack's existing generated-schema reader when constructing the
 stage's store-bound registry.
 
+## Numeric values
+
+Numeric values carry their declared USD type, scalar storage, and shape.
+For example, `point3f[]` and `float3[]` both store three `float` components
+per element, and they retain distinct type names. An empty array keeps
+its declared type. Half precision is available as raw binary16 bits.
+Matrices use row-major order and quaternion components are stored in
+imaginary-first order (x, y, z, real).
+
+C callers can borrow a buffer from a numeric snapshot until they free
+the snapshot. Managed callers can copy components into a language-owned
+array. All callers can author a snapshot directly, including one read
+from another stage. A batch accepts defaults and finite stage time codes
+together. Each numeric value must match the destination's declared USD
+type.
+
 ## C#
 
 Add a project reference to [Layerstack.csproj](../bindings/csharp/Layerstack/Layerstack.csproj).
@@ -76,6 +92,12 @@ var mesh = stage.ReadMesh("/World/Plate");
 var definition = stage.InspectSchema("/World/Plate");
 Console.WriteLine(definition.IsA("Mesh"));
 Console.WriteLine(stage.GetValueSource("/World/Plate.visibility").Kind);
+
+using var points = stage.ReadNumeric("/World/Plate.points");
+var xyz = points.Copy<float>();
+xyz[2] += 1;
+using var lifted = NumericValue.Create("point3f[]", xyz);
+stage.ApplyValues(layer, new ValueEdit("/World/Plate.points", lifted, time: 12));
 ```
 
 ## Python
@@ -84,13 +106,18 @@ Put [bindings/python](../bindings/python/) on `PYTHONPATH`.
 
 ```python
 from pathlib import Path
-from layerstack import DefaultEdit, Scalar, ScalarKind, Stage
+from layerstack import DefaultEdit, NumericKind, NumericValue, Scalar, ScalarKind, Stage, ValueEdit
 
 with Stage.open("stage.usda") as stage, stage.root_layer() as layer:
     stage.apply_defaults(layer, DefaultEdit("/World.weight", Scalar(ScalarKind.REAL, 3.0)))
     Path("edited.usda").write_bytes(stage.export_layer(layer))
     mesh = stage.read_mesh("/World/Plate")
     assert stage.inspect_schema("/World/Plate").is_a("Mesh")
+    with stage.read_numeric("/World/Plate.points") as points:
+        xyz = points.copy()
+        xyz[2] += 1
+    with NumericValue.create("point3f[]", NumericKind.F32, xyz) as lifted:
+        stage.apply_values(layer, ValueEdit("/World/Plate.points", lifted, time=12))
 ```
 
 ## Verification

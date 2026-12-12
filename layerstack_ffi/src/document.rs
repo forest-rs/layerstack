@@ -11,6 +11,8 @@ use layerstack_io::{
 use layerstack_schemas::Scene;
 use layerstack_stagehand::{MeshBuffers, MeshOptions, MeshPlan, StageMesh};
 
+use crate::numeric::Numeric;
+
 pub(crate) const OK: u32 = 0;
 pub(crate) const INVALID_ARGUMENT: u32 = 1;
 pub(crate) const NOT_FOUND: u32 = 2;
@@ -341,10 +343,15 @@ pub(crate) fn read_scalar(
     Ok((kind, Scalar::from_value(&value.value, document.store())?))
 }
 
-pub(crate) fn apply_defaults(
+pub(crate) enum EditValue<'a> {
+    Scalar(&'a Scalar),
+    Numeric(&'a Numeric),
+}
+
+pub(crate) fn apply_values<'a>(
     document: &mut Document,
     layer: &LayerHandle,
-    edits: &[(String, Scalar)],
+    edits: impl IntoIterator<Item = (&'a str, Time, EditValue<'a>)>,
 ) -> Result<(), Failure> {
     // AOUSD Core §12.2–12.3: author into the chosen local layer, using
     // its composition mapping for each destination property.
@@ -357,15 +364,34 @@ pub(crate) fn apply_defaults(
         )
     })?;
     let mut transaction = Transaction::new();
-    for (path, input) in edits {
+    for (path, time, input) in edits {
         let attr = view
-            .attribute(path.as_str())
-            .ok_or_else(|| Failure::missing("attribute.not_found", path.as_str()))?;
+            .attribute(path)
+            .ok_or_else(|| Failure::missing("attribute.not_found", path))?;
         let kind = attr
             .type_name()
             .ok_or_else(|| Failure::unsupported("attribute has no declared type"))?;
-        let value = input.as_value(kind, document.store())?;
-        transaction.set_default(target.property(attr.path()), value);
+        let value = match input {
+            EditValue::Scalar(input) => input.as_value(kind, document.store())?,
+            EditValue::Numeric(input) if input.property_type.type_name() == kind => {
+                input.value.clone()
+            }
+            EditValue::Numeric(input) => {
+                return Err(Failure::new(
+                    INVALID_ARGUMENT,
+                    "value.type",
+                    format!(
+                        "{path} declares {kind}, received {}",
+                        input.property_type.type_name()
+                    ),
+                ));
+            }
+        };
+        let address = target.property(attr.path());
+        match time {
+            Time::Default => transaction.set_default(address, value),
+            Time::At { code, .. } => transaction.set_time_sample(address, code, value),
+        };
     }
     document.apply(&transaction).map_err(|error| {
         let status = if matches!(error, ApplyError::Load { .. }) {

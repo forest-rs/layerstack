@@ -148,46 +148,8 @@ public sealed partial class Stage : IDisposable
     }
 
     /// <summary>Authors all defaults as one transaction in the selected local layer.</summary>
-    public unsafe void ApplyDefaults(Layer layer, params DefaultEdit[] edits)
-    {
-        var pins = new List<PinnedUtf8>();
-        try
-        {
-            NativeString Pin(string text)
-            {
-                var pin = new PinnedUtf8(text);
-                pins.Add(pin);
-                return pin.View;
-            }
-
-            var batch = new NativeEdit[edits.Length];
-            for (var i = 0; i < batch.Length; i++)
-            {
-                var edit = edits[i];
-                var scalar = edit.Value switch
-                {
-                    Scalar.Boolean value => new NativeScalar(1, 0, value.Value ? 1u : 0u, 0, default),
-                    Scalar.Signed value => new NativeScalar(2, value.Value, 0, 0, default),
-                    Scalar.Unsigned value => new NativeScalar(3, 0, value.Value, 0, default),
-                    Scalar.Real value => new NativeScalar(4, 0, 0, value.Value, default),
-                    Scalar.String value => new NativeScalar(5, 0, 0, 0, Pin(value.Value)),
-                    Scalar.Token value => new NativeScalar(6, 0, 0, 0, Pin(value.Value)),
-                    Scalar.Asset value => new NativeScalar(7, 0, 0, 0, Pin(value.Value)),
-                    _ => throw new ArgumentException("Unknown scalar type.", nameof(edits)),
-                };
-                batch[i] = new(Pin(edit.Path), scalar);
-            }
-            fixed (NativeEdit* input = batch)
-            {
-                Native.Check(Native.ApplyDefaults(handle, layer.Handle, input, checked((nuint)batch.Length), out var error), error);
-            }
-        }
-        finally
-        {
-            foreach (var pin in pins)
-                pin.Dispose();
-        }
-    }
+    public void ApplyDefaults(Layer layer, params DefaultEdit[] edits) =>
+        ApplyValues(layer, edits.Select(edit => new ValueEdit(edit.Path, edit.Value)).ToArray());
 
     /// <summary>Encodes just the selected layer without writing a file.</summary>
     public byte[] ExportLayer(Layer layer, LayerFormat format = LayerFormat.Usda)

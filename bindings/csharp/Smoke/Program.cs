@@ -30,6 +30,17 @@ using (var layer = stage.RootLayer())
     mesh = stage.ReadMesh("/World/Plate");
     stage.ApplyDefaults(layer, new DefaultEdit("/World.weight", new Scalar.Real(14.5)));
     Check(stage.ReadScalar("/World.weight").Value is Scalar.Real(14.5), "authored scalar");
+    using var original = stage.ReadNumeric("/World/Plate.points");
+    Check(original.Layout.TypeName == "point3f[]" && original.Layout.Components == 3, "USD role and layout");
+    var xyz = original.Copy<float>();
+    for (var i = 2; i < xyz.Length; i += 3)
+        xyz[i] = 3f;
+    using var lifted = NumericValue.Create("point3f[]", xyz);
+    stage.ApplyValues(layer, new ValueEdit("/World/Plate.points", lifted),
+        new ValueEdit("/World.weight", new Scalar.Real(32.0), time: 2));
+    Check(stage.ReadMesh("/World/Plate").Positions[2] == 3f && original.Copy<float>()[2] == 0f,
+        "independent mesh and numeric snapshots");
+    Check(stage.ReadScalar("/World.weight", time: 2).Value is Scalar.Real(32.0), "mixed batch time sample");
     exported = stage.ExportLayer(layer, LayerFormat.Usdc);
 
     using var other = Stage.OpenBytes("other.usdc", exported);

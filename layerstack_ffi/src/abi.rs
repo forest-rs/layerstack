@@ -85,7 +85,7 @@ pub struct LsScalar {
 }
 
 impl LsScalar {
-    unsafe fn read(&self) -> Result<Scalar, Failure> {
+    pub(crate) unsafe fn read(&self) -> Result<Scalar, Failure> {
         Ok(match self.kind {
             1 if self.unsigned_value <= 1 => Scalar::Bool(self.unsigned_value != 0),
             2 => Scalar::Signed(self.signed_value),
@@ -163,7 +163,7 @@ const _: fn() = || {
 
 /// An owned store-bound layer selection, opaque to C callers.
 #[derive(Debug)]
-pub struct LsLayer(LayerHandle);
+pub struct LsLayer(pub(crate) LayerHandle);
 
 /// An owned list snapshot, opaque to C callers.
 #[derive(Debug)]
@@ -223,7 +223,7 @@ pub extern "C" fn ls_abi_version() -> u32 {
 
 // Require an aligned pointer to a live allocation for nonempty slices.
 // Bounds and provenance are supplied by the caller, as in any C ABI.
-unsafe fn input_slice<'a, T>(data: *const T, length: usize) -> Result<&'a [T], Failure> {
+pub(crate) unsafe fn input_slice<'a, T>(data: *const T, length: usize) -> Result<&'a [T], Failure> {
     if length == 0 {
         return Ok(&[]);
     }
@@ -524,7 +524,17 @@ pub unsafe extern "C" fn ls_stage_apply_defaults(
                 .map(|edit| Ok((edit.path.text()?.to_owned(), edit.value.read()?)))
                 .collect::<Result<Vec<_>, Failure>>()?;
             locked(handle(stage)?, |doc| {
-                document::apply_defaults(doc, &handle(layer)?.0, &edits)
+                document::apply_values(
+                    doc,
+                    &handle(layer)?.0,
+                    edits.iter().map(|(path, scalar)| {
+                        (
+                            path.as_str(),
+                            Time::Default,
+                            document::EditValue::Scalar(scalar),
+                        )
+                    }),
+                )
             })
         })
     }

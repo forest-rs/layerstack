@@ -327,6 +327,78 @@ ls_status_t ls_stage_relationship_targets(
 /* Frees an owned schema snapshot. Null is accepted. */
 void ls_schema_free(ls_schema_t *schema);
 
+/*
+ * Packed numeric values use native byte order. Matrices are row-major,
+ * quaternions store imaginary components first (i, j, k, real), and
+ * half-precision scalars retain their IEEE binary16 bits. Boolean input
+ * bytes must be zero or one. The type name retains the USD role and the
+ * array suffix even when an array is empty.
+ */
+enum ls_numeric_kind {
+    LS_NUMERIC_BOOL = 1,
+    LS_NUMERIC_U8 = 2,
+    LS_NUMERIC_I32 = 3,
+    LS_NUMERIC_U32 = 4,
+    LS_NUMERIC_I64 = 5,
+    LS_NUMERIC_U64 = 6,
+    LS_NUMERIC_HALF_BITS = 7,
+    LS_NUMERIC_F32 = 8,
+    LS_NUMERIC_F64 = 9
+};
+
+enum { LS_EDIT_SCALAR = 1, LS_EDIT_NUMERIC = 2 };
+
+typedef struct ls_numeric ls_numeric_t;
+
+typedef struct {
+    ls_string_t type_name;
+    const void *data;
+    size_t element_count;
+    size_t components;
+    size_t dimension0;
+    size_t dimension1;
+    uint32_t scalar_kind;
+    uint32_t is_array;
+} ls_numeric_view_t;
+
+typedef struct {
+    ls_string_t path;
+    ls_time_t time;
+    uint32_t kind;
+    ls_scalar_t scalar;
+    const ls_numeric_t *numeric;
+} ls_value_edit_t;
+
+/* Copies scalar_count packed scalars into an owned value. */
+ls_status_t ls_numeric_create(
+    ls_string_t type_name,
+    uint32_t scalar_kind,
+    const void *data,
+    size_t scalar_count,
+    ls_numeric_t **out,
+    ls_error_t **error);
+
+/* Reads a composed numeric value, sharing native array storage when available. */
+ls_status_t ls_stage_read_numeric(
+    const ls_stage_t *stage,
+    ls_string_t path,
+    ls_time_t time,
+    ls_numeric_t **out,
+    ls_error_t **error);
+
+/* The view borrows element_count * components scalars from the numeric owner. */
+ls_status_t ls_numeric_view(const ls_numeric_t *value, ls_numeric_view_t *out);
+
+/* Applies a mixed batch of defaults and time samples. Numeric handles are borrowed. */
+ls_status_t ls_stage_apply_values(
+    const ls_stage_t *stage,
+    const ls_layer_t *layer,
+    const ls_value_edit_t *edits,
+    size_t count,
+    ls_error_t **error);
+
+void ls_numeric_free(ls_numeric_t *value);
+
 #ifdef __cplusplus
 }
 #endif

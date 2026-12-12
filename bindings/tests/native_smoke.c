@@ -96,6 +96,40 @@ int main(int argc, char **argv)
     check(ls_stage_apply_defaults(stage, root, edits, 2, &error), &error);
     assert(weight(stage) == 9.5);
 
+    ls_numeric_t *snapshot = NULL;
+    check(ls_stage_read_numeric(stage, TEXT("/World/Plate.points"), (ls_time_t){0},
+                                 &snapshot, &error), &error);
+    ls_numeric_view_t original;
+    assert(ls_numeric_view(snapshot, &original) == LS_OK);
+    assert(original.scalar_kind == LS_NUMERIC_F32 && original.is_array);
+    assert(same(original.type_name, "point3f[]"));
+    assert(original.element_count == 4 && original.dimension0 == 3);
+    assert(((const float *)original.data)[2] == 0.0f);
+
+    const float lifted[] = {0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1};
+    ls_numeric_t *points = NULL;
+    assert(ls_numeric_create(TEXT("point3f[]"), LS_NUMERIC_F32, lifted, 11,
+                            &points, &error) == LS_INVALID_ARGUMENT);
+    assert(points == NULL && same(ls_error_code(error), "value.shape"));
+    ls_error_free(error);
+    error = NULL;
+    check(ls_numeric_create(TEXT("point3f[]"), LS_NUMERIC_F32, lifted, 12,
+                             &points, &error), &error);
+    ls_value_edit_t values[] = {
+        {.path = TEXT("/World/Plate.points"), .kind = LS_EDIT_NUMERIC, .numeric = points},
+        {.path = TEXT("/World.weight"), .time = {.value = 10, .kind = LS_TIME_CODE},
+         .kind = LS_EDIT_SCALAR, .scalar = {.kind = LS_REAL, .real_value = 20}},
+    };
+    check(ls_stage_apply_values(stage, root, values, 2, &error), &error);
+    ls_numeric_free(points);
+    ls_mesh_t *updated_mesh = NULL;
+    check(ls_stage_read_mesh(stage, TEXT("/World/Plate"), (ls_time_t){0},
+                             &updated_mesh, &error), &error);
+    ls_mesh_view_t updated_view;
+    assert(ls_mesh_view(updated_mesh, &updated_view) == LS_OK);
+    assert(updated_view.positions[2] == 1.0f && view.positions[2] == 0.0f);
+    ls_mesh_free(updated_mesh);
+
     ls_bytes_t *exported = NULL;
     check(ls_stage_export_layer(stage, root, LS_USDC, &exported, &error), &error);
     ls_string_t bytes = ls_bytes_view(exported);
@@ -116,6 +150,8 @@ int main(int argc, char **argv)
     /* Output owners continue to hold the data after both stages close. */
     assert(memcmp(bytes.data, "PXR-USDC", 8) == 0);
     assert(view.indices[5] == 3 && view.positions[3] == 1);
+    assert(((const float *)original.data)[2] == 0.0f);
+    ls_numeric_free(snapshot);
     assert(same(prim.name, "/World/Plate"));
     assert(same(schema_view.schema_type, "Mesh"));
     ls_schema_free(schema);

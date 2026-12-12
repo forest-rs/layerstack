@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from array import array
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import ctypes as c
 from dataclasses import dataclass
 from enum import IntEnum, IntFlag
@@ -37,6 +37,37 @@ class ScalarKind(IntEnum):
     STRING = 5
     TOKEN = 6
     ASSET = 7
+
+
+class NumericKind(IntEnum):
+    BOOL = 1
+    U8 = 2
+    I32 = 3
+    U32 = 4
+    I64 = 5
+    U64 = 6
+    HALF_BITS = 7
+    F32 = 8
+    F64 = 9
+
+
+_ARRAY_STORAGE = {
+    NumericKind.BOOL: ("B", 1), NumericKind.U8: ("B", 1),
+    NumericKind.I32: ("i", 4), NumericKind.U32: ("I", 4),
+    NumericKind.I64: ("q", 8), NumericKind.U64: ("Q", 8),
+    NumericKind.HALF_BITS: ("H", 2), NumericKind.F32: ("f", 4),
+    NumericKind.F64: ("d", 8),
+}
+
+
+@dataclass(frozen=True)
+class NumericLayout:
+    type_name: str
+    kind: NumericKind
+    element_count: int
+    components: int
+    dimensions: tuple[int, ...]
+    is_array: bool
 
 
 class LayerFormat(IntEnum):
@@ -145,6 +176,13 @@ class DefaultEdit:
 
 
 @dataclass(frozen=True)
+class ValueEdit:
+    path: str
+    value: Scalar | NumericValue
+    time: float | None = None
+
+
+@dataclass(frozen=True)
 class PrimInfo:
     path: str
     type_name: str
@@ -213,8 +251,19 @@ class _Scalar(c.Structure):
         return Scalar(kind, value)
 
 
-class _Edit(c.Structure):
-    _fields_ = [("path", _String), ("value", _Scalar)]
+class _ValueEdit(c.Structure):
+    _fields_ = [
+        ("path", _String), ("time", _Time), ("kind", c.c_uint32),
+        ("scalar", _Scalar), ("numeric", c.c_void_p),
+    ]
+
+
+class _NumericView(c.Structure):
+    _fields_ = [
+        ("type_name", _String), ("data", c.c_void_p), ("element_count", c.c_size_t),
+        ("components", c.c_size_t), ("dimension0", c.c_size_t), ("dimension1", c.c_size_t),
+        ("scalar_kind", c.c_uint32), ("is_array", c.c_uint32),
+    ]
 
 
 class _Entry(c.Structure):
@@ -334,7 +383,10 @@ def _library(path: str):
         "stage_supply_asset": (status, pointer, _String, pointer, size, status, out),
         "stage_load_supplied": (status, pointer, out),
         "stage_read_scalar": (status, pointer, _String, _Time, out, out),
-        "stage_apply_defaults": (status, pointer, pointer, c.POINTER(_Edit), size, out),
+        "stage_apply_values": (status, pointer, pointer, c.POINTER(_ValueEdit), size, out),
+        "stage_read_numeric": (status, pointer, _String, _Time, out, out),
+        "numeric_create": (status, _String, status, pointer, size, out, out),
+        "numeric_view": (status, pointer, c.POINTER(_NumericView)),
         "stage_export_layer": (status, pointer, pointer, status, out, out),
         "stage_read_mesh": (status, pointer, _String, _Time, out, out),
         "stage_schemas": (status, pointer, out, out),
@@ -358,7 +410,7 @@ def _library(path: str):
     }
     signatures.update({
         kind + "_free": (None, pointer)
-        for kind in ("stage", "layer", "list", "value", "mesh", "bytes", "error", "schema")
+        for kind in ("stage", "layer", "list", "value", "mesh", "bytes", "error", "schema", "numeric")
     })
     for name, (result, *arguments) in signatures.items():
         function = getattr(lib, "ls_" + name)
@@ -410,6 +462,59 @@ class Layer(_Owner):
     def __init__(self, lib, pointer):
         super().__init__(lib, pointer, lib.ls_layer_free)
         self.identifier = lib.ls_layer_identifier(pointer).text()
+
+
+class NumericValue(_Owner):
+    """An owned numeric snapshot which can be used as input to a stage edit."""
+
+    def __init__(self, lib, pointer):
+        super().__init__(lib, pointer, lib.ls_numeric_free)
+        try:
+            view = self._view(pointer)
+            self.layout = NumericLayout(
+                view.type_name.text(), NumericKind(view.scalar_kind),
+                view.element_count, view.components,
+                tuple(dim for dim in (view.dimension0, view.dimension1) if dim),
+                bool(view.is_array),
+            )
+        except BaseException:
+            self.close()
+            raise
+
+    @classmethod
+    def create(cls, type_name: str, kind: NumericKind, data: array, *, library=None) -> NumericValue:
+        """Copy native scalars into an owned value with the specified USD type."""
+        lib = _load(library)
+        kind = NumericKind(kind)
+        typecode, size = _ARRAY_STORAGE[kind]
+        if data.typecode != typecode or data.itemsize != size:
+            raise ValueError(f"{kind.name} requires array({typecode!r}) with {size}-byte scalars")
+        value, error = c.c_void_p(), c.c_void_p()
+        inputs = _Inputs()
+        with memoryview(data):
+            pointer, count = data.buffer_info()
+            _check(lib, lib.ls_numeric_create(
+                inputs.string(type_name), kind, pointer, count, c.byref(value), c.byref(error),
+            ), error)
+        return cls(lib, value)
+
+    def _view(self, pointer):
+        view = _NumericView()
+        _check(self._lib, self._lib.ls_numeric_view(pointer, c.byref(view)))
+        return view
+
+    def copy(self) -> array:
+        """Copy packed components. Half components are returned as raw bits."""
+        typecode, size = _ARRAY_STORAGE[self.layout.kind]
+        result = array(typecode)
+        if result.itemsize != size:
+            raise RuntimeError("Python's native array storage does not match Layerstack")
+        with self._borrow() as value:
+            view = self._view(value)
+            count = view.element_count * view.components * size
+            if count:
+                result.frombytes((c.c_char * count).from_address(view.data))
+        return result
 
 
 class Stage(_Owner):
@@ -514,14 +619,36 @@ class Stage(_Owner):
 
     def apply_defaults(self, layer: Layer, *edits: DefaultEdit):
         """Apply a batch atomically in a selected local layer."""
+        self.apply_values(layer, *(ValueEdit(edit.path, edit.value) for edit in edits))
+
+    def read_numeric(self, path: str, *, time: float | None = None) -> NumericValue:
+        """Read a numeric snapshot that can outlive the stage or be authored elsewhere."""
+        inputs = _Inputs()
+        with self._owned_result(
+            self._lib.ls_stage_read_numeric, inputs.string(path), _Time.from_optional(time),
+        ) as value:
+            return NumericValue(self._lib, value)
+
+    def apply_values(self, layer: Layer, *edits: ValueEdit):
+        """Author scalar and numeric defaults or samples as one transaction."""
         self._check_layer(layer)
         inputs = _Inputs()
-        batch = (_Edit * len(edits))(*(
-            _Edit(inputs.string(edit.path), inputs.scalar(edit.value)) for edit in edits
-        ))
+        batch = (_ValueEdit * len(edits))()
+        owners = {id(edit.value): edit.value for edit in edits if isinstance(edit.value, NumericValue)}
+        if any(value._lib is not self._lib for value in owners.values()):
+            raise ValueError("numeric values must come from the same native library")
         error = c.c_void_p()
-        with self._borrow() as stage, layer._borrow() as target:
-            _check(self._lib, self._lib.ls_stage_apply_defaults(
+        with self._borrow() as stage, layer._borrow() as target, ExitStack() as stack:
+            # Concurrent calls borrowing the same handles use the same lock order.
+            numeric = {key: stack.enter_context(owners[key]._borrow()) for key in sorted(owners)}
+            for index, edit in enumerate(edits):
+                path = inputs.string(edit.path)
+                time = _Time.from_optional(edit.time)
+                if isinstance(edit.value, NumericValue):
+                    batch[index] = _ValueEdit(path, time, 2, _Scalar(), numeric[id(edit.value)])
+                else:
+                    batch[index] = _ValueEdit(path, time, 1, inputs.scalar(edit.value), None)
+            _check(self._lib, self._lib.ls_stage_apply_values(
                 stage, target, batch, len(batch), c.byref(error),
             ), error)
 

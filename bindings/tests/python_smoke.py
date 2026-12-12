@@ -3,10 +3,11 @@
 
 import sys
 import unittest
+from array import array
 
 from layerstack import (
-    DefaultEdit, LayerstackError, PropertyFlags, Scalar, ScalarKind, SchemaKind,
-    Stage, ValueSourceKind,
+    DefaultEdit, LayerstackError, NumericKind, NumericValue, PropertyFlags, Scalar,
+    ScalarKind, SchemaKind, Stage, ValueEdit, ValueSourceKind,
 )
 
 FIXTURE = sys.argv.pop(1)
@@ -73,6 +74,47 @@ def Xform "Part" {
                 stage.read_scalar("/Missing.material")
             self.assertEqual(missing.exception.code, "attribute.not_found")
 
+    def test_numeric_roles_and_mixed_batch(self):
+        with Stage.open(FIXTURE) as stage, stage.root_layer() as root:
+            original = stage.read_numeric("/World/Plate.points")
+            self.assertEqual(original.layout.type_name, "point3f[]")
+            self.assertEqual(original.layout.dimensions, (3,))
+            self.assertEqual(original.layout.element_count, 4)
+            values = original.copy()
+            values[2::3] = array("f", [2.0] * 4)
+            with NumericValue.create("float3[]", NumericKind.F32, values) as wrong_role:
+                with self.assertRaises(LayerstackError) as error:
+                    stage.apply_values(root,
+                                       ValueEdit("/World.weight", Scalar(ScalarKind.REAL, 8.0)),
+                                       ValueEdit("/World/Plate.points", wrong_role))
+                self.assertEqual(error.exception.code, "value.type")
+            self.assertEqual(stage.read_scalar("/World.weight").value.value, 2.5)
+            with NumericValue.create("point3f[]", NumericKind.F32, values) as points:
+                stage.apply_values(root, ValueEdit("/World/Plate.points", points),
+                                   ValueEdit("/World.weight", Scalar(ScalarKind.REAL, 8.0), time=1))
+            self.assertEqual(stage.read_scalar("/World.weight", time=1).value.value, 8.0)
+            self.assertEqual(stage.read_mesh("/World/Plate").positions[2], 2.0)
+            raw = stage.export_layer(root)
+        with original:
+            self.assertEqual(original.copy()[2], 0.0)
+            with Stage.open_bytes("roundtrip.usda", raw) as reopened, reopened.root_layer() as layer:
+                reopened.apply_values(layer, ValueEdit("/World/Plate.points", original))
+                self.assertEqual(reopened.read_mesh("/World/Plate").positions[2], 0.0)
+
+    def test_exact_numeric_scalar_storage(self):
+        items = array("q", [9_007_199_254_740_993, -9_007_199_254_740_993])
+        with NumericValue.create("int64[]", NumericKind.I64, items) as counts:
+            self.assertEqual(counts.copy(), items)
+        with NumericValue.create("matrix2d", NumericKind.F64, array("d", [1, 2, 3, 4])) as matrix:
+            self.assertEqual(matrix.layout.dimensions, (2, 2))
+            self.assertFalse(matrix.layout.is_array)
+            self.assertEqual(matrix.copy(), array("d", [1, 2, 3, 4]))
+        with NumericValue.create("half[]", NumericKind.HALF_BITS, array("H", [0x3c00, 0x8000])) as half:
+            self.assertEqual(half.copy(), array("H", [0x3c00, 0x8000]))
+        with NumericValue.create("point3f[]", NumericKind.F32, array("f")) as empty:
+            self.assertEqual(empty.layout.type_name, "point3f[]")
+            self.assertEqual(empty.layout.components, 3)
+            self.assertEqual(empty.copy(), array("f"))
 
 if __name__ == "__main__":
     unittest.main()

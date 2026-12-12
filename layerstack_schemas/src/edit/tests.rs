@@ -19,6 +19,17 @@ use super::{CannotEdit, EditTarget, PathId, SchemaEdit};
 
 const ROOT: LayerId = LayerId(1);
 
+#[test]
+fn targets_can_be_parsed_before_their_prim_is_defined() {
+    let (mut store, live) = stage(|_, _| {});
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
+    assert!(edit.parse_target("relative").is_err());
+    let target = edit.parse_target("/Future.color").unwrap();
+    assert!(target.property_path().is_some());
+    let prim = edit.define_prim("/Future", "").unwrap();
+    assert_eq!(target.prim_path(), prim.path());
+}
+
 #[cfg(feature = "usd-geom")]
 #[test]
 fn schema_definitions_accept_text_for_new_prims() {

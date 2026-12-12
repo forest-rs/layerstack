@@ -152,8 +152,28 @@ impl<B: Storage> StageDocument<B> {
     /// (see [`Self::load_requested_assets`]), with the [`Applied`] whose
     /// inverse undoes it.
     pub fn apply(&mut self, txn: &Transaction) -> Result<ApplyReport, ApplyError> {
+        self.apply_internal(txn, false)
+    }
+
+    /// Applies a transaction and reports rejected dependencies alongside
+    /// successful loads, as [`Self::load_requested_assets_with_failures`]
+    /// does. Each layer is still subject to the document's import policy.
+    /// AOUSD Core §10.6 (composition errors).
+    ///
+    /// # Errors
+    /// An edit rejection leaves the stage unchanged. An operation-level
+    /// loading failure carries the applied transaction in [`ApplyError::Load`].
+    pub fn apply_with_failures(&mut self, txn: &Transaction) -> Result<ApplyReport, ApplyError> {
+        self.apply_internal(txn, true)
+    }
+
+    fn apply_internal(
+        &mut self,
+        txn: &Transaction,
+        collect: bool,
+    ) -> Result<ApplyReport, ApplyError> {
         let applied = self.stage.apply(&mut self.store, txn)?;
-        match self.load_requested_assets() {
+        match self.load_requested_assets_impl(collect) {
             Ok(loaded) => Ok(ApplyReport { applied, loaded }),
             Err(error) => Err(ApplyError::Load {
                 applied: Box::new(applied),

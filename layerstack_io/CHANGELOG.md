@@ -12,6 +12,16 @@ The latest release notes for `layerstack_io` are for [0.1.1](#011-2026-12-11).
 
 ## [Unreleased]
 
+### Added
+
+- Expose `HostStorage` for host-supplied bytes and `StageDocument::apply_with_failures`
+  to retain per-asset failures from loads triggered by a transaction.
+
+### Fixed
+
+- Reload host-backed stages without re-anchoring a relative root identifier or
+  requesting released bytes just to rebind a missing dependency.
+
 ## [0.1.1][] (2026-12-11)
 
 ### Added

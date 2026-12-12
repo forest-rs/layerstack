@@ -1873,6 +1873,12 @@ export interface SetVariantSelectionEdit {
   readonly variant: string | null;
 }
 
+/** Use an existing or newly defined top-level prim as the root layer's default prim. */
+export interface SetDefaultPrimEdit {
+  readonly type: "setDefaultPrim";
+  readonly path: string;
+}
+
 /**
  * `UsdPrim::SetActive`; `null` clears the target layer's opinion
  * (`ClearActive`), so weaker layers' show again. AOUSD Core §7.6
@@ -2040,6 +2046,7 @@ export type Edit =
   | AddVariantSetEdit
   | AddVariantEdit
   | RemoveVariantSetEdit
+  | SetDefaultPrimEdit
   | SetVariantSelectionEdit
   | SetActiveEdit
   | SetInstanceableEdit
@@ -2074,6 +2081,7 @@ export type Edit =
   | ClearCoordSysEdit
   | SetSdrMetadataEdit
   | SetCommonTransformEdit
+  | SetTranslateOpEdit
   | SetTranslateEdit
   | SetRotateEdit
   | SetScaleEdit
@@ -2308,6 +2316,15 @@ export interface SetCommonTransformEdit {
   readonly pivot: readonly [number, number, number];
   /** `XYZ` by default. */
   readonly rotationOrder?: RotationOrder;
+  readonly time?: number;
+}
+
+/** Set the unsuffixed translate op in place, appending it if absent. Preserves
+ * order and precision even on stacks outside the common transform API. */
+export interface SetTranslateOpEdit {
+  readonly type: "setTranslateOp";
+  readonly path: string;
+  readonly value: readonly [number, number, number];
   readonly time?: number;
 }
 

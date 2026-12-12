@@ -61,6 +61,7 @@ export interface NativeEditBatch extends Disposable {
     scale: number,
     customData: number | null | undefined,
   ): void;
+  setDefaultPrim?(path: string): void;
   setVariantSelection(path: string, set: string, variant?: string | null): void;
   setActive(path: string, active: boolean): void;
   clearActive(path: string): void;
@@ -109,6 +110,7 @@ export interface NativeEditBatch extends Disposable {
   blockCoordSys(path: string, name: string): void;
   clearCoordSys(path: string, name: string, removeSpec: boolean): void;
   setSdrMetadata(path: string, key: string, value: string | null): void;
+  setTranslateOp?(path: string, time: number | null, value: Float64Array): void;
   setCommonTransform(
     path: string,
     time: number | null,
@@ -140,7 +142,9 @@ export function lowerEdits(batch: NativeEditBatch, edits: readonly Edit[], opera
   if (!Array.isArray(edits)) {
     throw new LayerstackError("argument.invalid", operation, "expected an array of edits");
   }
-  edits.forEach((edit, index) => {
+  const first = batch.length;
+  edits.forEach((edit, offset) => {
+    const index = first + offset;
     try {
       lowerEdit(batch, edit, host);
     } catch (error) {
@@ -322,6 +326,10 @@ function lowerEdit(batch: NativeEditBatch, edit: Edit, host: ArrayHost): void {
       );
       return;
     }
+    case "setDefaultPrim":
+      if (!batch.setDefaultPrim) throw new EditFailure("module.abi", "setDefaultPrim requires a matching Layerstack Wasm build");
+      batch.setDefaultPrim(path);
+      return;
     case "setVariantSelection":
       batch.setVariantSelection(
         path,
@@ -467,6 +475,10 @@ function lowerEdit(batch: NativeEditBatch, edit: Edit, host: ArrayHost): void {
         vector3(edit.scale, "scale"),
         vector3(edit.pivot, "pivot"),
       );
+      return;
+    case "setTranslateOp":
+      if (!batch.setTranslateOp) throw new EditFailure("module.abi", "setTranslateOp requires a matching Layerstack Wasm build");
+      batch.setTranslateOp(path, time(edit.time), vector3(edit.value, "value"));
       return;
     case "setTranslate":
       batch.setCommonTransform(path, time(edit.time), vector3(edit.value, "value"), null, null, null, null);

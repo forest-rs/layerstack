@@ -10,6 +10,17 @@ import type { NativeModule } from "@forest-rs/layerstack/native";
 await import("@forest-rs/layerstack/native");
 const load: (native?: NativeModule) => ReturnType<typeof loadLayerstack> = loadLayerstack;
 const layerstack = await load();
+{
+  using market = layerstack.create("market.usda");
+  using edit = market.edit();
+  edit.defineXform("/Market").makeDefault();
+  const roof = edit.defineMesh("/Market/East/Roof");
+  roof.addReference("./canopy.usdc", "/Canopy");
+  roof.translate(2.25, 0, 0);
+  using receipt = edit.commit();
+  assert.equal(receipt.unavailable[0]?.identifier, "canopy.usdc");
+  assert.equal(market.prim(roof.path)?.typeName, "Mesh");
+}
 const bytes = new TextEncoder().encode('#usda 1.0\ndef Xform "World" {}\n');
 using stage = layerstack.open({ identifier: "smoke.usda", bytes });
 assert.equal(stage.prim("/World")?.typeName, "Xform");

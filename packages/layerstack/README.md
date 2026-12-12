@@ -38,6 +38,41 @@ stage.setVariantSelection("/World", "shade", "dark");
 await stage.resolve(source);
 ```
 
+## Author a scene
+
+```ts
+import { loadLayerstack } from "@forest-rs/layerstack";
+
+const layerstack = await loadLayerstack();
+using stage = layerstack.create("market.usda");
+using edit = stage.edit();
+edit.setUpAxis("Y");
+edit.setMetersPerUnit(1);
+edit.defineXform("/Market").makeDefault();
+const roof = edit.defineMesh("/Market/East/Roof");
+roof.addReference("./canopy.usdc", "/Canopy");
+roof.translate(2.25, 0, 0);
+using receipt = edit.commit();
+console.log(receipt.unavailable);
+const bytes = stage.exportLayer(stage.root, "usda");
+```
+
+Creation uses an in-memory root and resolves relative paths beside its
+identifier. Call `stage.resolve(source)` after committing to read the referenced
+geometry. The exported root retains the reference.
+
+An edit session uses the same target as `stage.apply`. Pass a layer or
+edit target to `stage.edit(target)` to choose another. `edit.add(operation)`
+accepts any plain-data edit. Inputs are copied or retained on append.
+Only `commit()` writes to the layer. It returns one undo receipt and closes
+the session even on rejection. Leaving a `using` scope discards pending edits.
+
+Use `edit.prim(path)` to edit existing prims. Its `translate` method updates
+the unsuffixed translate op in place, including on imported stacks that
+`setTranslate` rejects under the common transform API. `addPayload` accepts
+an external asset and an optional prim path. `setVariantSelection(set, null)`
+clears the local selection.
+
 ## The model
 
 - **One instance.** `loadLayerstack()` instantiates the module once per

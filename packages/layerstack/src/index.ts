@@ -31,6 +31,7 @@ import { LayerstackError } from "./errors.js";
 import { Layerstack } from "./stage.js";
 import type { NativeModule } from "./stage.js";
 
+export { EditSession, PrimEdit } from "./authoring.js";
 export { ArrayCopy, ArrayHandle } from "./arrays.js";
 export { LayerstackError } from "./errors.js";
 export { decodeHalf, formatValue } from "./display-value.js";

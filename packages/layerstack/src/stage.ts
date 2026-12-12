@@ -5,6 +5,7 @@ import { ArrayCopy, ArrayHandle } from "./arrays.js";
 import { readBytes } from "./assets.js";
 import type { PortOptions } from "./schemas.js";
 import type { NativeArrayHandle } from "./arrays.js";
+import { EditSession } from "./authoring.js";
 import { lowerEdits } from "./edits.js";
 import type { NativeEditBatch } from "./edits.js";
 import { LayerstackError } from "./errors.js";
@@ -372,6 +373,7 @@ export interface NativeReceipt extends Disposable {
  */
 export interface NativeModule {
   readonly Stage: {
+    create?(identifier: string): NativeStage;
     open(
       identifier: string,
       bytes: Uint8Array,
@@ -478,6 +480,23 @@ export class Layerstack {
       );
     }
     this.version = Object.freeze({ package: PACKAGE_VERSION, crate, revision, abi });
+  }
+
+  /**
+   * Creates an empty host-backed stage with built-in schemas. The identifier
+   * anchors relative assets. No file is fetched or written.
+   */
+  create(identifier: string): Stage {
+    if (typeof identifier !== "string" || !identifier) {
+      throw new LayerstackError("argument.invalid", "create", "expected a nonempty identifier");
+    }
+    const native = this.call("create", () => {
+      if (!this.#module.Stage.create) {
+        throw new LayerstackError("module.abi", "create", "create requires a matching Layerstack Wasm build");
+      }
+      return this.#module.Stage.create(identifier);
+    });
+    return new Stage(this, native, false);
   }
 
   /**
@@ -2892,6 +2911,17 @@ export class Stage implements Disposable {
   }
 
   /**
+   * Collects edits on the same target as {@link Stage.apply}. Use `using`
+   * to discard uncommitted operations. Only {@link EditSession.commit}
+   * writes the layer.
+   */
+  edit(target?: Layer | EditTarget): EditSession {
+    const through = this.#target("edit", target);
+    const batch = this.#call("edit", () => this.#ls.batch());
+    return new EditSession(this, batch, () => this.#applyBatch(through, batch));
+  }
+
+  /**
    * Applies `edits` through `target`, the {@link Stage.editLayer} by
    * default, atomically: every edit applies, or none does and this throws. Assets the edits ask for that the stage
    * has not read (a new reference, a variant's payload) are unavailable
@@ -2920,17 +2950,21 @@ export class Stage implements Disposable {
     const batch = this.#ls.call("apply", () => this.#ls.batch());
     try {
       this.#ls.call("apply", () => lowerEdits(batch, edits, "apply", this.#ls));
-      const native = this.#call("apply", (stage) =>
-        typeof through === "bigint" ? stage.apply(through, batch) : stage.applyTarget(...through, batch),
-      );
-      const receipt = this.#receipt(native);
-      this.#notify();
-      return receipt;
+      return this.#applyBatch(through, batch);
     } finally {
       if (!this.#ls.trapped()) {
         batch.free();
       }
     }
+  }
+
+  #applyBatch(through: NativeTarget | bigint, batch: NativeEditBatch): EditReceipt {
+    const native = this.#call("apply", (stage) =>
+      typeof through === "bigint" ? stage.apply(through, batch) : stage.applyTarget(...through, batch),
+    );
+    const receipt = this.#receipt(native);
+    this.#notify();
+    return receipt;
   }
 
   /**

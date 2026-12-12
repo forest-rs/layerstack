@@ -34,6 +34,7 @@ import type { ResolveResult } from "./types.js";
  * - `target.relocate_source`: {@link CompositionArc.editTarget} of a
  *   `relocates` arc, whose specs never contribute.
  * - `receipt.affinity`: a receipt of another stage was passed to this one.
+ * - `edit.closed`: the edit session was committed or released.
  * - `receipt.released`: the receipt was undone or released already.
  * - `array.released`: the array handle was released.
  * - `array.no_memory`: the module does not expose its memory, so an array
@@ -233,6 +234,7 @@ export type ErrorCode =
   | "target.relocate_source"
   | "target.stale"
   | "receipt.affinity"
+  | "edit.closed"
   | "receipt.released"
   | "array.released"
   | "array.no_memory"

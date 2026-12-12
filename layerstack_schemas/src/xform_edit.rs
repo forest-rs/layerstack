@@ -766,6 +766,37 @@ impl XformableEdit {
         })
     }
 
+    /// Returns the forward, unsuffixed translate op, appending it to the
+    /// existing order if absent. Retains an existing attribute's precision,
+    /// using double precision for a new attribute. Other ops and reset
+    /// markers retain their positions, even on a non-common stack.
+    ///
+    /// Combines OpenUSD's `UsdGeomXformable::GetXformOp` and `AddTranslateOp`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`XformOpError::ValueKind`] for an incompatible declaration
+    /// and [`XformOpError::AlreadyInOrder`] for a dangling order entry.
+    pub fn get_or_add_translate_op(
+        &self,
+        edit: &mut SchemaEdit<'_>,
+    ) -> Result<XformOpEdit, XformOpError> {
+        let name = "xformOp:translate";
+        if edit.property_kind(self.path(), name).is_some()
+            && !edit
+                .attribute_type(self.path(), name)
+                .is_some_and(|ty| matches!(ty.type_name(), "double3" | "float3" | "half3"))
+        {
+            return Err(XformOpError::ValueKind {
+                op_type: XformOpType::Translate,
+            });
+        }
+        if let Some(op) = self.get_op(edit, XformOpType::Translate, None, false) {
+            return Ok(op);
+        }
+        self.add_translate_op(edit, XformOpPrecision::Double)
+    }
+
     /// Adds a `translate` op ([`XformableEdit::add_op`]).
     ///
     /// # Errors

@@ -65,8 +65,15 @@ public sealed class Layer : IDisposable
     public void Dispose() => Handle.Dispose();
 }
 
-/// <summary>Owned, renderer-ready arrays with no stage lifetime dependency.</summary>
-public sealed record MeshBuffers(float[] Positions, float[] Normals, float[]? St, uint[] Indices, uint[] TriangleFaces)
+/// <summary>Index offset and count for a material subset. Null denotes faces in no subset.</summary>
+public sealed record DrawRange(string? SubsetPath, int First, int Count);
+
+/// <summary>Detached triangle buffers. VertexPoints maps packed vertices to USD points.
+/// Colors stores linear RGB triples and UvSets stores pairs per vertex. Ranges
+/// includes the trailing unassigned range even when it is empty.</summary>
+public sealed record MeshBuffers(float[] Positions, float[] Normals, float[]? St, uint[] Indices,
+    uint[] TriangleFaces, uint[] VertexPoints, float[]? Colors,
+    IReadOnlyDictionary<string, float[]> UvSets, DrawRange[] Ranges)
 {
     public int VertexCount => Positions.Length / 3;
 }
@@ -172,13 +179,19 @@ public sealed partial class Stage : IDisposable
     }
 
     /// <summary>Triangulates a mesh and copies its packed arrays into managed memory.</summary>
-    public MeshBuffers ReadMesh(string path, double? time = null)
+    /// <remarks>Request extra UV sets by name, e.g. ["st1"]. St stays separate.
+    /// Missing and duplicate sets are skipped. Seams can split vertices.</remarks>
+    public unsafe MeshBuffers ReadMesh(string path, double? time = null, IReadOnlyList<string>? uvSets = null)
     {
         using var text = new PinnedUtf8(path);
-        Native.Check(Native.ReadMesh(handle, text.View, NativeTime.From(time), out var pointer, out var error), error);
+        nint pointer;
+        using (var names = new PinnedStrings(uvSets))
+        fixed (NativeString* first = names.Views)
+            Native.Check(Native.ReadMeshWithUvSets(handle, text.View, NativeTime.From(time), first,
+                (nuint)names.Views.Length, out pointer, out var error), error);
         using var mesh = new NativeHandle(pointer, Native.MeshFree);
         Native.Check(Native.MeshView(mesh, out var view));
-        return view.Copy();
+        return view.Copy(mesh);
     }
 
     private static T[] CopyList<T>(nint pointer, Func<string, string, T> make)

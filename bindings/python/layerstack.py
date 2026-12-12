@@ -255,14 +255,31 @@ class AssetRequest:
 
 
 @dataclass(frozen=True)
+class DrawRange:
+    """Index offset and length for one material subset, or None for remaining faces."""
+    subset_path: str | None
+    first: int
+    count: int
+
+
+@dataclass(frozen=True)
 class MeshBuffers:
-    """Owned packed arrays. Each position and normal holds three floats."""
+    """Detached triangle buffers with positions, normals and optional linear RGB.
+
+    vertex_points maps each packed vertex to a USD point. UV seams can give
+    one point several vertices. Each uv_sets entry has two floats per vertex.
+    ranges includes the final unassigned range even when it is empty.
+    """
 
     positions: array
     normals: array
     st: array | None
     indices: array
     triangle_faces: array
+    vertex_points: array
+    colors: array | None
+    uv_sets: dict[str, array]
+    ranges: tuple[DrawRange, ...]
 
     @property
     def vertex_count(self) -> int:
@@ -447,6 +464,19 @@ class _Entry(c.Structure):
     _fields_ = [("name", _String), ("detail", _String)]
 
 
+class _MeshChannels(c.Structure):
+    _fields_ = [("vertex_points", c.c_void_p), ("colors", c.c_void_p),
+                ("uv_set_count", c.c_size_t), ("range_count", c.c_size_t)]
+
+
+class _MeshUvSet(c.Structure):
+    _fields_ = [("name", _String), ("values", c.c_void_p)]
+
+
+class _MeshRange(c.Structure):
+    _fields_ = [("subset_path", _String), ("first", c.c_uint32), ("count", c.c_uint32)]
+
+
 class _Mesh(c.Structure):
     _fields_ = [
         ("positions", c.c_void_p),
@@ -458,19 +488,34 @@ class _Mesh(c.Structure):
         ("triangle_faces", c.c_void_p),
     ]
 
-    def copy(self) -> MeshBuffers:
+    def copy(self, lib, mesh) -> MeshBuffers:
         def copy_array(kind, pointer, count):
             result = array(kind)
             if count:
                 result.frombytes(c.string_at(pointer, count * result.itemsize))
             return result
 
+        channels = _MeshChannels()
+        _check(lib, lib.ls_mesh_channels(mesh, c.byref(channels)))
+        uv_sets = {}
+        for i in range(channels.uv_set_count):
+            uv = _MeshUvSet()
+            _check(lib, lib.ls_mesh_uv_set(mesh, i, c.byref(uv)))
+            uv_sets[uv.name.text()] = copy_array("f", uv.values, self.vertex_count * 2)
+        ranges = []
+        for i in range(channels.range_count):
+            row = _MeshRange()
+            _check(lib, lib.ls_mesh_range(mesh, i, c.byref(row)))
+            ranges.append(DrawRange(row.subset_path.text() or None, row.first, row.count))
         return MeshBuffers(
             copy_array("f", self.positions, self.vertex_count * 3),
             copy_array("f", self.normals, self.vertex_count * 3),
             copy_array("f", self.st, self.vertex_count * 2) if self.st else None,
             copy_array("I", self.indices, self.index_count),
             copy_array("I", self.triangle_faces, self.index_count // 3),
+            copy_array("I", channels.vertex_points, self.vertex_count),
+            copy_array("f", channels.colors, self.vertex_count * 3) if channels.colors else None,
+            uv_sets, tuple(ranges),
         )
 
 
@@ -615,6 +660,7 @@ def _library(path: str):
         "numeric_view": (status, pointer, c.POINTER(_NumericView)),
         "stage_export_layer": (status, pointer, pointer, status, out, out),
         "stage_read_mesh": (status, pointer, _String, _Time, out, out),
+        "stage_read_mesh_with_uv_sets": (status, pointer, _String, _Time, c.POINTER(_String), size, out, out),
         "stage_schemas": (status, pointer, out, out),
         "stage_schema_definition": (status, pointer, _String, out, out),
         "stage_inspect_schema": (status, pointer, _String, out, out),
@@ -631,6 +677,9 @@ def _library(path: str):
         "layer_identifier": (_String, pointer),
         "bytes_view": (_String, pointer),
         "mesh_view": (status, pointer, c.POINTER(_Mesh)),
+        "mesh_channels": (status, pointer, c.POINTER(_MeshChannels)),
+        "mesh_uv_set": (status, pointer, size, c.POINTER(_MeshUvSet)),
+        "mesh_range": (status, pointer, size, c.POINTER(_MeshRange)),
         "error_code": (_String, pointer),
         "error_message": (_String, pointer),
     }
@@ -926,9 +975,9 @@ class Mesh:
     """Live mesh reader returned by Prim.as_mesh()."""
     prim: Prim
 
-    def read(self, *, time: float | None = None) -> MeshBuffers:
-        """Extract packed triangle buffers at the requested time."""
-        return self.prim.stage.read_mesh(self.prim.path, time=time)
+    def read(self, *, time: float | None = None, uv_sets: Sequence[str] = ()) -> MeshBuffers:
+        """Extract triangles with optional UV sets named without the primvars: prefix."""
+        return self.prim.stage.read_mesh(self.prim.path, time=time, uv_sets=uv_sets)
 
 
 @dataclass(frozen=True)
@@ -1262,15 +1311,24 @@ class Stage(_Owner):
         ) as result:
             return self._lib.ls_bytes_view(result).copy()
 
-    def read_mesh(self, path: str, *, time: float | None = None) -> MeshBuffers:
+    def read_mesh(self, path: str, *, time: float | None = None,
+                  uv_sets: Sequence[str] = ()) -> MeshBuffers:
+        """Pack a mesh and any available UV sets requested by name, e.g. ["st1"].
+
+        The default st channel stays separate. Missing and duplicate sets are skipped.
+        """
+        if isinstance(uv_sets, str):
+            raise TypeError("pass a sequence of UV set names")
         inputs = _Inputs()
+        names = (_String * len(uv_sets))(*(inputs.string(name) for name in uv_sets))
         with self._owned_result(
-            self._lib.ls_stage_read_mesh, inputs.string(path), _Time.from_optional(time),
+            self._lib.ls_stage_read_mesh_with_uv_sets, inputs.string(path), _Time.from_optional(time),
+            names, len(names),
             release=self._lib.ls_mesh_free,
         ) as result:
             view = _Mesh()
             _check(self._lib, self._lib.ls_mesh_view(result, c.byref(view)))
-            return view.copy()
+            return view.copy(self._lib, result)
 
     def _check_layer(self, layer):
         if not isinstance(layer, Layer) or layer._lib is not self._lib:

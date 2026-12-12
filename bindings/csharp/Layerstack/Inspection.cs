@@ -63,7 +63,8 @@ public sealed class Mesh
     /// <summary>The prim providing the mesh.</summary>
     public Prim Prim { get; }
     /// <summary>Extract packed triangle buffers at the requested time.</summary>
-    public MeshBuffers Read(double? time = null) => Prim.Stage.ReadMesh(Prim.Path, time);
+    public MeshBuffers Read(double? time = null, IReadOnlyList<string>? uvSets = null) =>
+        Prim.Stage.ReadMesh(Prim.Path, time, uvSets);
 }
 
 [Flags]
@@ -102,24 +103,11 @@ public sealed partial class Stage
     {
         using var token = new PinnedUtf8(purpose);
         if (paths is null) fields |= InspectFields.Traverse;
-        var names = new NativeString[paths?.Count ?? 0];
-        var owners = new PinnedUtf8[names.Length];
         nint pointer;
-        try
-        {
-            for (int i = 0; i < names.Length; i++)
-            {
-                owners[i] = new PinnedUtf8(paths![i]);
-                names[i] = owners[i].View;
-            }
-            fixed (NativeString* first = names)
-                Native.Check(Native.Inspect(handle, first, (nuint)names.Length, (uint)fields,
-                    NativeTime.From(time), token.View, out pointer, out var error), error);
-        }
-        finally
-        {
-            foreach (var owner in owners) owner?.Dispose();
-        }
+        using (var names = new PinnedStrings(paths))
+        fixed (NativeString* first = names.Views)
+            Native.Check(Native.Inspect(handle, first, (nuint)names.Views.Length, (uint)fields,
+                NativeTime.From(time), token.View, out pointer, out var error), error);
 
         using var snapshot = new NativeHandle(pointer, Native.InspectionFree);
         var rows = new PrimInspection[checked((int)Native.InspectionCount(snapshot))];

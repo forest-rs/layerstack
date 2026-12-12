@@ -9,6 +9,33 @@ static void Check(bool condition, string message)
         throw new InvalidOperationException(message);
 }
 
+using (var stage = Stage.Create("set/market.usda"))
+{
+    using (var discarded = stage.Edit())
+        discarded.DefinePrim("/Unused");
+    using var edit = stage.Edit();
+    var roof = edit.DefineMesh("/Market/East/Roof");
+    roof.AddReference("./canopy.usdc", "/Canopy");
+    roof.Translate(2.25, 0, 0);
+    using (var value = NumericValue.Create("point3f[]", new float[] { 1, 2, 3 }))
+        roof.Set("points", value);
+    Check(stage.Prims().Length == 0, "uncommitted sessions have no effect");
+    using var receipt = edit.Commit();
+    Check(stage.PendingAssets().Single().Identifier == "set/canopy.usdc", "anchored reference");
+    using var translation = stage.ReadNumeric(roof.Path + ".xformOp:translate");
+    Check(translation.Copy<double>().SequenceEqual([2.25, 0, 0]), "authored translation");
+    using var points = stage.ReadNumeric(roof.Path + ".points");
+    Check(points.Copy<float>().SequenceEqual([1f, 2f, 3f]), "numeric snapshot retained until commit");
+    try
+    {
+        roof.Translate(0, 0, 0);
+        throw new InvalidOperationException("prim edit outlived session");
+    }
+    catch (ObjectDisposedException) { }
+    using var undo = stage.Undo(receipt);
+    Check(stage.Prims().Length == 0 && stage.PendingAssets().Length == 0, "undo whole session");
+}
+
 byte[] exported;
 MeshBuffers mesh;
 using (var stage = Stage.Open(args[0]))

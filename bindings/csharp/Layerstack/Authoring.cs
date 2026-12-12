@@ -1,0 +1,184 @@
+// Copyright 2026 the LayerStack Authors
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace Layerstack;
+
+/// <summary>
+/// Collect operations in order. Only Commit writes the layer. Disposing
+/// an uncommitted session discards its operations and closes its prim handles.
+/// Keep the stage and any explicit edit layer open through commit.
+/// </summary>
+public sealed class EditSession : IDisposable
+{
+    private readonly Stage stage;
+    private readonly Layer? layer;
+    private readonly NativeHandle batch;
+    private readonly object gate = new();
+
+    internal EditSession(Stage stage, Layer? layer)
+    {
+        this.stage = stage;
+        this.layer = layer;
+        Native.Check(Native.EditBatchCreate(out var pointer, out var error), error);
+        batch = new(pointer, Native.EditBatchFree);
+    }
+
+    /// <summary>Append an operation accepted by Stage.ApplyEdits. Inputs are retained immediately.</summary>
+    public void Add(StageEdit edit)
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(batch.IsClosed, this);
+            Stage.Append(batch, edit);
+        }
+    }
+
+    // The C contract requires exclusive access while appending, including
+    // protection against a concurrent commit or disposal.
+    internal void AppendScene(Action<NativeHandle> append)
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(batch.IsClosed, this);
+            if ((Native.AbiFeatures() & 8) == 0) // LS_FEATURE_SCENE_AUTHORING
+                throw new NotSupportedException("Scene authoring requires Layerstack ABI 1.2 or later.");
+            append(batch);
+        }
+    }
+
+    /// <summary>Define a prim and any missing ancestors in the current edit.</summary>
+    public PrimEdit DefinePrim(string path, string schema = "")
+    {
+        Add(new DefinePrimEdit(path, schema));
+        return Prim(path);
+    }
+
+    /// <summary>Define a Mesh in this edit.</summary>
+    public PrimEdit DefineMesh(string path) => DefinePrim(path, "Mesh");
+
+    /// <summary>Define an Xform in this edit.</summary>
+    public PrimEdit DefineXform(string path) => DefinePrim(path, "Xform");
+
+    /// <summary>Address an existing or pending prim. Existence is checked at commit.</summary>
+    public PrimEdit Prim(string path) => new(this, path);
+
+    /// <summary>Set the root layer's up axis to Y or Z.</summary>
+    public void SetUpAxis(string axis) => AppendScene(handle =>
+    {
+        using var text = new PinnedUtf8(axis);
+        Native.Check(Native.SetUpAxis(handle, text.View, out var error), error);
+    });
+
+    /// <summary>Set the positive, finite length of a scene unit in meters.</summary>
+    public void SetMetersPerUnit(double meters) => AppendScene(handle =>
+        Native.Check(Native.SetMetersPerUnit(handle, meters, out var error), error));
+
+    /// <summary>Apply once, closing the session even if the transaction is rejected.</summary>
+    public EditReceipt Commit()
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(batch.IsClosed, this);
+            try
+            {
+                if (layer != null)
+                    return stage.Commit(batch, layer);
+                using var root = stage.RootLayer();
+                return stage.Commit(batch, root);
+            }
+            finally
+            {
+                batch.Dispose();
+            }
+        }
+    }
+
+    /// <summary>Discard any uncommitted edits.</summary>
+    public void Dispose()
+    {
+        lock (gate)
+            batch.Dispose();
+    }
+}
+
+/// <summary>A prim path bound to one open edit session.</summary>
+public sealed class PrimEdit
+{
+    private readonly EditSession session;
+
+    internal PrimEdit(EditSession session, string path)
+    {
+        this.session = session;
+        Path = path;
+    }
+
+    /// <summary>The absolute stage path of the prim.</summary>
+    public string Path { get; }
+
+    /// <summary>Use this top-level prim as the root layer's default prim.</summary>
+    public void MakeDefault() => session.AppendScene(batch =>
+    {
+        using var path = new PinnedUtf8(Path);
+        Native.Check(Native.SetDefaultPrim(batch, path.View, out var error), error);
+    });
+
+    /// <summary>Prepend an external reference, using the asset's default prim if the target is omitted.</summary>
+    public void AddReference(string asset, string target = "") => session.AppendScene(batch =>
+    {
+        using var path = new PinnedUtf8(Path);
+        using var identifier = new PinnedUtf8(asset);
+        using var source = new PinnedUtf8(target);
+        Native.Check(Native.AddReference(batch, path.View, identifier.View, source.View, out var error), error);
+    });
+
+    /// <summary>Set the local translate op, optionally at a stage time code.</summary>
+    public void Translate(double x, double y, double z, double? time = null) => session.AppendScene(batch =>
+    {
+        using var path = new PinnedUtf8(Path);
+        Native.Check(Native.Translate(batch, path.View, NativeTime.From(time), x, y, z, out var error), error);
+    });
+
+    /// <summary>Set a scalar attribute by its USD name.</summary>
+    public void Set(string name, Scalar value, double? time = null) =>
+        session.Add(new ValueEdit($"{Path}.{name}", value, time));
+
+    /// <summary>Set numeric data. The input can be disposed immediately after this call.</summary>
+    public void Set(string name, NumericValue value, double? time = null) =>
+        session.Add(new ValueEdit($"{Path}.{name}", value, time));
+
+    /// <summary>Apply a registered API schema to the prim.</summary>
+    public void ApplyApi(string schema, string? instance = null) =>
+        session.Add(new ApplySchemaEdit(Path, schema, instance));
+
+    /// <summary>Replace explicit relationship targets in stage space.</summary>
+    public void SetTargets(string name, params string[] targets) =>
+        session.Add(new SetTargetsEdit($"{Path}.{name}", targets));
+}
+
+internal static partial class Native
+{
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_edit_add_reference")]
+    internal static partial uint AddReference(
+        NativeHandle batch, NativeString path, NativeString asset, NativeString target, out nint error);
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_edit_translate")]
+    internal static partial uint Translate(
+        NativeHandle batch, NativeString path, NativeTime time, double x, double y, double z, out nint error);
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_edit_set_default_prim")]
+    internal static partial uint SetDefaultPrim(NativeHandle batch, NativeString path, out nint error);
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_edit_set_up_axis")]
+    internal static partial uint SetUpAxis(NativeHandle batch, NativeString axis, out nint error);
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_edit_set_meters_per_unit")]
+    internal static partial uint SetMetersPerUnit(NativeHandle batch, double meters, out nint error);
+}

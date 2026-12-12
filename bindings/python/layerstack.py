@@ -593,6 +593,14 @@ def _library(path: str):
     }
     if lib.ls_abi_features() & 4:  # LS_FEATURE_CREATE_STAGE, added in ABI 1.1
         signatures["stage_create"] = (status, _String, out, out)
+    if lib.ls_abi_features() & 8:  # LS_FEATURE_SCENE_AUTHORING, added in ABI 1.2
+        signatures.update({
+            "edit_add_reference": (status, pointer, _String, _String, _String, out),
+            "edit_translate": (status, pointer, _String, _Time, c.c_double, c.c_double, c.c_double, out),
+            "edit_set_default_prim": (status, pointer, _String, out),
+            "edit_set_up_axis": (status, pointer, _String, out),
+            "edit_set_meters_per_unit": (status, pointer, c.c_double, out),
+        })
     signatures.update({
         kind + "_free": (None, pointer)
         for kind in ("stage", "layer", "list", "value", "mesh", "bytes", "error", "schema", "numeric", "load_report", "receipt", "edit_batch", "asset_status")
@@ -937,45 +945,17 @@ class Stage(_Owner):
     ) -> EditReceipt:
         """Commit ordered operations together and return a guarded undo handle."""
         self._check_layer(layer)
-        lib = self._lib
-        batch, error = c.c_void_p(), c.c_void_p()
-        _check(lib, lib.ls_edit_batch_create(c.byref(batch), c.byref(error)), error)
-        try:
+        with self.edit(layer) as session:
             for edit in edits:
-                inputs = _Inputs()
-                path = inputs.string(edit.path)
+                session.add(edit)
+            return session.commit()
 
-                def append(operation, *args):
-                    _check(lib, operation(batch, path, *args, c.byref(error)), error)
+    def edit(self, layer: Layer | None = None) -> EditSession:
+        """Begin an explicit batch on the root or a borrowed local layer.
 
-                if isinstance(edit, DefinePrimEdit):
-                    append(lib.ls_edit_define_prim, inputs.string(edit.schema))
-                elif isinstance(edit, ApplySchemaEdit):
-                    instance = _String() if edit.instance is None else inputs.string(edit.instance)
-                    append(lib.ls_edit_apply_api, inputs.string(edit.schema), instance)
-                elif isinstance(edit, CreateAttributeEdit):
-                    append(lib.ls_edit_create_attribute, inputs.string(edit.type_name),
-                           edit.uniform, edit.custom)
-                elif isinstance(edit, SetTargetsEdit):
-                    paths = (_String * len(edit.targets))(*(inputs.string(t) for t in edit.targets))
-                    append(lib.ls_edit_set_targets, paths, len(paths))
-                elif isinstance(edit, ValueEdit):
-                    time = _Time.from_optional(edit.time)
-                    if isinstance(edit.value, NumericValue):
-                        if edit.value._lib is not lib:
-                            raise ValueError("numeric values must come from the same native library")
-                        with edit.value._borrow() as numeric:
-                            append(lib.ls_edit_set_numeric, time, numeric)
-                    else:
-                        append(lib.ls_edit_set_scalar, time, inputs.scalar(edit.value))
-                else:
-                    raise TypeError("expected a stage edit")
-            with self._borrow(), layer._borrow() as target, self._owned_result(
-                lib.ls_stage_apply, target, batch,
-            ) as result:
-                return EditReceipt(lib, result)
-        finally:
-            lib.ls_edit_batch_free(batch)
+        Commit once. Leaving the scope without committing discards the batch.
+        """
+        return EditSession(self, layer)
 
     def undo(self, receipt: EditReceipt) -> EditReceipt:
         """Undo a committed edit once. Undo the returned receipt to redo it."""
@@ -1052,3 +1032,133 @@ class Stage(_Owner):
                               lambda item: PropertyInfo(item.name.text(), item.type_name.text() or None,
                                                         PropertyKind(item.kind), PropertyFlags(item.flags)))),
             )
+
+
+class EditSession(_Owner):
+    """An ordered, single-use transaction. The native batch retains each input."""
+
+    def __init__(self, stage: Stage, layer: Layer | None = None):
+        if layer is not None:
+            stage._check_layer(layer)
+        self._stage = stage
+        self._layer = layer
+        lib = stage._lib
+        batch, error = c.c_void_p(), c.c_void_p()
+        with stage._borrow():
+            _check(lib, lib.ls_edit_batch_create(c.byref(batch), c.byref(error)), error)
+        super().__init__(lib, batch, lib.ls_edit_batch_free)
+
+    def _append(self, operation, *args):
+        error = c.c_void_p()
+        with self._borrow() as batch:
+            _check(self._lib, operation(batch, *args, c.byref(error)), error)
+
+    def _scene(self, name: str, strings: tuple[str, ...], *args):
+        if not self._lib.ls_abi_features() & 8:
+            raise RuntimeError("Scene authoring requires Layerstack ABI 1.2 or later")
+        inputs = _Inputs()
+        self._append(getattr(self._lib, "ls_edit_" + name),
+                     *(inputs.string(text) for text in strings), *args)
+
+    def add(self, edit: DefinePrimEdit | ApplySchemaEdit | CreateAttributeEdit | SetTargetsEdit | ValueEdit):
+        """Append an operation accepted by Stage.apply_edits without committing it."""
+        lib = self._lib
+        inputs = _Inputs()
+        path = inputs.string(edit.path)
+
+        if isinstance(edit, DefinePrimEdit):
+            self._append(lib.ls_edit_define_prim, path, inputs.string(edit.schema))
+        elif isinstance(edit, ApplySchemaEdit):
+            instance = _String() if edit.instance is None else inputs.string(edit.instance)
+            self._append(lib.ls_edit_apply_api, path, inputs.string(edit.schema), instance)
+        elif isinstance(edit, CreateAttributeEdit):
+            self._append(lib.ls_edit_create_attribute, path, inputs.string(edit.type_name),
+                         edit.uniform, edit.custom)
+        elif isinstance(edit, SetTargetsEdit):
+            paths = (_String * len(edit.targets))(*(inputs.string(t) for t in edit.targets))
+            self._append(lib.ls_edit_set_targets, path, paths, len(paths))
+        elif isinstance(edit, ValueEdit):
+            time = _Time.from_optional(edit.time)
+            if isinstance(edit.value, NumericValue):
+                if edit.value._lib is not lib:
+                    raise ValueError("numeric values must come from the same native library")
+                with edit.value._borrow() as numeric:
+                    self._append(lib.ls_edit_set_numeric, path, time, numeric)
+            else:
+                self._append(lib.ls_edit_set_scalar, path, time, inputs.scalar(edit.value))
+        else:
+            raise TypeError("expected a stage edit")
+
+    def define_prim(self, path: str, schema: str = "") -> PrimEdit:
+        """Define a prim and any missing ancestors in this edit."""
+        self.add(DefinePrimEdit(path, schema))
+        return self.prim(path)
+
+    def define_mesh(self, path: str) -> PrimEdit:
+        """Define a Mesh in this edit."""
+        return self.define_prim(path, "Mesh")
+
+    def define_xform(self, path: str) -> PrimEdit:
+        """Define an Xform in this edit."""
+        return self.define_prim(path, "Xform")
+
+    def prim(self, path: str) -> PrimEdit:
+        """Address an existing or pending prim. The stage checks it at commit."""
+        return PrimEdit(self, path)
+
+    def set_up_axis(self, axis: str):
+        """Set the root layer's up axis to Y or Z."""
+        self._scene("set_up_axis", (axis,))
+
+    def set_meters_per_unit(self, meters: float):
+        """Set the root layer's positive, finite scale in meters."""
+        self._scene("set_meters_per_unit", (), meters)
+
+    def commit(self) -> EditReceipt:
+        """Apply the batch once and close it even if rejected."""
+        with self._borrow() as batch:
+            try:
+                if self._layer is not None:
+                    return self._apply(self._layer, batch)
+                with self._stage.root_layer() as root:
+                    return self._apply(root, batch)
+            finally:
+                self.close()
+
+    def _apply(self, layer, batch):
+        with self._stage._borrow(), layer._borrow() as target, self._stage._owned_result(
+            self._lib.ls_stage_apply, target, batch,
+        ) as result:
+            return EditReceipt(self._lib, result)
+
+
+@dataclass(frozen=True)
+class PrimEdit:
+    """An absolute prim path bound to one open edit session."""
+
+    _session: EditSession
+    path: str
+
+    def make_default(self):
+        """Use this top-level prim as the root layer's default prim."""
+        self._session._scene("set_default_prim", (self.path,))
+
+    def add_reference(self, asset: str, target: str = ""):
+        """Prepend an external reference, using the asset's default prim if omitted."""
+        self._session._scene("add_reference", (self.path, asset, target))
+
+    def translate(self, x: float, y: float, z: float, *, time: float | None = None):
+        """Set the local translate op, optionally at a stage time code."""
+        self._session._scene("translate", (self.path,), _Time.from_optional(time), x, y, z)
+
+    def set(self, name: str, value: Scalar | NumericValue, *, time: float | None = None):
+        """Set a declared attribute by USD name, retaining its value immediately."""
+        self._session.add(ValueEdit(f"{self.path}.{name}", value, time))
+
+    def apply_api(self, schema: str, instance: str | None = None):
+        """Apply a registered API schema to this prim."""
+        self._session.add(ApplySchemaEdit(self.path, schema, instance))
+
+    def set_targets(self, name: str, *targets: str):
+        """Replace the explicit targets of a relationship."""
+        self._session.add(SetTargetsEdit(f"{self.path}.{name}", targets))

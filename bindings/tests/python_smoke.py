@@ -19,13 +19,15 @@ MARKET = Path(sys.argv.pop(1))
 
 class NativeSmoke(unittest.TestCase):
     def test_market_round_trip_across_bindings(self):
-        # The C# asset stays reusable. Python only authored the east override.
+        # The C# asset stays reusable. Only the east roof overrides geometry.
         with Stage.open(MARKET / "canopy.usdc") as source, Stage.open(MARKET / "market.usda") as stage:
             self.assertEqual(stage.asset_status(), [])
             original = source.read_mesh("/Canopy")
             self.assertEqual(len(original.indices), 72)
             for side, peak in [("West", 3.5), ("East", 4.5)]:
                 path = f"/Market/{side}/Roof"
+                with stage.read_numeric(f"/Market/{side}.xformOp:translate") as position:
+                    self.assertEqual(list(position.copy()), [-2.25 if side == "West" else 2.25, 0, 0])
                 mesh = stage.read_mesh(path)
                 self.assertEqual(mesh.indices, original.indices)
                 self.assertEqual(max(mesh.positions[1::3]), peak)
@@ -42,6 +44,91 @@ class NativeSmoke(unittest.TestCase):
             self.assertEqual(len(preview.findall(".//{*}polygon")), 48)
             self.assertEqual([e.text for e in preview.findall(".//{*}text") if e.text.endswith(" m")],
                              ["3.5 m", "4.5 m"])
+
+    def test_scene_session_undo_and_lifetime(self):
+        with Stage.create("set/model.usda") as stage, stage.root_layer() as root:
+            before = stage.export_layer(root)
+            with stage.edit() as edit:
+                abandoned = edit.define_mesh("/Discard")
+            with self.assertRaisesRegex(RuntimeError, "closed"):
+                abandoned.make_default()
+            with stage.edit() as edit:
+                prim = edit.define_xform("/Model")
+                prim.make_default()
+                edit.set_up_axis("Z")
+                edit.set_meters_per_unit(0.01)
+                prim.apply_api("CollectionAPI", "parts")
+                prim.set("collection:parts:includeRoot", Scalar(ScalarKind.BOOL, True))
+                prim.set_targets("link", "/Model")
+                prim.add_reference("./part.usda", "/Part")
+                self.assertEqual(stage.export_layer(root), before)
+                with edit.commit() as receipt:
+                    after = stage.export_layer(root)
+                    self.assertIn(b'defaultPrim = "Model"', after)
+                    self.assertIn(b'upAxis = "Z"', after)
+                    self.assertIn(b'metersPerUnit = 0.01', after)
+                    self.assertEqual(stage.relationship_targets("/Model.link"), ["/Model"])
+                    self.assertEqual(stage.pending_assets()[0].identifier, "set/part.usda")
+                    with stage.undo(receipt) as undo:
+                        self.assertEqual(stage.export_layer(root), before)
+                        with stage.undo(undo):
+                            self.assertEqual(stage.export_layer(root), after)
+                with self.assertRaisesRegex(RuntimeError, "closed"):
+                    edit.commit()
+
+    def test_scene_session_rejection(self):
+        with Stage.create("model.usda") as stage, stage.root_layer() as root:
+            before = stage.export_layer(root)
+            for target in ["/", "relative", "/Part.attr", "/Part{v=bad}"]:
+                with self.subTest(target=target), stage.edit() as edit:
+                    edit.set_up_axis("Y")
+                    item = edit.define_mesh("/Model/Part")
+                    item.add_reference("./part.usda", target)
+                    with self.assertRaises(LayerstackError) as rejected:
+                        edit.commit()
+                    self.assertEqual(rejected.exception.edit_index, 2)
+                    with self.assertRaisesRegex(RuntimeError, "closed"):
+                        item.translate(1, 2, 3)
+            with stage.edit() as edit:
+                for meters in [0, -1, float("inf"), float("nan")]:
+                    with self.assertRaises(LayerstackError):
+                        edit.set_meters_per_unit(meters)
+                edit.define_mesh("/Model/Part").make_default()
+                with self.assertRaises(LayerstackError):
+                    edit.commit()
+            self.assertEqual(stage.export_layer(root), before)
+
+    def test_translate_preserves_order_and_precision(self):
+        scene = b"""#usda 1.0
+def Xform "Model" {
+    float3 xformOp:translate = (1, 2, 3)
+    float3 xformOp:scale = (2, 2, 2)
+    uniform token[] xformOpOrder = ["!resetXformStack!", "xformOp:scale", "xformOp:translate"]
+}
+"""
+        with Stage.open_bytes("model.usda", scene) as stage, stage.root_layer() as root:
+            with stage.edit() as edit:
+                prim = edit.prim("/Model")
+                prim.translate(4, 5, 6)
+                prim.translate(7, 8, 9)
+                with edit.commit():
+                    raw = stage.export_layer(root)
+                    self.assertIn(b'float3 xformOp:translate = (7, 8, 9)', raw)
+                    self.assertIn(b'["!resetXformStack!", "xformOp:scale", "xformOp:translate"]', raw)
+
+    def test_add_loaded_reference_matches_authored_item(self):
+        scene = b"""#usda 1.0
+def "Model" (prepend references = @./part.usda@</Part>) {}
+"""
+        with Stage.open_bytes("set/model.usda", scene) as stage, stage.root_layer() as root:
+            stage.supply_asset("set/part.usda", b'#usda 1.0\ndef Mesh "Part" {}\n')
+            stage.load_supplied()
+            with stage.edit() as edit:
+                edit.prim("/Model").add_reference("./part.usda", "/Part")
+                with edit.commit():
+                    self.assertEqual(stage.export_layer(root).count(b"@./part.usda@"), 1)
+                    self.assertEqual(stage.asset_status(), [])
+                    self.assertTrue(stage.inspect_schema("/Model").is_a("Mesh"))
 
     def test_create_is_in_memory_and_uses_registered_schemas(self):
         with TemporaryDirectory() as directory:
@@ -352,12 +439,23 @@ def Mesh "Plate" {}
             stage.load_supplied()
             self.assertEqual(stage.local_layers(), ["set/root.usda", "set/edits.usda"])
             with stage.local_layer("set/edits.usda") as layer:
+                with stage.edit(layer) as edit:
+                    edit.set_up_axis("Z")
+                    with self.assertRaises(LayerstackError):
+                        edit.commit()
+                with stage.edit(layer) as edit:
+                    edit.prim("/Plate").translate(1, 2, 3, time=14)
+                    with edit.commit():
+                        self.assertNotIn(b"upAxis", stage.export_layer(layer))
                 with NumericValue.create("point3f[]", NumericKind.F32, array("f", [0, 0, 7])) as points:
                     stage.apply_values(layer, ValueEdit("/Plate.points", points, time=14))
                 with stage.read_numeric("/Plate.points", time=14) as read:
                     self.assertEqual(read.copy(), array("f", [0, 0, 7]))
                 raw = stage.export_layer(layer)
         with Stage.open_bytes("edits.usda", raw) as reopened:
+            with reopened.read_numeric("/Plate.xformOp:translate", time=2) as read:
+                self.assertEqual(list(read.copy()), [1, 2, 3])
+            self.assertRegex(raw, rb"(?m)^\s*2:\s*\(1, 2, 3\)")
             with reopened.read_numeric("/Plate.points", time=2) as read:
                 self.assertEqual(read.copy(), array("f", [0, 0, 7]))
         self.assertRegex(raw, rb"(?m)^\s*2:\s*\[")

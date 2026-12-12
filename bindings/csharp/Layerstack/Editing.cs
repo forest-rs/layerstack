@@ -120,11 +120,19 @@ public sealed partial class Stage
     /// <summary>Apply ordered operations atomically and retain the inverse.</summary>
     public EditReceipt ApplyEdits(Layer layer, params StageEdit[] edits)
     {
-        Native.Check(Native.EditBatchCreate(out var pointer, out var error), error);
-        using var batch = new NativeHandle(pointer, Native.EditBatchFree);
+        ArgumentNullException.ThrowIfNull(layer);
+        using var session = Edit(layer);
         foreach (var edit in edits)
-            Append(batch, edit);
-        Native.Check(Native.Apply(handle, layer.Handle, batch, out var receipt, out error), error);
+            session.Add(edit);
+        return session.Commit();
+    }
+
+    /// <summary>Start a single-use edit on the root or a borrowed local layer.</summary>
+    public EditSession Edit(Layer? layer = null) => new(this, layer);
+
+    internal EditReceipt Commit(NativeHandle batch, Layer layer)
+    {
+        Native.Check(Native.Apply(handle, layer.Handle, batch, out var receipt, out var error), error);
         return new(receipt);
     }
 
@@ -135,7 +143,7 @@ public sealed partial class Stage
         return new(inverse);
     }
 
-    private static unsafe void Append(NativeHandle batch, StageEdit edit)
+    internal static unsafe void Append(NativeHandle batch, StageEdit edit)
     {
         var pins = new List<PinnedUtf8>();
         NativeString Pin(string text)

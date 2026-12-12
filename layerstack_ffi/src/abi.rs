@@ -208,13 +208,13 @@ pub struct LsMeshView {
 /// The native ABI version, independent of package versions.
 #[unsafe(no_mangle)]
 pub extern "C" fn ls_abi_version() -> u32 {
-    1 << 16
+    (1 << 16) | 1
 }
 
 /// Supported optional surfaces, using the `LS_FEATURE_*` bits in `layerstack.h`.
 #[unsafe(no_mangle)]
 pub extern "C" fn ls_abi_features() -> u64 {
-    1 | 2
+    1 | 2 | 4
 }
 
 /// Returns the zero-based offending edit, or `usize::MAX` when unavailable.
@@ -317,6 +317,24 @@ pub(crate) unsafe fn owned<T>(
             let value = run()?;
             slot.write(Box::into_raw(Box::new(value)));
             Ok(())
+        })
+    }
+}
+
+/// Creates an empty host-backed stage. The identifier anchors relative
+/// assets. No file is opened or written.
+///
+/// # Safety
+/// The caller must honor the ownership contract in `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_stage_create(
+    identifier: LsString,
+    out: *mut *mut LsStage,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        owned(out, error, || {
+            Ok(LsStage(Mutex::new(document::create(identifier.text()?)?)))
         })
     }
 }

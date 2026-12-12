@@ -16,6 +16,21 @@ FIXTURE = sys.argv.pop(1)
 
 
 class NativeSmoke(unittest.TestCase):
+    def test_create_is_in_memory_and_uses_registered_schemas(self):
+        with TemporaryDirectory() as directory:
+            dest = Path(directory) / "fresh.usda"
+            with Stage.create(dest.as_posix()) as stage, stage.root_layer() as root:
+                self.assertEqual(stage.prims(), [])
+                self.assertEqual(stage.local_layers(), [root.identifier])
+                with stage.apply_edits(root, DefinePrimEdit("/Ball", "Sphere")):
+                    self.assertEqual(stage.read_scalar("/Ball.radius").value.value, 1.0)
+                    encoded = stage.export_layer(root)
+            self.assertFalse(dest.exists())
+            with Stage.open_bytes("result.usda", encoded) as reopened:
+                self.assertTrue(reopened.inspect_schema("/Ball").is_a("Sphere"))
+        with self.assertRaises(LayerstackError):
+            Stage.create("new.usdz")
+
     def test_file_edit_mesh_and_round_trip(self):
         with Stage.open(FIXTURE) as stage, stage.root_layer() as root:
             self.assertEqual([prim.path for prim in stage.prims()], ["/World", "/World/Plate"])

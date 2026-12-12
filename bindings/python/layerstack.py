@@ -591,6 +591,8 @@ def _library(path: str):
         "error_code": (_String, pointer),
         "error_message": (_String, pointer),
     }
+    if lib.ls_abi_features() & 4:  # LS_FEATURE_CREATE_STAGE, added in ABI 1.1
+        signatures["stage_create"] = (status, _String, out, out)
     signatures.update({
         kind + "_free": (None, pointer)
         for kind in ("stage", "layer", "list", "value", "mesh", "bytes", "error", "schema", "numeric", "load_report", "receipt", "edit_batch", "asset_status")
@@ -762,6 +764,17 @@ class Stage(_Owner):
 
     def __init__(self, lib, pointer):
         super().__init__(lib, pointer, lib.ls_stage_free)
+
+    @classmethod
+    def create(cls, identifier: str, *, library=None) -> Stage:
+        """Create an empty host-backed stage. Only export_layer produces bytes."""
+        lib = _load(library)
+        if not lib.ls_abi_features() & 4:
+            raise RuntimeError("Creating an empty stage requires Layerstack ABI 1.1 or later")
+        inputs = _Inputs()
+        stage, error = c.c_void_p(), c.c_void_p()
+        _check(lib, lib.ls_stage_create(inputs.string(identifier), c.byref(stage), c.byref(error)), error)
+        return cls(lib, stage)
 
     @classmethod
     def open(cls, path, *, library=None) -> Stage:

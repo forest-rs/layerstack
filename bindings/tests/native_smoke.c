@@ -145,6 +145,7 @@ int main(int argc, char **argv)
     assert(ls_abi_version() == LS_ABI_VERSION);
     assert(ls_abi_features() & LS_FEATURE_LOAD_REPORTS);
     assert(ls_abi_features() & LS_FEATURE_EDIT_RECEIPTS);
+    assert(ls_abi_features() & LS_FEATURE_CREATE_STAGE);
     load_report();
     ls_error_t *error = NULL;
     ls_stage_t *stage = NULL;

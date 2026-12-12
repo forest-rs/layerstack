@@ -139,6 +139,10 @@ internal static partial class Native
     internal static partial uint AbiVersion();
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_stage_create")]
+    internal static partial uint CreateStage(NativeString identifier, out nint stage, out nint error);
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_stage_open_file")]
     internal static partial uint OpenFile(NativeString path, out nint stage, out nint error);
 

@@ -9,6 +9,23 @@ static void Check(bool condition, string message)
         throw new InvalidOperationException(message);
 }
 
+MeshBuffers packed;
+using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "geometry.usda")))
+{
+    var plate = stage.GetPrim("/Plate").AsMesh()!;
+    Check(plate.Read().VertexCount == 4, "default vertex sharing");
+    packed = plate.Read(uvSets: ["missing", "st1", "st", "st1"]);
+}
+Check(packed.VertexCount == 5 && packed.UvSets.Count == 1, "UV seam");
+Check(packed.Colors is { Length: 15 } colors && colors[2] == 0.75f, "linear display color");
+Check(packed.Ranges.SequenceEqual([new DrawRange("/Plate/Paint", 0, 3), new DrawRange(null, 3, 3)]),
+    "subset index ranges");
+Check(packed.TriangleFaces.SequenceEqual([1u, 0u]), "subset order");
+var seam = packed.Indices.Select((v, i) => (Vertex: v, Face: packed.TriangleFaces[i / 3]))
+    .Where(c => packed.VertexPoints[c.Vertex] == 2)
+    .ToDictionary(c => c.Face, c => packed.UvSets["st1"][2 * c.Vertex]);
+Check(seam[0] == 1 && seam[1] == 2, "source point across seam");
+
 using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "navigation.usda")))
 {
     var set = stage.GetDefaultPrim()!;

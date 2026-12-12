@@ -19,6 +19,27 @@ MARKET = Path(sys.argv.pop(1))
 
 
 class NativeSmoke(unittest.TestCase):
+    def test_mesh_snapshot_maps_seams_to_source_points(self):
+        with Stage.open(Path(FIXTURE).with_name("geometry.usda")) as stage:
+            mesh = stage.prim("/Plate").as_mesh()
+            self.assertEqual(mesh.read().vertex_count, 4)
+            with self.assertRaises(TypeError):
+                mesh.read(uv_sets="st1")
+            data = mesh.read(uv_sets=["st1", "absent", "st", "st1"])
+
+        self.assertEqual(data.vertex_count, 5)
+        self.assertEqual(list(data.uv_sets), ["st1"])
+        self.assertEqual(list(data.colors), [0.25, 0.5, 0.75] * 5)
+        self.assertEqual([(r.subset_path, r.first, r.count) for r in data.ranges],
+                         [("/Plate/Paint", 0, 3), (None, 3, 3)])
+        self.assertEqual(list(data.triangle_faces), [1, 0])
+        seam = {}
+        for i, vertex in enumerate(data.indices):
+            self.assertEqual(data.st[2*vertex:2*vertex+2], data.positions[3*vertex:3*vertex+2])
+            if data.vertex_points[vertex] == 2:
+                seam[data.triangle_faces[i // 3]] = tuple(data.uv_sets["st1"][2*vertex:2*vertex+2])
+        self.assertEqual(seam, {0: (1, 1), 1: (2, 1)})
+
     def test_scene_navigation(self):
         with Stage.open(Path(FIXTURE).with_name("navigation.usda")) as stage:
             root = stage.pseudo_root()

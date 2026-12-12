@@ -41,6 +41,36 @@ internal sealed class PinnedUtf8 : IDisposable
     public void Dispose() => pin.Free();
 }
 
+internal sealed class PinnedStrings : IDisposable
+{
+    private readonly PinnedUtf8[] owners;
+    internal NativeString[] Views { get; }
+
+    internal PinnedStrings(IReadOnlyList<string>? strings)
+    {
+        Views = new NativeString[strings?.Count ?? 0];
+        owners = new PinnedUtf8[Views.Length];
+        try
+        {
+            for (int i = 0; i < Views.Length; i++)
+            {
+                owners[i] = new PinnedUtf8(strings![i]);
+                Views[i] = owners[i].View;
+            }
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+    }
+
+    public void Dispose()
+    {
+        foreach (var owner in owners) owner?.Dispose();
+    }
+}
+
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct NativeString(nint Data, nuint Length)
 {
@@ -76,20 +106,46 @@ internal readonly record struct NativeScalar(
 internal readonly record struct NativeListEntry(NativeString Name, NativeString Detail);
 
 [StructLayout(LayoutKind.Sequential)]
+internal readonly record struct NativeMeshChannels(nint VertexPoints, nint Colors, nuint UvSetCount, nuint RangeCount);
+
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct NativeMeshUvSet(NativeString Name, nint Values);
+
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct NativeMeshRange(NativeString SubsetPath, uint First, uint Count);
+
+[StructLayout(LayoutKind.Sequential)]
 internal readonly record struct NativeMeshView(
     nint Positions, nint Normals, nint St, nuint VertexCount,
     nint Indices, nuint IndexCount, nint TriangleFaces)
 {
-    internal unsafe MeshBuffers Copy()
+    internal unsafe MeshBuffers Copy(NativeHandle mesh)
     {
         var vertices = checked((int)VertexCount);
         var indices = checked((int)IndexCount);
+        Native.Check(Native.MeshChannels(mesh, out var channels));
+        var sets = new Dictionary<string, float[]>(checked((int)channels.UvSetCount), StringComparer.Ordinal);
+        for (nuint i = 0; i < channels.UvSetCount; i++)
+        {
+            Native.Check(Native.MeshUvSet(mesh, i, out var uv));
+            sets.Add(uv.Name.Decode(), new ReadOnlySpan<float>((void*)uv.Values, checked(vertices * 2)).ToArray());
+        }
+        var ranges = new DrawRange[checked((int)channels.RangeCount)];
+        for (int i = 0; i < ranges.Length; i++)
+        {
+            Native.Check(Native.MeshRange(mesh, (nuint)i, out var range));
+            ranges[i] = new(range.SubsetPath.Length == 0 ? null : range.SubsetPath.Decode(),
+                checked((int)range.First), checked((int)range.Count));
+        }
         return new(
             new ReadOnlySpan<float>((void*)Positions, checked(vertices * 3)).ToArray(),
             new ReadOnlySpan<float>((void*)Normals, checked(vertices * 3)).ToArray(),
             St == 0 ? null : new ReadOnlySpan<float>((void*)St, checked(vertices * 2)).ToArray(),
             new ReadOnlySpan<uint>((void*)Indices, indices).ToArray(),
-            new ReadOnlySpan<uint>((void*)TriangleFaces, indices / 3).ToArray()
+            new ReadOnlySpan<uint>((void*)TriangleFaces, indices / 3).ToArray(),
+            new ReadOnlySpan<uint>((void*)channels.VertexPoints, vertices).ToArray(),
+            channels.Colors == 0 ? null : new ReadOnlySpan<float>((void*)channels.Colors, checked(vertices * 3)).ToArray(),
+            sets, ranges
         );
     }
 }
@@ -203,6 +259,23 @@ internal static partial class Native
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_bytes_view")]
     internal static partial NativeString BytesView(NativeHandle bytes);
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_stage_read_mesh_with_uv_sets")]
+    internal static unsafe partial uint ReadMeshWithUvSets(NativeHandle stage, NativeString path, NativeTime time,
+        NativeString* names, nuint count, out nint mesh, out nint error);
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_mesh_channels")]
+    internal static partial uint MeshChannels(NativeHandle mesh, out NativeMeshChannels channels);
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_mesh_uv_set")]
+    internal static partial uint MeshUvSet(NativeHandle mesh, nuint index, out NativeMeshUvSet set);
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_mesh_range")]
+    internal static partial uint MeshRange(NativeHandle mesh, nuint index, out NativeMeshRange range);
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_mesh_view")]

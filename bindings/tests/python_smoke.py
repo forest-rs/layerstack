@@ -1,6 +1,7 @@
 # Copyright 2026 the LayerStack Authors
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 
+import json
 import sys
 import unittest
 import xml.etree.ElementTree as ET
@@ -18,6 +19,73 @@ MARKET = Path(sys.argv.pop(1))
 
 
 class NativeSmoke(unittest.TestCase):
+    def test_live_prim_and_detached_inspection(self):
+        with Stage.open(FIXTURE) as stage:
+            world, plate = stage.traverse()
+            self.assertIsNone(world.as_mesh())
+            self.assertEqual(plate, stage.prim("/World/Plate"))
+            self.assertTrue(plate.is_a("Imageable"))
+            self.assertEqual(len(plate.as_mesh().read().indices), 6)
+            self.assertEqual(stage.inspect([]), [])
+            rows = stage.inspect([plate.path, world.path, plate.path])
+            self.assertEqual(rows[0], rows[2])
+            self.assertEqual(rows[1].path, world.path)
+            self.assertEqual(rows[0].type_name, "FutureMesh")
+            self.assertTrue(rows[0].is_mesh)
+            self.assertIsNone(plate.material_binding())
+            with self.assertRaises(LayerstackError) as error:
+                stage.inspect([plate.path, "/Missing"])
+            self.assertEqual(error.exception.code, "prim.not_found")
+
+            with stage.edit() as edit:
+                parent = edit.prim(world.path)
+                parent.translate(1, 2, 3)
+                parent.apply_api("MaterialBindingAPI")
+                parent.set_targets("material:binding", "/World/Fabric")
+                parent.set_targets("material:binding:preview", "/Missing")
+                edit.define_prim("/World/Fabric", "Material")
+                with edit.commit() as receipt:
+                    self.assertEqual(plate.world_transform()[12:15], (1, 2, 3))
+                    self.assertEqual(plate.world_bounds().minimum, (1, 2, 3))
+                    self.assertEqual(world.world_bounds().maximum, (2, 3, 3))
+                    self.assertEqual(plate.material_binding().relationship, "/World.material:binding")
+                    material = plate.bound_material()
+                    self.assertTrue(material.is_a("Material"))
+                    self.assertIsNone(material.world_bounds())
+                    self.assertIsNone(plate.bound_material("preview"))
+                    self.assertEqual(plate.material_binding("preview").target, "/Missing")
+                    with stage.undo(receipt):
+                        self.assertEqual(plate.world_bounds(), rows[0].world_bounds)
+                        self.assertIsNone(plate.material_binding())
+                        with self.assertRaises(LayerstackError):
+                            material.is_a("Material")
+        self.assertEqual(rows[0].world_bounds.maximum, (1, 1, 0))
+        with self.assertRaises(RuntimeError):
+            plate.world_bounds()
+
+    def test_inspection_time_changes(self):
+        scene = b"""#usda 1.0
+def Cube "Box" {
+    double3 xformOp:translate.timeSamples = { 1: (0,0,0), 3: (4,0,0) }
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+}
+"""
+        with Stage.open_bytes("cube.usda", scene) as stage:
+            box = stage.prim("/Box")
+            for t, x in [(1, 0), (3, 4), (2, 2), (1, 0)]:
+                self.assertEqual(box.world_transform(time=t)[12], x)
+                self.assertEqual(box.world_bounds(time=t).minimum[0], x - 1)
+
+    def test_market_inventory(self):
+        rows = json.loads((MARKET / "python.json").read_bytes())
+        self.assertEqual([row["path"] for row in rows], ["/Market/West/Roof", "/Market/East/Roof"])
+        for row, x, peak in zip(rows, [-2.25, 2.25], [3.5, 4.5]):
+            self.assertEqual(row["matrix"][12:15], [x, 0, 0])
+            self.assertEqual(row["min"], [x - 2, 2.5, -1.5])
+            self.assertEqual(row["max"], [x + 2, peak, 1.5])
+            self.assertEqual(row["target"], "/Market/Fabric")
+            self.assertIs(row["resolved"], True)
+
     def test_market_round_trip_across_bindings(self):
         # The C# asset stays reusable. Only the east roof overrides geometry.
         with Stage.open(MARKET / "canopy.usdc") as source, Stage.open(MARKET / "market.usda") as stage:

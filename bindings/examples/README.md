@@ -46,7 +46,11 @@ prim. The first commit makes both references visible to the host.
 with stage.edit() as edit:
     edit.set_up_axis("Y")
     edit.set_meters_per_unit(1)
-    edit.define_xform("/Market").make_default()
+    market = edit.define_xform("/Market")
+    market.make_default()
+    edit.define_prim("/Market/Fabric", "Material")
+    market.apply_api("MaterialBindingAPI")
+    market.set_targets("material:binding", "/Market/Fabric")
     for side, x in (("West", -2.25), ("East", 2.25)):
         stall = edit.define_xform(f"/Market/{side}")
         stall.translate(x, 0, 0)
@@ -94,6 +98,32 @@ npm --prefix packages/layerstack run build:wasm
 npm --prefix packages/layerstack run build
 node bindings/examples/arrange_market.mts target/market
 ```
+
+## 5. Inspect a scene in C#, Python or TypeScript
+
+[Inspect](Inspect/Program.cs), [inspect_scene.py](inspect_scene.py) and
+[inspect_scene.mts](inspect_scene.mts) each print a JSON inventory for
+a scene supplied on the command line. Each mesh has a composed path,
+a row-major world matrix, aligned world bounds in stage units and the
+winning material target. A missing binding has a null target and a null
+resolution flag. A dangling binding keeps its target with `resolved: false`.
+
+The native runner compares `csharp.json` and `python.json` for the market.
+Both roofs inherit the Fabric binding. Their world-space X ranges are
+−4.25 to −0.25 and 0.25 to 4.25. Try inspecting the aisle after step 4.
+The six roofs should inherit three different Fabric paths.
+
+```sh
+# Use the native library path from the next section.
+dotnet run --project bindings/examples/Inspect -- target/market/aisle.usda
+PYTHONPATH=bindings/python python3 bindings/examples/inspect_scene.py target/market/aisle.usda
+node bindings/examples/inspect_scene.mts target/market/aisle.usda
+```
+
+The TypeScript program resolves local files beneath the input directory.
+It filters paths by schema in Wasm, then reads three batches in path order.
+The native programs use one inspection snapshot. All three reject incomplete
+loads to avoid reporting a partial inventory.
 
 ## Run the programs separately
 

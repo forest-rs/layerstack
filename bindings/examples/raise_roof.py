@@ -27,7 +27,11 @@ def assemble(directory: Path) -> None:
         with stage.edit() as edit:
             edit.set_up_axis("Y")
             edit.set_meters_per_unit(1)
-            edit.define_xform("/Market").make_default()
+            market = edit.define_xform("/Market")
+            market.make_default()
+            edit.define_prim("/Market/Fabric", "Material")
+            market.apply_api("MaterialBindingAPI")
+            market.set_targets("material:binding", "/Market/Fabric")
             for side, x in (("West", -2.25), ("East", 2.25)):
                 stall = edit.define_xform(f"/Market/{side}")
                 stall.translate(x, 0, 0)

@@ -1,0 +1,316 @@
+# Copyright 2026 the LayerStack Authors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+
+import sys
+import unittest
+from array import array
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from layerstack import (
+    ApplySchemaEdit, CreateAttributeEdit, SetTargetsEdit, DefaultEdit, DefinePrimEdit, LayerstackError, NumericKind, NumericValue,
+    PropertyFlags, Scalar, ScalarKind, SchemaKind, Stage, ValueEdit, ValueSourceKind,
+)
+
+FIXTURE = sys.argv.pop(1)
+
+
+class NativeSmoke(unittest.TestCase):
+    def test_file_edit_mesh_and_round_trip(self):
+        with Stage.open(FIXTURE) as stage, stage.root_layer() as root:
+            self.assertEqual([prim.path for prim in stage.prims()], ["/World", "/World/Plate"])
+            self.assertEqual(stage.read_scalar("/World.label").value.value, "café")
+            schema = stage.inspect_schema("/World/Plate")
+            self.assertEqual((schema.type_name, schema.schema_type), ("FutureMesh", "Mesh"))
+            self.assertTrue(schema.is_a("Imageable"))
+            visible = next(prop for prop in schema.properties if prop.name == "visibility")
+            self.assertEqual(visible.flags & (PropertyFlags.AUTHORED | PropertyFlags.HAS_FALLBACK),
+                             PropertyFlags.AUTHORED | PropertyFlags.HAS_FALLBACK)
+            self.assertEqual(stage.get_value_source("/World/Plate.visibility").kind, ValueSourceKind.FALLBACK)
+            self.assertTrue(stage.inspect_schema("/World").has_api("CollectionAPI", "render"))
+            self.assertEqual(stage.relationship_targets("/World.renderTarget"), ["/World/Plate"])
+            self.assertTrue(any(info.name == "Mesh" and info.kind == SchemaKind.CONCRETE_TYPED
+                                for info in stage.schemas()))
+            collection = stage.schema_definition("CollectionAPI")
+            self.assertTrue(any("__INSTANCE_NAME__" in prop.name for prop in collection.properties))
+            mesh = stage.read_mesh("/World/Plate")
+            stage.apply_defaults(root, DefaultEdit("/World.weight", Scalar(ScalarKind.REAL, 42.0)))
+            exported = stage.export_layer(root)
+        self.assertEqual(mesh.vertex_count, 4)
+        self.assertEqual(list(mesh.indices), [0, 1, 2, 0, 2, 3])
+        with Stage.open_bytes("roundtrip.usda", exported) as reopened:
+            self.assertEqual(reopened.read_scalar("/World.weight").value.value, 42.0)
+        with self.assertRaisesRegex(RuntimeError, "closed"):
+            stage.prims()
+
+    def test_receipt_undo_and_property_creation(self):
+        with Stage.open(FIXTURE) as stage, stage.root_layer() as root, Stage.open(FIXTURE) as other:
+            with self.assertRaises(LayerstackError) as rejected:
+                stage.apply_edits(root, DefinePrimEdit("/New"), CreateAttributeEdit("/New.n", "int"),
+                                  ValueEdit("/New.n", Scalar(ScalarKind.STRING, "invalid")))
+            self.assertEqual(rejected.exception.edit_index, 2)
+            self.assertIn("/New.n", str(rejected.exception))
+            self.assertNotIn("/New", [p.path for p in stage.prims()])
+            with stage.apply_edits(
+                root, DefinePrimEdit("/New"), CreateAttributeEdit("/New.n", "int"),
+                ValueEdit("/New.n", Scalar(ScalarKind.SIGNED, 7)),
+                SetTargetsEdit("/New.link", ("/World", "/World/Plate")),
+            ) as receipt:
+                self.assertEqual(receipt.target, root.id)
+                self.assertEqual(receipt.written_layers, (root.id,))
+                self.assertEqual(stage.read_scalar("/New.n").value.value, 7)
+                self.assertEqual(stage.relationship_targets("/New.link"), ["/World", "/World/Plate"])
+                with self.assertRaises(LayerstackError) as foreign:
+                    other.undo(receipt)
+                self.assertEqual(foreign.exception.code, "receipt.affinity")
+                with stage.undo(receipt) as inverse:
+                    self.assertNotIn("/New", [p.path for p in stage.prims()])
+                    with self.assertRaises(LayerstackError) as spent:
+                        stage.undo(receipt)
+                    self.assertEqual(spent.exception.code, "receipt.released")
+                    with stage.undo(inverse):
+                        self.assertEqual(stage.read_scalar("/New.n").value.value, 7)
+        self.assertTrue(any(c.path == "/New" for c in receipt.changes))
+        self.assertFalse(receipt.load.has_errors)
+
+    def test_conflicting_undo_protects_later_edits(self):
+        with Stage.open(FIXTURE) as stage, stage.root_layer() as root:
+            def change(n):
+                return stage.apply_edits(root, ValueEdit("/World.weight", Scalar(ScalarKind.REAL, n)))
+
+            with change(4.0) as first, change(7.0) as second:
+                with self.assertRaises(LayerstackError) as stale:
+                    stage.undo(first)
+                self.assertEqual(stale.exception.code, "edit.stale")
+                self.assertEqual(stage.read_scalar("/World.weight").value.value, 7.0)
+                with stage.undo(second), stage.undo(first):
+                    self.assertEqual(stage.read_scalar("/World.weight").value.value, 2.5)
+
+    def test_initial_file_failure_survives_reload(self):
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "root.usda"
+            source.write_bytes(b'#usda 1.0\ndef "Model" (references = @./child.usda@</Part>) {}\n')
+            with Stage.open(str(source)) as stage:
+                initial = stage.open_report()
+                failure, = initial.failures
+                self.assertEqual(failure.code, "io.not_found")
+                self.assertEqual(stage.asset_status()[0].identifier, failure.identifier)
+                source.with_name("child.usda").write_bytes(b'#usda 1.0\ndef "Part" {}\n')
+                self.assertFalse(stage.reload().has_errors)
+                self.assertEqual(stage.asset_status(), [])
+                self.assertEqual(stage.open_report(), initial)
+
+    def test_nested_identifiers_and_retry(self):
+        root = (b'#usda 1.0\ndef "Left" (references = @left/model.usda@</Model>) {}\n'
+                b'def "Right" (references = @right/model.usda@</Model>) {}\n')
+        model = b'#usda 1.0\ndef "Model" (references = @part.usda@</Part>) {}\n'
+        part = b'#usda 1.0\ndef "Part" {\n custom int value = 1\n}\n'
+        with Stage.open_bytes("set/root.usda", root) as stage:
+            initial = stage.open_report()
+            for side in ("left", "right"):
+                stage.supply_asset(f"set/{side}/model.usda", model)
+            stage.load_supplied()
+            self.assertEqual({a.identifier for a in stage.asset_status()},
+                             {"set/left/part.usda", "set/right/part.usda"})
+            stage.supply_asset("set/left/part.usda", part)
+            stage.supply_asset("set/right/part.usda", None)
+            self.assertTrue(stage.load_supplied().has_errors)
+            missing, = stage.asset_status()
+            self.assertEqual((missing.anchor_identifier, missing.reason, missing.prims),
+                             ("set/right/model.usda", "io.not_found", ("/Right",)))
+            stage.supply_asset("set/right/part.usda", part.replace(b"value = 1", b"value = 2"))
+            self.assertFalse(stage.reload().has_errors)
+            self.assertEqual(stage.asset_status(), [])
+            self.assertEqual(stage.open_report(), initial)
+            self.assertEqual(stage.read_scalar("/Left.value").value.value, 1)
+            self.assertEqual(stage.read_scalar("/Right.value").value.value, 2)
+
+    def test_host_dependency_round(self):
+        root = b'''#usda 1.0
+(
+    subLayers = [@./edits.usda@]
+)
+def Xform "Model" (prepend references = @./part.usda@</Part>) {}
+def Xform "Missing" (prepend references = @./absent.usda@</Part>) {}
+'''
+        part = b'''#usda 1.0
+def Xform "Part" {
+    custom token material = "oak"
+}
+'''
+        with Stage.open_bytes("set/root.usda", root) as stage:
+            self.assertEqual(
+                {item.identifier for item in stage.pending_assets()},
+                {"set/part.usda", "set/absent.usda", "set/edits.usda"},
+            )
+            stage.supply_asset("set/part.usda", part)
+            stage.supply_asset("set/absent.usda", None)
+            stage.supply_asset("set/edits.usda", b'#usda 1.0\nover "Model" {\n custom double weight = 1\n}\n')
+            report = stage.load_supplied()
+            self.assertEqual(len(report.loaded), 2)
+            self.assertTrue(report.has_errors)
+            self.assertEqual([(item.identifier, item.code) for item in report.failures],
+                             [("set/absent.usda", "io.not_found")])
+            self.assertEqual(stage.pending_assets(), [])
+            self.assertEqual(stage.read_scalar("/Model.material").value, Scalar(ScalarKind.TOKEN, "oak"))
+            self.assertEqual(stage.local_layers(), ["set/root.usda", "set/edits.usda"])
+            with stage.local_layer("set/edits.usda") as layer, stage.root_layer() as root_layer:
+                stage.apply_defaults(layer, DefaultEdit("/Model.weight", Scalar(ScalarKind.REAL, 8.0)))
+                self.assertEqual(stage.read_scalar("/Model.weight").value.value, 8.0)
+                self.assertIn(b"weight = 8", stage.export_layer(layer))
+                self.assertNotIn(b"weight", stage.export_layer(root_layer))
+            with self.assertRaises(LayerstackError) as missing:
+                stage.read_scalar("/Missing.material")
+            self.assertEqual(missing.exception.code, "attribute.not_found")
+
+    def test_load_report_preserves_mixed_batch_and_later_rounds(self):
+        root = b'''#usda 1.0
+def "Good" (references = @./good.usda@</Part>) {}
+def "Bad" (references = @./bad.usda@</Part>) {}
+def "Missing" (references = @./missing.usda@</Part>) {}
+def "Later" (references = @./later.usda@</Part>) {}
+'''
+        good = b'#usda 1.0\ndef "Part" {\n custom int answer = 42\n}\n'
+        bad = b'#usda 1.0\ndef "Part" {\n float[] size = [1,\n}\n'
+        with Stage.open_bytes("set/root.usda", root) as stage:
+            stage.supply_asset("set/good.usda", good)
+            stage.supply_asset("set/bad.usda", bad)
+            stage.supply_asset("set/missing.usda", None)
+            report = stage.load_supplied()
+            self.assertTrue(report.has_errors)
+            self.assertEqual(len(report.loaded), 1)
+            failures = {item.identifier: item for item in report.failures}
+            self.assertEqual(set(failures), {"set/bad.usda", "set/missing.usda"})
+            self.assertEqual(failures["set/bad.usda"].code, "io.rejected")
+            self.assertEqual(failures["set/bad.usda"].asset_path, "./bad.usda")
+            self.assertEqual(failures["set/missing.usda"].code, "io.not_found")
+            self.assertEqual(failures["set/missing.usda"].asset_path, "./missing.usda")
+            self.assertIsNotNone(failures["set/bad.usda"].anchor)
+            self.assertEqual(failures["set/bad.usda"].anchor, failures["set/missing.usda"].anchor)
+            self.assertTrue(all(item.message for item in report.failures))
+            reads = {item.identifier: item for item in report.reads}
+            self.assertEqual(set(reads), {"set/good.usda", "set/bad.usda"})
+            self.assertEqual((reads["set/good.usda"].bytes, reads["set/good.usda"].prims), (len(good), 1))
+            self.assertEqual(reads["set/good.usda"].layer, report.loaded[0])
+            self.assertEqual((reads["set/bad.usda"].bytes, reads["set/bad.usda"].prims), (len(bad), 0))
+            self.assertNotIn(reads["set/bad.usda"].layer, report.loaded)
+            self.assertTrue(all((item.start_ms, item.end_ms, item.own_ms) == (None, None, None)
+                                for item in report.reads))
+            self.assertEqual(sum(item.layers for item in report.compositions), 1)
+            self.assertTrue(all((item.start_ms, item.end_ms) == (None, None) for item in report.compositions))
+            self.assertTrue(report.diagnostics)
+            self.assertTrue(all(item.identifier == "set/bad.usda" and item.member == "set/bad.usda"
+                                and item.is_error and "USDA parse error at bytes" in item.message
+                                for item in report.diagnostics))
+            self.assertEqual(stage.read_scalar("/Good.answer").value.value, 42)
+            with self.assertRaises(LayerstackError):
+                stage.read_scalar("/Bad.size")
+            self.assertEqual([item.identifier for item in stage.pending_assets()], ["set/later.usda"])
+            waiting = stage.load_supplied()
+            self.assertEqual((waiting.loaded, waiting.failures, waiting.reads, waiting.diagnostics), ((), (), (), ()))
+            self.assertFalse(waiting.has_errors)
+            stage.supply_asset("set/later.usda", good)
+            later = stage.load_supplied()
+            self.assertEqual(len(later.loaded), 1)
+            self.assertEqual(later.failures, ())
+            self.assertFalse(later.has_errors)
+            self.assertEqual(stage.read_scalar("/Later.answer").value.value, 42)
+            self.assertEqual(stage.pending_assets(), [])
+            empty = stage.load_supplied()
+            self.assertEqual((empty.loaded, empty.failures, empty.reads, empty.compositions, empty.diagnostics),
+                             ((), (), (), (), ()))
+        # Both native reports were freed by the wrapper; copied evidence survives closure.
+        self.assertEqual(failures["set/bad.usda"].identifier, "set/bad.usda")
+        self.assertEqual(reads["set/good.usda"].bytes, len(good))
+        self.assertTrue(report.diagnostics[0].message)
+        self.assertNotEqual(report.loaded, later.loaded)
+        with self.assertRaisesRegex(RuntimeError, "closed"):
+            stage.load_supplied()
+
+    def test_numeric_roles_and_mixed_batch(self):
+        with Stage.open(FIXTURE) as stage, stage.root_layer() as root:
+            original = stage.read_numeric("/World/Plate.points")
+            self.assertEqual(original.layout.type_name, "point3f[]")
+            self.assertEqual(original.layout.dimensions, (3,))
+            self.assertEqual(original.layout.element_count, 4)
+            values = original.copy()
+            values[2::3] = array("f", [2.0] * 4)
+            with NumericValue.create("float3[]", NumericKind.F32, values) as wrong_role:
+                with self.assertRaises(LayerstackError) as error:
+                    stage.apply_values(root,
+                                       ValueEdit("/World.weight", Scalar(ScalarKind.REAL, 8.0)),
+                                       ValueEdit("/World/Plate.points", wrong_role))
+                self.assertEqual(error.exception.code, "value.type")
+            self.assertEqual(stage.read_scalar("/World.weight").value.value, 2.5)
+            with NumericValue.create("point3f[]", NumericKind.F32, values) as points:
+                stage.apply_values(root, ValueEdit("/World/Plate.points", points),
+                                   ValueEdit("/World.weight", Scalar(ScalarKind.REAL, 8.0), time=1))
+            self.assertEqual(stage.read_scalar("/World.weight", time=1).value.value, 8.0)
+            self.assertEqual(stage.read_mesh("/World/Plate").positions[2], 2.0)
+            raw = stage.export_layer(root)
+        with original:
+            self.assertEqual(original.copy()[2], 0.0)
+            with Stage.open_bytes("roundtrip.usda", raw) as reopened, reopened.root_layer() as layer:
+                reopened.apply_values(layer, ValueEdit("/World/Plate.points", original))
+                self.assertEqual(reopened.read_mesh("/World/Plate").positions[2], 0.0)
+
+    def test_exact_numeric_scalar_storage(self):
+        items = array("q", [9_007_199_254_740_993, -9_007_199_254_740_993])
+        with NumericValue.create("int64[]", NumericKind.I64, items) as counts:
+            self.assertEqual(counts.copy(), items)
+        with NumericValue.create("matrix2d", NumericKind.F64, array("d", [1, 2, 3, 4])) as matrix:
+            self.assertEqual(matrix.layout.dimensions, (2, 2))
+            self.assertFalse(matrix.layout.is_array)
+            self.assertEqual(matrix.copy(), array("d", [1, 2, 3, 4]))
+        with NumericValue.create("half[]", NumericKind.HALF_BITS, array("H", [0x3c00, 0x8000])) as half:
+            self.assertEqual(half.copy(), array("H", [0x3c00, 0x8000]))
+        with NumericValue.create("point3f[]", NumericKind.F32, array("f")) as empty:
+            self.assertEqual(empty.layout.type_name, "point3f[]")
+            self.assertEqual(empty.layout.components, 3)
+            self.assertEqual(empty.copy(), array("f"))
+
+    def test_schema_authoring_batch(self):
+        path = "/New/Plate"
+        with Stage.open(FIXTURE) as stage, stage.root_layer() as root:
+            before = stage.export_layer(root)
+            with self.assertRaises(LayerstackError) as invalid:
+                stage.apply_edits(root, DefinePrimEdit(path, "Mesh"),
+                                  ApplySchemaEdit(path, "CollectionAPI"))
+            self.assertEqual(invalid.exception.code, "schema.cannot_apply")
+            self.assertEqual(stage.export_layer(root), before)
+            with NumericValue.create("point3f[]", NumericKind.F32, array("f", [0, 0, 7])) as points:
+                stage.apply_edits(root, DefinePrimEdit(path, "Mesh"),
+                                  ApplySchemaEdit(path, "CollectionAPI", "draw"),
+                                  ValueEdit(path + ".collection:draw:includeRoot", Scalar(ScalarKind.BOOL, True)),
+                                  ValueEdit(path + ".points", points, time=3))
+            self.assertTrue(stage.inspect_schema(path).is_a("Mesh"))
+            self.assertTrue(stage.inspect_schema(path).has_api("CollectionAPI", "draw"))
+            self.assertTrue(stage.read_scalar(path + ".collection:draw:includeRoot").value.value)
+            raw = stage.export_layer(root)
+        with Stage.open_bytes("roundtrip.usda", raw) as reopened:
+            self.assertTrue(reopened.inspect_schema(path).has_api("CollectionAPI", "draw"))
+            with reopened.read_numeric(path + ".points", time=3) as points:
+                self.assertEqual(points.copy(), array("f", [0, 0, 7]))
+
+    def test_sample_maps_stage_time_to_selected_layer(self):
+        root = b'''#usda 1.0
+(subLayers = [@./edits.usda@ (offset = 10; scale = 2)])
+def Mesh "Plate" {}
+'''
+        with Stage.open_bytes("set/root.usda", root) as stage:
+            stage.supply_asset("set/edits.usda", b"#usda 1.0\n")
+            stage.load_supplied()
+            self.assertEqual(stage.local_layers(), ["set/root.usda", "set/edits.usda"])
+            with stage.local_layer("set/edits.usda") as layer:
+                with NumericValue.create("point3f[]", NumericKind.F32, array("f", [0, 0, 7])) as points:
+                    stage.apply_values(layer, ValueEdit("/Plate.points", points, time=14))
+                with stage.read_numeric("/Plate.points", time=14) as read:
+                    self.assertEqual(read.copy(), array("f", [0, 0, 7]))
+                raw = stage.export_layer(layer)
+        with Stage.open_bytes("edits.usda", raw) as reopened:
+            with reopened.read_numeric("/Plate.points", time=2) as read:
+                self.assertEqual(read.copy(), array("f", [0, 0, 7]))
+        self.assertRegex(raw, rb"(?m)^\s*2:\s*\[")
+
+if __name__ == "__main__":
+    unittest.main()

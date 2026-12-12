@@ -9,6 +9,9 @@ This `no_std` crate depends only on `layerstack` and uses `alloc`.
   value. Keep the declared property type alongside the value to preserve roles
   such as `point3f` and `normal3f`.
 - `property_field` gives both adapters the same spelling for change records.
+- `held_arc` matches an authored reference or payload in the edit target's
+  own list. Both adapters can reinsert an already resolved reference without
+  duplicating it or losing its authored asset path.
 
 The native adapter owns C handles and pointer validation. The Wasm adapter
 owns its JavaScript wire format. Neither adapter depends on the other.

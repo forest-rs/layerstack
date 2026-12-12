@@ -167,14 +167,7 @@ fn spec_steps(
     old: &PrimSpec,
     new: &PrimSpec,
 ) -> Option<Vec<(Raw, Raw)>> {
-    let bare = |spec: &PrimSpec| {
-        let mut spec = spec.clone();
-        spec.authored_children.clear();
-        spec.properties.clear();
-        spec.fields.clear();
-        spec
-    };
-    if !bare(old).same(&bare(new)) {
+    if !old.same_structure(new) {
         return None;
     }
     let loc = Loc::Prim {
@@ -183,67 +176,30 @@ fn spec_steps(
     };
     let mut steps = Vec::new();
     metadata_steps(layer, &loc, None, &old.fields, &new.fields, &mut steps)?;
-    // Properties: removed, then added or changed in `new`'s order.
-    fn find(spec: &PrimSpec, name: TokenId) -> Option<(usize, &PropertySpec)> {
-        let at = spec
-            .properties
-            .iter()
-            .position(|entry| entry.name == name)?;
-        Some((at, &*spec.properties[at].spec))
-    }
-    let mut names: Vec<TokenId> = old.properties.iter().map(|entry| entry.name).collect();
-    for entry in &old.properties {
-        if find(new, entry.name).is_none() {
-            let index = names.iter().position(|n| *n == entry.name)?;
-            names.remove(index);
-            steps.push(property_step(
-                layer,
-                &loc,
-                entry.name,
-                None,
-                Some(&entry.spec),
-                index,
-            ));
-        }
-    }
-    for (index, entry) in new.properties.iter().enumerate() {
-        let Some((at, before)) = find(old, entry.name) else {
-            names.insert(index.min(names.len()), entry.name);
-            steps.push(property_step(
-                layer,
-                &loc,
-                entry.name,
-                Some(&entry.spec),
-                None,
-                index,
-            ));
-            continue;
-        };
-        if before.same(&entry.spec) {
-            continue;
-        }
-        let after = &*entry.spec;
-        if (before.kind, before.custom, before.variability)
-            != (after.kind, after.custom, after.variability)
-            || !before.type_name.same(&after.type_name)
-        {
-            steps.push(property_step(
-                layer,
-                &loc,
-                entry.name,
-                Some(after),
-                Some(before),
-                at,
-            ));
-            continue;
-        }
-        field_steps(layer, &loc, entry.name, before, after, &mut steps)?;
-    }
-    if names
+    // Most reloads change values in place. Match those properties by slot,
+    // retaining the old names and order for the guarded inverse.
+    if old
+        .properties
         .iter()
-        .ne(new.properties.iter().map(|entry| &entry.name))
+        .map(|p| p.name)
+        .eq(new.properties.iter().map(|p| p.name))
     {
-        return None;
+        for (index, (before, after)) in old.properties.iter().zip(&new.properties).enumerate() {
+            changed_property(
+                layer,
+                &loc,
+                index,
+                after.name,
+                &before.spec,
+                &after.spec,
+                &mut steps,
+            )?;
+        }
+    } else {
+        structural_property_steps(layer, &loc, old, new, &mut steps)?;
+    }
+    if old.authored_children == new.authored_children {
+        return Some(steps);
     }
     // Child names: removed, then added at their places in `new`.
     let mut children = old.authored_children.clone();
@@ -287,6 +243,88 @@ fn spec_steps(
         }
     }
     (children == new.authored_children).then_some(steps)
+}
+
+/// Match by name when adding, removing or reordering properties. Fall
+/// back to replacing the spec if individual edits cannot reproduce the order.
+fn structural_property_steps(
+    layer: LayerId,
+    loc: &Loc,
+    old: &PrimSpec,
+    new: &PrimSpec,
+    steps: &mut Vec<(Raw, Raw)>,
+) -> Option<()> {
+    fn find(spec: &PrimSpec, name: TokenId) -> Option<(usize, &PropertySpec)> {
+        let at = spec
+            .properties
+            .iter()
+            .position(|entry| entry.name == name)?;
+        Some((at, &*spec.properties[at].spec))
+    }
+    let mut names: Vec<TokenId> = old.properties.iter().map(|entry| entry.name).collect();
+    for entry in &old.properties {
+        if find(new, entry.name).is_none() {
+            let index = names.iter().position(|n| *n == entry.name)?;
+            names.remove(index);
+            steps.push(property_step(
+                layer,
+                loc,
+                entry.name,
+                None,
+                Some(&entry.spec),
+                index,
+            ));
+        }
+    }
+    for (index, entry) in new.properties.iter().enumerate() {
+        let Some((at, before)) = find(old, entry.name) else {
+            names.insert(index.min(names.len()), entry.name);
+            steps.push(property_step(
+                layer,
+                loc,
+                entry.name,
+                Some(&entry.spec),
+                None,
+                index,
+            ));
+            continue;
+        };
+        changed_property(layer, loc, at, entry.name, before, &entry.spec, steps)?;
+    }
+    names
+        .iter()
+        .eq(new.properties.iter().map(|entry| &entry.name))
+        .then_some(())
+}
+
+/// Preserve field-level changes unless the property declaration itself changed.
+fn changed_property(
+    layer: LayerId,
+    loc: &Loc,
+    index: usize,
+    name: TokenId,
+    before: &PropertySpec,
+    after: &PropertySpec,
+    steps: &mut Vec<(Raw, Raw)>,
+) -> Option<()> {
+    if before.same(after) {
+        return Some(());
+    }
+    if (before.kind, before.custom, before.variability)
+        != (after.kind, after.custom, after.variability)
+        || !before.type_name.same(&after.type_name)
+    {
+        steps.push(property_step(
+            layer,
+            loc,
+            name,
+            Some(after),
+            Some(before),
+            index,
+        ));
+        return Some(());
+    }
+    field_steps(layer, loc, name, before, after, steps)
 }
 
 /// The step writing the property `name` whole (`spec`, `None` to remove
@@ -812,6 +850,44 @@ mod tests {
             .attribute(PropertyPath::new(a, x))
             .and_then(|attribute| attribute.value::<f64>(crate::Time::Default));
         assert_eq!(value, Some(2.0));
+    }
+
+    #[test]
+    fn transfer_preserves_property_order_and_inverse() {
+        let mut store = InMemoryStore::default();
+        let root = LayerId(1);
+        let a = store.path("/A");
+        let y = store.tokens().intern("y");
+        let z = store.tokens().intern("z");
+        let mut original = scene(&store, 1.0, true);
+        original
+            .prim_mut(a)
+            .unwrap()
+            .set_property(y, PropertySpec::attribute());
+        store.insert_layer(original.clone());
+        let mut live = LiveStage::compose(&mut store, root, StageOptions::default());
+        for case in ["value", "declaration", "replace", "reorder", "children"] {
+            let mut content = original.clone();
+            let spec = content.prim_mut(a).unwrap();
+            match case {
+                "value" => spec.property_mut(y).unwrap().default = Some(Value::Double(2.0)),
+                "declaration" => spec.property_mut(y).unwrap().custom = true,
+                "replace" => spec.properties[0].name = z,
+                "reorder" => spec.properties.reverse(),
+                _ => content
+                    .prim_mut(store.path("/"))
+                    .unwrap()
+                    .authored_children
+                    .reverse(),
+            }
+            let txn = Transaction::transfer_content(&store, root, &content).unwrap();
+            assert_eq!(txn.len(), if case == "replace" { 2 } else { 1 }, "{case}");
+            let applied = live.apply(&mut store, &txn).unwrap();
+            assert_eq!(store.layer(root), Some(&content), "{case}");
+            assert!(live.apply(&mut store, &txn).is_err(), "stale {case}");
+            live.apply(&mut store, &applied.inverse).unwrap();
+            assert_eq!(store.layer(root), Some(&original), "undo {case}");
+        }
     }
 
     #[test]

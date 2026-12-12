@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from array import array
+from collections.abc import Sequence
 from contextlib import contextmanager
 import ctypes as c
 from dataclasses import dataclass
@@ -331,6 +332,26 @@ class _String(c.Structure):
         return self.copy().decode("utf-8")
 
 
+_TRANSFORM, _BOUNDS, _MATERIAL, _TRAVERSE = 1, 2, 4, 8
+
+
+class _PrimView(c.Structure):
+    _fields_ = [
+        ("path", _String), ("type_name", _String), ("relationship", _String),
+        ("target", _String), ("transform", c.POINTER(c.c_double)),
+        ("bounds", c.POINTER(c.c_double)), ("is_mesh", c.c_uint32), ("resolved", c.c_uint32),
+    ]
+
+    def copy(self) -> PrimInspection:
+        return PrimInspection(
+            self.path.text(), self.type_name.text(), bool(self.is_mesh),
+            tuple(self.transform[:16]) if self.transform else (),
+            Bounds3d(tuple(self.bounds[:3]), tuple(self.bounds[3:6])) if self.bounds else None,
+            MaterialBinding(self.relationship.text(), self.target.text(), bool(self.resolved))
+            if self.relationship.length else None,
+        )
+
+
 class _AssetView(c.Structure):
     _fields_ = [
         ("identifier", _String), ("asset_path", _String), ("anchor_identifier", _String),
@@ -604,6 +625,14 @@ def _library(path: str):
     if lib.ls_abi_features() & 16:  # LS_FEATURE_COMPOSITION_EDITS
         signatures["edit_add_payload"] = (status, pointer, _String, _String, _String, out)
         signatures["edit_set_variant_selection"] = (status, pointer, _String, _String, _String, out)
+    if lib.ls_abi_features() & 32:  # LS_FEATURE_SCENE_INSPECTION, ABI 1.3
+        signatures.update({
+            "stage_prim_is_a": (status, pointer, _String, _String, c.POINTER(c.c_uint32), out),
+            "stage_inspect": (status, pointer, c.POINTER(_String), size, c.c_uint32, _Time, _String, out, out),
+            "inspection_count": (size, pointer),
+            "inspection_get": (status, pointer, size, c.POINTER(_PrimView)),
+            "inspection_free": (None, pointer),
+        })
     signatures.update({
         kind + "_free": (None, pointer)
         for kind in ("stage", "layer", "list", "value", "mesh", "bytes", "error", "schema", "numeric", "load_report", "receipt", "edit_batch", "asset_status")
@@ -779,6 +808,78 @@ class EditReceipt(_Owner):
             raise
 
 
+@dataclass(frozen=True)
+class Bounds3d:
+    """Axis-aligned world range, including visible default-purpose descendants."""
+    minimum: tuple[float, float, float]
+    maximum: tuple[float, float, float]
+
+
+@dataclass(frozen=True)
+class MaterialBinding:
+    """Winning relationship and target, preserved even for a dangling binding."""
+    relationship: str
+    target: str
+    resolved: bool
+
+
+@dataclass(frozen=True)
+class PrimInspection(PrimInfo):
+    """Detached scene data. The row-major matrix uses row vectors."""
+    is_mesh: bool
+    world_transform: tuple[float, ...]
+    world_bounds: Bounds3d | None
+    material_binding: MaterialBinding | None
+
+
+@dataclass(frozen=True)
+class Prim:
+    """A live stage path. Reads observe later edits and require an open stage."""
+    stage: Stage
+    path: str
+
+    def is_a(self, schema: str) -> bool:
+        """Test typed schema ancestry, including fallback prim types."""
+        lib = self.stage._inspection_library()
+        inputs, result, error = _Inputs(), c.c_uint32(), c.c_void_p()
+        with self.stage._borrow() as stage:
+            _check(lib, lib.ls_stage_prim_is_a(
+                stage, inputs.string(self.path), inputs.string(schema), c.byref(result), c.byref(error),
+            ), error)
+        return bool(result.value)
+
+    def as_mesh(self) -> Mesh | None:
+        """Return a mesh reader if this prim currently conforms to Mesh."""
+        return Mesh(self) if self.is_a("Mesh") else None
+
+    def world_transform(self, *, time: float | None = None) -> tuple[float, ...]:
+        """Return 16 row-major doubles. Translation occupies elements 12 through 14."""
+        return self.stage._inspect([self.path], _TRANSFORM, time, "")[0].world_transform
+
+    def world_bounds(self, *, time: float | None = None) -> Bounds3d | None:
+        """Return the aligned world range or None for an empty bound."""
+        return self.stage._inspect([self.path], _BOUNDS, time, "")[0].world_bounds
+
+    def material_binding(self, purpose: str = "") -> MaterialBinding | None:
+        """Read the winning binding, including unresolved targets."""
+        return self.stage._inspect([self.path], _MATERIAL, None, purpose)[0].material_binding
+
+    def bound_material(self, purpose: str = "") -> Prim | None:
+        """Return the resolved Material, if any."""
+        binding = self.material_binding(purpose)
+        return Prim(self.stage, binding.target) if binding and binding.resolved else None
+
+
+@dataclass(frozen=True)
+class Mesh:
+    """Live mesh reader returned by Prim.as_mesh()."""
+    prim: Prim
+
+    def read(self, *, time: float | None = None) -> MeshBuffers:
+        """Extract packed triangle buffers at the requested time."""
+        return self.prim.stage.read_mesh(self.prim.path, time=time)
+
+
 class Stage(_Owner):
     """A native composition stage with explicit resource lifetime."""
 
@@ -830,6 +931,48 @@ class Stage(_Owner):
 
     def prims(self) -> list[PrimInfo]:
         return self._read_list(self._lib.ls_stage_prims, PrimInfo)
+
+    def traverse(self) -> list[Prim]:
+        """Capture traversal order now and return live prim handles."""
+        return [Prim(self, info.path) for info in self.prims()]
+
+    def prim(self, path: str) -> Prim:
+        """Look up a live prim. Missing paths raise a native lookup error."""
+        self._inspect([path], 0, None, "")
+        return Prim(self, path)
+
+    def inspect(self, paths: Sequence[str] | None = None, *, time: float | None = None,
+                purpose: str = "") -> list[PrimInspection]:
+        """Snapshot one revision in path order, or the default traversal if omitted.
+
+        An empty sequence selects nothing. Purpose selects the material binding.
+        """
+        return self._inspect(paths, _TRANSFORM | _BOUNDS | _MATERIAL, time, purpose)
+
+    def _inspection_library(self):
+        if not self._lib.ls_abi_features() & 32:
+            raise RuntimeError("Scene inspection requires Layerstack ABI 1.3 or later")
+        return self._lib
+
+    def _inspect(self, paths, flags, time, purpose):
+        lib, inputs = self._inspection_library(), _Inputs()
+        if paths is None:
+            flags |= _TRAVERSE
+            paths = ()
+        elif isinstance(paths, str):
+            raise TypeError("pass a sequence of paths, not a single string")
+        strings = [inputs.string(path) for path in paths]
+        names = (_String * len(strings))(*strings)
+        with self._owned_result(
+            lib.ls_stage_inspect, names, len(names), flags, _Time.from_optional(time),
+            inputs.string(purpose), release=lib.ls_inspection_free,
+        ) as snapshot:
+            rows = []
+            for i in range(lib.ls_inspection_count(snapshot)):
+                view = _PrimView()
+                _check(lib, lib.ls_inspection_get(snapshot, i, c.byref(view)))
+                rows.append(view.copy())
+            return rows
 
     def local_layers(self) -> list[str]:
         """Identifiers accepted by local_layer(), strongest first."""

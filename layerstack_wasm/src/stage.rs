@@ -269,8 +269,55 @@ impl Stage {
         schemas: &[TypedSchema],
         load_rules: &[(String, PayloadRule)],
     ) -> Result<Self, Error> {
+        Self::build(
+            identifier,
+            Some(bytes),
+            recover,
+            session_layer,
+            limits,
+            provenance,
+            schemas,
+            load_rules,
+        )
+    }
+
+    /// Creates an empty host-backed stage with the browser limits and
+    /// built-in schemas. Relative assets resolve beside `identifier`.
+    ///
+    /// # Errors
+    /// Returns the document creation error for an unsupported identifier.
+    pub fn create(identifier: &str) -> Result<Self, Error> {
+        Self::build(
+            identifier,
+            None,
+            false,
+            SessionLayer::None,
+            BROWSER_LIMITS,
+            false,
+            &[],
+            &[],
+        )
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the shared open and create options"
+    )]
+    fn build(
+        identifier: &str,
+        bytes: Option<Vec<u8>>,
+        recover: bool,
+        session_layer: SessionLayer,
+        limits: CompositionLimits,
+        provenance: bool,
+        schemas: &[TypedSchema],
+        load_rules: &[(String, PayloadRule)],
+    ) -> Result<Self, Error> {
         let mut storage = HostStorage::new();
-        storage.supply(identifier, bytes);
+        let create = bytes.is_none();
+        if let Some(bytes) = bytes {
+            storage.supply(identifier, bytes);
+        }
         let mut store = InMemoryStore::default();
         let schemas = registry(schemas, store.tokens())?;
         let load_rules = parse_load_rules(load_rules, store.tokens())?;
@@ -301,21 +348,22 @@ impl Stage {
         let formats = layerstack_io::FileFormats::default()
             .with(Arc::new(layerstack_mtlx::MtlxFileFormat::new()))
             .expect("mtlx file format registers cleanly");
-        let mut document = StageDocument::open(
-            storage,
-            identifier,
-            OpenOptions {
-                stage: options,
-                loading: LoadOptions {
-                    import_policy: policy,
-                    clock: crate::clock::load_clock(),
-                    formats,
-                    ..LoadOptions::default()
-                },
-                store: Some(store),
-                session_layer: supplied,
+        let options = OpenOptions {
+            stage: options,
+            loading: LoadOptions {
+                import_policy: policy,
+                clock: crate::clock::load_clock(),
+                formats,
+                ..LoadOptions::default()
             },
-        )?;
+            store: Some(store),
+            session_layer: supplied,
+        };
+        let mut document = if create {
+            StageDocument::create(storage, identifier, options)?
+        } else {
+            StageDocument::open(storage, identifier, options)?
+        };
         let cursor = document.parts_mut().1.change_cursor();
         let skel = crate::skel::SkelState::new(document.parts_mut().1);
         let geom = crate::geom::GeomState::new(document.parts_mut().1);
@@ -2955,6 +3003,12 @@ impl Stage {
 /// name, its record and error turned into `JsValue`s.
 #[wasm_bindgen]
 impl Stage {
+    /// Creates an empty stage ([`Self::create`]).
+    #[wasm_bindgen(js_name = create)]
+    pub fn js_create(identifier: &str) -> Result<Self, JsValue> {
+        Ok(Self::create(identifier)?)
+    }
+
     /// Opens a stage ([`Self::open`]) within the limits
     /// `prim_index_nodes`, `nodes_per_prim_index` and `composed_depth`:
     /// each `undefined` for its

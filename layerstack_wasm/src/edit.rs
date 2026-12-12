@@ -206,6 +206,8 @@ pub(crate) enum EditInput {
     ClearActive { path: String },
     /// `UsdPrim::ClearInstanceable`.
     ClearInstanceable { path: String },
+    /// `UsdStage::SetDefaultPrim` on a top-level prim.
+    SetDefaultPrim { path: String },
     /// `UsdVariantSet::SetVariantSelection`, or `ClearVariantSelection`
     /// for `None`.
     SetVariantSelection {
@@ -279,6 +281,7 @@ impl EditInput {
             | Self::ClearInstanceable { path }
             | Self::SetChildrenReorder { path, .. }
             | Self::SetPropertyOrder { path, .. }
+            | Self::SetDefaultPrim { path }
             | Self::SetVariantSelection { path, .. }
             | Self::SetActive { path, .. }
             | Self::SetInstanceable { path, .. }
@@ -721,6 +724,12 @@ impl EditBatch {
         self.edits.push(EditInput::ClearRelocates);
     }
 
+    /// Sets the root layer's default prim by absolute path.
+    #[wasm_bindgen(js_name = setDefaultPrim)]
+    pub fn set_default_prim(&mut self, path: String) {
+        self.edits.push(EditInput::SetDefaultPrim { path });
+    }
+
     /// Pushes a `setVariantSelection` edit.
     #[wasm_bindgen(js_name = setVariantSelection)]
     pub fn set_variant_selection(&mut self, path: String, set: String, variant: Option<String>) {
@@ -944,6 +953,12 @@ impl EditBatch {
         self.schema(SchemaInput::SetSdrMetadata { path, key, value });
     }
 
+    /// Sets the unsuffixed translate op without requiring a common stack.
+    #[wasm_bindgen(js_name = setTranslateOp)]
+    pub fn set_translate_op(&mut self, path: String, time: Option<f64>, value: Vec<f64>) {
+        self.schema(SchemaInput::SetTranslateOp { path, time, value });
+    }
+
     /// Pushes a common transform edit: every component, or exactly one.
     #[wasm_bindgen(js_name = setCommonTransform)]
     #[expect(
@@ -1031,6 +1046,8 @@ enum Step {
 /// connection created is not refused as undeclared.
 #[derive(Debug)]
 enum Need {
+    /// A prim on the stage or defined earlier in this batch.
+    Prim(PathId),
     /// The property's spec in the target layer, with this declaration,
     /// unless the layer or an earlier edit of the batch already has one
     /// ([`layerstack_schemas::SchemaEdit::declare_property`]).
@@ -1044,6 +1061,9 @@ enum Need {
 /// Collects `need` through `edit`.
 fn collect_need(edit: &mut layerstack_schemas::SchemaEdit<'_>, need: Need) -> Result<(), Refusal> {
     match need {
+        Need::Prim(path) => layerstack_schemas::PrimEdit::new(edit, path)?
+            .map(|_| ())
+            .ok_or(Refusal::NoPrim(path)),
         Need::Spec(property, declaration) => {
             edit.declare_property(property, &declaration);
             Ok(())
@@ -1545,8 +1565,38 @@ fn lower_one(
                 txn.remove_reference(at.prim(path_id), arc);
             }
         }
+        // AOUSD Core §7.6.1.2.3. The root field stores a name, not a path.
+        EditInput::SetDefaultPrim { path } => {
+            let id = prim(path)?;
+            let name = path
+                .strip_prefix('/')
+                .filter(|n| !n.is_empty() && !n.contains('/'))
+                .ok_or_else(|| Error::new("path.invalid", "expected a top-level prim path"))?;
+            if scope.view.stage().root_layer() != Some(at.layer()) || !at.has_root_identity() {
+                return Err(Error::new(
+                    "argument.invalid",
+                    "defaultPrim requires the root layer",
+                ));
+            }
+            need = Some(Need::Prim(id));
+            txn.set_layer_metadata(
+                at.layer(),
+                store.tokens().intern("defaultPrim"),
+                Value::Token(store.tokens().intern(name)).into(),
+            );
+        }
         EditInput::SetVariantSelection { path, set, variant } => {
             let at = at.prim(prim(path)?);
+            if set.is_empty()
+                || variant
+                    .as_deref()
+                    .is_some_and(|v| !layerstack_io::usda::writer::is_variant_selection(v))
+            {
+                return Err(Error::new(
+                    "argument.invalid",
+                    "invalid variant set or selection",
+                ));
+            }
             let set = store.tokens().intern(set);
             // OpenUSD clears the selection for an empty variant name.
             let variant = variant

@@ -8,7 +8,8 @@ use crate::{
     numeric::{Numeric, parse_type},
 };
 use layerstack::Time;
-use layerstack_schemas::{PrimView, Scene, primvar::Primvar};
+use layerstack_schemas::{PrimEdit, PrimView, Scene, SchemaEdit, primvar::Primvar};
+use std::sync::Arc;
 
 #[derive(Debug)]
 pub(crate) struct Row {
@@ -103,4 +104,44 @@ pub(crate) fn flattened(
         .map_err(|e| Failure::new(FAILED, e.code(), e.display(doc.store()).to_string()))?
         .ok_or_else(|| Failure::missing("value.not_found", name))?;
     Numeric::snapshot(ty, value)
+}
+
+/// A default and its complete interpolation and indexing declaration.
+#[derive(Debug)]
+pub(crate) struct Write {
+    pub name: String,
+    pub value: Numeric,
+    pub interpolation: String,
+    pub element_size: i32,
+    pub indices: Option<Arc<Vec<i32>>>,
+}
+
+impl Write {
+    // AOUSD Core §7.6.4. The schema group also blocks an earlier array's
+    // index sidecar when switching to nonindexed data.
+    pub(crate) fn author(&self, edit: &mut SchemaEdit<'_>, prim: &PrimEdit) -> Result<(), Failure> {
+        let ty = self.value.property_type.clone();
+        let value = self.value.value.clone();
+        match &self.indices {
+            Some(indices) => prim.create_indexed_primvar_shared(
+                edit,
+                &self.name,
+                ty,
+                value,
+                Arc::clone(indices),
+                &self.interpolation,
+                self.element_size,
+            ),
+            None => prim.create_nonindexed_primvar(
+                edit,
+                &self.name,
+                ty,
+                value,
+                &self.interpolation,
+                self.element_size,
+            ),
+        }
+        .map(|_| ())
+        .map_err(|e| Failure::new(crate::document::INVALID_ARGUMENT, e.code(), e.to_string()))
+    }
 }

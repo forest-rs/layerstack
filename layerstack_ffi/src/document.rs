@@ -328,6 +328,7 @@ pub(crate) enum Operation {
     ApplyApi(String, Option<String>),
     CreateAttribute(PropertyType, bool, bool),
     SetTargets(Vec<String>),
+    SetPrimvar(Box<crate::primvar::Write>),
     SetScalar(Time, Scalar),
     SetNumeric(Time, Numeric),
 }
@@ -530,6 +531,12 @@ fn collect(author: &mut SchemaEdit<'_>, edit: &Edit) -> Result<(), Failure> {
         }
         Operation::MetersPerUnit(meters) => {
             return metadata(author, "metersPerUnit", Value::Double(*meters));
+        }
+        Operation::SetPrimvar(write) => {
+            let prim = PrimEdit::new(author, path)
+                .map_err(cannot_edit)?
+                .ok_or_else(|| Failure::missing("prim.not_found", path))?;
+            return write.author(author, &prim);
         }
         Operation::ApplyApi(schema, instance) => {
             author

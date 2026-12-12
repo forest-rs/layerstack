@@ -92,6 +92,7 @@ export interface NativeEditBatch extends Disposable {
     bindingName: string | null,
   ): void;
   unbindMaterial(path: string, purpose: string, bindingName: string | null): void;
+  setPrimvar(path: string, name: string, value: number, interpolation: string, elementSize: number, indices?: Int32Array): void;
   setShaderInput(path: string, time: number | null, value: number): void;
   connectToSource(path: string, source: string, typeName: string | null, position: string): void;
   disconnectSource(path: string, source: string | null): void;
@@ -403,6 +404,19 @@ function lowerEdit(batch: NativeEditBatch, edit: Edit, host: ArrayHost): void {
         optionalText(edit.bindingName, "bindingName"),
       );
       return;
+    case "setPrimvar": {
+      const size = edit.elementSize === undefined ? 1 : edit.elementSize;
+      if (!Number.isInteger(size) || size <= 0 || size >= 2 ** 31) fail("`elementSize` must be a positive 32-bit integer");
+      batch.setPrimvar(
+        path,
+        text(edit.name, "name"),
+        encodeValue(batch, edit.value, host),
+        text(edit.interpolation, "interpolation"),
+        size,
+        edit.indices === undefined ? undefined : indices(edit.indices),
+      );
+      return;
+    }
     case "setShaderInput":
       batch.setShaderInput(path, time(edit.time), encodeValue(batch, edit.value, host));
       return;
@@ -645,7 +659,7 @@ function flag(value: unknown, field: string): boolean {
   return value;
 }
 
-/** Subset indices as the module takes them: 32-bit integers. */
+/** Subset or primvar indices as the module takes them: 32-bit integers. */
 function indices(value: unknown): Int32Array {
   if (value instanceof Int32Array) return value;
   if (!Array.isArray(value) || !value.every((index) => Number.isInteger(index) && index >= -(2 ** 31) && index < 2 ** 31)) {

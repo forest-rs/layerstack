@@ -301,6 +301,53 @@ pub unsafe extern "C" fn ls_edit_set_numeric(
     }
 }
 
+/// Optional index sidecar. A present descriptor can have zero indices.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct LsPrimvarIndices {
+    /// Source indices, copied before returning.
+    pub data: *const i32,
+    /// Number of signed indices.
+    pub count: usize,
+}
+
+/// Authors a numeric primvar default, interpolation, element size and optional indices.
+///
+/// # Safety
+/// See `include/layerstack.h`. The indices descriptor may be null. When
+/// present, its data must be readable for the supplied number of elements.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_set_primvar(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    name: LsString,
+    value: *const LsNumeric,
+    interpolation: LsString,
+    element_size: i32,
+    indices: *const LsPrimvarIndices,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            let indices = if indices.is_null() {
+                None
+            } else {
+                let view = handle(indices)?;
+                Some(std::sync::Arc::new(
+                    input_slice(view.data, view.count)?.to_vec(),
+                ))
+            };
+            Ok(Operation::SetPrimvar(Box::new(crate::primvar::Write {
+                name: name.text()?.into(),
+                value: handle(value)?.0.clone(),
+                interpolation: interpolation.text()?.into(),
+                element_size,
+                indices,
+            })))
+        })
+    }
+}
+
 /// Declares an attribute on an existing or newly defined prim.
 ///
 /// # Safety

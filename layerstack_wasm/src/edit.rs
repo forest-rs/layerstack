@@ -812,6 +812,27 @@ impl EditBatch {
         });
     }
 
+    /// Pushes one primvar default, its interpolation and optional indices.
+    #[wasm_bindgen(js_name = setPrimvar)]
+    pub fn set_primvar(
+        &mut self,
+        path: String,
+        name: String,
+        value: u32,
+        interpolation: String,
+        element_size: i32,
+        indices: Option<Vec<i32>>,
+    ) {
+        self.schema(SchemaInput::SetPrimvar {
+            path,
+            name,
+            value,
+            interpolation,
+            element_size,
+            indices: indices.map(Arc::new),
+        });
+    }
+
     /// Pushes a `setShaderInput` edit of the value in slot `value`.
     #[wasm_bindgen(js_name = setShaderInput)]
     pub fn set_shader_input(&mut self, path: String, time: Option<f64>, value: u32) {

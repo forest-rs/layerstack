@@ -874,6 +874,29 @@ impl PrimEdit {
         interpolation: &str,
         element_size: impl Into<Option<i32>>,
     ) -> Result<PrimvarEdit, PrimvarError> {
+        self.create_indexed_primvar_shared(
+            edit,
+            name,
+            ty,
+            value,
+            Arc::new(indices.to_vec()),
+            interpolation,
+            element_size,
+        )
+    }
+
+    /// Like [`Self::create_indexed_primvar`], retaining the caller's shared
+    /// index allocation. Useful when replaying an owned edit batch.
+    pub fn create_indexed_primvar_shared(
+        &self,
+        edit: &mut SchemaEdit<'_>,
+        name: &str,
+        ty: PropertyType,
+        value: Value,
+        indices: Arc<Vec<i32>>,
+        interpolation: &str,
+        element_size: impl Into<Option<i32>>,
+    ) -> Result<PrimvarEdit, PrimvarError> {
         edit.group(|edit| {
             let pv = self.create_primvar(edit, name, ty)?;
             pv.set_interpolation(edit, interpolation)?;
@@ -881,7 +904,7 @@ impl PrimEdit {
                 pv.set_element_size(edit, size)?;
             }
             pv.set(edit, value)?;
-            pv.set_indices(edit, indices)?;
+            pv.set_indices_shared(edit, indices)?;
             Ok(pv)
         })
     }
@@ -1186,6 +1209,29 @@ mod tests {
         };
         let live = LiveStage::compose(&mut store, root, options);
         (store, live, EditTarget::for_layer(root), path)
+    }
+
+    #[test]
+    fn indexed_primvar_creation_retains_the_supplied_index_buffer() {
+        let (mut store, mut live, target, path) = edit_fixture();
+        let mut edit = SchemaEdit::new(live.stage(), &mut store, target).unwrap();
+        let mesh = Mesh::define(&mut edit, path).unwrap();
+        let indices = Arc::new(vec![1, 0]);
+        mesh.create_indexed_primvar_shared(
+            &mut edit,
+            "weight",
+            PropertyType::parse("float[]").unwrap(),
+            Value::array(vec![Value::Float(1.), Value::Float(2.)]),
+            Arc::clone(&indices),
+            "vertex",
+            1,
+        )
+        .unwrap();
+        let txn = edit.finish();
+        live.apply(&mut store, &txn).unwrap();
+        let scene = Scene::new(live.stage(), &store);
+        let var = Primvar::new(&scene, path, "weight").unwrap();
+        assert!(Arc::ptr_eq(&indices, &var.indices(Time::Default).unwrap()));
     }
 
     #[test]

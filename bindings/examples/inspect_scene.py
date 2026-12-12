@@ -16,7 +16,7 @@ def inventory(scene: Path) -> list[dict]:
         assets = stage.asset_status()
         if report.has_errors or assets:
             raise SystemExit(f"Incomplete stage {report.failures} {report.diagnostics} {assets}")
-        rows = stage.inspect()
+        rows = stage.inspect(report_bounds_errors=True)
 
     # All the data in the snapshot survives closing the stage.
     return [
@@ -25,6 +25,7 @@ def inventory(scene: Path) -> list[dict]:
             "matrix": row.world_transform,
             "min": row.world_bounds.minimum if row.world_bounds else None,
             "max": row.world_bounds.maximum if row.world_bounds else None,
+            "boundsError": vars(row.bounds_error) if row.bounds_error else None,
             "target": row.material_binding.target if row.material_binding else None,
             "resolved": row.material_binding.resolved if row.material_binding else None,
         }

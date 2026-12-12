@@ -37,7 +37,8 @@ if (report.failures.length || status.compositionErrors.length || !status.complet
 // All three batches preserve input order. Keep the reads together without an await.
 const paths = stage.primPaths({ isA: "Mesh" });
 const matrices = stage.worldTransforms(paths);
-const { alignedRanges } = stage.worldBounds(paths);
+const { alignedRanges, failures } = stage.inspectWorldBounds(paths);
+const errors = new Map(failures.map(({ index, code, message }) => [index, { code, message }]));
 const bindings = stage.boundMaterials(paths);
 const meshes = paths.map((path, i) => {
   const box = alignedRanges.subarray(6 * i, 6 * (i + 1));
@@ -48,6 +49,7 @@ const meshes = paths.map((path, i) => {
     matrix: Array.from(matrices.subarray(16 * i, 16 * (i + 1))),
     min: empty ? null : Array.from(box.subarray(0, 3)),
     max: empty ? null : Array.from(box.subarray(3)),
+    boundsError: errors.get(i) ?? null,
     target: binding?.target ?? null,
     resolved: binding ? binding.material !== null : null,
   };

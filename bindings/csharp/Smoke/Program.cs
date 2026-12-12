@@ -57,7 +57,15 @@ using (var layer = stage.RootLayer())
         "schema fallback on an authored declaration");
     Check(stage.SchemaDefinition("CollectionAPI").Properties.Any(p => p.Name.Contains("__INSTANCE_NAME__")),
         "registered API template");
-    mesh = stage.ReadMesh("/World/Plate");
+    var plate = stage.GetPrim("/World/Plate");
+    Check(stage.Traverse().Single(p => p.IsA("Mesh")).Path == plate.Path, "live traversal with fallback");
+    Check(plate.WorldBounds()?.Maximum.SequenceEqual([1d, 1, 0]) == true, "aligned bounds");
+    Check(plate.WorldTransform()[15] == 1 && plate.BoundMaterial() is null, "identity and unbound");
+    var rows = stage.Inspect([plate.Path, "/World", plate.Path]);
+    Check(rows.Length == 3 && rows[0].IsMesh && !rows[1].IsMesh && rows[2].Path == plate.Path,
+        "preserve order and duplicates");
+    Check(stage.Inspect([]).Length == 0 && stage.Inspect().Length == 2, "explicit empty selection");
+    mesh = plate.AsMesh()!.Read();
     using var defaults = stage.ApplyDefaults(layer, new DefaultEdit("/World.weight", new Scalar.Real(14.5)));
     Check(stage.ReadScalar("/World.weight").Value is Scalar.Real(14.5), "authored scalar");
     Check(defaults.Target == layer.Id && defaults.WrittenLayers.SequenceEqual([layer.Id]), "target and writes");

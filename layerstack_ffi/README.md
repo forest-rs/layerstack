@@ -138,6 +138,48 @@ reads, and edits. A host loader for custom schema libraries can use
 Layerstack's existing generated-schema reader when constructing the
 stage's store-bound registry.
 
+## Inspecting a composed scene
+
+ABI 1.3 adds `LS_FEATURE_SCENE_INSPECTION`. Existing callers need no changes.
+Use a live prim to read one piece of data at a time, or inspect many prims
+at one revision. Lookups of missing prims raise a Layerstack error.
+
+```csharp
+using var stage = Stage.Open("market.usda");
+var roof = stage.GetPrim("/Market/East/Roof");
+var triangles = roof.AsMesh()?.Read();
+var material = roof.BoundMaterial("preview");
+var rows = stage.Inspect();
+```
+
+```python
+with Stage.open("market.usda") as stage:
+    roof = stage.prim("/Market/East/Roof")
+    bounds = roof.world_bounds(time=1)
+    binding = roof.material_binding("preview")
+    rows = stage.inspect([roof.path], time=1, purpose="preview")
+```
+
+`Traverse()` and `traverse()` capture default traversal order. Their prim
+handles read through the stage on each call, so later edits are visible.
+Closing the stage invalidates live reads. Mesh checks honor schema fallback.
+A winning binding retains its target and relationship even if the target
+is missing or has the wrong type. Only a resolved target yields a material prim.
+
+`Inspect()` and `inspect()` copy their results. Supplying paths preserves
+order and duplicates, including an empty selection. Omitting paths visits
+the default traversal. Matrices use row vectors with translation at indices
+12 through 14. Bounds are aligned world ranges in stage units, empty for
+prims with no contributing geometry. Purpose selects the material binding.
+The examples in [the market walkthrough](../bindings/examples/) show how
+to inventory an entire scene.
+
+In C, combine the `LS_INSPECT_*` flags to select the work performed under
+one stage lock. Release the owned `ls_inspection_t` with `ls_inspection_free`
+after using its borrowed views. Geometry caches are allocated on first
+use and updated from stage changes. Material binding results are cached
+within each batch.
+
 ## Authoring a scene
 
 Start a session with `stage.Edit()` in C# or `stage.edit()` in Python.

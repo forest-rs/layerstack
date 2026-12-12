@@ -1408,7 +1408,8 @@ fn is_variant_name(name: &str) -> bool {
 /// Core §10.3.2.5), or text of OpenUSD's `VariantName` path grammar, which
 /// may be empty or a lone `.` (`SdfSchemaBase::IsValidVariantSelection`,
 /// `pxr/usd/sdf/schema.cpp`, which the text parser applies to `variants`).
-pub(crate) fn is_variant_selection(selection: &str) -> bool {
+#[must_use]
+pub fn is_variant_selection(selection: &str) -> bool {
     layerstack::variable_expression::is_expression(selection) || is_variant_identifier(selection)
 }
 

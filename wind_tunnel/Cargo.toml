@@ -28,6 +28,7 @@ layerstack = { workspace = true }
 layerstack_conformance = { path = "../layerstack_conformance" }
 layerstack_io = { features = ["std", "unstable-internals"], workspace = true }
 layerstack_schemas = { default-features = false, features = ["usd-geom", "usd-proc", "usd-render", "usd-shade", "usd-skel"], workspace = true }
+layerstack_stagehand = { default-features = false, path = "../layerstack_stagehand" }
 opinionated.workspace = true
 
 [[bench]]
@@ -160,4 +161,8 @@ harness = false
 
 [[bench]]
 name = "validation"
+harness = false
+
+[[bench]]
+name = "mesh_plan"
 harness = false

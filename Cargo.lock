@@ -1004,6 +1004,7 @@ dependencies = [
  "layerstack_conformance",
  "layerstack_io",
  "layerstack_schemas",
+ "layerstack_stagehand",
  "opinionated",
 ]
 

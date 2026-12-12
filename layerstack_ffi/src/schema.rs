@@ -49,7 +49,7 @@ fn schema_kind(kind: SchemaKind) -> (u32, &'static str) {
     }
 }
 
-fn property_kind(kind: PropertyKind) -> u32 {
+pub(crate) fn property_kind(kind: PropertyKind) -> u32 {
     match kind {
         PropertyKind::Attribute => 1,
         PropertyKind::Relationship => 2,

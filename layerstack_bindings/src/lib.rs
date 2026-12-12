@@ -16,6 +16,35 @@ use layerstack::{
     SpecPath, TokenId, TypedArray, Value, ValueType,
 };
 
+/// Children for OpenUSD-style prim navigation (AOUSD Core §11).
+///
+/// `include_all` admits inactive, undefined and abstract children. Both
+/// predicates stop at native instances, as `UsdPrim::GetAllChildren` and
+/// `UsdPrim::GetChildren` do. The raw namespace remains available through
+/// [`layerstack::Prim::all_children`].
+pub fn child_prims<'a>(
+    prim: layerstack::Prim<'a>,
+    include_all: bool,
+) -> impl Iterator<Item = layerstack::Prim<'a>> {
+    let predicate = if include_all {
+        layerstack::PrimPredicate::ALL
+    } else {
+        layerstack::PrimPredicate::DEFAULT
+    };
+    prim.filtered_children(predicate)
+}
+
+/// Composed property paths connected to an attribute, in list order.
+pub fn connection_paths<'a>(
+    attribute: layerstack::Attribute<'a>,
+    store: &'a dyn LayerStore,
+) -> impl Iterator<Item = alloc::string::String> + 'a {
+    attribute
+        .connections()
+        .into_iter()
+        .map(move |target| target.display(store.paths(), store.tokens()))
+}
+
 /// Finds the existing reference or payload at the edit target's mapped spec
 /// path. Matches the authored asset path, target, layer offset and custom data.
 ///

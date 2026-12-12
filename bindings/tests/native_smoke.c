@@ -179,6 +179,41 @@ static void scene_authoring(void)
     ls_stage_free(stage);
 }
 
+static void navigation(void)
+{
+    const char text[] = "#usda 1.0\n(defaultPrim = \"World\")\ndef Xform \"World\" {\n"
+                        "def Cube \"Box\" {\n double size.timeSamples = {-0.5: 2, 1.5: 6}\n}\n"
+                        "over \"Other\" {}\n}\n";
+    ls_stage_t *stage = NULL;
+    ls_error_t *error = NULL;
+    ls_list_t *list = NULL;
+    ls_list_entry_t entry;
+    ls_numeric_t *times = NULL;
+    check(ls_stage_open_bytes(TEXT("nav.usda"), (const uint8_t *)text, sizeof(text) - 1,
+                              &stage, &error), &error);
+    check(ls_stage_default_prim(stage, &list, &error), &error);
+    assert(ls_list_count(list) == 1 && ls_list_get(list, 0, &entry) == LS_OK);
+    assert(same(entry.name, "/World"));
+    ls_list_free(list);
+    check(ls_stage_children(stage, TEXT("/World"), 0, &list, &error), &error);
+    assert(ls_list_count(list) == 1);
+    ls_list_free(list);
+    check(ls_stage_children(stage, TEXT("/World"), 1, &list, &error), &error);
+    assert(ls_list_count(list) == 2);
+    ls_list_free(list);
+    assert(ls_stage_children(stage, TEXT("/World"), 2, &list, NULL) == LS_INVALID_ARGUMENT);
+    assert(!list);
+    uint32_t kind = 0;
+    check(ls_stage_property_kind(stage, TEXT("/World/Box.size"), &kind, &error), &error);
+    assert(kind == LS_PROPERTY_ATTRIBUTE);
+    check(ls_stage_time_samples(stage, TEXT("/World/Box.size"), &times, &error), &error);
+    ls_stage_free(stage);
+    ls_numeric_view_t view;
+    assert(ls_numeric_view(times, &view) == LS_OK && view.scalar_kind == LS_NUMERIC_F64);
+    assert(view.element_count == 2 && ((const double *)view.data)[0] == -0.5);
+    ls_numeric_free(times);
+}
+
 static void inspect_bounds_failures(void)
 {
     const char scene[] = "#usda 1.0\ndef Mesh \"Broken\" {}\ndef Cube \"Box\" {}\n";
@@ -210,6 +245,7 @@ int main(int argc, char **argv)
     assert(argc == 2);
     _Static_assert(LS_ABI_VERSION == 0x00010000u, "expected native ABI 1.0");
     assert(ls_abi_version() == LS_ABI_VERSION);
+    navigation();
     inspect_bounds_failures();
     scene_authoring();
     load_report();

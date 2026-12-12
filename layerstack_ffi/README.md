@@ -190,7 +190,9 @@ the snapshot. Managed callers can copy components into a language-owned
 array. All callers can author a snapshot directly, including one read
 from another stage. A batch accepts defaults and finite stage time codes
 together. Each numeric value must match the destination's declared USD
-type.
+type. When replacing components, `WithComponents` / `with_components` keeps
+the original USD type and component storage. This creates a separate snapshot.
+An array can change length while retaining its element type.
 
 ## C#
 
@@ -211,7 +213,7 @@ Console.WriteLine(stage.GetValueSource("/World/Plate.visibility").Kind);
 using var points = stage.ReadNumeric("/World/Plate.points");
 var xyz = points.Copy<float>();
 xyz[2] += 1;
-using var lifted = NumericValue.Create("point3f[]", xyz);
+using var lifted = points.WithComponents(xyz);
 using var samples = stage.ApplyValues(layer, new ValueEdit("/World/Plate.points", lifted, time: 12));
 ```
 
@@ -221,7 +223,7 @@ Put [bindings/python](../bindings/python/) on `PYTHONPATH`.
 
 ```python
 from pathlib import Path
-from layerstack import DefaultEdit, NumericKind, NumericValue, Scalar, ScalarKind, Stage, ValueEdit
+from layerstack import DefaultEdit, Scalar, ScalarKind, Stage, ValueEdit
 
 with Stage.open("stage.usda") as stage, stage.root_layer() as layer:
     with stage.apply_defaults(layer, DefaultEdit("/World.weight", Scalar(ScalarKind.REAL, 3.0))) as edit:
@@ -232,9 +234,9 @@ with Stage.open("stage.usda") as stage, stage.root_layer() as layer:
     with stage.read_numeric("/World/Plate.points") as points:
         xyz = points.copy()
         xyz[2] += 1
-    with NumericValue.create("point3f[]", NumericKind.F32, xyz) as lifted:
-        with stage.apply_values(layer, ValueEdit("/World/Plate.points", lifted, time=12)) as edit:
-            print(edit.load.failures)
+        with points.with_components(xyz) as lifted:
+            with stage.apply_values(layer, ValueEdit("/World/Plate.points", lifted, time=12)) as edit:
+                print(edit.load.failures)
 ```
 
 ## Verification

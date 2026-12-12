@@ -59,6 +59,13 @@ public sealed class NumericValue : IDisposable
         }
     }
 
+    /// <summary>
+    /// Copy new components into a separate value with the same USD role and storage.
+    /// Arrays may change length, provided each element is complete.
+    /// </summary>
+    public NumericValue WithComponents<T>(T[] components) where T : unmanaged =>
+        Create(Layout.TypeName, components, Layout.Kind);
+
     /// <summary>Copies packed components. Matrices are row-major and quaternions imaginary-first.</summary>
     public unsafe T[] Copy<T>() where T : unmanaged
     {

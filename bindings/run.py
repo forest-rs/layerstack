@@ -1,0 +1,82 @@
+# Copyright 2026 the LayerStack Authors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+
+"""Build the native bindings and run the market examples or the test suite."""
+
+import argparse
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+BINDINGS = Path(__file__).resolve().parent
+ROOT = BINDINGS.parent
+TESTS = BINDINGS / "tests"
+EXAMPLES = BINDINGS / "examples"
+
+
+def run(*args, env=None, stdout=None):
+    subprocess.run([os.fspath(arg) for arg in args], cwd=ROOT, env=env, stdout=stdout, check=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("task", choices=["examples", "test"])
+    args = parser.parse_args()
+
+    target = ROOT / os.environ.get("CARGO_TARGET_DIR", "target")
+    env = {**os.environ, "CARGO_TARGET_DIR": str(target)}
+    run("cargo", "build", "--locked", "-p", "layerstack_ffi", env=env)
+
+    if sys.platform == "win32":
+        filename = "layerstack_ffi.dll"
+    elif sys.platform == "darwin":
+        filename = "liblayerstack_ffi.dylib"
+    else:
+        filename = "liblayerstack_ffi.so"
+    library = target / "debug" / filename
+    env["LAYERSTACK_NATIVE_LIBRARY"] = str(library)
+    env["PYTHONPATH"] = str(BINDINGS / "python")
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+
+    with TemporaryDirectory(prefix="layerstack-bindings-") as temporary:
+        build = Path(temporary)
+
+        def c_program(source, *args, stdout=None):
+            binary = build / source.stem
+            run(
+                *shlex.split(os.environ.get("CC", "cc")),
+                "-std=c11", "-pedantic", "-Wall", "-Wextra", "-Werror",
+                "-I", ROOT / "layerstack_ffi" / "include", source,
+                library, f"-Wl,-rpath,{library.parent}", "-o", binary,
+            )
+            run(binary, *args, stdout=stdout)
+
+        def dotnet(project, *args):
+            # .NET 8's run --artifacts-path can still look in the default bin directory.
+            output = build / project.stem
+            run("dotnet", "build", project, "--artifacts-path", build / "dotnet",
+                "--output", output, env=env)
+            run("dotnet", output / (project.stem + ".dll"), *args, env=env)
+
+        market = (build if args.task == "test" else target) / "market"
+        market.mkdir(exist_ok=True)
+        dotnet(EXAMPLES / "Canopy" / "Canopy.csproj", market / "canopy.usdc")
+        run(sys.executable, EXAMPLES / "raise_roof.py", market, env=env)
+        if sys.platform != "win32":
+            with (market / "roofs.svg").open("wb") as svg:
+                c_program(EXAMPLES / "preview.c", market / "market.usda", stdout=svg)
+            print("Preview", market / "roofs.svg")
+
+        if args.task == "test":
+            fixture = TESTS / "stage.usda"
+            if sys.platform != "win32":
+                c_program(TESTS / "native_smoke.c", fixture)
+            run(sys.executable, TESTS / "python_smoke.py", fixture, market, "-v", env=env)
+            dotnet(BINDINGS / "csharp" / "Smoke" / "Smoke.csproj", fixture)
+
+
+if __name__ == "__main__":
+    main()

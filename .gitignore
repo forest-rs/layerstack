@@ -1,5 +1,5 @@
 /target
-/bindings/csharp/**/bin/
-/bindings/csharp/**/obj/
+/bindings/**/bin/
+/bindings/**/obj/
 # The oracle scripts import openusd_source.py.
 __pycache__/

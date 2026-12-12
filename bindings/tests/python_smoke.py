@@ -3,6 +3,7 @@
 
 import sys
 import unittest
+import xml.etree.ElementTree as ET
 from array import array
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,9 +14,35 @@ from layerstack import (
 )
 
 FIXTURE = sys.argv.pop(1)
+MARKET = Path(sys.argv.pop(1))
 
 
 class NativeSmoke(unittest.TestCase):
+    def test_market_round_trip_across_bindings(self):
+        # The C# asset stays reusable. Python only authored the east override.
+        with Stage.open(MARKET / "canopy.usdc") as source, Stage.open(MARKET / "market.usda") as stage:
+            self.assertEqual(stage.asset_status(), [])
+            original = source.read_mesh("/Canopy")
+            self.assertEqual(len(original.indices), 72)
+            for side, peak in [("West", 3.5), ("East", 4.5)]:
+                path = f"/Market/{side}/Roof"
+                mesh = stage.read_mesh(path)
+                self.assertEqual(mesh.indices, original.indices)
+                self.assertEqual(max(mesh.positions[1::3]), peak)
+                with stage.read_numeric(path + ".extent") as extent:
+                    self.assertEqual(extent.copy()[4], peak)
+                if side == "West":
+                    self.assertEqual(mesh.positions, original.positions)
+            with stage.root_layer() as root:
+                layer = stage.export_layer(root)
+                self.assertEqual(layer.count(b"@./canopy.usdc@"), 2)
+                self.assertNotIn(b"faceVertexIndices", layer)
+        if sys.platform != "win32":
+            preview = ET.parse(MARKET / "roofs.svg")
+            self.assertEqual(len(preview.findall(".//{*}polygon")), 48)
+            self.assertEqual([e.text for e in preview.findall(".//{*}text") if e.text.endswith(" m")],
+                             ["3.5 m", "4.5 m"])
+
     def test_create_is_in_memory_and_uses_registered_schemas(self):
         with TemporaryDirectory() as directory:
             dest = Path(directory) / "fresh.usda"

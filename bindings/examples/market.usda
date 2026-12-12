@@ -1,0 +1,26 @@
+#usda 1.0
+(
+    defaultPrim = "Market"
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+def Xform "Market" {
+    def Xform "West" {
+        double3 xformOp:translate = (-2.25, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "Roof" (
+            prepend references = @./canopy.usdc@</Canopy>
+        ) {}
+    }
+
+    def Xform "East" {
+        double3 xformOp:translate = (2.25, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def "Roof" (
+            prepend references = @./canopy.usdc@</Canopy>
+        ) {}
+    }
+}

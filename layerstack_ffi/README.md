@@ -10,6 +10,10 @@ and Stagehand APIs. The ABI owns the foreign handles and error records.
 | .NET 8 or newer | [Layerstack.csproj](../bindings/csharp/Layerstack/Layerstack.csproj) |
 | Python 3.10 or newer | [layerstack.py](../bindings/python/layerstack.py) |
 
+Run the [market examples](../bindings/examples/) with
+`python3 bindings/run.py examples`. C# builds an asset from scratch, Python
+overrides one use of it, and C draws a comparison from the exported files.
+
 Build the native library with `cargo build --locked -p layerstack_ffi`.
 It produces `liblayerstack_ffi.so` on Linux, `liblayerstack_ffi.dylib` on
 macOS, and `layerstack_ffi.dll` on Windows. Set
@@ -241,8 +245,8 @@ with Stage.open("stage.usda") as stage, stage.root_layer() as layer:
 
 ## Verification
 
-Run `python3 bindings/tests/run_smoke.py` from the workspace root. It
-builds the native library and exercises traversal, editing, serialization,
+Run `python3 bindings/run.py test` from the workspace root. It
+builds the native library, verifies the market outputs, and tests traversal, editing, serialization,
 mesh buffers, and host-supplied assets through the bindings. The C test
 also checks atomic failure and snapshot lifetime. Mixed load batches exercise
 successful composition, malformed and missing dependencies, pending assets,

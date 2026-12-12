@@ -1,0 +1,1032 @@
+# Copyright 2026 the LayerStack Authors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+
+"""A standard-library Python adapter for the Layerstack native ABI."""
+
+from __future__ import annotations
+
+from array import array
+from contextlib import contextmanager
+import ctypes as c
+from dataclasses import dataclass
+from enum import IntEnum, IntFlag
+from functools import lru_cache
+import os
+from threading import RLock
+import weakref
+
+
+class LayerstackError(RuntimeError):
+    """Native error with a stable status and code."""
+
+    def __init__(self, status: int, code: str, message: str, edit_index: int | None = None):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.edit_index = edit_index
+
+    @property
+    def edit_applied(self) -> bool:
+        return self.status == 6
+
+
+class ScalarKind(IntEnum):
+    BOOL = 1
+    SIGNED = 2
+    UNSIGNED = 3
+    REAL = 4
+    STRING = 5
+    TOKEN = 6
+    ASSET = 7
+
+
+class NumericKind(IntEnum):
+    BOOL = 1
+    U8 = 2
+    I32 = 3
+    U32 = 4
+    I64 = 5
+    U64 = 6
+    HALF_BITS = 7
+    F32 = 8
+    F64 = 9
+
+
+_ARRAY_STORAGE = {
+    NumericKind.BOOL: ("B", 1), NumericKind.U8: ("B", 1),
+    NumericKind.I32: ("i", 4), NumericKind.U32: ("I", 4),
+    NumericKind.I64: ("q", 8), NumericKind.U64: ("Q", 8),
+    NumericKind.HALF_BITS: ("H", 2), NumericKind.F32: ("f", 4),
+    NumericKind.F64: ("d", 8),
+}
+
+
+@dataclass(frozen=True)
+class NumericLayout:
+    type_name: str
+    kind: NumericKind
+    element_count: int
+    components: int
+    dimensions: tuple[int, ...]
+    is_array: bool
+
+
+class LayerFormat(IntEnum):
+    USDA = 1
+    USDC = 2
+
+
+class SchemaKind(IntEnum):
+    UNKNOWN = 0
+    CONCRETE_TYPED = 1
+    ABSTRACT_TYPED = 2
+    SINGLE_APPLY = 3
+    MULTIPLE_APPLY = 4
+
+
+_SCHEMA_KINDS = {
+    "concreteTyped": SchemaKind.CONCRETE_TYPED,
+    "abstractTyped": SchemaKind.ABSTRACT_TYPED,
+    "singleApplyApi": SchemaKind.SINGLE_APPLY,
+    "multipleApplyApi": SchemaKind.MULTIPLE_APPLY,
+}
+
+
+class PropertyKind(IntEnum):
+    ATTRIBUTE = 1
+    RELATIONSHIP = 2
+
+
+class PropertyFlags(IntFlag):
+    AUTHORED = 1
+    SCHEMA_DEFINED = 2
+    CUSTOM = 4
+    UNIFORM = 8
+    HAS_FALLBACK = 16
+
+
+class ValueSourceKind(IntEnum):
+    NONE = 0
+    FALLBACK = 1
+    DEFAULT = 2
+    SAMPLES = 3
+    SPLINE = 4
+    CLIPS = 5
+
+
+@dataclass(frozen=True)
+class RegisteredSchema:
+    name: str
+    kind: SchemaKind
+
+
+@dataclass(frozen=True)
+class AppliedSchema:
+    name: str
+    instance: str | None
+
+
+@dataclass(frozen=True)
+class PropertyInfo:
+    name: str
+    type_name: str | None
+    kind: PropertyKind
+    flags: PropertyFlags
+
+
+@dataclass(frozen=True)
+class SchemaSnapshot:
+    type_name: str | None
+    schema_type: str | None
+    kind: SchemaKind
+    ancestry: tuple[str, ...]
+    applied: tuple[AppliedSchema, ...]
+    properties: tuple[PropertyInfo, ...]
+
+    def is_a(self, schema: str) -> bool:
+        return schema in self.ancestry
+
+    def has_api(self, schema: str, instance: str | None = None) -> bool:
+        return any(api.name == schema and (instance is None or api.instance == instance)
+                   for api in self.applied)
+
+
+@dataclass(frozen=True)
+class ValueSource:
+    kind: ValueSourceKind
+    has_value: bool
+    seeded_by_fallback: bool
+
+
+@dataclass(frozen=True)
+class Scalar:
+    kind: ScalarKind
+    value: bool | int | float | str
+
+
+@dataclass(frozen=True)
+class AttributeValue:
+    type_name: str
+    value: Scalar
+
+
+@dataclass(frozen=True)
+class DefaultEdit:
+    path: str
+    value: Scalar
+
+
+@dataclass(frozen=True)
+class ValueEdit:
+    path: str
+    value: Scalar | NumericValue
+    time: float | None = None
+
+
+@dataclass(frozen=True)
+class DefinePrimEdit:
+    """Define an absolute prim and any undefined ancestors."""
+
+    path: str
+    schema: str = ""
+
+
+@dataclass(frozen=True)
+class ApplySchemaEdit:
+    """Apply a registered API schema with a separate multiple-apply instance name."""
+
+    path: str
+    schema: str
+    instance: str | None = None
+
+
+@dataclass(frozen=True)
+class CreateAttributeEdit:
+    """Declare an attribute with an explicit USD type."""
+
+    path: str
+    type_name: str
+    uniform: bool = False
+    custom: bool = True
+
+
+@dataclass(frozen=True)
+class SetTargetsEdit:
+    """Replace the explicit targets of a relationship, in stage space."""
+
+    path: str
+    targets: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Change:
+    """A changed stage path and optional field name."""
+
+    kind: str
+    path: str
+    field: str
+
+
+@dataclass(frozen=True)
+class PrimInfo:
+    path: str
+    type_name: str
+
+
+@dataclass(frozen=True)
+class AssetStatus:
+    """One dependency still pending or unresolved in the composed stage."""
+
+    identifier: str | None
+    asset_path: str
+    anchor_identifier: str | None
+    used_by: str
+    reason: str | None
+    prims: tuple[str, ...]
+    anchor: int
+    unresolved: bool
+
+
+@dataclass(frozen=True)
+class AssetRequest:
+    identifier: str
+    authored_path: str
+
+
+@dataclass(frozen=True)
+class MeshBuffers:
+    """Owned packed arrays. Each position and normal holds three floats."""
+
+    positions: array
+    normals: array
+    st: array | None
+    indices: array
+    triangle_faces: array
+
+    @property
+    def vertex_count(self) -> int:
+        return len(self.positions) // 3
+
+
+@dataclass(frozen=True)
+class AssetFailure:
+    """A missing or rejected dependency, with authored and storage identities."""
+    asset_path: str
+    anchor: int | None
+    code: str
+    message: str
+    identifier: str | None
+
+
+@dataclass(frozen=True)
+class LayerRead:
+    """Read work; times are milliseconds on the host clock, or None without one."""
+    layer: int
+    identifier: str | None
+    bytes: int
+    prims: int
+    start_ms: float | None
+    end_ms: float | None
+    own_ms: float | None
+
+
+@dataclass(frozen=True)
+class Composition:
+    """Composition work; times are milliseconds on the host clock, or None."""
+    layers: int
+    start_ms: float | None
+    end_ms: float | None
+
+
+@dataclass(frozen=True)
+class ImportDiagnostic:
+    """Import evidence with source/member identity and formatted span/path detail."""
+    identifier: str | None
+    member: str
+    message: str
+    is_error: bool
+
+
+@dataclass(frozen=True)
+class LoadReport:
+    """Evidence from one call, copied into Python. IDs belong to the originating stage."""
+    loaded: tuple[int, ...]
+    failures: tuple[AssetFailure, ...]
+    reads: tuple[LayerRead, ...]
+    compositions: tuple[Composition, ...]
+    diagnostics: tuple[ImportDiagnostic, ...]
+
+    @property
+    def has_errors(self) -> bool:
+        return bool(self.failures) or any(diagnostic.is_error for diagnostic in self.diagnostics)
+
+
+class _String(c.Structure):
+    _fields_ = [("data", c.c_void_p), ("length", c.c_size_t)]
+
+    def copy(self) -> bytes:
+        return c.string_at(self.data, self.length) if self.length else b""
+
+    def text(self) -> str:
+        return self.copy().decode("utf-8")
+
+
+class _AssetView(c.Structure):
+    _fields_ = [
+        ("identifier", _String), ("asset_path", _String), ("anchor_identifier", _String),
+        ("used_by", _String), ("reason", _String), ("prims", c.c_void_p),
+        ("anchor", c.c_uint64), ("unresolved", c.c_uint32),
+    ]
+
+
+class _LoadReportView(c.Structure):
+    _fields_ = [("loaded_count", c.c_size_t), ("failure_count", c.c_size_t),
+                ("read_count", c.c_size_t), ("composition_count", c.c_size_t),
+                ("diagnostic_count", c.c_size_t), ("has_errors", c.c_uint32)]
+
+
+class _AssetFailure(c.Structure):
+    _fields_ = [("asset_path", _String), ("code", _String), ("message", _String),
+                ("identifier", _String), ("anchor", c.c_uint64), ("has_anchor", c.c_uint32)]
+
+
+class _LayerRead(c.Structure):
+    _fields_ = [("layer", c.c_uint64), ("identifier", _String), ("bytes", c.c_uint64),
+                ("prims", c.c_uint64), ("start_ms", c.c_double), ("end_ms", c.c_double),
+                ("own_ms", c.c_double), ("has_time", c.c_uint32)]
+
+
+class _Composition(c.Structure):
+    _fields_ = [("layers", c.c_uint64), ("start_ms", c.c_double),
+                ("end_ms", c.c_double), ("has_time", c.c_uint32)]
+
+
+class _ImportDiagnostic(c.Structure):
+    _fields_ = [("identifier", _String), ("member", _String),
+                ("message", _String), ("is_error", c.c_uint32)]
+
+
+class _Time(c.Structure):
+    _fields_ = [("value", c.c_double), ("kind", c.c_uint32)]
+
+    @classmethod
+    def from_optional(cls, time: float | None) -> _Time:
+        return cls() if time is None else cls(time, 1)
+
+
+class _Scalar(c.Structure):
+    _fields_ = [
+        ("kind", c.c_uint32),
+        ("signed", c.c_int64),
+        ("unsigned", c.c_uint64),
+        ("real", c.c_double),
+        ("text", _String),
+    ]
+
+    def decode(self) -> Scalar:
+        kind = ScalarKind(self.kind)
+        if kind == ScalarKind.BOOL:
+            value = bool(self.unsigned)
+        elif kind == ScalarKind.SIGNED:
+            value = self.signed
+        elif kind == ScalarKind.UNSIGNED:
+            value = self.unsigned
+        elif kind == ScalarKind.REAL:
+            value = self.real
+        else:
+            value = self.text.text()
+        return Scalar(kind, value)
+
+
+class _ReceiptView(c.Structure):
+    _fields_ = [
+        ("target", c.c_uint64), ("written", c.POINTER(c.c_uint64)),
+        ("written_count", c.c_size_t), ("change_count", c.c_size_t), ("load", c.c_void_p),
+    ]
+
+
+class _Change(c.Structure):
+    _fields_ = [("kind", _String), ("path", _String), ("field", _String)]
+
+
+class _NumericView(c.Structure):
+    _fields_ = [
+        ("type_name", _String), ("data", c.c_void_p), ("element_count", c.c_size_t),
+        ("components", c.c_size_t), ("dimension0", c.c_size_t), ("dimension1", c.c_size_t),
+        ("scalar_kind", c.c_uint32), ("is_array", c.c_uint32),
+    ]
+
+
+class _Entry(c.Structure):
+    _fields_ = [("name", _String), ("detail", _String)]
+
+
+class _Mesh(c.Structure):
+    _fields_ = [
+        ("positions", c.c_void_p),
+        ("normals", c.c_void_p),
+        ("st", c.c_void_p),
+        ("vertex_count", c.c_size_t),
+        ("indices", c.c_void_p),
+        ("index_count", c.c_size_t),
+        ("triangle_faces", c.c_void_p),
+    ]
+
+    def copy(self) -> MeshBuffers:
+        def copy_array(kind, pointer, count):
+            result = array(kind)
+            if count:
+                result.frombytes(c.string_at(pointer, count * result.itemsize))
+            return result
+
+        return MeshBuffers(
+            copy_array("f", self.positions, self.vertex_count * 3),
+            copy_array("f", self.normals, self.vertex_count * 3),
+            copy_array("f", self.st, self.vertex_count * 2) if self.st else None,
+            copy_array("I", self.indices, self.index_count),
+            copy_array("I", self.triangle_faces, self.index_count // 3),
+        )
+
+
+class _Schema(c.Structure):
+    _fields_ = [
+        ("type_name", _String),
+        ("schema_type", _String),
+        ("kind", c.c_uint32),
+        ("ancestry_count", c.c_size_t),
+        ("applied_count", c.c_size_t),
+        ("property_count", c.c_size_t),
+    ]
+
+
+class _Property(c.Structure):
+    _fields_ = [
+        ("name", _String), ("type_name", _String),
+        ("kind", c.c_uint32), ("flags", c.c_uint32),
+    ]
+
+
+class _Source(c.Structure):
+    _fields_ = [
+        ("kind", c.c_uint32), ("has_value", c.c_uint32),
+        ("seeded_by_fallback", c.c_uint32),
+    ]
+
+
+class _Inputs:
+    """Keep UTF-8 owners alive until a native call returns."""
+
+    def __init__(self):
+        self.buffers = []
+
+    def string(self, value: str) -> _String:
+        data = value.encode("utf-8")
+        owner = c.create_string_buffer(data)
+        self.buffers.append(owner)
+        return _String(c.addressof(owner), len(data))
+
+    def scalar(self, value: Scalar) -> _Scalar:
+        kind = ScalarKind(value.kind)
+        result = _Scalar()
+        result.kind = kind
+        payload = value.value
+        if kind == ScalarKind.BOOL and type(payload) is bool:
+            result.unsigned = int(payload)
+        elif kind == ScalarKind.SIGNED and type(payload) is int and -(1 << 63) <= payload < (1 << 63):
+            result.signed = payload
+        elif kind == ScalarKind.UNSIGNED and type(payload) is int and 0 <= payload < (1 << 64):
+            result.unsigned = payload
+        elif kind == ScalarKind.REAL and type(payload) in (int, float):
+            result.real = payload
+        elif kind in (ScalarKind.STRING, ScalarKind.TOKEN, ScalarKind.ASSET) and isinstance(payload, str):
+            result.text = self.string(payload)
+        else:
+            raise ValueError(f"invalid payload for {kind.name}")
+        return result
+
+
+def _check(lib, status, error=None):
+    if error and error.value:
+        try:
+            if status:
+                index = lib.ls_error_edit_index(error)
+                raise LayerstackError(
+                    status, lib.ls_error_code(error).text(), lib.ls_error_message(error).text(),
+                    None if index == c.c_size_t(-1).value else index,
+                )
+        finally:
+            lib.ls_error_free(error)
+    elif status:
+        raise LayerstackError(status, "native.status", f"Layerstack returned status {status}")
+
+
+@lru_cache
+def _library(path: str):
+    lib = c.CDLL(path)
+    pointer, size, status = c.c_void_p, c.c_size_t, c.c_uint32
+    out = c.POINTER(pointer)
+    lib.ls_abi_version.restype = status
+    abi = lib.ls_abi_version()
+    if abi >> 16 != 1:
+        raise RuntimeError(f"Layerstack ABI 1.x is required. The loaded library reports {abi:#x}")
+    lib.ls_abi_features.restype = c.c_uint64
+    if lib.ls_abi_features() & 3 != 3:
+        raise RuntimeError("Layerstack requires native load reports and edit receipts")
+    signatures = {
+        "error_edit_index": (size, pointer),
+        "layer_id": (c.c_uint64, pointer),
+        "stage_open_file": (status, _String, out, out),
+        "stage_open_bytes": (status, _String, pointer, size, out, out),
+        "stage_root_layer": (status, pointer, out, out),
+        "stage_local_layer": (status, pointer, _String, out, out),
+        "stage_prims": (status, pointer, out, out),
+        "stage_asset_status": (status, pointer, out, out),
+        "asset_status_count": (size, pointer),
+        "asset_status_get": (status, pointer, size, c.POINTER(_AssetView)),
+        "stage_local_layers": (status, pointer, out, out),
+        "stage_pending_assets": (status, pointer, out, out),
+        "stage_supply_asset": (status, pointer, _String, pointer, size, status, out),
+        "stage_open_report": (status, pointer, out, out),
+        "stage_reload": (status, pointer, out, out),
+        "stage_load_supplied": (status, pointer, out, out),
+        "load_report_view": (status, pointer, c.POINTER(_LoadReportView)),
+        "load_report_loaded": (status, pointer, size, c.POINTER(c.c_uint64)),
+        "load_report_failure": (status, pointer, size, c.POINTER(_AssetFailure)),
+        "load_report_read": (status, pointer, size, c.POINTER(_LayerRead)),
+        "load_report_composition": (status, pointer, size, c.POINTER(_Composition)),
+        "load_report_diagnostic": (status, pointer, size, c.POINTER(_ImportDiagnostic)),
+        "stage_read_scalar": (status, pointer, _String, _Time, out, out),
+        "edit_batch_create": (status, out, out),
+        "edit_define_prim": (status, pointer, _String, _String, out),
+        "edit_apply_api": (status, pointer, _String, _String, _String, out),
+        "edit_set_scalar": (status, pointer, _String, _Time, _Scalar, out),
+        "edit_set_numeric": (status, pointer, _String, _Time, pointer, out),
+        "edit_set_targets": (status, pointer, _String, c.POINTER(_String), size, out),
+        "edit_create_attribute": (status, pointer, _String, _String, status, status, out),
+        "stage_apply": (status, pointer, pointer, pointer, out, out),
+        "stage_undo": (status, pointer, pointer, out, out),
+        "receipt_view": (status, pointer, c.POINTER(_ReceiptView)),
+        "receipt_change": (status, pointer, size, c.POINTER(_Change)),
+        "stage_read_numeric": (status, pointer, _String, _Time, out, out),
+        "numeric_create": (status, _String, status, pointer, size, out, out),
+        "numeric_view": (status, pointer, c.POINTER(_NumericView)),
+        "stage_export_layer": (status, pointer, pointer, status, out, out),
+        "stage_read_mesh": (status, pointer, _String, _Time, out, out),
+        "stage_schemas": (status, pointer, out, out),
+        "stage_schema_definition": (status, pointer, _String, out, out),
+        "stage_inspect_schema": (status, pointer, _String, out, out),
+        "stage_value_source": (status, pointer, _String, _Time, c.POINTER(_Source), out),
+        "stage_relationship_targets": (status, pointer, _String, out, out),
+        "schema_view": (status, pointer, c.POINTER(_Schema)),
+        "schema_ancestor": (status, pointer, size, c.POINTER(_String)),
+        "schema_applied": (status, pointer, size, c.POINTER(_Entry)),
+        "schema_property": (status, pointer, size, c.POINTER(_Property)),
+        "list_count": (size, pointer),
+        "list_get": (status, pointer, size, c.POINTER(_Entry)),
+        "value_type": (_String, pointer),
+        "value_get": (status, pointer, c.POINTER(_Scalar)),
+        "layer_identifier": (_String, pointer),
+        "bytes_view": (_String, pointer),
+        "mesh_view": (status, pointer, c.POINTER(_Mesh)),
+        "error_code": (_String, pointer),
+        "error_message": (_String, pointer),
+    }
+    signatures.update({
+        kind + "_free": (None, pointer)
+        for kind in ("stage", "layer", "list", "value", "mesh", "bytes", "error", "schema", "numeric", "load_report", "receipt", "edit_batch", "asset_status")
+    })
+    for name, (result, *arguments) in signatures.items():
+        function = getattr(lib, "ls_" + name)
+        function.restype = result
+        function.argtypes = arguments
+    return lib
+
+
+def _load(path):
+    filename = path if path is not None else os.environ.get("LAYERSTACK_NATIVE_LIBRARY")
+    if not filename:
+        raise ValueError("supply a native library path or set LAYERSTACK_NATIVE_LIBRARY")
+    return _library(os.fspath(filename))
+
+
+class _Owner:
+    """Hold a handle alive across calls that can release the GIL."""
+
+    def __init__(self, lib, pointer, release):
+        self._lib = lib
+        self._pointer = pointer
+        self._lock = RLock()
+        self._release = weakref.finalize(self, release, pointer)
+
+    @contextmanager
+    def _borrow(self):
+        with self._lock:
+            if not self._release.alive:
+                raise RuntimeError("the Layerstack handle is closed")
+            yield self._pointer
+
+    def close(self):
+        with self._lock:
+            self._release()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+
+class Layer(_Owner):
+    """A store-bound layer selection."""
+
+    def __init__(self, lib, pointer):
+        super().__init__(lib, pointer, lib.ls_layer_free)
+        self.id = lib.ls_layer_id(pointer)
+        self.identifier = lib.ls_layer_identifier(pointer).text()
+
+
+class NumericValue(_Owner):
+    """An owned numeric snapshot which can be used as input to a stage edit."""
+
+    def __init__(self, lib, pointer):
+        super().__init__(lib, pointer, lib.ls_numeric_free)
+        try:
+            view = self._view(pointer)
+            self.layout = NumericLayout(
+                view.type_name.text(), NumericKind(view.scalar_kind),
+                view.element_count, view.components,
+                tuple(dim for dim in (view.dimension0, view.dimension1) if dim),
+                bool(view.is_array),
+            )
+        except BaseException:
+            self.close()
+            raise
+
+    @classmethod
+    def create(cls, type_name: str, kind: NumericKind, data: array, *, library=None) -> NumericValue:
+        """Copy native scalars into an owned value with the specified USD type."""
+        lib = _load(library)
+        kind = NumericKind(kind)
+        typecode, size = _ARRAY_STORAGE[kind]
+        if data.typecode != typecode or data.itemsize != size:
+            raise ValueError(f"{kind.name} requires array({typecode!r}) with {size}-byte scalars")
+        value, error = c.c_void_p(), c.c_void_p()
+        inputs = _Inputs()
+        with memoryview(data):
+            pointer, count = data.buffer_info()
+            _check(lib, lib.ls_numeric_create(
+                inputs.string(type_name), kind, pointer, count, c.byref(value), c.byref(error),
+            ), error)
+        return cls(lib, value)
+
+    def _view(self, pointer):
+        view = _NumericView()
+        _check(self._lib, self._lib.ls_numeric_view(pointer, c.byref(view)))
+        return view
+
+    def copy(self) -> array:
+        """Copy packed components. Half components are returned as raw bits."""
+        typecode, size = _ARRAY_STORAGE[self.layout.kind]
+        result = array(typecode)
+        if result.itemsize != size:
+            raise RuntimeError("Python's native array storage does not match Layerstack")
+        with self._borrow() as value:
+            view = self._view(value)
+            count = view.element_count * view.components * size
+            if count:
+                result.frombytes((c.c_char * count).from_address(view.data))
+        return result
+
+
+def _copy_report(lib, report):
+    view = _LoadReportView()
+    _check(lib, lib.ls_load_report_view(report, c.byref(view)))
+
+    def entries(operation, kind, count, decode):
+        result = []
+        for index in range(count):
+            entry = kind()
+            _check(lib, operation(report, index, c.byref(entry)))
+            result.append(decode(entry))
+        return tuple(result)
+
+    def optional(text):
+        return text.text() if text.data else None
+
+    loaded = entries(lib.ls_load_report_loaded, c.c_uint64, view.loaded_count,
+                     lambda item: item.value)
+    failures = entries(lib.ls_load_report_failure, _AssetFailure, view.failure_count,
+                       lambda item: AssetFailure(
+                           item.asset_path.text(), item.anchor if item.has_anchor else None,
+                           item.code.text(), item.message.text(), optional(item.identifier)))
+    reads = entries(lib.ls_load_report_read, _LayerRead, view.read_count,
+                    lambda item: LayerRead(
+                        item.layer, optional(item.identifier), item.bytes, item.prims,
+                        item.start_ms if item.has_time else None,
+                        item.end_ms if item.has_time else None,
+                        item.own_ms if item.has_time else None))
+    compositions = entries(lib.ls_load_report_composition, _Composition, view.composition_count,
+                           lambda item: Composition(
+                               item.layers, item.start_ms if item.has_time else None,
+                               item.end_ms if item.has_time else None))
+    diagnostics = entries(lib.ls_load_report_diagnostic, _ImportDiagnostic, view.diagnostic_count,
+                          lambda item: ImportDiagnostic(
+                              optional(item.identifier), item.member.text(), item.message.text(),
+                              bool(item.is_error)))
+    return LoadReport(loaded, failures, reads, compositions, diagnostics)
+
+class EditReceipt(_Owner):
+    """Owned undo handle. Copied changes and load evidence survive close()."""
+
+    def __init__(self, lib, pointer):
+        super().__init__(lib, pointer, lib.ls_receipt_free)
+        try:
+            view = _ReceiptView()
+            _check(lib, lib.ls_receipt_view(pointer, c.byref(view)))
+            self.target = view.target
+            self.written_layers = tuple(view.written[:view.written_count])
+            changes = []
+            for i in range(view.change_count):
+                item = _Change()
+                _check(lib, lib.ls_receipt_change(pointer, i, c.byref(item)))
+                changes.append(Change(item.kind.text(), item.path.text(), item.field.text()))
+            self.changes = tuple(changes)
+            self.load = _copy_report(lib, view.load)
+        except BaseException:
+            self.close()
+            raise
+
+
+class Stage(_Owner):
+    """A native composition stage with explicit resource lifetime."""
+
+    def __init__(self, lib, pointer):
+        super().__init__(lib, pointer, lib.ls_stage_free)
+
+    @classmethod
+    def open(cls, path, *, library=None) -> Stage:
+        """Open a filesystem-backed stage."""
+        lib = _load(library)
+        inputs = _Inputs()
+        stage, error = c.c_void_p(), c.c_void_p()
+        _check(lib, lib.ls_stage_open_file(inputs.string(os.fspath(path)), c.byref(stage), c.byref(error)), error)
+        return cls(lib, stage)
+
+    @classmethod
+    def open_bytes(cls, identifier: str, data: bytes, *, library=None) -> Stage:
+        """Open bytes, leaving unresolved dependencies for the host to answer."""
+        lib = _load(library)
+        inputs = _Inputs()
+        stage, error = c.c_void_p(), c.c_void_p()
+        payload = c.c_char_p(data)
+        _check(lib, lib.ls_stage_open_bytes(
+            inputs.string(identifier), payload, len(data), c.byref(stage), c.byref(error),
+        ), error)
+        return cls(lib, stage)
+
+    def root_layer(self) -> Layer:
+        """Select the stage's root layer."""
+        with self._owned_result(self._lib.ls_stage_root_layer) as result:
+            return Layer(self._lib, result)
+
+    def local_layer(self, identifier: str) -> Layer:
+        """Select a local layer by its exact storage identifier."""
+        inputs = _Inputs()
+        with self._owned_result(self._lib.ls_stage_local_layer, inputs.string(identifier)) as result:
+            return Layer(self._lib, result)
+
+    def prims(self) -> list[PrimInfo]:
+        return self._read_list(self._lib.ls_stage_prims, PrimInfo)
+
+    def local_layers(self) -> list[str]:
+        """Identifiers accepted by local_layer(), strongest first."""
+        return self._read_list(self._lib.ls_stage_local_layers, lambda name, _: name)
+
+    def asset_status(self) -> list[AssetStatus]:
+        """Snapshot current pending requests followed by unresolved dependencies."""
+        lib = self._lib
+        with self._owned_result(lib.ls_stage_asset_status, release=lib.ls_asset_status_free) as status:
+            result = []
+            for index in range(lib.ls_asset_status_count(status)):
+                item = _AssetView()
+                _check(lib, lib.ls_asset_status_get(status, index, c.byref(item)))
+                prims = self._copy_list(item.prims, lambda name, _: name)
+                result.append(AssetStatus(
+                    item.identifier.text() if item.identifier.data else None,
+                    item.asset_path.text(),
+                    item.anchor_identifier.text() if item.anchor_identifier.data else None,
+                    item.used_by.text(), item.reason.text() if item.reason.data else None,
+                    tuple(prims), item.anchor, bool(item.unresolved)))
+            return result
+
+    def pending_assets(self) -> list[AssetRequest]:
+        return self._read_list(self._lib.ls_stage_pending_assets, AssetRequest)
+
+    def schemas(self) -> list[RegisteredSchema]:
+        """List typed and applied schemas registered on this stage."""
+        return self._read_list(self._lib.ls_stage_schemas, lambda name, kind: RegisteredSchema(
+            name, _SCHEMA_KINDS.get(kind, SchemaKind.UNKNOWN),
+        ))
+
+    def schema_definition(self, name: str) -> SchemaSnapshot:
+        """Read a registered definition, including multiple-apply templates."""
+        return self._read_schema(self._lib.ls_stage_schema_definition, name)
+
+    def inspect_schema(self, prim_path: str) -> SchemaSnapshot:
+        """Read the prim's effective schema and composed property declarations."""
+        return self._read_schema(self._lib.ls_stage_inspect_schema, prim_path)
+
+    def get_value_source(self, path: str, *, time: float | None = None) -> ValueSource:
+        """Explain how the attribute resolves independently of its declaration."""
+        inputs = _Inputs()
+        source, error = _Source(), c.c_void_p()
+        with self._borrow() as stage:
+            _check(self._lib, self._lib.ls_stage_value_source(
+                stage, inputs.string(path), _Time.from_optional(time), c.byref(source), c.byref(error),
+            ), error)
+        return ValueSource(ValueSourceKind(source.kind), bool(source.has_value), bool(source.seeded_by_fallback))
+
+    def relationship_targets(self, path: str) -> list[str]:
+        """Read composed relationship targets in list order."""
+        inputs = _Inputs()
+        return self._read_list(self._lib.ls_stage_relationship_targets, lambda target, _: target, inputs.string(path))
+
+    def supply_asset(self, identifier: str, data: bytes | None):
+        """Copy a resource or confirm absence with None."""
+        inputs = _Inputs()
+        payload = c.c_char_p(data)
+        error = c.c_void_p()
+        with self._borrow() as stage:
+            _check(self._lib, self._lib.ls_stage_supply_asset(
+                stage, inputs.string(identifier), payload, 0 if data is None else len(data),
+                int(data is not None), c.byref(error),
+            ), error)
+
+    def load_supplied(self) -> LoadReport:
+        """Compose accepted dependencies and return this call's owned evidence.
+
+        Missing and rejected assets are individual failures in the report;
+        unanswered assets stay pending. Caller and operation-level failures
+        raise LayerstackError. The result survives later calls and stage closure.
+        """
+        return self._load_report(self._lib.ls_stage_load_supplied)
+
+    def open_report(self) -> LoadReport:
+        """Return initial import diagnostics and work, independent of later loads."""
+        return self._load_report(self._lib.ls_stage_open_report)
+
+    def reload(self) -> LoadReport:
+        """Revisit unresolved assets and changed sources while protecting dirty layers."""
+        return self._load_report(self._lib.ls_stage_reload)
+
+    def _load_report(self, operation) -> LoadReport:
+        with self._owned_result(operation, release=self._lib.ls_load_report_free) as report:
+            return _copy_report(self._lib, report)
+
+    def read_scalar(self, path: str, *, time: float | None = None) -> AttributeValue:
+        inputs = _Inputs()
+        with self._owned_result(
+            self._lib.ls_stage_read_scalar, inputs.string(path), _Time.from_optional(time),
+            release=self._lib.ls_value_free,
+        ) as result:
+            value = _Scalar()
+            _check(self._lib, self._lib.ls_value_get(result, c.byref(value)))
+            return AttributeValue(self._lib.ls_value_type(result).text(), value.decode())
+
+    def apply_defaults(self, layer: Layer, *edits: DefaultEdit) -> EditReceipt:
+        """Apply a batch atomically in a selected local layer."""
+        return self.apply_values(layer, *(ValueEdit(edit.path, edit.value) for edit in edits))
+
+    def read_numeric(self, path: str, *, time: float | None = None) -> NumericValue:
+        """Read a numeric snapshot that can outlive the stage or be authored elsewhere."""
+        inputs = _Inputs()
+        with self._owned_result(
+            self._lib.ls_stage_read_numeric, inputs.string(path), _Time.from_optional(time),
+        ) as value:
+            return NumericValue(self._lib, value)
+
+    def apply_values(self, layer: Layer, *edits: ValueEdit) -> EditReceipt:
+        """Author scalar and numeric defaults or samples as one transaction."""
+        return self.apply_edits(layer, *edits)
+
+    def apply_edits(
+        self, layer: Layer,
+        *edits: DefinePrimEdit | ApplySchemaEdit | CreateAttributeEdit | SetTargetsEdit | ValueEdit,
+    ) -> EditReceipt:
+        """Commit ordered operations together and return a guarded undo handle."""
+        self._check_layer(layer)
+        lib = self._lib
+        batch, error = c.c_void_p(), c.c_void_p()
+        _check(lib, lib.ls_edit_batch_create(c.byref(batch), c.byref(error)), error)
+        try:
+            for edit in edits:
+                inputs = _Inputs()
+                path = inputs.string(edit.path)
+
+                def append(operation, *args):
+                    _check(lib, operation(batch, path, *args, c.byref(error)), error)
+
+                if isinstance(edit, DefinePrimEdit):
+                    append(lib.ls_edit_define_prim, inputs.string(edit.schema))
+                elif isinstance(edit, ApplySchemaEdit):
+                    instance = _String() if edit.instance is None else inputs.string(edit.instance)
+                    append(lib.ls_edit_apply_api, inputs.string(edit.schema), instance)
+                elif isinstance(edit, CreateAttributeEdit):
+                    append(lib.ls_edit_create_attribute, inputs.string(edit.type_name),
+                           edit.uniform, edit.custom)
+                elif isinstance(edit, SetTargetsEdit):
+                    paths = (_String * len(edit.targets))(*(inputs.string(t) for t in edit.targets))
+                    append(lib.ls_edit_set_targets, paths, len(paths))
+                elif isinstance(edit, ValueEdit):
+                    time = _Time.from_optional(edit.time)
+                    if isinstance(edit.value, NumericValue):
+                        if edit.value._lib is not lib:
+                            raise ValueError("numeric values must come from the same native library")
+                        with edit.value._borrow() as numeric:
+                            append(lib.ls_edit_set_numeric, time, numeric)
+                    else:
+                        append(lib.ls_edit_set_scalar, time, inputs.scalar(edit.value))
+                else:
+                    raise TypeError("expected a stage edit")
+            with self._borrow(), layer._borrow() as target, self._owned_result(
+                lib.ls_stage_apply, target, batch,
+            ) as result:
+                return EditReceipt(lib, result)
+        finally:
+            lib.ls_edit_batch_free(batch)
+
+    def undo(self, receipt: EditReceipt) -> EditReceipt:
+        """Undo a committed edit once. Undo the returned receipt to redo it."""
+        if not isinstance(receipt, EditReceipt) or receipt._lib is not self._lib:
+            raise ValueError("receipt must come from the same native library")
+        with self._borrow(), receipt._borrow() as prior, self._owned_result(
+            self._lib.ls_stage_undo, prior,
+        ) as result:
+            return EditReceipt(self._lib, result)
+
+    def export_layer(self, layer: Layer, format: LayerFormat = LayerFormat.USDA) -> bytes:
+        self._check_layer(layer)
+        with self._borrow(), layer._borrow() as target, self._owned_result(
+            self._lib.ls_stage_export_layer, target, LayerFormat(format),
+            release=self._lib.ls_bytes_free,
+        ) as result:
+            return self._lib.ls_bytes_view(result).copy()
+
+    def read_mesh(self, path: str, *, time: float | None = None) -> MeshBuffers:
+        inputs = _Inputs()
+        with self._owned_result(
+            self._lib.ls_stage_read_mesh, inputs.string(path), _Time.from_optional(time),
+            release=self._lib.ls_mesh_free,
+        ) as result:
+            view = _Mesh()
+            _check(self._lib, self._lib.ls_mesh_view(result, c.byref(view)))
+            return view.copy()
+
+    def _check_layer(self, layer):
+        if not isinstance(layer, Layer) or layer._lib is not self._lib:
+            raise ValueError("layer must come from the same native library")
+
+    @contextmanager
+    def _owned_result(self, operation, *args, release=None):
+        result, error = c.c_void_p(), c.c_void_p()
+        with self._borrow() as stage:
+            _check(self._lib, operation(stage, *args, c.byref(result), c.byref(error)), error)
+        try:
+            yield result
+        finally:
+            if release is not None:
+                release(result)
+
+    def _read_list(self, operation, make, *args):
+        with self._owned_result(operation, *args, release=self._lib.ls_list_free) as result:
+            return self._copy_list(result, make)
+
+    def _copy_list(self, result, make):
+        entries = []
+        for i in range(self._lib.ls_list_count(result)):
+            item = _Entry()
+            _check(self._lib, self._lib.ls_list_get(result, i, c.byref(item)))
+            entries.append(make(item.name.text(), item.detail.text()))
+        return entries
+
+    def _read_schema(self, operation, name):
+        inputs = _Inputs()
+
+        def entries(access, count, layout, decode):
+            for index in range(count):
+                item = layout()
+                _check(self._lib, access(result, index, c.byref(item)))
+                yield decode(item)
+
+        with self._owned_result(operation, inputs.string(name), release=self._lib.ls_schema_free) as result:
+            header = _Schema()
+            _check(self._lib, self._lib.ls_schema_view(result, c.byref(header)))
+            return SchemaSnapshot(
+                header.type_name.text() or None, header.schema_type.text() or None, SchemaKind(header.kind),
+                tuple(entries(self._lib.ls_schema_ancestor, header.ancestry_count, _String, _String.text)),
+                tuple(entries(self._lib.ls_schema_applied, header.applied_count, _Entry,
+                              lambda item: AppliedSchema(item.name.text(), item.detail.text() or None))),
+                tuple(entries(self._lib.ls_schema_property, header.property_count, _Property,
+                              lambda item: PropertyInfo(item.name.text(), item.type_name.text() or None,
+                                                        PropertyKind(item.kind), PropertyFlags(item.flags)))),
+            )

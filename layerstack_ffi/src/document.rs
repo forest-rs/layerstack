@@ -209,17 +209,7 @@ pub(crate) fn supply(
 }
 
 pub(crate) fn prims(document: &Document) -> Vec<(String, String)> {
-    let store = document.store();
-    document
-        .view()
-        .traverse()
-        .map(|prim| {
-            (
-                store.paths().display(prim.path(), store.tokens()),
-                prim.type_name().unwrap_or("").to_owned(),
-            )
-        })
-        .collect()
+    crate::navigation::prim_entries(document, document.view().traverse())
 }
 
 pub(crate) fn pending(document: &Document) -> Vec<(String, String)> {

@@ -141,6 +141,18 @@ ls_status_t ls_stage_local_layer(
 /* Takes a snapshot of the stage's default USD traversal. */
 ls_status_t ls_stage_prims(const ls_stage_t *stage, ls_list_t **out, ls_error_t **error);
 
+/* These prim lists use entry.name for the absolute path and entry.detail
+ * for the composed type name before fallback. Release with ls_list_free. */
+/* An empty list or the single resolved default prim (AOUSD Core §7.6.1). */
+ls_status_t ls_stage_default_prim(const ls_stage_t *stage,
+    ls_list_t **out, ls_error_t **error);
+/* Default traversal filtered by typed schema ancestry, including fallback types. */
+ls_status_t ls_stage_prims_of_type(const ls_stage_t *stage, ls_string_t schema,
+    ls_list_t **out, ls_error_t **error);
+/* Direct children in composed order. Zero selects default children and one selects all. */
+ls_status_t ls_stage_children(const ls_stage_t *stage, ls_string_t path, uint32_t all,
+    ls_list_t **out, ls_error_t **error);
+
 /* Typed schema ancestry includes fallback prim types.
  * A missing prim returns LS_NOT_FOUND. */
 ls_status_t ls_stage_prim_is_a(const ls_stage_t *stage, ls_string_t path,
@@ -442,6 +454,16 @@ ls_status_t ls_stage_relationship_targets(
     ls_error_t **error);
 
 /* Frees an owned schema snapshot. Null is accepted. */
+/* LS_PROPERTY_ATTRIBUTE, LS_PROPERTY_RELATIONSHIP or zero for no property. */
+ls_status_t ls_stage_property_kind(const ls_stage_t *stage, ls_string_t path,
+    uint32_t *out, ls_error_t **error);
+/* Each list entry's name is a target path. Release with ls_list_free. */
+/* Composed attribute connection paths in list order. */
+ls_status_t ls_stage_attribute_connections(const ls_stage_t *stage, ls_string_t path,
+    ls_list_t **out, ls_error_t **error);
+/* Composed relationship targets after relationship forwarding. */
+ls_status_t ls_stage_forwarded_targets(const ls_stage_t *stage, ls_string_t path,
+    ls_list_t **out, ls_error_t **error);
 void ls_schema_free(ls_schema_t *schema);
 
 /*
@@ -464,6 +486,11 @@ enum ls_numeric_kind {
 };
 
 typedef struct ls_numeric ls_numeric_t;
+
+/* Release the double[] snapshot with ls_numeric_free, including empty results. */
+/* Ascending composed sample times as an owned double array. */
+ls_status_t ls_stage_time_samples(const ls_stage_t *stage, ls_string_t path,
+    ls_numeric_t **out, ls_error_t **error);
 
 typedef struct {
     ls_string_t type_name;

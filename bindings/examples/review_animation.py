@@ -1,0 +1,50 @@
+# Copyright 2026 the LayerStack Authors
+# SPDX-License-Identifier: Apache-2.0 OR MIT
+
+"""Inventory animated attributes and property links on a composed USD stage."""
+
+import argparse
+import json
+from pathlib import Path
+
+from layerstack import Stage
+
+
+def review(scene: Path) -> dict:
+    with Stage.open(scene) as stage:
+        report = stage.open_report()
+        assets = stage.asset_status()
+        if report.has_errors or assets:
+            raise SystemExit(f"Incomplete scene {report.failures} {report.diagnostics} {assets}")
+
+        default = stage.default_prim()
+        tracks = []
+        links = []
+        for prim in stage.traverse():
+            for attr in prim.attributes(authored_only=True):
+                times = attr.time_samples()
+                if times:
+                    tracks.append({
+                        "path": attr.path, "samples": len(times),
+                        "start": times[0], "end": times[-1],
+                    })
+                sources = attr.connections()
+                if sources:
+                    links.append({"path": attr.path, "connections": sources})
+
+            for rel in prim.relationships(authored_only=True):
+                targets = rel.targets()
+                forwarded = rel.targets(forwarded=True)
+                if targets:
+                    link = {"path": rel.path, "targets": targets}
+                    if forwarded != targets:
+                        link["forwarded"] = forwarded
+                    links.append(link)
+
+        return {"defaultPrim": default.path if default else None, "tracks": tracks, "links": links}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("scene", type=Path)
+    print(json.dumps(review(parser.parse_args().scene), indent=2, allow_nan=False))

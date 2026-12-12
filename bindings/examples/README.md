@@ -131,6 +131,19 @@ It filters paths by schema in Wasm, then reads three batches in path order.
 The native programs use one inspection snapshot. All three reject incomplete
 loads to avoid reporting a partial inventory.
 
+## Review animation and links
+
+[review_animation.py](review_animation.py) takes any local scene and prints
+the time range and sample count of each sampled attribute, plus attribute
+connections and relationship targets. It visits authored properties on the
+default traversal. It reports sample times, so a spline without authored
+samples does not appear as a track.
+
+With the environment variables below set, run
+`python3 bindings/examples/review_animation.py bindings/tests/navigation.usda`.
+The output shows the two samples of `/Set/Animated.size` and follows
+`/Set.focus` through `/Set.proxy` to `/Set/Animated`.
+
 ## Run the programs separately
 
 After the first build, the equivalent commands on macOS or Linux with the

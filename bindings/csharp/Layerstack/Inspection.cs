@@ -24,7 +24,7 @@ public sealed record PrimInspection(string Path, string TypeName, bool IsMesh,
 }
 
 /// <summary>A live stage path. Reads observe later edits and require an open stage.</summary>
-public sealed class Prim
+public sealed partial class Prim
 {
     internal Prim(Stage stage, string path) => (Stage, Path) = (stage, path);
 
@@ -71,9 +71,6 @@ internal enum InspectFields : uint { Transform = 1, Bounds = 2, Material = 4, Tr
 
 public sealed partial class Stage
 {
-    /// <summary>Capture traversal order now and return live prim handles.</summary>
-    public Prim[] Traverse() => Array.ConvertAll(Prims(), p => new Prim(this, p.Path));
-
     /// <summary>Look up a live prim. Missing paths throw LayerstackException.</summary>
     public Prim GetPrim(string path)
     {

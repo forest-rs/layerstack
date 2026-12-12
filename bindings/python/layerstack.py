@@ -564,6 +564,13 @@ def _library(path: str):
         "stage_root_layer": (status, pointer, out, out),
         "stage_local_layer": (status, pointer, _String, out, out),
         "stage_prims": (status, pointer, out, out),
+        "stage_default_prim": (status, pointer, out, out),
+        "stage_prims_of_type": (status, pointer, _String, out, out),
+        "stage_children": (status, pointer, _String, c.c_uint32, out, out),
+        "stage_property_kind": (status, pointer, _String, c.POINTER(c.c_uint32), out),
+        "stage_time_samples": (status, pointer, _String, out, out),
+        "stage_attribute_connections": (status, pointer, _String, out, out),
+        "stage_forwarded_targets": (status, pointer, _String, out, out),
         "stage_prim_is_a": (status, pointer, _String, _String, c.POINTER(c.c_uint32), out),
         "stage_inspect": (status, pointer, c.POINTER(_String), size, c.c_uint32, _Time, _String, out, out),
         "inspection_bounds_error": (_BoundsErrorView, pointer, size),
@@ -843,6 +850,45 @@ class Prim:
     stage: Stage
     path: str
 
+    @property
+    def name(self) -> str:
+        """Last path component, empty at the pseudo-root."""
+        return self.path.rsplit("/", 1)[1]
+
+    def parent(self) -> Prim | None:
+        """Return the parent, including the pseudo-root for top-level prims."""
+        return None if self.path == "/" else self.stage.prim(self.path.rsplit("/", 1)[0] or "/")
+
+    def children(self, *, include_all: bool = False) -> list[Prim]:
+        """Return default children in composed order, or all populated children."""
+        inputs = _Inputs()
+        return self.stage._read_list(
+            self.stage._lib.ls_stage_children, lambda path, _: Prim(self.stage, path),
+            inputs.string(self.path), int(include_all),
+        )
+
+    def schema(self) -> SchemaSnapshot:
+        """Snapshot the effective type, applied APIs and composed properties."""
+        return self.stage.inspect_schema(self.path)
+
+    def attributes(self, *, authored_only: bool = False) -> list[Attribute]:
+        """Enumerate attribute handles in property order."""
+        return [Attribute(self.stage, f"{self.path}.{p.name}") for p in self.schema().properties
+                if p.kind == PropertyKind.ATTRIBUTE and (not authored_only or p.flags & PropertyFlags.AUTHORED)]
+
+    def relationships(self, *, authored_only: bool = False) -> list[Relationship]:
+        """Enumerate relationship handles in property order."""
+        return [Relationship(self.stage, f"{self.path}.{p.name}") for p in self.schema().properties
+                if p.kind == PropertyKind.RELATIONSHIP and (not authored_only or p.flags & PropertyFlags.AUTHORED)]
+
+    def attribute(self, name: str) -> Attribute | None:
+        """Look up a composed attribute by name."""
+        return self.stage.attribute(f"{self.path}.{name}")
+
+    def relationship(self, name: str) -> Relationship | None:
+        """Look up a composed relationship by name."""
+        return self.stage.relationship(f"{self.path}.{name}")
+
     def is_a(self, schema: str) -> bool:
         """Test typed schema ancestry, including fallback prim types."""
         lib = self.stage._lib
@@ -883,6 +929,65 @@ class Mesh:
     def read(self, *, time: float | None = None) -> MeshBuffers:
         """Extract packed triangle buffers at the requested time."""
         return self.prim.stage.read_mesh(self.prim.path, time=time)
+
+
+@dataclass(frozen=True)
+class _PropertyHandle:
+    stage: Stage
+    path: str
+
+    @property
+    def name(self) -> str:
+        """Property name including any USD namespace."""
+        return self.path.rsplit(".", 1)[1]
+
+    @property
+    def prim(self) -> Prim:
+        """The owning prim."""
+        return Prim(self.stage, self.path.rsplit(".", 1)[0])
+
+
+class Attribute(_PropertyHandle):
+    """Live attribute resolved against the stage on each read."""
+
+    def read_scalar(self, *, time: float | None = None) -> AttributeValue:
+        """Read a scalar together with its USD type."""
+        return self.stage.read_scalar(self.path, time=time)
+
+    def read_numeric(self, *, time: float | None = None) -> NumericValue:
+        """Return an owned numeric snapshot. Close it when done."""
+        return self.stage.read_numeric(self.path, time=time)
+
+    def value_source(self, *, time: float | None = None) -> ValueSource:
+        """Explain how the composed value resolves."""
+        return self.stage.get_value_source(self.path, time=time)
+
+    def time_samples(self) -> list[float]:
+        """Ascending sample times in stage time, empty for an unsampled value."""
+        inputs = _Inputs()
+        with self.stage._owned_result(
+            self.stage._lib.ls_stage_time_samples, inputs.string(self.path),
+        ) as pointer:
+            with NumericValue(self.stage._lib, pointer) as value:
+                return value.copy().tolist()
+
+    def connections(self) -> list[str]:
+        """Composed connection paths in list order."""
+        inputs = _Inputs()
+        return self.stage._read_list(self.stage._lib.ls_stage_attribute_connections,
+                                     lambda name, _: name, inputs.string(self.path))
+
+
+class Relationship(_PropertyHandle):
+    """Live relationship resolved against the stage on each read."""
+
+    def targets(self, *, forwarded: bool = False) -> list[str]:
+        """Read direct targets or follow relationship chains."""
+        if not forwarded:
+            return self.stage.relationship_targets(self.path)
+        inputs = _Inputs()
+        return self.stage._read_list(self.stage._lib.ls_stage_forwarded_targets,
+                                     lambda name, _: name, inputs.string(self.path))
 
 
 class Stage(_Owner):
@@ -935,9 +1040,38 @@ class Stage(_Owner):
     def prims(self) -> list[PrimInfo]:
         return self._read_list(self._lib.ls_stage_prims, PrimInfo)
 
-    def traverse(self) -> list[Prim]:
-        """Capture traversal order now and return live prim handles."""
-        return [Prim(self, info.path) for info in self.prims()]
+    def traverse(self, *, is_a: str | None = None) -> list[Prim]:
+        """Capture default traversal order, optionally filtering by effective schema."""
+        make = lambda path, _: Prim(self, path)
+        if is_a is None:
+            return self._read_list(self._lib.ls_stage_prims, make)
+        inputs = _Inputs()
+        return self._read_list(self._lib.ls_stage_prims_of_type, make, inputs.string(is_a))
+
+    def default_prim(self) -> Prim | None:
+        """Resolve the root layer's default prim, if present."""
+        rows = self._read_list(self._lib.ls_stage_default_prim, lambda path, _: Prim(self, path))
+        return rows[0] if rows else None
+
+    def pseudo_root(self) -> Prim:
+        """Return the stage's namespace root."""
+        return self.prim("/")
+
+    def _property_kind(self, path):
+        inputs, result, error = _Inputs(), c.c_uint32(), c.c_void_p()
+        with self._borrow() as stage:
+            _check(self._lib, self._lib.ls_stage_property_kind(
+                stage, inputs.string(path), c.byref(result), c.byref(error),
+            ), error)
+        return result.value
+
+    def attribute(self, path: str) -> Attribute | None:
+        """Look up an attribute by absolute property path."""
+        return Attribute(self, path) if self._property_kind(path) == PropertyKind.ATTRIBUTE else None
+
+    def relationship(self, path: str) -> Relationship | None:
+        """Look up a relationship by absolute property path."""
+        return Relationship(self, path) if self._property_kind(path) == PropertyKind.RELATIONSHIP else None
 
     def prim(self, path: str) -> Prim:
         """Look up a live prim. Missing paths raise a native lookup error."""

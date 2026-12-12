@@ -1,6 +1,6 @@
 # Two roofs, one asset
 
-Build a reusable canopy in C#, raise one copy in Python and draw the result
+Build a reusable canopy in C#, place it twice in Python and draw the result
 in C. All three programs use the same native library. Their only shared
 state is the USD files on disk.
 
@@ -27,7 +27,8 @@ replaces the example outputs. A custom `CARGO_TARGET_DIR` replaces `target`.
 stage. Each station along a parabola contributes a pair of points.
 Connecting neighboring stations makes twelve quad panels. The Mesh schema
 defines the properties, so the program can define the prim and write all
-of its geometry in one transaction. The program exports a USDC layer.
+of its geometry in one transaction. The same edit sets Y up, metres as the
+unit and `/Canopy` as the default prim. The program exports a USDC layer.
 
 Try changing the even panel count from 12 to 24 and rerun the examples.
 The curve becomes smoother and both roofs pick up the additional panels.
@@ -36,16 +37,31 @@ peak match the authored extent.
 
 ## 2. Change only the east roof in Python
 
-[market.usda](market.usda) places the asset twice using references.
-[raise_roof.py](raise_roof.py) opens that layout from bytes and supplies
-the shared asset once. It doubles the rise above the eaves on the east
-roof and updates the extent in the same edit. `points.with_components(xyz)`
+[raise_roof.py](raise_roof.py) builds the layout from an empty stage.
+Each stall has its own translation and a child that references the shared
+asset. The reference omits the prim path so it follows the asset's default
+prim. The first commit makes both references visible to the host.
+
+```python
+with stage.edit() as edit:
+    edit.set_up_axis("Y")
+    edit.set_meters_per_unit(1)
+    edit.define_xform("/Market").make_default()
+    for side, x in (("West", -2.25), ("East", 2.25)):
+        stall = edit.define_xform(f"/Market/{side}")
+        stall.translate(x, 0, 0)
+        edit.define_prim(f"{stall.path}/Roof").add_reference("./canopy.usdc")
+    with edit.commit() as layout:
+        print(stage.pending_assets())
+```
+
+Python supplies the shared file once. A second edit doubles the rise above
+the eaves on the east roof and updates its extent. `points.with_components(xyz)`
 preserves the `point3f[]` role. The extent remains a `float3[]`.
 
-Compare the input layout with the exported `market.usda`. The east prim
-now has local points and an extent. Both roofs still get topology from
-the shared asset. If you later change its point count, regenerate the
-override too.
+Inspect the exported `market.usda`. Only the east prim has local points
+and an extent. Both roofs still get topology from the shared asset. If you
+later change its point count, regenerate the override too.
 
 To explore failure reporting, run the Python program with an empty
 directory. It prints the missing identifier and both affected prim paths.

@@ -37,14 +37,18 @@ using var extent = NumericValue.Create("float3[]", new float[] {
 });
 
 // The Mesh schema supplies the attribute declarations in this same edit.
-using var edit = stage.ApplyEdits(root,
-    new DefinePrimEdit("/Canopy", "Mesh"),
-    new ValueEdit("/Canopy.points", points),
-    new ValueEdit("/Canopy.faceVertexCounts", counts),
-    new ValueEdit("/Canopy.faceVertexIndices", corners),
-    new ValueEdit("/Canopy.extent", extent),
-    new ValueEdit("/Canopy.subdivisionScheme", new Scalar.Token("none")),
-    new ValueEdit("/Canopy.doubleSided", new Scalar.Boolean(true)));
+using var edit = stage.Edit();
+edit.SetUpAxis("Y");
+edit.SetMetersPerUnit(1);
+var canopy = edit.DefineMesh("/Canopy");
+canopy.MakeDefault();
+canopy.Set("points", points);
+canopy.Set("faceVertexCounts", counts);
+canopy.Set("faceVertexIndices", corners);
+canopy.Set("extent", extent);
+canopy.Set("subdivisionScheme", new Scalar.Token("none"));
+canopy.Set("doubleSided", new Scalar.Boolean(true));
+using var receipt = edit.Commit();
 
 var mesh = stage.ReadMesh("/Canopy");
 File.WriteAllBytes(args[0], stage.ExportLayer(root, LayerFormat.Usdc));

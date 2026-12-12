@@ -6,7 +6,7 @@
 import argparse
 from pathlib import Path
 
-from layerstack import LayerstackError, LoadReport, Stage, ValueEdit
+from layerstack import LayerstackError, LoadReport, Stage
 
 
 def check_load(stage: Stage, report: LoadReport) -> None:
@@ -22,11 +22,21 @@ def check_load(stage: Stage, report: LoadReport) -> None:
 
 
 def assemble(directory: Path) -> None:
-    # The layout lives in the application. Its identifiers are relative to
-    # the eventual output, so the finished scene can move with its assets.
-    layout = Path(__file__).with_name("market.usda").read_bytes()
     assets = {"canopy.usdc": directory / "canopy.usdc"}
-    with Stage.open_bytes("market.usda", layout) as stage, stage.root_layer() as root:
+    with Stage.create("market.usda") as stage, stage.root_layer() as root:
+        with stage.edit() as edit:
+            edit.set_up_axis("Y")
+            edit.set_meters_per_unit(1)
+            edit.define_xform("/Market").make_default()
+            for side, x in (("West", -2.25), ("East", 2.25)):
+                stall = edit.define_xform(f"/Market/{side}")
+                stall.translate(x, 0, 0)
+                # Leave the type and default prim to the referenced asset.
+                edit.define_prim(f"{stall.path}/Roof").add_reference("./canopy.usdc")
+            with edit.commit() as layout:
+                if layout.load.has_errors:
+                    check_load(stage, layout.load)
+
         # Several prims can request the same source. Read each only once.
         for identifier in sorted({item.identifier for item in stage.pending_assets()}):
             source = assets.get(identifier)
@@ -53,15 +63,15 @@ def assemble(directory: Path) -> None:
                 xyz[i] = eaves + 2 * (xyz[i] - eaves)
             bounds[4] = max(xyz[1::3])
 
-            with (
-                points.with_components(xyz) as raised,
-                extent.with_components(bounds) as updated,
-                stage.apply_edits(root, ValueEdit(roof + ".points", raised),
-                                  ValueEdit(roof + ".extent", updated)) as edit,
-            ):
-                check_load(stage, edit.load)
-                print("Edited", sorted({change.path for change in edit.changes}))
-                print(f"Peak height {peak:g} m -> {bounds[4]:g} m")
+            with stage.edit(root) as edit:
+                east = edit.prim(roof)
+                with points.with_components(xyz) as raised, extent.with_components(bounds) as updated:
+                    east.set("points", raised)
+                    east.set("extent", updated)
+                with edit.commit() as receipt:
+                    check_load(stage, receipt.load)
+                    print("Edited", sorted({change.path for change in receipt.changes}))
+                    print(f"Peak height {peak:g} m -> {bounds[4]:g} m")
 
         # Export only the stronger layer. Both reference arcs remain live.
         output = directory / root.identifier

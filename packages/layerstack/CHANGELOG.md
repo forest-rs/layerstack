@@ -12,6 +12,18 @@ The latest release notes for `@forest-rs/layerstack` are for [0.1.1](#011-2026-1
 
 ## [Unreleased]
 
+### Added
+
+- Start an empty scene with `layerstack.create`. Collect ordered edits with
+  `stage.edit()` and prim handles. Existing `stage.apply` calls remain valid.
+- Set a top-level default prim with `setDefaultPrim`. Use `setTranslateOp`
+  to update a single op on an arbitrary stack. `setTranslate` keeps its
+  common-transform checks. These additions need the matching Wasm build.
+
+### Fixed
+
+- Reject invalid variant selections during editing before they can prevent USDA export.
+
 ## [0.1.1][] (2026-12-11)
 
 ### Added

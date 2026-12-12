@@ -14,6 +14,8 @@ The latest release notes for `layerstack_wasm` are for [0.1.1](#011-2026-12-11).
 
 ### Added
 
+- Use `inspectWorldBounds` to report unavailable bounds by input position.
+  Existing `worldBounds` queries still throw on the first bounds error.
 - Create an empty stage and author the default prim and an individual
   translate op. Existing ABI 11 records are unchanged.
 

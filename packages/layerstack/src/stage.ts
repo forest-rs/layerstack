@@ -51,6 +51,7 @@ import type {
   BoundingBoxes,
   BoundsCacheStats,
   BoundsOptions,
+  BoundsReport,
   InstanceOptions,
   Camera,
   CameraOptions,
@@ -314,6 +315,13 @@ export interface NativeStage extends Disposable {
     hints: boolean,
     ignoreVisibility: boolean,
     space: string,
+  ): unknown;
+  inspectWorldBounds(
+    paths: string[],
+    time: number | null | undefined,
+    purposes: string[],
+    hints: boolean,
+    ignoreVisibility: boolean,
   ): unknown;
   extentsHint(
     path: string,
@@ -2613,6 +2621,29 @@ export class Stage implements Disposable {
    */
   worldBounds(paths: readonly string[], options: BoundsOptions = {}): BoundingBoxes {
     return this.#bounds("worldBounds", paths, options, "world");
+  }
+
+  /**
+   * Compute world bounds in one batch and report failures by input index.
+   * An unavailable bound has an empty box plus a failure. A genuinely empty
+   * bound has no failure. Invalid or missing paths still throw.
+   * Use {@link Stage.worldBounds} to throw on the first bounds failure.
+   */
+  inspectWorldBounds(paths: readonly string[], options: BoundsOptions = {}): BoundsReport {
+    const names = [...paths];
+    const row = this.#call("inspectWorldBounds", (native) =>
+      native.inspectWorldBounds(
+        names,
+        options.time,
+        [...(options.purposes ?? [])],
+        options.useExtentsHint ?? false,
+        options.ignoreVisibility ?? false,
+      ),
+    ) as Row;
+    const failures = (row[3] as [number, string, string][]).map(([index, code, message]) => ({
+      index, path: names[index]!, code, message,
+    }));
+    return Object.freeze({ ...decodeBounds(row), failures });
   }
 
   /** The bound of each prim of `paths` in its parent's space: {@link Stage.worldBounds} with only the prim's own local transform applied (`UsdGeomBBoxCache::ComputeLocalBound`). */

@@ -4056,6 +4056,21 @@ impl Stage {
             .into())
     }
 
+    /// World bounds plus the failed input positions, codes and messages.
+    #[wasm_bindgen(js_name = inspectWorldBounds)]
+    pub fn js_inspect_world_bounds(
+        &mut self,
+        paths: Vec<String>,
+        time: Option<f64>,
+        purposes: Vec<String>,
+        hints: bool,
+        ignore_visibility: bool,
+    ) -> Result<JsValue, JsValue> {
+        Ok(self
+            .inspect_world_bounds(&paths, time, &purposes, hints, ignore_visibility)?
+            .into())
+    }
+
     /// The record `point_instance_bounds` builds, as documented in `geom.rs`.
     #[wasm_bindgen(js_name = pointInstanceBounds)]
     #[allow(

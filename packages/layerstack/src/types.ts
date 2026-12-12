@@ -3220,6 +3220,24 @@ export interface BoundingBoxes {
   readonly alignedRanges: Float64Array;
 }
 
+/** A world bound that could not be computed at one input position. */
+export interface BoundsFailure {
+  /** Zero-based position, including repeated paths. */
+  readonly index: number;
+  /** The prim requested at this position. */
+  readonly path: string;
+  /** Machine-readable reason, for example `bounds.extent`. */
+  readonly code: string;
+  /** Reason including the offending prim, which may be a descendant. */
+  readonly message: string;
+}
+
+/** Ordered boxes from {@link Stage.inspectWorldBounds}. Failed slots hold empty boxes. */
+export interface BoundsReport extends BoundingBoxes {
+  /** Only failed slots, in input order. Valid empty bounds have no failure. */
+  readonly failures: readonly BoundsFailure[];
+}
+
 /** The options of {@link Stage.pointInstances} (`UsdGeomPointInstancer::ComputeInstanceTransformsAtTime`). */
 export interface InstanceOptions {
   /** The time code the transforms are at; the default time without one. */

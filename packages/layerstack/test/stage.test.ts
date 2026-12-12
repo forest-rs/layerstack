@@ -65,6 +65,29 @@ describe("loading the module", () => {
   });
 });
 
+describe("scene navigation", () => {
+  it("distinguishes default and all children, forwarding and connected attributes", () => {
+    using stage = layerstack.open({
+      identifier: "navigation.usda",
+      bytes: readFileSync(new URL("../../../bindings/tests/navigation.usda", import.meta.url)),
+    });
+    const root = stage.pseudoRoot();
+    assert.equal(root.parent(), null);
+    const set = stage.defaultPrim()!;
+    assert.equal(set.parent()!.path, root.path);
+    const children = set.childPrims();
+    assert.deepEqual(children.map(p => p.name), ["Animated", "Plate"]);
+    assert.deepEqual(set.childPrims({ includeAll: true }).map(p => p.name),
+      ["Animated", "Base", "Undeclared", "Off", "Plate"]);
+    assert.ok(children[0]!.isA("Cube"));
+    assert.deepEqual(children[0]!.attribute("size")!.timeSamples(), [-0.5, 1.5]);
+    assert.deepEqual(set.attribute("signal")!.connections(), ["/Set.source"]);
+    assert.deepEqual(set.relationship("focus")!.forwardedTargets(), ["/Set/Animated"]);
+    using empty = layerstack.create("empty.usda");
+    assert.equal(empty.defaultPrim(), null);
+  });
+});
+
 describe("opening with only the root", () => {
   it("composes what it has and lists the rest as unavailable", () => {
     using stage = openScene();

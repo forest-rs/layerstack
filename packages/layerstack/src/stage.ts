@@ -199,6 +199,9 @@ export interface NativeStage extends Disposable {
   status(): unknown;
   prim(path: string): unknown;
   primPaths(schema?: string): string[];
+  defaultPrim(): string | undefined;
+  childPrims(path: string, includeAll: boolean): unknown;
+  attributeConnections(path: string): string[];
   children(path: string): string[];
   attributeNames(path: string): string[];
   relationshipNames(path: string): string[];
@@ -2829,6 +2832,17 @@ export class Stage implements Disposable {
     return decodeBounds(row);
   }
 
+  /** The root layer's default prim, or null if it does not resolve. */
+  defaultPrim(): Prim | null {
+    const path = this.#call("defaultPrim", (native) => native.defaultPrim());
+    return path == null ? null : this.prim(path);
+  }
+
+  /** The namespace root at `/`. */
+  pseudoRoot(): Prim {
+    return this.prim("/")!;
+  }
+
   /** The composed prim at `path`, or `null`. Throws `path.invalid` for a path that is not an absolute prim path. */
   prim(path: string): Prim | null {
     const row = this.#call("prim", (native) => native.prim(path)) as Row | null;
@@ -3696,6 +3710,24 @@ export class Prim {
     Object.freeze(this);
   }
 
+  /** The parent, including the pseudo-root for a top-level prim. */
+  parent(): Prim | null {
+    return this.path === "/" ? null : this.stage.prim(this.path.slice(0, this.path.lastIndexOf("/")) || "/");
+  }
+
+  /**
+   * Direct children as typed prim handles in composed order. By default
+   * returns active, loaded, defined and non-abstract children. Set
+   * `includeAll` for inactive, undefined and abstract children as well.
+   * Both stop at instance roots.
+   */
+  childPrims(options: { readonly includeAll?: boolean } = {}): Prim[] {
+    const rows = this.stage.native("childPrims", (native) =>
+      native.childPrims(this.path, options.includeAll ?? false),
+    ) as [string, Row][];
+    return rows.map(([path, row]) => new Prim(this.stage, path, row));
+  }
+
   /** The paths of its children ({@link Stage.children}). */
   children(): string[] {
     return this.stage.children(this.path);
@@ -4024,6 +4056,11 @@ export class Attribute {
     this.custom = custom as boolean;
     this.authored = authored as boolean;
     Object.freeze(this);
+  }
+
+  /** Composed connection paths in list order. */
+  connections(): string[] {
+    return this.stage.native("attributeConnections", (native) => native.attributeConnections(this.path));
   }
 
   /**

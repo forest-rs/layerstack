@@ -1340,7 +1340,11 @@ impl Stage {
         let Some(prim) = self.document.view().prim(path) else {
             return Ok(Wire::Null);
         };
-        Ok(Wire::List(vec![
+        Ok(Self::composed_prim_record(prim))
+    }
+
+    fn composed_prim_record(prim: layerstack::Prim<'_>) -> Wire {
+        Wire::List(vec![
             Wire::text_or_null(prim.type_name()),
             Wire::text(match prim.specifier() {
                 Specifier::Def => "def",
@@ -1355,7 +1359,41 @@ impl Stage {
             Wire::Bool(prim.is_loaded()),
             Wire::Bool(prim.has_authored_payloads()),
             Wire::text_or_null(prim.schema_type_name()),
-        ]))
+        ])
+    }
+
+    /// Root layer default prim, including the subroot form (AOUSD Core §7.6.1).
+    pub(crate) fn default_prim(&self) -> Option<String> {
+        let store = self.document.store();
+        self.document
+            .view()
+            .default_prim()
+            .map(|prim| store.paths().display(prim.path(), store.tokens()))
+    }
+
+    /// Typed children in composed order, without revisiting every path in JS.
+    pub(crate) fn child_prims(&self, path: &str, include_all: bool) -> Result<Wire, Error> {
+        let prim = self.existing_prim(path)?;
+        let store = self.document.store();
+        Ok(Wire::List(
+            layerstack_bindings::child_prims(prim, include_all)
+                .map(|child| {
+                    Wire::List(vec![
+                        Wire::Text(store.paths().display(child.path(), store.tokens())),
+                        Self::composed_prim_record(child),
+                    ])
+                })
+                .collect(),
+        ))
+    }
+
+    /// Composed connection paths on an attribute.
+    pub(crate) fn attribute_connections(&self, path: &str) -> Result<Vec<String>, Error> {
+        check_property_path(path)?;
+        let Some(attribute) = self.document.view().attribute(path) else {
+            return Ok(Vec::new());
+        };
+        Ok(layerstack_bindings::connection_paths(attribute, self.document.store()).collect())
     }
 
     /// The native instancing prototypes (`layerstack::Stage::prototypes`):
@@ -3475,6 +3513,24 @@ impl Stage {
     #[wasm_bindgen(js_name = primPaths)]
     pub fn js_prim_paths(&self, schema: Option<String>) -> Vec<String> {
         self.prim_paths(schema.as_deref())
+    }
+
+    /// The path of the resolved default prim.
+    #[wasm_bindgen(js_name = defaultPrim)]
+    pub fn js_default_prim(&self) -> Option<String> {
+        self.default_prim()
+    }
+
+    /// Composed child paths and prim records.
+    #[wasm_bindgen(js_name = childPrims)]
+    pub fn js_child_prims(&self, path: &str, include_all: bool) -> Result<JsValue, JsValue> {
+        Ok(self.child_prims(path, include_all)?.into())
+    }
+
+    /// Attribute connection paths.
+    #[wasm_bindgen(js_name = attributeConnections)]
+    pub fn js_attribute_connections(&self, path: &str) -> Result<Vec<String>, JsValue> {
+        Ok(self.attribute_connections(path)?)
     }
 
     /// The record `children` builds, as documented in `stage.rs`.

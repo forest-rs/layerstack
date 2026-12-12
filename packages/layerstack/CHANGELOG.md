@@ -14,6 +14,8 @@ The latest release notes for `@forest-rs/layerstack` are for [0.1.1](#011-2026-1
 
 ### Added
 
+- Navigate from the default prim and read typed children and attribute
+  connections. Existing child path reads stay unchanged.
 - Use `stage.inspectWorldBounds` to report unavailable bounds by input position.
   Existing `worldBounds` queries still throw on the first bounds error.
 - Start an empty scene with `layerstack.create`. Collect ordered edits with

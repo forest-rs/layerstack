@@ -1384,6 +1384,19 @@ impl Stage {
         )
     }
 
+    /// OpenUSD `UsdStage::Traverse`, optionally filtered by `UsdPrim::IsA`
+    /// (AOUSD Core §13.3.1). A nonmatching parent does not prune its children.
+    pub(crate) fn prim_paths(&self, schema: Option<&str>) -> Vec<String> {
+        let store = self.document.store();
+        let scene = layerstack_schemas::Scene::new(self.document.stage().stage(), store);
+        self.document
+            .view()
+            .traverse()
+            .filter(|prim| schema.is_none_or(|name| scene.is_a(prim.path(), name)))
+            .map(|prim| store.paths().display(prim.path(), store.tokens()))
+            .collect()
+    }
+
     /// The paths of every composed child of the prim at `path`, in
     /// namespace order, inactive and abstract ones included (OpenUSD
     /// `UsdPrim::GetAllChildren`).
@@ -3458,6 +3471,12 @@ impl Stage {
         Ok(self.prim(path)?.into())
     }
 
+    /// Composed paths in default traversal order, optionally restricted to a schema.
+    #[wasm_bindgen(js_name = primPaths)]
+    pub fn js_prim_paths(&self, schema: Option<String>) -> Vec<String> {
+        self.prim_paths(schema.as_deref())
+    }
+
     /// The record `children` builds, as documented in `stage.rs`.
     #[wasm_bindgen(js_name = children)]
     pub fn js_children(&self, path: &str) -> Result<Vec<String>, JsValue> {
@@ -4731,6 +4750,7 @@ def "Ball" {
             assert!(stage.is_a(path, "Gprim").unwrap(), "{path}");
             assert!(!stage.is_a(path, "Sphere").unwrap(), "{path}");
         }
+        assert_eq!(stage.prim_paths(Some("Mesh")), ["/Rock", "/Boulder"]);
         assert!(stage.is_a("/Boulder", "RockMesh").unwrap());
         assert!(!stage.is_a("/Rock", "Boulder").unwrap());
         // The base's properties, with their fallbacks.

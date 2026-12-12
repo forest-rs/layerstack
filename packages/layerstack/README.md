@@ -111,7 +111,9 @@ clears the local selection.
   Open with `{ schemas: [{ name: "RockMesh", base: "Mesh" }] }` to register
   typed schemas derived from registered ones, as codeless schemas declare
   them: a `RockMesh` prim is a `Mesh` to every `IsA` read, with `Mesh`'s
-  properties. `prim.isA("Mesh")` (`UsdPrim::IsA`) is how a reader asks
+  properties. `stage.primPaths({ isA: "Mesh" })` collects matching paths in
+  default traversal order for batch reads. Omit the filter to visit every
+  active, loaded, defined, non-abstract prim. `prim.isA("Mesh")` (`UsdPrim::IsA`) is how a reader asks
   what a prim is, rather than comparing `prim.typeName`;
   `prim.hasAPI("ShapingAPI")` (`UsdPrim::HasAPI`) which API schemas it has.
   `prim.schemaTypeName` names the schema it is typed by, which differs

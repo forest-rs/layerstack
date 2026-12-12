@@ -197,6 +197,7 @@ export interface NativeStage extends Disposable {
   loadSet(): string[];
   status(): unknown;
   prim(path: string): unknown;
+  primPaths(schema?: string): string[];
   children(path: string): string[];
   attributeNames(path: string): string[];
   relationshipNames(path: string): string[];
@@ -2801,6 +2802,15 @@ export class Stage implements Disposable {
   prim(path: string): Prim | null {
     const row = this.#call("prim", (native) => native.prim(path)) as Row | null;
     return row === null ? null : new Prim(this, path, row);
+  }
+
+  /**
+   * Paths in default traversal order (active, loaded, defined, non-abstract).
+   * Filter in Wasm with {@link Prim.isA}, including schema fallbacks.
+   * Pass the result straight to worldTransforms, worldBounds or boundMaterials.
+   */
+  primPaths(options: { readonly isA?: string } = {}): string[] {
+    return this.#call("primPaths", (native) => native.primPaths(options.isA));
   }
 
   /** The paths of every composed child of the prim at `path`, in namespace order, inactive and abstract ones included. Throws `prim.not_found`. */

@@ -240,9 +240,54 @@ static void inspect_bounds_failures(void)
     ls_inspection_free(snapshot);
 }
 
+static void geometry(const char *filename)
+{
+    ls_error_t *error = NULL;
+    ls_stage_t *stage = NULL;
+    ls_mesh_t *mesh = NULL;
+    ls_string_t path = {(const uint8_t *)filename, strlen(filename)};
+    check(ls_stage_open_file(path, &stage, &error), &error);
+    assert(ls_stage_read_mesh_with_uv_sets(stage, TEXT("/Plate"), (ls_time_t){0},
+           NULL, 1, &mesh, &error) == LS_INVALID_ARGUMENT);
+    assert(!mesh && error);
+    ls_error_free(error);
+    error = NULL;
+    const ls_string_t names[] = {TEXT("missing"), TEXT("st1"), TEXT("st"), TEXT("st1")};
+    check(ls_stage_read_mesh_with_uv_sets(stage, TEXT("/Plate"), (ls_time_t){0},
+                                         names, 4, &mesh, &error), &error);
+    ls_stage_free(stage);
+
+    ls_mesh_view_t view;
+    ls_mesh_channels_t channels;
+    ls_mesh_uv_set_t uv;
+    ls_mesh_range_t range;
+    assert(ls_mesh_view(mesh, &view) == LS_OK && view.vertex_count == 5);
+    assert(ls_mesh_channels(mesh, &channels) == LS_OK && channels.range_count == 2);
+    assert(channels.uv_set_count == 1 && channels.colors[2] == 0.75f);
+    assert(ls_mesh_uv_set(mesh, 0, &uv) == LS_OK && same(uv.name, "st1"));
+    assert(ls_mesh_range(mesh, 0, &range) == LS_OK && same(range.subset_path, "/Plate/Paint"));
+    assert(range.first == 0 && range.count == 3 && view.triangle_faces[0] == 1);
+    assert(ls_mesh_range(mesh, 1, &range) == LS_OK && !range.subset_path.length);
+    assert(range.first == 3 && range.count == 3 && view.triangle_faces[1] == 0);
+    unsigned hits = 0;
+    for (size_t i = 0; i < view.index_count; i++) {
+        uint32_t v = view.indices[i];
+        if (channels.vertex_points[v] == 2) {
+            assert(view.st[2*v] == 1 && uv.values[2*v] == (view.triangle_faces[i/3] ? 2 : 1));
+            ++hits;
+        }
+    }
+    assert(hits == 2);
+    assert(ls_mesh_uv_set(mesh, 1, &uv) == LS_NOT_FOUND);
+    assert(ls_mesh_range(mesh, 2, &range) == LS_NOT_FOUND);
+    assert(ls_mesh_range(mesh, 0, NULL) == LS_INVALID_ARGUMENT);
+    ls_mesh_free(mesh);
+}
+
 int main(int argc, char **argv)
 {
-    assert(argc == 2);
+    assert(argc == 3);
+    geometry(argv[2]);
     _Static_assert(LS_ABI_VERSION == 0x00010000u, "expected native ABI 1.0");
     assert(ls_abi_version() == LS_ABI_VERSION);
     navigation();
@@ -301,6 +346,9 @@ int main(int argc, char **argv)
     ls_mesh_view_t view;
     assert(ls_mesh_view(mesh, &view) == LS_OK);
     assert(view.vertex_count == 4);
+    ls_mesh_channels_t channels;
+    assert(ls_mesh_channels(mesh, &channels) == LS_OK);
+    assert(!channels.colors && !channels.uv_set_count && channels.range_count == 1);
     assert(view.index_count == 6);
     assert(view.st && view.st[2] == 1);
     assert(view.triangle_faces[0] == 0 && view.triangle_faces[1] == 0);

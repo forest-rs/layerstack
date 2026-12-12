@@ -163,3 +163,18 @@ target/market/preview target/market/market.usda > target/market/roofs.svg
 
 See the [binding guide](../../layerstack_ffi/) for handle lifetimes,
 load reports, schema queries and undo.
+
+## Trace a triangle back to the scene
+
+With the same Python environment and native library, run
+
+```sh
+python3 bindings/examples/pick_triangle.py bindings/tests/geometry.usda /Plate 0 --uv st1
+```
+
+[The picker](pick_triangle.py) takes a zero-based triangle number in the
+packed mesh. Triangle 0 belongs to face 1 in the authored mesh. Its subset
+`/Plate/Paint` binds `/Blue`. Pick triangle 1 and compare the two corners
+that name point 2. The default `st` stays at (1, 1) while `st1` changes
+from (2, 1) to (1, 1). Pass `--time` for a numeric sample and repeat `--uv`
+for each additional coordinate set your renderer requested.

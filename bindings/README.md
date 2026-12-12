@@ -38,3 +38,34 @@ The [navigation scene](tests/navigation.usda) exercises the two child filters,
 a connection, a forwarded target and an animated size. On OpenUSD 26.11 the
 default children are `Animated` and `Plate`. The full list also contains
 `Base`, `Undeclared` and `Off`. The two sample times are −0.5 and 1.5.
+
+## Mesh picking and materials
+
+A renderer picks a triangle, while USD stores polygon faces. Read the buffers
+with the **same time and UV set names** used to draw. A UV seam can split a
+point into several packed vertices, and material subsets can reorder faces.
+
+| Task | Rust | C# | Python | TypeScript (Stagehand) |
+| --- | --- | --- | --- | --- |
+| Request extra coordinates | `StageMesh::read_with_uv_sets` | `mesh.Read(uvSets: ["st1"])` | `mesh.read(uv_sets=["st1"])` | `readMesh(stage, path, {uvSets: ["st1"]})` |
+| Pack once | `plan.into_buffers(&input)` | Included in `Read` | Included in `read` | `stagehand.buildMesh(input)` |
+| Triangle to face | `buffers.triangle_faces[t]` | `data.TriangleFaces[t]` | `data.triangle_faces[t]` | `data.triangleFaces[t]` |
+| Vertex to point | `plan.vertex_points()[v]` or returned map | `data.VertexPoints[v]` | `data.vertex_points[v]` | `data.vertexPoints![v]` |
+| Material subset | `mesh.subset_paths()[i]` | `range.SubsetPath` | `group.subset_path` | `input.subsets![i].path` |
+
+C callers can read the additional channels with `ls_mesh_channels`,
+`ls_mesh_uv_set` and `ls_mesh_range`. Each range spans `count` **indices**
+starting at `first`. The final range covers faces in no subset. Look up the
+material on the subset prim when present, otherwise on the mesh.
+
+In OpenUSD 26.11, `UsdGeomPrimvar::ComputeFlattened` on the
+[plate](tests/geometry.usda) yields four vertex coordinates for `st` and six
+face-varying coordinates for `st1`. `UsdGeomSubset::GetGeomSubsets` with
+`face` and `materialBind` finds `/Plate/Paint` on face 1. Stagehand packs five
+vertices with both sets and draws that face first. These are local-space
+triangles of the control mesh. No subdivision surface evaluation is implied.
+
+Existing mesh reads keep their defaults. If constructing a `MeshBuffers`
+record directly in C# or Python, supply the four additional fields in order
+after the face map (point map, optional colors, extra UV sets and ranges).
+Rebuild the native library alongside the wrappers. The C base view is unchanged.

@@ -1,0 +1,430 @@
+// Copyright 2026 the LayerStack Authors
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+
+//! Owned operation batches and stage-bound, single-use inverses.
+#![allow(unsafe_code, reason = "the C ABI owns opaque edit and receipt handles")]
+
+use std::sync::Mutex;
+
+use layerstack::{LayerHandle, PropertyType, Transaction};
+use layerstack_io::ApplyReport;
+
+use crate::{
+    abi::{
+        LsError, LsLayer, LsScalar, LsStage, LsString, LsTime, call, handle, input_slice, locked,
+        output, owned,
+    },
+    document::{self, Document, Edit, Failure, INVALID_ARGUMENT, NOT_FOUND, OK, Operation},
+    load_abi::LsLoadReport,
+    numeric_abi::LsNumeric,
+};
+
+/// A reusable batch that owns its strings and shares immutable numeric storage.
+#[derive(Debug, Default)]
+pub struct LsEditBatch(Vec<Edit>);
+
+/// Creates an empty edit batch.
+///
+/// # Safety
+/// See `include/layerstack.h` for the ownership contract.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_batch_create(
+    out: *mut *mut LsEditBatch,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe { owned(out, error, || Ok(LsEditBatch::default())) }
+}
+
+// The caller gives each append exclusive access. Copy before publishing so
+// an invalid argument leaves the previous prefix of the batch intact.
+unsafe fn append(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    error: *mut *mut LsError,
+    make: impl FnOnce() -> Result<Operation, Failure>,
+) -> u32 {
+    unsafe {
+        call(error, || {
+            let batch = batch
+                .as_mut()
+                .ok_or_else(|| Failure::argument("expected a batch"))?;
+            let path = path.text()?;
+            let operation = make().map_err(|error| error.at_edit(batch.0.len(), path))?;
+            batch.0.push(Edit {
+                path: path.to_owned(),
+                operation,
+            });
+            Ok(())
+        })
+    }
+}
+
+/// Defines a typed or untyped prim and its undefined ancestors.
+///
+/// # Safety
+/// The caller has exclusive access to the batch and follows `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_define_prim(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    schema: LsString,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            Ok(Operation::Define(schema.text()?.to_owned()))
+        })
+    }
+}
+
+/// Applies an API schema. Use an empty instance for single-apply APIs.
+///
+/// # Safety
+/// The caller has exclusive access to the batch and follows `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_apply_api(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    schema: LsString,
+    instance: LsString,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            let name = instance.text()?;
+            Ok(Operation::ApplyApi(
+                schema.text()?.to_owned(),
+                (!name.is_empty()).then(|| name.to_owned()),
+            ))
+        })
+    }
+}
+
+/// Sets a scalar default or stage-time sample.
+///
+/// # Safety
+/// The caller has exclusive access to the batch and follows `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_set_scalar(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    time: LsTime,
+    value: LsScalar,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            Ok(Operation::SetScalar(time.read()?, value.read()?))
+        })
+    }
+}
+
+/// Sets a typed numeric default or stage-time sample.
+///
+/// # Safety
+/// The caller has exclusive access to the batch and follows `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_set_numeric(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    time: LsTime,
+    value: *const LsNumeric,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            Ok(Operation::SetNumeric(
+                time.read()?,
+                handle(value)?.0.clone(),
+            ))
+        })
+    }
+}
+
+/// Declares an attribute on an existing or newly defined prim.
+///
+/// # Safety
+/// The caller has exclusive access to the batch and follows `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_create_attribute(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    type_name: LsString,
+    uniform: u32,
+    custom: u32,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            if uniform > 1 || custom > 1 {
+                return Err(Failure::argument("expected boolean qualifiers"));
+            }
+            let ty = PropertyType::parse(type_name.text()?)
+                .map_err(|_| Failure::argument("unknown attribute type"))?;
+            Ok(Operation::CreateAttribute(ty, uniform != 0, custom != 0))
+        })
+    }
+}
+
+/// Replaces a relationship's explicit targets in stage space.
+///
+/// # Safety
+/// The caller has exclusive access to the batch and follows `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_set_targets(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    targets: *const LsString,
+    count: usize,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            let paths = input_slice(targets, count)?
+                .iter()
+                .map(|path| Ok(path.text()?.to_owned()))
+                .collect::<Result<Vec<_>, Failure>>()?;
+            Ok(Operation::SetTargets(paths))
+        })
+    }
+}
+
+/// An edit receipt owns its report and inverse independently of the stage.
+#[derive(Debug)]
+pub struct LsReceipt {
+    target: LayerHandle,
+    inverse: Mutex<Option<Transaction>>,
+    written: Vec<u64>,
+    changes: Vec<(&'static str, String, String)>,
+    load: LsLoadReport,
+}
+
+impl LsReceipt {
+    fn new(doc: &Document, target: &LayerHandle, report: ApplyReport) -> Self {
+        let store = doc.store();
+        let tokens = store.tokens();
+        let paths = store.paths();
+        let applied = report.applied;
+        let delta = applied.changes;
+        let mut changes = Vec::new();
+        for (kind, ids) in [
+            ("created", delta.created),
+            ("removed", delta.removed),
+            ("resynced", delta.resynced),
+            ("changedInfoOnly", delta.changed_info_only),
+        ] {
+            for id in ids {
+                changes.push((kind, paths.display(id, tokens), String::new()));
+            }
+        }
+        for path in delta.resynced_properties {
+            changes.push((
+                "resyncedProperty",
+                path.display(paths, tokens),
+                String::new(),
+            ));
+        }
+        for change in delta.prim_fields {
+            changes.push((
+                "primField",
+                paths.display(change.prim, tokens),
+                change.field.name(tokens).to_owned(),
+            ));
+        }
+        for change in delta.changed_properties {
+            let (field, key) = layerstack_bindings::property_field(change.field);
+            let detail = key.map_or_else(
+                || field.to_owned(),
+                |key| format!("metadata:{}", tokens.resolve(key)),
+            );
+            changes.push((
+                "propertyField",
+                change.property.display(paths, tokens),
+                detail,
+            ));
+        }
+        Self {
+            target: target.clone(),
+            inverse: Mutex::new(Some(applied.inverse)),
+            written: applied.layers.iter().map(|layer| layer.id().0).collect(),
+            changes,
+            load: LsLoadReport::new(doc, report.loaded),
+        }
+    }
+}
+
+/// Applies the complete batch in one local-layer transaction.
+///
+/// # Safety
+/// The inputs must stay live and immutable for this call. See `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_stage_apply(
+    stage: *const LsStage,
+    layer: *const LsLayer,
+    batch: *const LsEditBatch,
+    out: *mut *mut LsReceipt,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        owned(out, error, || {
+            locked(handle(stage)?, |doc| {
+                let layer = &handle(layer)?.0;
+                let report = document::apply_edits(doc, layer, &handle(batch)?.0)?;
+                Ok(LsReceipt::new(doc, layer, report))
+            })
+        })
+    }
+}
+
+/// Applies the guarded inverse. The returned receipt can redo the edit.
+///
+/// # Safety
+/// See `include/layerstack.h` for the handle contract.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_stage_undo(
+    stage: *const LsStage,
+    receipt: *const LsReceipt,
+    out: *mut *mut LsReceipt,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        owned(out, error, || {
+            locked(handle(stage)?, |doc| {
+                let receipt = handle(receipt)?;
+                if !receipt.target.belongs_to(doc.store()) {
+                    return Err(Failure::new(
+                        INVALID_ARGUMENT,
+                        "receipt.affinity",
+                        "receipt belongs to a different stage",
+                    ));
+                }
+                let mut inverse = receipt
+                    .inverse
+                    .lock()
+                    .map_err(|_| Failure::argument("invalid receipt"))?;
+                let txn = inverse.as_ref().ok_or_else(|| {
+                    Failure::new(
+                        INVALID_ARGUMENT,
+                        "receipt.released",
+                        "receipt already undone",
+                    )
+                })?;
+                let result = document::commit(doc, txn, &[], &[]);
+                if result.is_ok()
+                    || result
+                        .as_ref()
+                        .is_err_and(|error| error.status == document::APPLIED_LOAD_FAILED)
+                {
+                    *inverse = None;
+                }
+                Ok(LsReceipt::new(doc, &receipt.target, result?))
+            })
+        })
+    }
+}
+
+/// Receipt data borrowed until the receipt is freed.
+#[repr(C)]
+#[derive(Debug)]
+pub struct LsReceiptView {
+    /// Local edit target.
+    pub target: u64,
+    /// Written layer IDs in first-write order.
+    pub written: *const u64,
+    /// Number of written layer IDs.
+    pub written_count: usize,
+    /// Number of change records.
+    pub change_count: usize,
+    /// Evidence for dependency loading after this transaction.
+    pub load: *const LsLoadReport,
+}
+
+/// One changed path and optional USD field.
+#[repr(C)]
+#[derive(Debug)]
+pub struct LsChange {
+    /// Change category documented in the C header.
+    pub kind: LsString,
+    /// Absolute scene path.
+    pub path: LsString,
+    /// Field name, empty for structural changes.
+    pub field: LsString,
+}
+
+/// Borrows the receipt's changes and dependency work.
+///
+/// # Safety
+/// See `include/layerstack.h` for the lifetime contract.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_receipt_view(
+    receipt: *const LsReceipt,
+    out: *mut LsReceiptView,
+) -> u32 {
+    let Ok(receipt) = (unsafe { handle(receipt) }) else {
+        return INVALID_ARGUMENT;
+    };
+    unsafe {
+        output(
+            out,
+            LsReceiptView {
+                target: receipt.target.id().0,
+                written: receipt.written.as_ptr(),
+                written_count: receipt.written.len(),
+                change_count: receipt.changes.len(),
+                load: &receipt.load,
+            },
+        )
+    }
+    .map_or_else(|e| e.status, |()| OK)
+}
+
+/// Borrows a change by zero-based index.
+///
+/// # Safety
+/// See `include/layerstack.h` for the lifetime contract.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_receipt_change(
+    receipt: *const LsReceipt,
+    index: usize,
+    out: *mut LsChange,
+) -> u32 {
+    let Ok(receipt) = (unsafe { handle(receipt) }) else {
+        return INVALID_ARGUMENT;
+    };
+    let Some((kind, path, field)) = receipt.changes.get(index) else {
+        return NOT_FOUND;
+    };
+    unsafe {
+        output(
+            out,
+            LsChange {
+                kind: LsString::view(kind.as_bytes()),
+                path: LsString::view(path.as_bytes()),
+                field: LsString::view(field.as_bytes()),
+            },
+        )
+    }
+    .map_or_else(|e| e.status, |()| OK)
+}
+
+/// Releases the owned handle. Null is accepted.
+///
+/// # Safety
+/// Pass a live handle exactly once after all borrows finish.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_batch_free(value: *mut LsEditBatch) {
+    if !value.is_null() {
+        drop(unsafe { Box::from_raw(value) });
+    }
+}
+
+/// Releases the owned handle. Null is accepted.
+///
+/// # Safety
+/// Pass a live handle exactly once after all borrows finish.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_receipt_free(value: *mut LsReceipt) {
+    if !value.is_null() {
+        drop(unsafe { Box::from_raw(value) });
+    }
+}

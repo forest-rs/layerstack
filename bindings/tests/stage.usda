@@ -1,0 +1,25 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    fallbackPrimTypes = {
+        token[] FutureMesh = ["Mesh"]
+    }
+)
+def Xform "World" (
+    prepend apiSchemas = ["CollectionAPI:render"]
+) {
+    custom double weight = 2.5
+    custom int counter = 7
+    custom string label = "café"
+    custom rel renderTarget = </World/Plate>
+
+    def FutureMesh "Plate" {
+        token visibility
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+            interpolation = "vertex"
+        )
+    }
+}

@@ -28,6 +28,7 @@ env:
   RUST_MIN_VER_UNPUBLISHED_PKGS: >-
     -p layerstack_stagehand
   # List of packages that don't support `no_std`.
+  # The native C ABI uses standard-library filesystem and synchronization APIs.
   # `layerstack_wasm` and `layerstack_stagehand_wasm` are WebAssembly
   # modules; their no_std builds are checked by the gate, and a `cdylib` is
   # not a crate type `x86_64-unknown-none` supports. `layerstack_clusters`
@@ -39,6 +40,7 @@ env:
     --exclude layerstack_clusters_examples
     --exclude layerstack_conformance
     --exclude layerstack_examples
+    --exclude layerstack_ffi
     --exclude layerstack_schemagen
     --exclude layerstack_stagehand_wasm
     --exclude layerstack_wasm
@@ -52,6 +54,7 @@ env:
     --exclude layerstack_clusters
     --exclude layerstack_clusters_examples
     --exclude layerstack_examples
+    --exclude layerstack_ffi
     --exclude layerstack_schemagen
     --exclude layerstack_stagehand_wasm
     --exclude layerstack_wasm
@@ -64,6 +67,7 @@ env:
     --exclude layerstack_clusters
     --exclude layerstack_clusters_examples
     --exclude layerstack_examples
+    --exclude layerstack_ffi
     --exclude layerstack_schemagen
     --exclude wind_tunnel
   # List of features that depend on the standard library and will be excluded from no_std checks.

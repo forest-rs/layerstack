@@ -1,0 +1,313 @@
+/* Copyright 2026 the LayerStack Authors
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ */
+
+#include "layerstack.h"
+
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+#define TEXT(literal) ((ls_string_t){(const uint8_t *)(literal), sizeof(literal) - 1})
+
+static int same(ls_string_t value, const char *expected)
+{
+    return value.length == strlen(expected) && memcmp(value.data, expected, value.length) == 0;
+}
+
+static void check(ls_status_t status, ls_error_t **error)
+{
+    if (status != LS_OK) {
+        ls_string_t code = ls_error_code(*error);
+        ls_string_t message = ls_error_message(*error);
+        fprintf(stderr, "%.*s: %.*s\n", (int)code.length, code.data,
+                (int)message.length, message.data);
+    }
+    ls_error_free(*error);
+    *error = NULL;
+    assert(status == LS_OK);
+}
+
+static double weight(ls_stage_t *stage)
+{
+    ls_value_t *value = NULL;
+    ls_error_t *error = NULL;
+    check(ls_stage_read_scalar(stage, TEXT("/World.weight"), (ls_time_t){0},
+                               &value, &error), &error);
+    assert(same(ls_value_type(value), "double"));
+    ls_scalar_t scalar;
+    assert(ls_value_get(value, &scalar) == LS_OK);
+    assert(scalar.kind == LS_REAL);
+    ls_value_free(value);
+    return scalar.real_value;
+}
+
+static void load_report(void)
+{
+    const char root[] = "#usda 1.0\n"
+        "def \"Good\" (references = @./good.usda@</Part>) {}\n"
+        "def \"Bad\" (references = @./bad.usda@</Part>) {}\n"
+        "def \"Missing\" (references = @./missing.usda@</Part>) {}\n"
+        "def \"Later\" (references = @./later.usda@</Part>) {}\n";
+    const char good[] = "#usda 1.0\ndef \"Part\" {\n custom int answer = 42\n}\n";
+    const char bad[] = "#usda 1.0\ndef \"Part\" {\n float[] size = [1,\n}\n";
+    ls_stage_t *stage = NULL;
+    ls_error_t *error = NULL;
+    check(ls_stage_open_bytes(TEXT("set/root.usda"), (const uint8_t *)root, sizeof(root) - 1,
+                              &stage, &error), &error);
+    check(ls_stage_supply_asset(stage, TEXT("set/good.usda"), (const uint8_t *)good,
+                               sizeof(good) - 1, 1, &error), &error);
+    check(ls_stage_supply_asset(stage, TEXT("set/bad.usda"), (const uint8_t *)bad,
+                               sizeof(bad) - 1, 1, &error), &error);
+    check(ls_stage_supply_asset(stage, TEXT("set/missing.usda"), NULL, 0, 0, &error), &error);
+
+    assert(ls_stage_load_supplied(stage, NULL, &error) == LS_INVALID_ARGUMENT);
+    ls_error_free(error);
+    error = NULL;
+
+    ls_load_report_t *report = NULL;
+    check(ls_stage_load_supplied(stage, &report, &error), &error);
+    ls_load_report_view_t view;
+    assert(ls_load_report_view(report, &view) == LS_OK);
+    assert(view.loaded_count == 1 && view.failure_count == 2 && view.has_errors);
+    assert(view.read_count == 2 && view.composition_count == 1 && view.diagnostic_count > 0);
+    uint64_t loaded = 0;
+    assert(ls_load_report_loaded(report, 0, &loaded) == LS_OK);
+    uint64_t unchanged = loaded;
+    assert(ls_load_report_loaded(report, view.loaded_count, &unchanged) == LS_NOT_FOUND);
+    assert(unchanged == loaded);
+    assert(ls_load_report_loaded(report, 0, NULL) == LS_INVALID_ARGUMENT);
+    assert(ls_load_report_view(NULL, &view) == LS_INVALID_ARGUMENT);
+
+    ls_asset_failure_t rejected = {0}, missing = {0};
+    for (size_t i = 0; i < view.failure_count; i++) {
+        ls_asset_failure_t failure;
+        assert(ls_load_report_failure(report, i, &failure) == LS_OK);
+        if (same(failure.code, "io.rejected")) rejected = failure;
+        if (same(failure.code, "io.not_found")) missing = failure;
+    }
+    assert(same(rejected.asset_path, "./bad.usda") && same(rejected.identifier, "set/bad.usda"));
+    assert(same(missing.asset_path, "./missing.usda") && same(missing.identifier, "set/missing.usda"));
+    assert(rejected.has_anchor && missing.has_anchor && rejected.anchor == missing.anchor);
+    assert(rejected.message.length && missing.message.length);
+    assert(ls_load_report_failure(report, view.failure_count, &missing) == LS_NOT_FOUND);
+    for (size_t i = 0; i < view.read_count; i++) {
+        ls_layer_read_t read;
+        assert(ls_load_report_read(report, i, &read) == LS_OK);
+        assert(!read.has_time);
+        if (same(read.identifier, "set/good.usda")) {
+            assert(read.layer == loaded && read.bytes == sizeof(good) - 1 && read.prims == 1);
+        } else {
+            assert(same(read.identifier, "set/bad.usda"));
+            assert(read.layer != loaded && read.bytes == sizeof(bad) - 1 && read.prims == 0);
+        }
+    }
+    ls_composition_t composition;
+    assert(ls_load_report_composition(report, 0, &composition) == LS_OK);
+    assert(composition.layers == 1 && !composition.has_time);
+    ls_import_diagnostic_t diagnostic;
+    assert(ls_load_report_diagnostic(report, 0, &diagnostic) == LS_OK);
+    assert(diagnostic.is_error && diagnostic.message.length);
+    assert(same(diagnostic.identifier, "set/bad.usda") && same(diagnostic.member, "set/bad.usda"));
+
+    ls_list_t *pending = NULL;
+    check(ls_stage_pending_assets(stage, &pending, &error), &error);
+    ls_list_entry_t request;
+    assert(ls_list_count(pending) == 1 && ls_list_get(pending, 0, &request) == LS_OK);
+    assert(same(request.name, "set/later.usda"));
+    ls_list_free(pending);
+    check(ls_stage_supply_asset(stage, TEXT("set/later.usda"), (const uint8_t *)good,
+                               sizeof(good) - 1, 1, &error), &error);
+    ls_load_report_t *later = NULL;
+    check(ls_stage_load_supplied(stage, &later, &error), &error);
+    assert(ls_load_report_view(later, &view) == LS_OK);
+    assert(view.loaded_count == 1 && !view.has_errors && !view.failure_count);
+    ls_load_report_free(later);
+    ls_stage_free(stage);
+
+    /* Borrowed views and getters remain valid after later calls and disposal. */
+    assert(same(rejected.identifier, "set/bad.usda"));
+    assert(same(diagnostic.member, "set/bad.usda"));
+    assert(ls_load_report_view(report, &view) == LS_OK && view.failure_count == 2);
+    assert(ls_load_report_failure(report, 0, &rejected) == LS_OK && rejected.message.length);
+    ls_load_report_free(report);
+    ls_load_report_free(NULL);
+
+    report = (ls_load_report_t *)&view;
+    assert(ls_stage_load_supplied(NULL, &report, &error) == LS_INVALID_ARGUMENT);
+    assert(report == NULL && same(ls_error_code(error), "argument.invalid"));
+    ls_error_free(error);
+}
+
+int main(int argc, char **argv)
+{
+    assert(argc == 2);
+    assert(ls_abi_version() == LS_ABI_VERSION);
+    assert(ls_abi_features() & LS_FEATURE_LOAD_REPORTS);
+    assert(ls_abi_features() & LS_FEATURE_EDIT_RECEIPTS);
+    load_report();
+    ls_error_t *error = NULL;
+    ls_stage_t *stage = NULL;
+    ls_string_t path = {(const uint8_t *)argv[1], strlen(argv[1])};
+    check(ls_stage_open_file(path, &stage, &error), &error);
+    assert(weight(stage) == 2.5);
+
+    ls_list_t *prims = NULL;
+    check(ls_stage_prims(stage, &prims, &error), &error);
+    assert(ls_list_count(prims) == 2);
+    ls_list_entry_t prim;
+    assert(ls_list_get(prims, 1, &prim) == LS_OK);
+    assert(same(prim.name, "/World/Plate"));
+    assert(same(prim.detail, "FutureMesh"));
+
+    ls_schema_t *schema = NULL;
+    check(ls_stage_inspect_schema(stage, TEXT("/World/Plate"), &schema, &error), &error);
+    ls_schema_view_t schema_view;
+    assert(ls_schema_view(schema, &schema_view) == LS_OK);
+    assert(same(schema_view.type_name, "FutureMesh") && same(schema_view.schema_type, "Mesh"));
+    ls_value_source_t source;
+    check(ls_stage_value_source(stage, TEXT("/World/Plate.visibility"), (ls_time_t){0},
+                                &source, &error), &error);
+    assert(source.kind == LS_SOURCE_FALLBACK && source.has_value);
+
+    ls_mesh_t *mesh = NULL;
+    check(ls_stage_read_mesh(stage, TEXT("/World/Plate"), (ls_time_t){0},
+                             &mesh, &error), &error);
+    ls_mesh_view_t view;
+    assert(ls_mesh_view(mesh, &view) == LS_OK);
+    assert(view.vertex_count == 4);
+    assert(view.index_count == 6);
+    assert(view.st && view.st[2] == 1);
+    assert(view.triangle_faces[0] == 0 && view.triangle_faces[1] == 0);
+
+    ls_layer_t *root = NULL;
+    check(ls_stage_root_layer(stage, &root, &error), &error);
+    ls_edit_batch_t *batch = NULL;
+    ls_receipt_t *receipt = NULL;
+    ls_time_t now = {0};
+    for (int retry = 0; retry <= 1; ++retry) {
+        check(ls_edit_batch_create(&batch, &error), &error);
+        check(ls_edit_set_scalar(batch, TEXT("/World.weight"), now,
+              (ls_scalar_t){.kind = LS_REAL, .real_value = 9.5}, &error), &error);
+        check(ls_edit_set_scalar(batch, TEXT("/World.counter"), now,
+              (ls_scalar_t){.kind = LS_SIGNED, .signed_value = retry ? 6 : INT64_MAX}, &error), &error);
+        if (!retry) {
+            assert(ls_stage_apply(stage, root, batch, &receipt, &error) == LS_INVALID_ARGUMENT);
+            assert(!receipt && same(ls_error_code(error), "value.type"));
+            assert(ls_error_edit_index(error) == 1);
+            ls_error_free(error);
+            error = NULL;
+            assert(weight(stage) == 2.5);
+        } else {
+            check(ls_stage_apply(stage, root, batch, &receipt, &error), &error);
+        }
+        ls_edit_batch_free(batch);
+    }
+    assert(weight(stage) == 9.5);
+    ls_receipt_t *inverse = NULL, *redo = NULL;
+    check(ls_stage_undo(stage, receipt, &inverse, &error), &error);
+    assert(weight(stage) == 2.5);
+    check(ls_stage_undo(stage, inverse, &redo, &error), &error);
+    assert(weight(stage) == 9.5);
+    ls_receipt_free(receipt);
+    ls_receipt_free(inverse);
+    ls_receipt_free(redo);
+
+    ls_numeric_t *snapshot = NULL;
+    check(ls_stage_read_numeric(stage, TEXT("/World/Plate.points"), (ls_time_t){0},
+                                 &snapshot, &error), &error);
+    ls_numeric_view_t original;
+    assert(ls_numeric_view(snapshot, &original) == LS_OK);
+    assert(original.scalar_kind == LS_NUMERIC_F32 && original.is_array);
+    assert(same(original.type_name, "point3f[]"));
+    assert(original.element_count == 4 && original.dimension0 == 3);
+    assert(((const float *)original.data)[2] == 0.0f);
+
+    const float lifted[] = {0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1};
+    ls_numeric_t *points = NULL;
+    assert(ls_numeric_create(TEXT("point3f[]"), LS_NUMERIC_F32, lifted, 11,
+                            &points, &error) == LS_INVALID_ARGUMENT);
+    assert(points == NULL && same(ls_error_code(error), "value.shape"));
+    ls_error_free(error);
+    error = NULL;
+    check(ls_numeric_create(TEXT("point3f[]"), LS_NUMERIC_F32, lifted, 12,
+                             &points, &error), &error);
+    check(ls_edit_batch_create(&batch, &error), &error);
+    check(ls_edit_set_numeric(batch, TEXT("/World/Plate.points"), now, points, &error), &error);
+    check(ls_edit_set_scalar(batch, TEXT("/World.weight"), (ls_time_t){.value = 10, .kind = LS_TIME_CODE},
+          (ls_scalar_t){.kind = LS_REAL, .real_value = 20}, &error), &error);
+    check(ls_edit_define_prim(batch, TEXT("/New/Plate"), TEXT("Mesh"), &error), &error);
+    check(ls_edit_apply_api(batch, TEXT("/New/Plate"), TEXT("CollectionAPI"), TEXT("draw"), &error), &error);
+    check(ls_edit_set_scalar(batch, TEXT("/New/Plate.collection:draw:includeRoot"), now,
+          (ls_scalar_t){.kind = LS_BOOL, .unsigned_value = 1}, &error), &error);
+    check(ls_edit_set_numeric(batch, TEXT("/New/Plate.points"), now, points, &error), &error);
+    ls_numeric_free(points);
+    check(ls_stage_apply(stage, root, batch, &receipt, &error), &error);
+    ls_receipt_view_t delta;
+    assert(ls_receipt_view(receipt, &delta) == LS_OK);
+    assert(delta.target == ls_layer_id(root) && delta.written_count == 1);
+    assert(delta.written[0] == delta.target && delta.change_count > 0);
+    ls_mesh_t *updated_mesh = NULL;
+    check(ls_stage_read_mesh(stage, TEXT("/World/Plate"), (ls_time_t){0},
+                             &updated_mesh, &error), &error);
+    ls_mesh_view_t updated_view;
+    assert(ls_mesh_view(updated_mesh, &updated_view) == LS_OK);
+    assert(updated_view.positions[2] == 1.0f && view.positions[2] == 0.0f);
+    ls_mesh_free(updated_mesh);
+
+    ls_bytes_t *exported = NULL;
+    check(ls_stage_export_layer(stage, root, LS_USDC, &exported, &error), &error);
+    ls_string_t bytes = ls_bytes_view(exported);
+    assert(bytes.length > 8 && memcmp(bytes.data, "PXR-USDC", 8) == 0);
+    ls_stage_t *second = NULL;
+    check(ls_stage_open_bytes(TEXT("roundtrip.usdc"), bytes.data, bytes.length,
+                             &second, &error), &error);
+    assert(weight(second) == 9.5);
+    ls_value_t *include_root = NULL;
+    check(ls_stage_read_scalar(second, TEXT("/New/Plate.collection:draw:includeRoot"),
+                               (ls_time_t){0}, &include_root, &error), &error);
+    ls_scalar_t boolean;
+    assert(ls_value_get(include_root, &boolean) == LS_OK);
+    assert(boolean.kind == LS_BOOL && boolean.unsigned_value == 1);
+    ls_value_free(include_root);
+
+    assert(ls_stage_apply(second, root, batch, &redo, &error) == LS_INVALID_ARGUMENT);
+    assert(same(ls_error_code(error), "layer.outside_stack"));
+    ls_error_free(error);
+    error = NULL;
+    ls_edit_batch_free(batch);
+    ls_layer_free(root);
+    ls_stage_free(second);
+    ls_stage_free(stage);
+
+    /* Output owners continue to hold the data after both stages close. */
+    assert(memcmp(bytes.data, "PXR-USDC", 8) == 0);
+    assert(view.indices[5] == 3 && view.positions[3] == 1);
+    assert(((const float *)original.data)[2] == 0.0f);
+    ls_load_report_view_t load;
+    ls_change_t change;
+    assert(ls_load_report_view(delta.load, &load) == LS_OK);
+    assert(ls_receipt_change(receipt, 0, &change) == LS_OK && change.path.length);
+    assert(ls_receipt_change(receipt, delta.change_count, &change) == LS_NOT_FOUND);
+    ls_receipt_free(receipt);
+    ls_numeric_free(snapshot);
+    assert(same(prim.name, "/World/Plate"));
+    assert(same(schema_view.schema_type, "Mesh"));
+    ls_schema_free(schema);
+    ls_mesh_free(mesh);
+    ls_bytes_free(exported);
+    ls_list_free(prims);
+
+    /* Nonempty null spans and non-UTF-8 text are rejected at the boundary. */
+    assert(ls_stage_open_file((ls_string_t){NULL, 1}, &stage, &error) == LS_INVALID_ARGUMENT);
+    assert(stage == NULL);
+    ls_error_free(error);
+    error = NULL;
+    const uint8_t invalid[] = {0xff};
+    assert(ls_stage_open_file((ls_string_t){invalid, 1}, &stage, &error) == LS_INVALID_ARGUMENT);
+    assert(stage == NULL);
+    ls_error_free(error);
+
+    puts("C: traverse, atomic authoring, USDC round trip and retained mesh snapshot passed");
+    return 0;
+}

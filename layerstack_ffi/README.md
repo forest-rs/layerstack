@@ -1,0 +1,239 @@
+# Layerstack native bindings
+
+`layerstack_ffi` exposes a versioned C ABI over the Rust stage, authoring,
+and Stagehand APIs. The ABI owns the foreign handles and error records.
+`StageDocument` owns the layer store, composition, and authoring semantics.
+
+| Caller | Entry point |
+| --- | --- |
+| C or C++ | [layerstack.h](include/layerstack.h) |
+| .NET 8 or newer | [Layerstack.csproj](../bindings/csharp/Layerstack/Layerstack.csproj) |
+| Python 3.10 or newer | [layerstack.py](../bindings/python/layerstack.py) |
+
+Build the native library with `cargo build --locked -p layerstack_ffi`.
+It produces `liblayerstack_ffi.so` on Linux, `liblayerstack_ffi.dylib` on
+macOS, and `layerstack_ffi.dll` on Windows. Set
+`LAYERSTACK_NATIVE_LIBRARY` to its absolute path for C# and Python.
+C callers include the header and link to the library.
+
+- **Open and inspect.** Open USDA, USDC, or USDZ from a file or supplied
+  bytes. Enumerate prims in default USD traversal order. Read scalar
+  booleans, integers, float32 and float64 values, time codes, durations,
+  strings, tokens, and asset paths. Attribute snapshots carry their USD
+  type names.
+- **Supply dependencies.** For a stage opened from bytes, fetch the
+  listed identifiers, supply bytes or confirm absence, and load the
+  batch. Inspect the returned report for failed assets and completed work,
+  then repeat until the request list is empty. A USDZ is supplied as
+  one source. The host can fetch asynchronously between native calls.
+- **Author and export.** Apply scalar or numeric defaults and time
+  samples through a store-bound local layer handle. Export that layer as
+  USDA or USDC bytes for the host to persist.
+- **Read packed meshes.** A snapshot holds positions, normals, optional
+  `st`, triangle indices, and source face numbers. The C views remain
+  valid until their owner is freed, including after edits and stage
+  disposal. C# and Python copy the packed buffers into their own arrays.
+
+The [C header](include/layerstack.h) documents pointer and handle
+ownership. Dispose C# stages, layers, numeric values and receipts with `using` or manage their
+lifetimes with Python's `with`.
+
+## Load reports
+
+`Stage.LoadSupplied()` in C# and `stage.load_supplied()` in Python return a
+`LoadReport` for that call. C uses `ls_stage_load_supplied`, then
+`ls_load_report_view` and the indexed accessors, and releases the snapshot
+with `ls_load_report_free`. Its strings and records remain valid across
+later loads and stage disposal; C# and Python copy them into owned records.
+
+The report matches the information exposed by Wasm:
+
+| Field | Meaning |
+| --- | --- |
+| `Loaded` / `loaded` | Newly materialized layer IDs, local to the originating stage |
+| `Failures` / `failures` | Authored asset path, optional authoring layer ID, stable I/O code, message, and optional attempted storage identifier |
+| `Reads` / `reads` | Layer IDs and optional identifiers, decoded bytes, prim counts, and optional timings, including rejected reads |
+| `Compositions` / `compositions` | Layers added by each composition and optional timings |
+| `Diagnostics` / `diagnostics` | Source/member identity, severity, and formatted import diagnostics with span/path detail |
+
+A malformed dependency appears as `io.rejected`; confirmed absence appears
+as `io.not_found`. Accepted dependencies still compose. Unanswered assets
+remain pending and do not appear as failures. The import policy still
+rejects malformed layers; collecting their failures does not enable recovery.
+`LS_OK` means the report was produced, so inspect `has_errors` (C),
+`HasErrors` (C#), or `has_errors` (Python) before treating a batch as successful.
+A later call reports only its own work, not failures from previous calls.
+
+Caller errors and operation-level failures still use the status/error channel
+(or throw in C# and Python); no report is returned on that path. This is not
+an atomic-load or unconditional partial-result guarantee. Native stages do
+not currently configure a timing clock: work counts remain available, while
+times are absent, not measured zeros. Available times use milliseconds on
+the host's clock, as in Wasm.
+
+```python
+report = stage.load_supplied()
+for failure in report.failures:
+    print(failure.asset_path, failure.identifier, failure.code, failure.message)
+# Successfully loaded layers are already composed, even when report.has_errors.
+```
+
+Use `OpenReport()` / `open_report()` for the original import, including
+dependencies missing when opening a file. `AssetStatus()` / `asset_status()`
+gives the current pending and unresolved dependencies with their anchor
+layer, authored path, attempted identifier, affected prims and any failure
+code. A drained pending queue can still leave unresolved dependencies.
+
+For a missing or rejected dependency, supply corrected bytes to the requested
+identifier and call `Reload()` / `reload()`. Reload revisits unresolved arcs
+and refuses to overwrite dirty layers. The opening report remains unchanged.
+Native byte stages and Wasm share `layerstack_io::HostStorage`. Relative
+identifiers resolve beside their author, so `left/model.usda` and
+`right/model.usda` can each reference a different `part.usda`.
+
+## Draft API changes
+
+Build all three adapters against the same draft. Check the high 16 bits of
+`ls_abi_version()` for major version 1, then check `ls_abi_features()` for
+load reports and receipts. C# and Python do this before using the API.
+The earlier draft's flat C edit arrays are replaced by `ls_edit_batch_t`.
+`ls_stage_load_supplied` now requires a report output slot. Managed load
+methods return a report and managed edits return a disposable receipt.
+
+## Schema discovery
+
+The registry and composed prim definitions are available at runtime.
+`Schemas` lists registered typed and applied schemas, and
+`SchemaDefinition` reads a definition, including multiple-apply
+templates. `InspectSchema` reads a concrete prim's effective type,
+typed ancestry, applied API instances, and property declarations.
+The authored type is also available when `fallbackPrimTypes` maps it
+to a different schema. Relationship targets are read in composed
+list order.
+
+A property may have an authored declaration and read its value from
+a schema fallback. The flags report the authored declaration and the
+availability of a fallback. `GetValueSource` reports what supplied the
+value at the query time. Inspection snapshots have their own lifetimes.
+
+Typed language wrappers can be generated from the compiled schema
+model in [layerstack_schemagen](../layerstack_schemagen/). That model
+retains naming information such as `apiName` for generation. The
+generated classes can use the same runtime calls for type checks,
+reads, and edits. A host loader for custom schema libraries can use
+Layerstack's existing generated-schema reader when constructing the
+stage's store-bound registry.
+
+## Schema authoring
+
+An ordered edit batch can define a prim, apply a registered API schema,
+and write attributes supplied by either schema. The API schema name and
+multiple-apply instance are separate fields. Each operation sees the
+definitions and API applications earlier in the batch. A rejected
+operation leaves the authored layers unchanged. The caller selects the
+local destination layer for the whole batch.
+
+```csharp
+using var receipt = stage.ApplyEdits(layer,
+    new DefinePrimEdit("/World/Plate", "Mesh"),
+    new ApplySchemaEdit("/World/Plate", "CollectionAPI", "draw"),
+    new CreateAttributeEdit("/World/Plate.score", "int"),
+    new ValueEdit("/World/Plate.score", new Scalar.Signed(7)),
+    new SetTargetsEdit("/World/Plate.link", "/World"),
+    new ValueEdit("/World/Plate.collection:draw:includeRoot", new Scalar.Boolean(true)));
+```
+
+Python accepts the same operations with `stage.apply_edits`. In C, create a
+batch with `ls_edit_batch_create`, append with the typed `ls_edit_*` functions
+and commit with `ls_stage_apply`. Each append copies or retains its inputs.
+A failed append leaves the earlier operations in the batch. Free the batch
+when done. A rejected operation reports its zero-based index when available.
+
+`LocalLayers()` / `local_layers()` lists identifiers in strength order.
+Use the selected layer's ID to match the receipt's target and written layers.
+A receipt also owns change records and the load report for dependencies
+read after committing. Its C views, including that report, borrow from the
+receipt. Release the receipt with `ls_receipt_free`.
+
+Undo applies the inverse once on the originating stage. Conflicting edits
+reject the inverse without spending it. Undoing the result redoes the
+original edit. The C calls are `ls_stage_undo` and `ls_receipt_view`.
+
+```python
+with stage.apply_edits(layer, DefinePrimEdit("/New", "Mesh")) as receipt:
+    print(receipt.written_layers, receipt.changes, receipt.load.failures)
+    with stage.undo(receipt) as inverse, stage.undo(inverse) as redo:
+        print(redo.changes)
+```
+
+## Numeric values
+
+Numeric values carry their declared USD type, scalar storage, and shape.
+For example, `point3f[]` and `float3[]` both store three `float` components
+per element, and they retain distinct type names. An empty array keeps
+its declared type. Half precision is available as raw binary16 bits.
+Matrices use row-major order and quaternion components are stored in
+imaginary-first order (x, y, z, real).
+
+C callers can borrow a buffer from a numeric snapshot until they free
+the snapshot. Managed callers can copy components into a language-owned
+array. All callers can author a snapshot directly, including one read
+from another stage. A batch accepts defaults and finite stage time codes
+together. Each numeric value must match the destination's declared USD
+type.
+
+## C#
+
+Add a project reference to [Layerstack.csproj](../bindings/csharp/Layerstack/Layerstack.csproj).
+
+```csharp
+using Layerstack;
+
+using var stage = Stage.Open("stage.usda");
+using var layer = stage.RootLayer();
+using var defaults = stage.ApplyDefaults(layer, new DefaultEdit("/World.weight", new Scalar.Real(3.0)));
+File.WriteAllBytes("edited.usdc", stage.ExportLayer(layer, LayerFormat.Usdc));
+var mesh = stage.ReadMesh("/World/Plate");
+var definition = stage.InspectSchema("/World/Plate");
+Console.WriteLine(definition.IsA("Mesh"));
+Console.WriteLine(stage.GetValueSource("/World/Plate.visibility").Kind);
+
+using var points = stage.ReadNumeric("/World/Plate.points");
+var xyz = points.Copy<float>();
+xyz[2] += 1;
+using var lifted = NumericValue.Create("point3f[]", xyz);
+using var samples = stage.ApplyValues(layer, new ValueEdit("/World/Plate.points", lifted, time: 12));
+```
+
+## Python
+
+Put [bindings/python](../bindings/python/) on `PYTHONPATH`.
+
+```python
+from pathlib import Path
+from layerstack import DefaultEdit, NumericKind, NumericValue, Scalar, ScalarKind, Stage, ValueEdit
+
+with Stage.open("stage.usda") as stage, stage.root_layer() as layer:
+    with stage.apply_defaults(layer, DefaultEdit("/World.weight", Scalar(ScalarKind.REAL, 3.0))) as edit:
+        print(edit.changes)
+    Path("edited.usda").write_bytes(stage.export_layer(layer))
+    mesh = stage.read_mesh("/World/Plate")
+    assert stage.inspect_schema("/World/Plate").is_a("Mesh")
+    with stage.read_numeric("/World/Plate.points") as points:
+        xyz = points.copy()
+        xyz[2] += 1
+    with NumericValue.create("point3f[]", NumericKind.F32, xyz) as lifted:
+        with stage.apply_values(layer, ValueEdit("/World/Plate.points", lifted, time=12)) as edit:
+            print(edit.load.failures)
+```
+
+## Verification
+
+Run `python3 bindings/tests/run_smoke.py` from the workspace root. It
+builds the native library and exercises traversal, editing, serialization,
+mesh buffers, and host-supplied assets through the bindings. The C test
+also checks atomic failure and snapshot lifetime. Mixed load batches exercise
+successful composition, malformed and missing dependencies, pending assets,
+per-call work counts, and reports retained after later loads and stage disposal. Windows runs the C#
+and Python tests against the DLL. Linux and macOS also build the C
+harness with `CC` or `cc`.

@@ -39,9 +39,11 @@ development build, rebuild the library and adapters together.
   samples through a store-bound local layer handle. Export that layer as
   USDA or USDC bytes for the host to persist.
 - **Read packed meshes.** A snapshot holds positions, normals, optional
-  `st`, triangle indices, and source face numbers. The C views remain
-  valid until their owner is freed, including after edits and stage
-  disposal. C# and Python copy the packed buffers into their own arrays.
+  `st` and display colors, extra UV sets, triangle indices, source points,
+  source faces and material subset ranges. The [picking example](../bindings/examples/pick_triangle.py)
+  maps triangle selections to USD. C views remain valid until their owner
+  is freed, including after edits and stage disposal. C# and Python copy the
+  packed buffers into their own arrays.
 
 The [C header](include/layerstack.h) documents pointer and handle
 ownership. Dispose C# stages, layers, numeric values and receipts with `using` or manage their

@@ -37,6 +37,7 @@ mod shading_abi;
 mod shading_edit;
 mod skel;
 mod skel_abi;
+mod timing_abi;
 mod validation;
 mod validation_abi;
 
@@ -59,4 +60,5 @@ pub use primvar_abi::*;
 pub use schema_abi::*;
 pub use shading_abi::*;
 pub use skel_abi::*;
+pub use timing_abi::*;
 pub use validation_abi::*;

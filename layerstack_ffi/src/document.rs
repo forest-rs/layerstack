@@ -357,6 +357,12 @@ pub(crate) enum Operation {
     DefaultPrim,
     UpAxis(UpAxis),
     MetersPerUnit(f64),
+    Timing {
+        start: f64,
+        end: f64,
+        tcps: f64,
+        fps: f64,
+    },
     ApplyApi(String, Option<String>),
     CreateAttribute(PropertyType, bool, bool),
     Paths(PropertyKind, PathListEdit),
@@ -777,6 +783,24 @@ fn collect(author: &mut SchemaEdit<'_>, edit: &Edit) -> Result<(), Failure> {
         Operation::UpAxis(axis) => {
             let token = author.tokens().intern(axis.token());
             return metadata(author, "upAxis", Value::Token(token));
+        }
+        Operation::Timing {
+            start,
+            end,
+            tcps,
+            fps,
+        } => {
+            // AOUSD Core §7.6.1, §12.3.2.1. The time-code scale and
+            // presentation frame rate are independent stage opinions.
+            for (key, value) in [
+                ("startTimeCode", start),
+                ("endTimeCode", end),
+                ("timeCodesPerSecond", tcps),
+                ("framesPerSecond", fps),
+            ] {
+                metadata(author, key, Value::Double(*value))?;
+            }
+            return Ok(());
         }
         Operation::MetersPerUnit(meters) => {
             return metadata(author, "metersPerUnit", Value::Double(*meters));

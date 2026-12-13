@@ -75,6 +75,7 @@ def main():
         run(sys.executable, EXAMPLES / "recolor_canopy.py", scene, env=env)
         run(sys.executable, EXAMPLES / "repair_triangle.py", env=env)
         dotnet(EXAMPLES / "AnimateFin" / "AnimateFin.csproj", market / "fin.usdc")
+        run(sys.executable, EXAMPLES / "bake_fin.py", market, env=env)
         dotnet(EXAMPLES / "CameraMove" / "CameraMove.csproj", market)
         run(sys.executable, EXAMPLES / "preview_lens.py", market, env=env)
         with (market / "csharp.json").open("wb") as output:

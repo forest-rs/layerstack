@@ -462,6 +462,24 @@ The local points in `market.usda` contribute the value. The referenced
 the shared points. A schema-only attribute has an empty property stack
 and may still resolve a fallback value.
 
+## Playback and spline curves
+
+`stage.timing()` and `stage.GetTiming()` distinguish authored playback
+ranges from defaults. The time-code rate controls the stage timeline and
+the frame rate controls presentation. Set both explicitly in a root edit.
+[AnimateFin](examples/AnimateFin/Program.cs) sets a one-second range.
+[The Python bake](examples/bake_fin.py) turns that rig into a standalone
+mesh with 25 point samples, then checks every reopened frame.
+
+For ordinary playback, read attributes at stage time. For a curve editor,
+`attr.spline()` in Python or `attr.ReadSpline()` in C# takes a detached
+snapshot of the winning spline. A stronger default can hide it. Knots,
+values and derivatives are in stage coordinates. At a jump, use
+`curve.evaluate(t, before=True)` for the left limit and
+`curve.evaluate(t, derivative=True)` for the right derivative. Blocked
+segments have no value. The snapshot is read-only. Use time samples for
+new animation. Rebuild the library and adapters together.
+
 ## Playing and editing a rig
 
 [AnimateFin](examples/AnimateFin/Program.cs) authors a triangle, a moving

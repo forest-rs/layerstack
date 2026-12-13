@@ -45,6 +45,14 @@ using (var set = Stage.Create("set.usda", new StageOptions(LoadPayloads: false))
     Check(set.Prims().Any(p => p.Path == "/Tree/Leaves"), "loaded payload");
 }
 
+using (var curve = Stage.OpenBytes("curve.usda",
+    "#usda 1.0\ndef \"Clip\" {\n double fade.spline = { 1: 1; post linear, 5: 9; post held }\n}"u8))
+using (var spline = curve.GetAttribute("/Clip.fade")!.ReadSpline())
+{
+    Check(spline.GetKnots()[0].Interpolation == KnotInterpolation.Linear, "linear knot");
+    Check(spline.Evaluate(3) == 5 && spline.Evaluate(3, derivative: true) == 2, "spline value and slope");
+}
+
 // An authoring tool can keep its vector storage across frames.
 {
     var landmarks = Enumerable.Range(0, 32768).Select(i => new Vector3(i, i % 128, i / 128)).ToArray();

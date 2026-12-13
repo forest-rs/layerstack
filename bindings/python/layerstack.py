@@ -160,6 +160,42 @@ class ValueSource:
 
 
 @dataclass(frozen=True)
+class LayerIdentity:
+    """Read-only source identity. The numeric ID belongs to this document."""
+    id: int
+    identifier: str | None
+
+
+@dataclass(frozen=True)
+class ArcLayer:
+    """One layer occurrence. Stage time is layer time times scale plus offset."""
+    layer: LayerIdentity
+    offset: float
+    scale: float
+
+
+@dataclass(frozen=True)
+class CompositionArc:
+    """One prim index node. Parent indexes the same snapshot, or None at the root."""
+    kind: str
+    site: str
+    stack: LayerIdentity
+    layers: tuple[ArcLayer, ...]
+    parent: int | None
+    implied: bool
+    asset_path: str | None
+    authoring_layer: LayerIdentity | None
+
+
+@dataclass(frozen=True)
+class VariantSet:
+    """A composed set, its current selection and available choices."""
+    name: str
+    selection: str | None
+    choices: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Opinion:
     """One visit to an authored spec. Stage time is layer time times scale plus offset.
 
@@ -531,6 +567,29 @@ def _copy_array(kind, pointer, count):
     return result
 
 
+class _LayerIdentity(c.Structure):
+    _fields_ = [("id", c.c_uint64), ("identifier", _String)]
+
+    def copy(self):
+        return LayerIdentity(self.id, self.identifier.text() or None)
+
+
+class _Arc(c.Structure):
+    _fields_ = [("kind", _String), ("site", _String), ("stack", _LayerIdentity),
+                ("author", _LayerIdentity), ("asset", _String), ("parent", c.c_size_t),
+                ("layers", c.c_size_t), ("implied", c.c_uint32),
+                ("has_asset", c.c_uint32), ("has_author", c.c_uint32)]
+
+
+class _ArcLayer(c.Structure):
+    _fields_ = [("layer", _LayerIdentity), ("offset", c.c_double), ("scale", c.c_double)]
+
+
+class _VariantSet(c.Structure):
+    _fields_ = [("name", _String), ("selection", _String),
+                ("choices", c.c_void_p), ("selected", c.c_uint32)]
+
+
 class _Opinion(c.Structure):
     _fields_ = [("layer", c.c_uint64), ("identifier", _String), ("spec_path", _String),
                 ("arc", _String), ("role", _String), ("detail", _String),
@@ -777,6 +836,13 @@ def _library(path: str):
         "stage_schemas": (status, pointer, out, out),
         "stage_schema_definition": (status, pointer, _String, out, out),
         "stage_inspect_schema": (status, pointer, _String, out, out),
+        "stage_composition_arcs": (status, pointer, _String, out, out),
+        "arcs_count": (size, pointer),
+        "arcs_get": (status, pointer, size, c.POINTER(_Arc)),
+        "arcs_layer": (status, pointer, size, size, c.POINTER(_ArcLayer)),
+        "stage_variant_sets": (status, pointer, _String, out, out),
+        "variants_count": (size, pointer),
+        "variants_get": (status, pointer, size, c.POINTER(_VariantSet)),
         "stage_spec_stack": (status, pointer, _String, out, out),
         "stage_explain_attribute": (status, pointer, _String, _Time, out, out),
         "opinions_count": (size, pointer),
@@ -805,7 +871,7 @@ def _library(path: str):
         kind + "_free": (None, pointer)
         for kind in (
             "stage", "layer", "list", "value", "mesh", "bytes", "error", "schema", "numeric",
-            "load_report", "receipt", "edit_batch", "asset_status", "inspection", "primvars", "prototypes", "point_instances", "shading", "shading_trace", "opinions",
+            "load_report", "receipt", "edit_batch", "asset_status", "inspection", "primvars", "prototypes", "point_instances", "shading", "shading_trace", "opinions", "arcs", "variants",
         )
     })
     for name, (result, *arguments) in signatures.items():
@@ -1139,6 +1205,41 @@ class Prim:
             self.stage._lib.ls_stage_children, lambda path, _: Prim(self.stage, path),
             inputs.string(self.path), _traversal_flags(include_all, instance_proxies),
         )
+
+    def composition_arcs(self) -> tuple[CompositionArc, ...]:
+        """Read the composed prim index strongest first, including local opinions."""
+        lib, inputs = self.stage._lib, _Inputs()
+        with self.stage._owned_result(lib.ls_stage_composition_arcs, inputs.string(self.path),
+                                      release=lib.ls_arcs_free) as owner:
+            arcs = []
+            for i in range(lib.ls_arcs_count(owner)):
+                arc = _Arc()
+                _check(lib, lib.ls_arcs_get(owner, i, c.byref(arc)))
+                layers = []
+                for j in range(arc.layers):
+                    item = _ArcLayer()
+                    _check(lib, lib.ls_arcs_layer(owner, i, j, c.byref(item)))
+                    layers.append(ArcLayer(item.layer.copy(), item.offset, item.scale))
+                arcs.append(CompositionArc(
+                    arc.kind.text(), arc.site.text(), arc.stack.copy(), tuple(layers),
+                    None if arc.parent == c.c_size_t(-1).value else arc.parent, bool(arc.implied),
+                    arc.asset.text() if arc.has_asset else None, arc.author.copy() if arc.has_author else None,
+                ))
+            return tuple(arcs)
+
+    def variant_sets(self) -> dict[str, VariantSet]:
+        """Read composed choices and selections, keyed by variant set name."""
+        lib, inputs = self.stage._lib, _Inputs()
+        with self.stage._owned_result(lib.ls_stage_variant_sets, inputs.string(self.path),
+                                      release=lib.ls_variants_free) as owner:
+            sets = {}
+            for i in range(lib.ls_variants_count(owner)):
+                view = _VariantSet()
+                _check(lib, lib.ls_variants_get(owner, i, c.byref(view)))
+                name = view.name.text()
+                sets[name] = VariantSet(name, view.selection.text() if view.selected else None,
+                                        self.stage._paths(view.choices))
+            return sets
 
     def prim_stack(self) -> tuple[Opinion, ...]:
         """Return all prim spec occurrences, strongest first."""

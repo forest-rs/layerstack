@@ -392,6 +392,31 @@ def Cube "Box" {
                 self.assertEqual(box.world_transform(time=t)[12], x)
                 self.assertEqual(box.world_bounds(time=t).minimum[0], x - 1)
 
+    def test_variant_switch_recomposes_a_retimed_reference(self):
+        with Stage.open(Path(FIXTURE).with_name("composition.usda")) as stage:
+            placed = stage.prim("/Placed")
+            shape = stage.prim("/Placed/Shape")
+            old = placed.variant_sets()
+            self.assertIsNone(old["finish"].selection)
+            self.assertEqual(old["style"].choices, ("plain", "round"))
+            self.assertTrue(shape.is_a("Cube"))
+            arcs = placed.composition_arcs()
+            self.assertEqual([(a.kind, a.parent) for a in arcs],
+                             [("local", None), ("references", 0), ("variants", 1)])
+            self.assertIsNone(arcs[1].asset_path)
+            self.assertEqual(arcs[1].authoring_layer, arcs[0].stack)
+            self.assertEqual((arcs[2].layers[0].offset, arcs[2].layers[0].scale), (10, 2))
+            with stage.edit() as edit:
+                edit.prim(placed.path).set_variant_selection("style", "round")
+                with edit.commit() as changed:
+                    self.assertTrue(shape.is_a("Sphere"))
+                    self.assertEqual(placed.variant_sets()["style"].selection, "round")
+                    self.assertEqual(placed.composition_arcs()[-1].site, "/Asset{style=round}")
+                    stage.undo(changed).close()
+            self.assertTrue(shape.is_a("Cube"))
+        self.assertEqual(arcs[2].site, "/Asset{style=plain}")
+        self.assertEqual(old["style"].selection, "plain")
+
     def test_spec_stacks_and_stage_time_explanations(self):
         with Stage.open(Path(FIXTURE).with_name("opinions.usda")) as stage:
             prim = stage.prim("/Delayed")
@@ -429,6 +454,11 @@ def Cube "Box" {
         with Stage.open(MARKET / "canopy.usdc") as source, Stage.open(MARKET / "market.usda") as stage:
             self.assertEqual(stage.asset_status(), [])
             east = stage.prim("/Market/East/Roof")
+            local, reference = east.composition_arcs()
+            self.assertEqual(reference.asset_path, "./canopy.usdc")
+            self.assertEqual(reference.authoring_layer, local.stack)
+            self.assertEqual(Path(reference.authoring_layer.identifier).name, "market.usda")
+            self.assertEqual(Path(reference.stack.identifier).name, "canopy.usdc")
             why = east.attribute("points").explain()
             self.assertEqual([(Path(o.identifier).name, o.spec_path, o.detail) for o in why.opinions], [
                 ("market.usda", "/Market/East/Roof.points", "value"),

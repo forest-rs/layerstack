@@ -319,3 +319,42 @@ The local points in `market.usda` contribute the value. The referenced
 `/Canopy.points` in `canopy.usdc` is shadowed. The west roof still uses
 the shared points. A schema-only attribute has an empty property stack
 and may still resolve a fallback value.
+
+## Following references and variants
+
+`Prim.GetCompositionArcs()` in C# and `prim.composition_arcs()` in Python
+read the same graph as TypeScript's `prim.compositionArcs()` and Rust's
+`Prim::composition_graph`. Compare with OpenUSD's
+`UsdPrimCompositionQuery.GetCompositionArcs`. Each parent index belongs to
+one snapshot. Layer occurrences include the time offset and scale at that
+site, even when several arcs read the same layer.
+
+In the market, the east roof's reference has three distinct pieces of
+information. Its authored asset path is `./canopy.usdc`. Its authoring layer
+is `market.usda`. Its layer stack starts at the resolved canopy asset. An
+internal reference can have an authoring layer without an asset path.
+
+Read the available choices before changing a selection. In the
+[composition example](tests/composition.usda), the same live shape handle
+reads a cube, a sphere and then a cube again.
+
+```python
+with Stage.open("bindings/tests/composition.usda") as stage:
+    placed = stage.prim("/Placed")
+    shape = stage.prim("/Placed/Shape")
+    style = placed.variant_sets()["style"]
+    assert "round" in style.choices and shape.is_a("Cube")
+    with stage.edit() as edit:
+        edit.prim(placed.path).set_variant_selection("style", "round")
+        with edit.commit() as changed:
+            assert shape.is_a("Sphere")
+            stage.undo(changed).close()
+    assert shape.is_a("Cube")
+```
+
+C# uses `placed.GetVariantSets()["style"]` and
+`edit.Prim(placed.Path).SetVariantSelection("style", "round")`.
+TypeScript uses `prim.variantSets()`. In C, release the two snapshots
+with `ls_arcs_free` and `ls_variants_free`. Their strings and choice
+lists remain valid until release. These snapshots describe the graph.
+They do not authorize editing referenced assets.

@@ -9,6 +9,27 @@ static void Check(bool condition, string message)
         throw new InvalidOperationException(message);
 }
 
+Shading surface;
+using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "shading.usda")))
+{
+    var material = stage.GetPrim("/Plate").BoundMaterial()!;
+    var trace = material.GetMaterialTerminal(contexts: ["preview"]);
+    Check(trace.Context == "" && trace.Issues.Single().At == "/Glaze/Missing.outputs:surface", "preview fallback");
+    Check(trace.Sources.Single().Chain[1] == "/Glaze/Graph.outputs:out", "node graph");
+    surface = trace.Shader!.InspectShading();
+    var roughness = surface.Inputs["roughness"];
+    Check(roughness.SdrMetadata["page"] == "basic" && roughness.Attribute.ReadScalar().Value is Scalar.Real(0.75),
+        "port metadata and scalar");
+    Check(roughness.GetValueSources().Sources.Single().Kind == "authoredValue", "authored input");
+    Check(surface.Inputs["diffuseColor"].GetValueSources().Sources.Single().Attribute.Prim.Name == "Texture",
+        "upstream shader");
+    Check(stage.GetPrim("/Light").InspectShading(authoredOnly: true).Inputs.Single().Key == "intensity", "authored ports");
+    Check(stage.GetPrim("/Clear").InspectShading().BaseMaterial?.Path == "/Glaze", "base material");
+    Check(stage.GetPrim("/Empty").GetMaterialTerminal().Context == null, "absent context");
+}
+Check(surface.ShaderId == "UsdPreviewSurface" && surface.SdrMetadata["role"] == "surface", "shader metadata");
+Check(surface.Inputs["metallic"].InvalidConnections.Single() == "/Glaze/Graph/Missing.outputs:r", "broken input");
+
 PointInstances visible;
 using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "point_instances.usda")))
 {

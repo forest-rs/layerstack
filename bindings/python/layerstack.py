@@ -506,6 +506,26 @@ def _copy_array(kind, pointer, count):
     return result
 
 
+class _Shading(c.Structure):
+    _fields_ = [("id", _String), ("implementation", _String), ("base", _String),
+                ("metadata", c.c_void_p), ("inputs", c.c_size_t), ("outputs", c.c_size_t),
+                ("has_id", c.c_uint32)]
+
+
+class _Port(c.Structure):
+    _fields_ = [("name", _String), ("type_name", _String), ("metadata", c.c_void_p),
+                ("connections", c.c_void_p), ("invalid", c.c_void_p), ("authored", c.c_uint32)]
+
+
+class _Trace(c.Structure):
+    _fields_ = [("shader", _String), ("context", _String), ("issues", c.c_void_p),
+                ("count", c.c_size_t), ("has_context", c.c_uint32)]
+
+
+class _Producer(c.Structure):
+    _fields_ = [("chain", c.c_void_p), ("authored_value", c.c_uint32)]
+
+
 class _PointInstances(c.Structure):
     _fields_ = [("prototypes", c.c_void_p), ("count", c.c_size_t),
                 ("matrices", c.c_void_p), ("ids", c.c_void_p),
@@ -642,6 +662,13 @@ def _library(path: str):
         "stage_prims_of_type": (status, pointer, _String, out, out),
         "stage_traverse": (status, pointer, _String, c.c_uint32, out, out),
         "stage_prim_status": (status, pointer, _String, c.POINTER(_PrimStatus), out),
+        "stage_shading": (status, pointer, _String, c.c_uint32, out, out),
+        "shading_view": (status, pointer, c.POINTER(_Shading)),
+        "shading_port": (status, pointer, size, c.POINTER(_Port)),
+        "stage_material_terminal": (status, pointer, _String, _String, c.POINTER(_String), size, out, out),
+        "stage_value_sources": (status, pointer, _String, out, out),
+        "shading_trace_view": (status, pointer, c.POINTER(_Trace)),
+        "shading_trace_source": (status, pointer, size, c.POINTER(_Producer)),
         "stage_point_instances": (status, pointer, _String, _Time, _Time, c.c_uint32, out, out),
         "stage_instance_mask": (status, pointer, _String, _Time, out, out),
         "point_instances_view": (status, pointer, c.POINTER(_PointInstances)),
@@ -731,7 +758,7 @@ def _library(path: str):
         kind + "_free": (None, pointer)
         for kind in (
             "stage", "layer", "list", "value", "mesh", "bytes", "error", "schema", "numeric",
-            "load_report", "receipt", "edit_batch", "asset_status", "inspection", "primvars", "prototypes", "point_instances",
+            "load_report", "receipt", "edit_batch", "asset_status", "inspection", "primvars", "prototypes", "point_instances", "shading", "shading_trace",
         )
     })
     for name, (result, *arguments) in signatures.items():
@@ -978,6 +1005,62 @@ def _traversal_flags(include_all, instance_proxies):
 
 
 @dataclass(frozen=True)
+class ShadingIssue:
+    """A recoverable problem and the USD path where it occurred."""
+    kind: str
+    at: str
+
+
+@dataclass(frozen=True)
+class ShadingSource:
+    """Connection chain from the requested property to a live producer."""
+    attribute: Attribute
+    kind: str  # shaderOutput or authoredValue
+    chain: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ShadingTrace:
+    """Successful branches and recoverable failures in connection order.
+
+    Only terminal queries set shader and context. The universal context is
+    the empty string. None means no context supplied a source.
+    """
+    sources: tuple[ShadingSource, ...]
+    issues: tuple[ShadingIssue, ...]
+    shader: Prim | None
+    context: str | None
+
+
+@dataclass(frozen=True)
+class ShaderPort:
+    """Port metadata and direct targets at inspection time, with a live attribute."""
+    attribute: Attribute
+    name: str
+    type_name: str | None
+    authored: bool
+    sdr_metadata: dict[str, str]
+    connections: tuple[str, ...]
+    invalid_connections: tuple[str, ...]
+
+    def value_sources(self) -> ShadingTrace:
+        """Follow current connections through node graphs without executing shaders."""
+        stage, inputs = self.attribute.stage, _Inputs()
+        return stage._trace(stage._lib.ls_stage_value_sources, inputs.string(self.attribute.path))
+
+
+@dataclass(frozen=True)
+class Shading:
+    """Port tables keyed by name without the inputs: or outputs: prefix."""
+    inputs: dict[str, ShaderPort]
+    outputs: dict[str, ShaderPort]
+    shader_id: str | None
+    implementation_source: str | None
+    base_material: Prim | None
+    sdr_metadata: dict[str, str]
+
+
+@dataclass(frozen=True)
 class Prim:
     """A live stage path. Reads observe later edits and require an open stage."""
     stage: Stage
@@ -1080,6 +1163,43 @@ class Prim:
     def material_binding(self, purpose: str = "") -> MaterialBinding | None:
         """Read the winning binding, including unresolved targets."""
         return self.stage._inspect([self.path], _MATERIAL, None, purpose)[0].material_binding
+
+    def material_terminal(self, terminal: str = "surface", contexts: Sequence[str] = ()) -> ShadingTrace:
+        """Resolve surface, displacement or volume in context order, then universal."""
+        if isinstance(contexts, str):
+            raise TypeError("pass a sequence of render contexts")
+        inputs = _Inputs()
+        names = (_String * len(contexts))(*(inputs.string(name) for name in contexts))
+        return self.stage._trace(self.stage._lib.ls_stage_material_terminal, inputs.string(self.path),
+                                 inputs.string(terminal), names, len(names))
+
+    def inspect_shading(self, *, authored_only: bool = False) -> Shading:
+        """Capture shader identity, base material and all ports at one revision."""
+        inputs, lib = _Inputs(), self.stage._lib
+
+        def metadata(pointer):
+            return dict(self.stage._copy_list(pointer, lambda k, v: (k, v)))
+
+        with self.stage._owned_result(
+            lib.ls_stage_shading, inputs.string(self.path), int(bool(authored_only)),
+            release=lib.ls_shading_free,
+        ) as owner:
+            view = _Shading()
+            _check(lib, lib.ls_shading_view(owner, c.byref(view)))
+            ports_in, ports_out = {}, {}
+            for i in range(view.inputs + view.outputs):
+                port = _Port()
+                _check(lib, lib.ls_shading_port(owner, i, c.byref(port)))
+                ports, prefix = (ports_in, "inputs") if i < view.inputs else (ports_out, "outputs")
+                name = port.name.text()
+                attribute = Attribute(self.stage, f"{self.path}.{prefix}:{name}")
+                ports[name] = ShaderPort(attribute, name, port.type_name.text() or None, bool(port.authored),
+                                         metadata(port.metadata), self.stage._paths(port.connections),
+                                         self.stage._paths(port.invalid))
+            base = view.base.text()
+            return Shading(ports_in, ports_out, view.id.text() if view.has_id else None,
+                           view.implementation.text() or None, Prim(self.stage, base) if base else None,
+                           metadata(view.metadata))
 
     def bound_material(self, purpose: str = "") -> Prim | None:
         """Return the resolved Material, if any."""
@@ -1543,6 +1663,26 @@ class Stage(_Owner):
         finally:
             if release is not None:
                 release(result)
+
+    def _paths(self, pointer):
+        return tuple(self._copy_list(pointer, lambda path, _: path))
+
+    def _trace(self, operation, *args):
+        lib = self._lib
+        with self._owned_result(operation, *args, release=lib.ls_shading_trace_free) as owner:
+            view = _Trace()
+            _check(lib, lib.ls_shading_trace_view(owner, c.byref(view)))
+            sources = []
+            for i in range(view.count):
+                item = _Producer()
+                _check(lib, lib.ls_shading_trace_source(owner, i, c.byref(item)))
+                chain = self._paths(item.chain)
+                kind = "authoredValue" if item.authored_value else "shaderOutput"
+                sources.append(ShadingSource(Attribute(self, chain[-1]), kind, chain))
+            shader = view.shader.text()
+            return ShadingTrace(tuple(sources), tuple(self._copy_list(view.issues, ShadingIssue)),
+                                Prim(self, shader) if shader else None,
+                                view.context.text() if view.has_context else None)
 
     def _read_list(self, operation, make, *args):
         with self._owned_result(operation, *args, release=self._lib.ls_list_free) as result:

@@ -86,7 +86,15 @@ def main():
             primvars = ROOT / "layerstack_conformance" / "fixtures" / "primvar_behavior.usda"
             if sys.platform != "win32":
                 c_program(TESTS / "native_smoke.c", fixture, TESTS / "geometry.usda", primvars,
-                          TESTS / "instances.usda", TESTS / "point_instances.usda")
+                          TESTS / "instances.usda", TESTS / "point_instances.usda", TESTS / "shading.usda")
+            with (market / "materials.json").open("wb") as output:
+                run(sys.executable, EXAMPLES / "audit_materials.py", TESTS / "shading.usda",
+                    "--context", "preview", env=env, stdout=output)
+            glaze = json.loads((market / "materials.json").read_bytes())["materials"]["/Glaze"]
+            if (glaze["textures"] != {"/Glaze/Graph/Texture.inputs:file": "glaze.png"}
+                    or [issue["at"] for issue in glaze["issues"]] != [
+                        "/Glaze/Missing.outputs:surface", "/Glaze/Graph/Missing.outputs:r"]):
+                raise SystemExit("Surface audit lost a texture or broken connection")
             with (market / "pick.json").open("wb") as output:
                 run(sys.executable, EXAMPLES / "pick_triangle.py", TESTS / "geometry.usda",
                     "/Plate", "0", "--uv", "st1", env=env, stdout=output)

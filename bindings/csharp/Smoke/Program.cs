@@ -9,6 +9,31 @@ static void Check(bool condition, string message)
         throw new InvalidOperationException(message);
 }
 
+using (var stage = Stage.Create("plate.usda"))
+{
+    using var edit = stage.Edit();
+    var plate = edit.DefineMesh("/Plate");
+    int[] indices = [1, 0];
+    using (var data = NumericValue.Create("float[]", new float[] { 1, 2, 3, 4 }))
+    {
+        plate.SetPrimvar("weight", data, "vertex", indices, elementSize: 2);
+        plate.SetPrimvar("empty", data, "vertex", []);
+    }
+    indices[0] = 0;
+    using var created = edit.Commit();
+    var prim = stage.GetPrim("/Plate");
+    Check(prim.GetPrimvar("empty")!.GetIndices() is { Length: 0 }, "empty sidecar");
+    var weight = prim.GetPrimvar("weight")!;
+    using var flat = weight.ComputeFlattened();
+    Check(flat.Copy<float>().SequenceEqual([3f, 4f, 1f, 2f]), "retained primvar buffers");
+    using var replace = stage.Edit();
+    replace.Prim("/Plate").SetPrimvar("weight", flat, "uniform");
+    using var receipt = replace.Commit();
+    Check(weight.GetIndices() is null, "block earlier indices");
+    using var undo = stage.Undo(receipt);
+    Check(weight.GetIndices()!.SequenceEqual([1, 0]), "restore indexing");
+}
+
 using (var stage = Stage.Open(args[1]))
 {
     var prim = stage.GetPrim("/Root/Group/Mesh");

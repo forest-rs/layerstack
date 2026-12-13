@@ -251,6 +251,30 @@ static void primvars(const char *filename)
     check(ls_stage_primvars(stage, path, 1, &vars, &error), &error);
     assert(ls_primvars_count(vars) > 1);
     ls_primvars_free(vars);
+    ls_layer_t *root = NULL;
+    ls_edit_batch_t *batch = NULL;
+    ls_receipt_t *receipt = NULL;
+    ls_numeric_t *source = NULL;
+    check(ls_stage_root_layer(stage, &root, &error), &error);
+    check(ls_edit_batch_create(&batch, &error), &error);
+    check(ls_stage_read_numeric(stage, TEXT("/Root/Group/Mesh.primvars:packed"),
+                                (ls_time_t){0}, &source, &error), &error);
+    ls_primvar_indices_t indices = {NULL, 1};
+    assert(ls_edit_set_primvar(batch, path, TEXT("copy"), source, TEXT("vertex"),
+                               2, &indices, &error) == LS_INVALID_ARGUMENT);
+    ls_error_free(error);
+    error = NULL;
+    indices.count = 0;
+    check(ls_edit_set_primvar(batch, path, TEXT("copy"), source, TEXT("vertex"), 2, &indices, &error), &error);
+    ls_numeric_free(source);
+    check(ls_stage_apply(stage, root, batch, &receipt, &error), &error);
+    ls_edit_batch_free(batch);
+    ls_receipt_free(receipt);
+    ls_layer_free(root);
+    check(ls_stage_find_primvar(stage, path, TEXT("copy"), 0, &vars, &error), &error);
+    ls_primvar_view_t copy;
+    assert(ls_primvars_get(vars, 0, &copy) == LS_OK && copy.indexed && copy.element_size == 2);
+    ls_primvars_free(vars);
     check(ls_stage_find_primvar(stage, path, TEXT("primvars:packed"), 0, &vars, &error), &error);
     assert(ls_primvars_count(vars) == 1);
     ls_primvar_view_t row;

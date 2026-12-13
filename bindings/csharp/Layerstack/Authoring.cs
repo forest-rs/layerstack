@@ -157,6 +157,24 @@ public sealed class PrimEdit
         Native.Check(Native.Translate(batch, path.View, NativeTime.From(time), x, y, z, out var error), error);
     });
 
+    /// <summary>Write a numeric default. Omit indices to block weaker indexing
+    /// on an array. An empty array authors empty indices. The batch retains
+    /// the value and copies the indices before this call returns.</summary>
+    public unsafe void SetPrimvar(string name, NumericValue value, string interpolation,
+        int[]? indices = null, int elementSize = 1) => session.AppendScene(batch =>
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(elementSize);
+        using var path = new PinnedUtf8(Path);
+        using var key = new PinnedUtf8(name);
+        using var mode = new PinnedUtf8(interpolation);
+        fixed (int* data = indices)
+        {
+            var sidecar = new NativePrimvarIndices((nint)data, (nuint)(indices?.Length ?? 0));
+            Native.Check(Native.SetPrimvar(batch, path.View, key.View, value.Handle, mode.View, elementSize,
+                indices is null ? null : &sidecar, out var error), error);
+        }
+    });
+
     /// <summary>Set a scalar attribute by its USD name.</summary>
     public void Set(string name, Scalar value, double? time = null) =>
         session.Add(new ValueEdit($"{Path}.{name}", value, time));
@@ -174,8 +192,16 @@ public sealed class PrimEdit
         session.Add(new SetTargetsEdit($"{Path}.{name}", targets));
 }
 
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct NativePrimvarIndices(nint Data, nuint Count);
+
 internal static partial class Native
 {
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_edit_set_primvar")]
+    internal static unsafe partial uint SetPrimvar(NativeHandle batch, NativeString path, NativeString name,
+        NativeHandle value, NativeString interpolation, int elementSize, NativePrimvarIndices* indices, out nint error);
+
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_edit_add_payload")]
     internal static partial uint AddPayload(

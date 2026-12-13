@@ -36,6 +36,17 @@ using var extent = NumericValue.Create("float3[]", new float[] {
     -halfWidth, eaves, -halfDepth, halfWidth, eaves + rise, halfDepth
 });
 
+// The two stripe colors (#a4dfc8 and #15786f) are stored as linear RGB.
+// One palette index per panel gives both of its triangles the same color.
+static float Linear(int channel)
+{
+    float x = channel / 255f;
+    return x <= 0.04045f ? x / 12.92f : MathF.Pow((x + 0.055f) / 1.055f, 2.4f);
+}
+using var palette = NumericValue.Create("color3f[]", new float[] {
+    Linear(164), Linear(223), Linear(200), Linear(21), Linear(120), Linear(111)
+});
+
 // The Mesh schema supplies the attribute declarations in this same edit.
 using var edit = stage.Edit();
 edit.SetUpAxis("Y");
@@ -46,6 +57,7 @@ canopy.Set("points", points);
 canopy.Set("faceVertexCounts", counts);
 canopy.Set("faceVertexIndices", corners);
 canopy.Set("extent", extent);
+canopy.SetPrimvar("displayColor", palette, "uniform", Enumerable.Range(0, panels).Select(i => i % 2).ToArray());
 canopy.Set("subdivisionScheme", new Scalar.Token("none"));
 canopy.Set("doubleSided", new Scalar.Boolean(true));
 using var receipt = edit.Commit();

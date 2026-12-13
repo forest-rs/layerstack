@@ -51,7 +51,7 @@ def main():
                 *shlex.split(os.environ.get("CC", "cc")),
                 "-std=c11", "-pedantic", "-Wall", "-Wextra", "-Werror",
                 "-I", ROOT / "layerstack_ffi" / "include", source,
-                library, f"-Wl,-rpath,{library.parent}", "-o", binary,
+                library, "-lm", f"-Wl,-rpath,{library.parent}", "-o", binary,
             )
             run(binary, *args, stdout=stdout)
 

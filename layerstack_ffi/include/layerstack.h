@@ -896,6 +896,30 @@ void ls_edit_batch_free(ls_edit_batch_t *batch);
 /* Empty schema defines an untyped prim. */
 ls_status_t ls_edit_define_prim(ls_edit_batch_t *batch, ls_string_t path,
     ls_string_t schema, ls_error_t **error);
+/* Stage state only. 0 unloads, 1 loads with descendants, 2 loads without.
+ * Returns an owned report. Refused prim paths leave the rule unchanged. */
+ls_status_t ls_stage_set_payload_loaded(const ls_stage_t *stage, ls_string_t path, uint32_t mode,
+    ls_load_report_t **out, ls_error_t **error);
+
+/* Edits copy their inputs. An empty asset selects an internal arc. Use a
+ * positive scale. For removal, match the authored path, target and offset. */
+typedef struct {
+    ls_string_t asset, source;
+    double offset, scale;
+    uint32_t payload; /* 0 reference, 1 payload */
+    uint32_t action; /* list position for add, 4 for remove */
+} ls_arc_edit_t;
+ls_status_t ls_edit_arc(ls_edit_batch_t *batch, ls_string_t path, ls_arc_edit_t arc, ls_error_t **error);
+ls_status_t ls_edit_clear_arcs(ls_edit_batch_t *batch, ls_string_t path, uint32_t payload, ls_error_t **error);
+/* 0 false, 1 true, 2 clear the local opinion. */
+ls_status_t ls_edit_set_active(ls_edit_batch_t *batch, ls_string_t path, uint32_t value, ls_error_t **error);
+ls_status_t ls_edit_set_instanceable(ls_edit_batch_t *batch, ls_string_t path, uint32_t value, ls_error_t **error);
+/* Create an unselected variant, remove a full applied schema name, or
+ * declare a relationship at a property path without editing targets. */
+ls_status_t ls_edit_add_variant(ls_edit_batch_t *batch, ls_string_t path, ls_string_t set, ls_string_t name, ls_error_t **error);
+ls_status_t ls_edit_remove_api(ls_edit_batch_t *batch, ls_string_t path, ls_string_t name, ls_error_t **error);
+ls_status_t ls_edit_create_relationship(ls_edit_batch_t *batch, ls_string_t path, uint32_t custom, ls_error_t **error);
+
 /* Add the reference at the back of the prepend list.
  * Use an empty target for the asset's default prim.
  * Translate sets the unsuffixed op, appending it when absent. The final

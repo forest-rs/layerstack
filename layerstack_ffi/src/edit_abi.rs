@@ -125,11 +125,13 @@ unsafe fn append_arc(
             if asset.is_empty() {
                 return Err(Failure::argument("expected an external asset path"));
             }
-            Ok(Operation::AddArc {
+            Ok(Operation::Arc(document::ArcEdit {
                 payload,
                 asset: asset.to_owned(),
                 source: target.text()?.to_owned(),
-            })
+                offset: layerstack::LayerOffset::IDENTITY,
+                add: Some(layerstack::ListPosition::BackOfPrepend),
+            }))
         })
     }
 }
@@ -838,5 +840,214 @@ pub unsafe extern "C" fn ls_edit_batch_free(value: *mut LsEditBatch) {
 pub unsafe extern "C" fn ls_receipt_free(value: *mut LsReceipt) {
     if !value.is_null() {
         drop(unsafe { Box::from_raw(value) });
+    }
+}
+
+/// One authored arc, in the destination layer's coordinates.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct LsArcEdit {
+    /// External asset or empty for an internal arc.
+    pub asset: LsString,
+    /// Prim path or empty for the default prim.
+    pub source: LsString,
+    /// Time translation.
+    pub offset: f64,
+    /// Positive time scale.
+    pub scale: f64,
+    /// Reference (0) or payload (1).
+    pub payload: u32,
+    /// List position or 4 to remove the matching arc.
+    pub action: u32,
+}
+
+/// Add or remove one reference or payload.
+///
+/// # Safety
+/// Follow the pointer and ownership contract in `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_arc(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    arc: LsArcEdit,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            if arc.payload > 1 {
+                return Err(Failure::argument("invalid arc kind"));
+            }
+            Ok(Operation::Arc(document::ArcEdit {
+                asset: arc.asset.text()?.to_owned(),
+                source: arc.source.text()?.to_owned(),
+                offset: document::layer_offset(arc.offset, arc.scale)?,
+                payload: arc.payload == 1,
+                add: if arc.action == 4 {
+                    None
+                } else {
+                    Some(crate::path_list_abi::position(arc.action)?)
+                },
+            }))
+        })
+    }
+}
+
+/// Clear one local arc list.
+///
+/// # Safety
+/// Follow the pointer and ownership contract in `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_clear_arcs(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    payload: u32,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || match payload {
+            0 | 1 => Ok(Operation::ClearArcs(payload == 1)),
+            _ => Err(Failure::argument("invalid arc kind")),
+        })
+    }
+}
+
+/// Author or clear the prim's active opinion.
+///
+/// # Safety
+/// Follow the pointer and ownership contract in `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_set_active(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    value: u32,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            Ok(Operation::Active(match value {
+                0 | 1 => Some(value == 1),
+                2 => None,
+                _ => return Err(Failure::argument("invalid opinion")),
+            }))
+        })
+    }
+}
+
+/// Author or clear the prim's instanceable opinion.
+///
+/// # Safety
+/// Follow the pointer and ownership contract in `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_set_instanceable(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    value: u32,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            Ok(Operation::Instanceable(match value {
+                0 | 1 => Some(value == 1),
+                2 => None,
+                _ => return Err(Failure::argument("invalid opinion")),
+            }))
+        })
+    }
+}
+
+/// Add an empty variant without changing the selection.
+///
+/// # Safety
+/// Follow the pointer and ownership contract in `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_add_variant(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    set: LsString,
+    name: LsString,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            Ok(Operation::AddVariant(
+                set.text()?.to_owned(),
+                name.text()?.to_owned(),
+            ))
+        })
+    }
+}
+
+/// Remove an applied schema by its full authored name.
+///
+/// # Safety
+/// Follow the pointer and ownership contract in `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_remove_api(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    name: LsString,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            Ok(Operation::RemoveApi(name.text()?.to_owned()))
+        })
+    }
+}
+
+/// Declare a relationship without authoring a target list.
+///
+/// # Safety
+/// Follow the pointer and ownership contract in `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_create_relationship(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    custom: u32,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || match custom {
+            0 | 1 => Ok(Operation::CreateRelationship(custom == 1)),
+            _ => Err(Failure::argument("invalid custom flag")),
+        })
+    }
+}
+
+/// Update the payload load rule for a prim and load newly requested assets.
+///
+/// # Safety
+/// Follow the pointer and ownership contract in `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_stage_set_payload_loaded(
+    stage: *const LsStage,
+    path: LsString,
+    mode: u32,
+    out: *mut *mut LsLoadReport,
+    error: *mut *mut LsError,
+) -> u32 {
+    use layerstack::{LoadPolicy, PrimPathArg};
+    unsafe {
+        owned(out, error, || {
+            locked(handle(stage)?, |doc| {
+                let store = doc.store();
+                let path = path.text()?;
+                let id = path
+                    .intern_prim_path(store.paths(), store.tokens())
+                    .map_err(|e| Failure::argument(e.to_string()))?;
+                let (store, live) = doc.parts_mut();
+                // AOUSD Core §10.3.2.2, UsdStage::Load / Unload.
+                let result = match mode {
+                    0 => live.load_and_unload(store, &[], &[id], LoadPolicy::WithDescendants),
+                    1 => live.load_and_unload(store, &[id], &[], LoadPolicy::WithDescendants),
+                    2 => live.load_and_unload(store, &[id], &[], LoadPolicy::WithoutDescendants),
+                    _ => return Err(Failure::argument("invalid load mode")),
+                };
+                if let Some((_, why)) = result.refused.first() {
+                    return Err(Failure::new(INVALID_ARGUMENT, why.code(), path));
+                }
+                crate::layers_abi::reload(doc)
+            })
+        })
     }
 }

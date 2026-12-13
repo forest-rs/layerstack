@@ -138,24 +138,6 @@ public sealed partial class PrimEdit
         Native.Check(Native.SetDefaultPrim(batch, path.View, out var error), error);
     });
 
-    /// <summary>Prepend an external reference, using the asset's default prim if the target is omitted.</summary>
-    public void AddReference(string asset, string target = "") => session.AppendScene(batch =>
-    {
-        using var path = new PinnedUtf8(Path);
-        using var identifier = new PinnedUtf8(asset);
-        using var source = new PinnedUtf8(target);
-        Native.Check(Native.AddReference(batch, path.View, identifier.View, source.View, out var error), error);
-    });
-
-    /// <summary>Prepend an external payload, optionally naming a target prim.</summary>
-    public void AddPayload(string asset, string target = "") => session.AppendScene(batch =>
-    {
-        using var path = new PinnedUtf8(Path);
-        using var identifier = new PinnedUtf8(asset);
-        using var source = new PinnedUtf8(target);
-        Native.Check(Native.AddPayload(batch, path.View, identifier.View, source.View, out var error), error);
-    });
-
     /// <summary>Select a variant or pass null to clear the local opinion.</summary>
     public void SetVariantSelection(string set, string? variant) => session.AppendScene(batch =>
     {
@@ -262,19 +244,9 @@ internal static partial class Native
         NativeHandle value, NativeString interpolation, int elementSize, NativePrimvarIndices* indices, out nint error);
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    [LibraryImport(Library, EntryPoint = "ls_edit_add_payload")]
-    internal static partial uint AddPayload(
-        NativeHandle batch, NativeString path, NativeString asset, NativeString target, out nint error);
-
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_edit_set_variant_selection")]
     internal static partial uint SetVariantSelection(
         NativeHandle batch, NativeString path, NativeString set, NativeString variant, out nint error);
-
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    [LibraryImport(Library, EntryPoint = "ls_edit_add_reference")]
-    internal static partial uint AddReference(
-        NativeHandle batch, NativeString path, NativeString asset, NativeString target, out nint error);
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_edit_translate")]

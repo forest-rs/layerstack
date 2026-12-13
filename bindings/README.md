@@ -462,6 +462,32 @@ The local points in `market.usda` contribute the value. The referenced
 the shared points. A schema-only attribute has an empty property stack
 and may still resolve a fallback value.
 
+## Composing a shot
+
+Open with `load_payloads=False` (C# `new StageOptions(LoadPayloads: false)`)
+to inspect a hierarchy before requesting heavy geometry.
+
+```python
+with stage.edit() as edit:
+    tree = edit.define_xform("/Tree")
+    tree.add_payload("oak.usda", "/Oak", offset=12, scale=2)
+    tree.add_variant("season", "winter")
+    tree.set_variant_selection("season", "winter")
+    edit.commit().close()
+report = stage.set_payload_loaded("/Tree", True)
+```
+
+Load rules change stage state only. A host-backed stage still needs answers
+for pending assets. Edit the selected branch through a variant edit target.
+Pass an empty asset for an internal reference. To remove a single arc,
+match the authored asset, prim path, offset and scale. Clearing the local
+list reveals weaker opinions. `set_active(None)` and
+`set_instanceable(None)` likewise clear local flags. To declare a
+relationship without replacing weaker targets, use `create_relationship`.
+
+C# callers can keep existing source calls and recompile against the extended
+`AddReference` and `AddPayload` signatures. The original C functions remain available.
+
 ## Following references and variants
 
 `Prim.GetCompositionArcs()` in C# and `prim.composition_arcs()` in Python

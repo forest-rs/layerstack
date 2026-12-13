@@ -30,6 +30,21 @@ using (var rootLayer = doc.RootLayer())
     doc.SetMuted(sub.Asset, false);
 }
 
+using (var set = Stage.Create("set.usda", new StageOptions(LoadPayloads: false)))
+{
+    set.SupplyAsset("tree.usda", "#usda 1.0\ndef Xform \"Tree\" {\n def Mesh \"Leaves\" {}\n}"u8.ToArray());
+    using var edit = set.Edit();
+    var tree = edit.DefineXform("/Tree");
+    tree.AddPayload("tree.usda", "/Tree", offset: 10);
+    tree.AddVariant("season", "winter");
+    tree.SetVariantSelection("season", "winter");
+    tree.CreateRelationship("owner");
+    using var changes = edit.Commit();
+    Check(!set.Prims().Any(p => p.Path == "/Tree/Leaves"), "deferred payload");
+    set.SetPayloadLoaded("/Tree", true);
+    Check(set.Prims().Any(p => p.Path == "/Tree/Leaves"), "loaded payload");
+}
+
 // An authoring tool can keep its vector storage across frames.
 {
     var landmarks = Enumerable.Range(0, 32768).Select(i => new Vector3(i, i % 128, i / 128)).ToArray();

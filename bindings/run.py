@@ -27,6 +27,9 @@ def main():
     parser.add_argument("task", choices=["examples", "test"])
     args = parser.parse_args()
 
+    if args.task == "test":
+        run(sys.executable, BINDINGS / "generate.py", "--check")
+
     target = ROOT / os.environ.get("CARGO_TARGET_DIR", "target")
     env = {**os.environ, "CARGO_TARGET_DIR": str(target)}
     run("cargo", "build", "--locked", "-p", "layerstack_ffi", env=env)

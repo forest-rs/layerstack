@@ -13,7 +13,7 @@ internal sealed class ShaderScalarEdit(string path, string typeName, Scalar valu
     internal double? Time { get; } = time;
 }
 
-public sealed partial class PrimEdit
+public partial class PrimEdit
 {
     /// <summary>Declare a typed shading input and return its absolute path for connections.</summary>
     public string CreateInput(string name, string typeName) => CreatePort($"inputs:{name}", typeName);

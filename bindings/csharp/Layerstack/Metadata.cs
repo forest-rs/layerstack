@@ -23,7 +23,7 @@ public sealed class MetadataEdit(string path, string field, MetadataValue? value
     public string KeyPath { get; } = keyPath;
 }
 
-public sealed partial class PrimEdit
+public partial class PrimEdit
 {
     /// <summary>Author a whole field or one key without copying weaker sibling opinions.</summary>
     public void SetMetadata(string field, MetadataValue value, string keyPath = "") =>

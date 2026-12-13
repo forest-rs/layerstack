@@ -136,7 +136,7 @@ public sealed partial class Prim
     public NumericValue RestTransforms(double? time = null) => Stage.Sample(Path, time, 11);
 }
 
-public sealed partial class PrimEdit
+public partial class PrimEdit
 {
     /// <summary>Set a declared token array, copying the supplied names.</summary>
     public unsafe void SetTokens(string name, IReadOnlyList<string> values, double? time = null) => session.AppendScene(batch =>

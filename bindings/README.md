@@ -5,6 +5,74 @@ C#, Python and C programs. The [TypeScript package](../packages/layerstack/)
 runs on Wasm. Start with the [market walkthrough](examples/) to create and
 inspect a scene.
 
+## Author with the schema
+
+Use the generated editor when you know the USD type. The editor supplies
+the property name, value type and role. A camera inherits `visibility` and
+`translate`, and a light's `intensity` writes `inputs:intensity`.
+
+```csharp
+using var edit = stage.Edit();
+var camera = edit.DefineCamera("/Shot/Cam");
+camera.ClippingRange.Set(0.1f, 1000f);
+camera.FocalLength.Set(35, time: 12);
+edit.DefineDistantLight("/Shot/Fill").Intensity.Set(2);
+using var receipt = edit.Commit();
+```
+
+```python
+with stage.transaction() as edit:
+    camera = edit.define_camera("/Shot/Cam")
+    camera.clipping_range.set((0.1, 1000))
+    camera.focal_length.set(35, time=12)
+    edit.define_distant_light("/Shot/Fill").intensity.set(2)
+```
+
+```ts
+using edit = stage.edit();
+const camera = edit.defineCamera("/Shot/Cam");
+camera.clippingRange.set([0.1, 1000]);
+camera.focalLength.set(35, 12);
+edit.defineDistantLight("/Shot/Fill").intensity.set(2);
+using receipt = edit.commit();
+```
+
+For an existing camera, use `edit.Camera(path)` or `edit.camera(path)`.
+This binds a path without writing a type opinion or reading pending changes.
+The stage checks the actual property declarations at commit. An editor
+belongs to one session. Python's `transaction()` commits on normal exit and
+discards on an exception. Keep using `with stage.edit() as edit` and
+`with edit.commit() as receipt` to retain the undo receipt or discard a batch
+by leaving it uncommitted.
+
+Apply a schema and edit its properties through the returned editor. For
+example, `shot.ApplyCollection("subjects").Includes.SetTargets("/Plate")`
+writes the relationship `collection:subjects:includes`. See the executable
+[shot](examples/CameraMove/Program.cs) and [skeleton](examples/AnimateFin/Program.cs)
+examples for collections, skinning and blend shapes.
+
+Use C# spans of `Vector3` for three-component float arrays. Python accepts
+a sequence of values (one tuple per vector), a packed `array` in native
+storage or a matching `NumericValue`. TypeScript accepts tuples and packed
+typed arrays. Matrices are row-major and quaternions use X, Y, Z, W order.
+For half floats Python accepts ordinary numbers or packed `array("H")`
+bits. TypeScript accepts numbers or raw bits in a `Uint16Array`.
+
+The generator covers concrete types and single- and multiple-apply API
+schemas. Generic edits remain available for custom schemas, dynamic names
+and values outside the shared setters. These include opaque properties,
+path expressions and string arrays. Use the primvar helpers when authoring
+interpolation, element size or indices.
+
+### Regeneration and compatibility
+
+Run `python3 bindings/generate.py` after refreshing the OpenUSD registry
+fixture. Conformance tests compare that registry with the Rust schemas.
+`python3 bindings/generate.py --check` runs in the native binding tests.
+The adapters still use the existing native C and Wasm edit operations.
+Existing source calls remain valid. Rebuild C# clients because the mesh,
+Xform, material and shader factories now return subclasses of `PrimEdit`.
+
 ## Temporary edits and custom types
 
 Keep preview changes separate from the asset. An anonymous session is

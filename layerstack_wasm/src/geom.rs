@@ -39,7 +39,7 @@ use layerstack_schemas::{
     XformProblemKind,
     bounds::{BoundingBox, BoundsCache, BoundsError, BoundsOptions, BoundsStats, Range3d},
     camera::ConformWindowPolicy,
-    point_instancer::{InstanceTransformOptions, PointInstancerError},
+    point_instancer::InstanceTransformOptions,
     primvar::Primvar,
     usd_geom::{Camera, CameraProjection, Imageable, ImageablePurpose, PointInstancer, Xformable},
 };
@@ -221,25 +221,6 @@ fn problem_name(kind: XformProblemKind) -> &'static str {
 
 fn visibility_name(visibility: Visibility) -> &'static str {
     visibility.as_str()
-}
-
-/// The code of a point-instancer failure: the `instancer.*` codes of the
-/// [`Error`] docs, `value.decode` for an array that does not
-/// decode, and `instancer.invalid` for a case this module does not know
-/// ([`PointInstancerError`] is non-exhaustive).
-fn instancer_code(error: &PointInstancerError) -> &'static str {
-    match error {
-        PointInstancerError::MissingAttribute(_) => "instancer.missing_attribute",
-        PointInstancerError::Decode { .. } => "value.decode",
-        PointInstancerError::LengthMismatch(_) => "instancer.length",
-        PointInstancerError::InvalidPrototypes => "instancer.prototypes",
-        PointInstancerError::InvalidPrototypeIndex { .. } => "instancer.prototype_index",
-        PointInstancerError::InvalidTime => "instancer.time",
-        PointInstancerError::InvalidTimeCodesPerSecond => "instancer.time_codes_per_second",
-        PointInstancerError::UnsupportedMotionSource(_) => "instancer.motion",
-        // A failure this build does not name.
-        _ => "instancer.invalid",
-    }
 }
 
 /// The purposes of a bounds query: `default` alone when none are given.
@@ -1124,7 +1105,7 @@ impl Stage {
                 },
             )
             .map_err(|error| {
-                Error::new(instancer_code(&error), error.display(store).to_string()).at_path(path)
+                Error::new(error.code(), error.display(store).to_string()).at_path(path)
             })?;
         let count = instances.len();
         let mut matrices = Vec::with_capacity(16 * count);
@@ -1164,7 +1145,7 @@ impl Stage {
         let mask = instancer(&scene, prim, path)?
             .try_compute_mask(time_of(time))
             .map_err(|error| {
-                Error::new(instancer_code(&error), error.display(store).to_string()).at_path(path)
+                Error::new(error.code(), error.display(store).to_string()).at_path(path)
             })?;
         Ok(mask.into_iter().map(u8::from).collect())
     }

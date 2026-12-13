@@ -691,6 +691,21 @@ pub enum PointInstancerError {
     UnsupportedMotionSource(&'static str),
 }
 impl PointInstancerError {
+    /// Stable diagnostic code shared by native and WebAssembly computations.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::MissingAttribute(_) => "instancer.missing_attribute",
+            Self::Decode { .. } => "value.decode",
+            Self::LengthMismatch(_) => "instancer.length",
+            Self::InvalidPrototypes => "instancer.prototypes",
+            Self::InvalidPrototypeIndex { .. } => "instancer.prototype_index",
+            Self::InvalidTime => "instancer.time",
+            Self::InvalidTimeCodesPerSecond => "instancer.time_codes_per_second",
+            Self::UnsupportedMotionSource(_) => "instancer.motion",
+        }
+    }
+
     /// The error in words, an undecodable attribute written as its path
     /// with `store`, the store the stage was composed from. `Display`
     /// writes the same with ids.

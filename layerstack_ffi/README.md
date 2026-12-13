@@ -260,6 +260,16 @@ equivalent uses an empty variant name.
 Use `edit.Add(operation)` or `edit.add(operation)` to mix the operations
 below into the same session.
 
+## Clearing and blocking values
+
+`ls_edit_clear_value` takes a full attribute path and a time selector.
+A default selector removes only the default. A time code removes only
+that stage-time sample. `ls_edit_clear_attribute`, `ls_edit_block_value`
+and `ls_edit_block_animation` replace all value opinions on the target
+attribute while preserving its declaration, metadata and connections.
+See [clearing and blocking](../bindings/#clearing-and-blocking-attribute-values)
+for examples and the effect on weaker layers. Existing calls are unchanged.
+
 ## Prim and property metadata
 
 Use `ls_stage_metadata` with an empty key path for the complete field or a

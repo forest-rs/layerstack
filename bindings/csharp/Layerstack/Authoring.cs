@@ -198,6 +198,34 @@ public sealed partial class PrimEdit
     public void Set(string name, NumericValue value, double? time = null) =>
         session.Add(new ValueEdit($"{Path}.{name}", value, time));
 
+    /// <summary>Remove the local default or one sample at stage time.</summary>
+    public void ClearValue(string name, double? time = null) => session.AppendScene(batch =>
+    {
+        using var path = new PinnedUtf8($"{Path}.{name}");
+        Native.Check(Native.ClearValue(batch, path.View, NativeTime.From(time), out var error), error);
+    });
+
+    /// <summary>Remove the local default, time samples and spline, revealing weaker opinions.</summary>
+    public void ClearAttribute(string name) => session.AppendScene(batch =>
+    {
+        using var path = new PinnedUtf8($"{Path}.{name}");
+        Native.Check(Native.ClearAttribute(batch, path.View, out var error), error);
+    });
+
+    /// <summary>Replace local values and animation with a value block.</summary>
+    public void BlockValue(string name) => session.AppendScene(batch =>
+    {
+        using var path = new PinnedUtf8($"{Path}.{name}");
+        Native.Check(Native.BlockValue(batch, path.View, out var error), error);
+    });
+
+    /// <summary>Suppress weaker animation while allowing a weaker static default.</summary>
+    public void BlockAnimation(string name) => session.AppendScene(batch =>
+    {
+        using var path = new PinnedUtf8($"{Path}.{name}");
+        Native.Check(Native.BlockAnimation(batch, path.View, out var error), error);
+    });
+
     /// <summary>Apply a registered API schema to the prim.</summary>
     public void ApplyApi(string schema, string? instance = null) =>
         session.Add(new ApplySchemaEdit(Path, schema, instance));
@@ -212,6 +240,22 @@ internal readonly record struct NativePrimvarIndices(nint Data, nuint Count);
 
 internal static partial class Native
 {
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_edit_clear_value")]
+    internal static partial uint ClearValue(NativeHandle batch, NativeString path, NativeTime time, out nint error);
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_edit_clear_attribute")]
+    internal static partial uint ClearAttribute(NativeHandle batch, NativeString path, out nint error);
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_edit_block_value")]
+    internal static partial uint BlockValue(NativeHandle batch, NativeString path, out nint error);
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_edit_block_animation")]
+    internal static partial uint BlockAnimation(NativeHandle batch, NativeString path, out nint error);
+
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_edit_set_primvar")]
     internal static unsafe partial uint SetPrimvar(NativeHandle batch, NativeString path, NativeString name,

@@ -974,6 +974,10 @@ def _library(path: str):
         "edit_create_port": (status, pointer, _String, _String, out),
         "edit_connect_to_source": (status, pointer, _String, _String, _String, _String, out),
         "edit_disconnect_source": (status, pointer, _String, _String, out),
+        "edit_clear_value": (status, pointer, _String, _Time, out),
+        "edit_clear_attribute": (status, pointer, _String, out),
+        "edit_block_value": (status, pointer, _String, out),
+        "edit_block_animation": (status, pointer, _String, out),
         "edit_set_scalar": (status, pointer, _String, _Time, _Scalar, out),
         "edit_set_primvar": (status, pointer, _String, _String, pointer, _String, c.c_int32,
                              c.POINTER(_PrimvarIndices), out),
@@ -2408,6 +2412,22 @@ class PrimEdit:
     def set(self, name: str, value: Scalar | NumericValue, *, time: float | None = None):
         """Set a declared attribute by USD name, retaining its value immediately."""
         self._session.add(ValueEdit(f"{self.path}.{name}", value, time))
+
+    def clear_value(self, name: str, *, time: float | None = None):
+        """Remove the local default or one sample at stage time."""
+        self._session._scene("clear_value", (f"{self.path}.{name}",), _Time.from_optional(time))
+
+    def clear_attribute(self, name: str):
+        """Remove the local default, time samples and spline, revealing weaker opinions."""
+        self._session._scene("clear_attribute", (f"{self.path}.{name}",))
+
+    def block_value(self, name: str):
+        """Replace local values and animation with a value block."""
+        self._session._scene("block_value", (f"{self.path}.{name}",))
+
+    def block_animation(self, name: str):
+        """Suppress weaker animation while allowing a weaker static default."""
+        self._session._scene("block_animation", (f"{self.path}.{name}",))
 
     def create_input(self, name: str, type_name: str) -> str:
         """Declare a typed shading input and return its absolute path for connections."""

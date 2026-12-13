@@ -16,7 +16,9 @@ use crate::{
         LsError, LsLayer, LsScalar, LsStage, LsString, LsTime, call, handle, input_slice, locked,
         output, owned,
     },
-    document::{self, Document, Edit, Failure, INVALID_ARGUMENT, NOT_FOUND, OK, Operation},
+    document::{
+        self, AttributeReset, Document, Edit, Failure, INVALID_ARGUMENT, NOT_FOUND, OK, Operation,
+    },
     load_abi::LsLoadReport,
     numeric_abi::LsNumeric,
 };
@@ -433,6 +435,75 @@ pub unsafe extern "C" fn ls_edit_disconnect_source(
             Ok(shading(Write::Disconnect(
                 (!source.is_empty()).then(|| source.to_owned()),
             )))
+        })
+    }
+}
+
+/// Remove the local default or one sample at stage time.
+///
+/// # Safety
+/// The caller has exclusive access to the batch and follows `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_clear_value(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    time: LsTime,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            Ok(Operation::Reset(AttributeReset::ClearValue(time.read()?)))
+        })
+    }
+}
+
+/// Remove the local default, time samples and spline, revealing weaker opinions.
+///
+/// # Safety
+/// The caller has exclusive access to the batch and follows `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_clear_attribute(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            Ok(Operation::Reset(AttributeReset::ClearAttribute))
+        })
+    }
+}
+
+/// Replace local values and animation with a value block.
+///
+/// # Safety
+/// The caller has exclusive access to the batch and follows `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_block_value(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            Ok(Operation::Reset(AttributeReset::BlockValue))
+        })
+    }
+}
+
+/// Suppress weaker animation while allowing a weaker static default.
+///
+/// # Safety
+/// The caller has exclusive access to the batch and follows `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_block_animation(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            Ok(Operation::Reset(AttributeReset::BlockAnimation))
         })
     }
 }

@@ -282,6 +282,58 @@ the prim and setting its ID. A receipt undoes the entire transaction.
 The native helpers cover direct bindings. TypeScript also supports
 collection bindings. Existing generic property edits remain available.
 
+## Editing typed metadata
+
+The [camera example](examples/CameraMove/Program.cs) writes a move name
+and a take number into `/Shot`'s `customData`. To advance the take, author
+only the nested key. A full replacement of the target's dictionary would
+discard other entries it owns. Copying the composed dictionary into the
+target would also freeze values that should keep coming from weaker layers.
+
+```csharp
+using var edit = stage.Edit();
+var shot = edit.Prim("/Shot");
+shot.SetMetadata("customData", new AttributeValue("int", new Scalar.Signed(2)), "production:take");
+using var receipt = edit.Commit();
+var take = stage.GetPrim("/Shot").GetMetadata("customData", "production:take");
+```
+
+```python
+from layerstack import AttributeValue, Scalar, ScalarKind
+
+with stage.edit() as edit:
+    shot = edit.prim("/Shot")
+    shot.set_metadata("customData", AttributeValue("int", Scalar(ScalarKind.SIGNED, 2)),
+                      "production:take")
+    with edit.commit():
+        production = stage.prim("/Shot").metadata("customData", "production")
+        assert production["take"].value.value == 2
+```
+
+Use `ClearMetadata("customData", "production:take")` or
+`clear_metadata("customData", "production:take")` to remove only the
+target's opinion and reveal any weaker take. Omit the key path to read,
+replace or clear a whole field. A dictionary is a `DictionaryValue` in C#
+and a `dict` in Python. Leaves use `AttributeValue` to distinguish USD
+types with the same host representation, such as `string` and `token`.
+The returned data is detached from the stage. Missing keys return
+`null` or `None`.
+
+Attributes and relationships have the same read methods. To author
+property metadata, add a `MetadataEdit` with a property path to the same
+session. For example, `edit.Add(new MetadataEdit("/Shot/Camera.focalLength",
+"hidden", new AttributeValue("bool", new Scalar.Boolean(true))))`
+authors a field on a schema-defined attribute. A null edit value clears
+the field or key.
+
+The native adapters support the scalar types in the
+[C header](../layerstack_ffi/include/layerstack.h) and up to 32 nested
+dictionaries. A whole-field read reports `value.unsupported` if an entry
+is outside that set, such as an array. Reading or editing a supported key
+still works and leaves unsupported siblings intact. TypeScript already
+exposes dictionaries as maps and supports whole-field edits through
+`setMetadata` and `clearMetadata`.
+
 ## Which layer supplied this value?
 
 A spec stack lists authored sites, strongest first. An explanation shows

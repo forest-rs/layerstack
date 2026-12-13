@@ -28,8 +28,8 @@ public abstract record Scalar
     public sealed record Asset(string Value) : Scalar;
 }
 
-/// <summary>The USD type and scalar value of an attribute.</summary>
-public sealed record AttributeValue(string TypeName, Scalar Value);
+/// <summary>A scalar with its USD storage or declared attribute type.</summary>
+public sealed record AttributeValue(string TypeName, Scalar Value) : MetadataValue;
 
 /// <summary>A prim visited by default USD traversal.</summary>
 public sealed record PrimInfo(string Path, string TypeName);

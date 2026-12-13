@@ -646,6 +646,14 @@ int main(int argc, char **argv)
         ls_edit_batch_free(batch);
     }
     assert(weight(stage) == 9.5);
+    ls_change_impact_t impact;
+    check(ls_receipt_impact(receipt, TEXT("/World.weight"), &impact, &error), &error);
+    assert(impact.info_only && impact.affected && !impact.resynced && impact.field_count == 1);
+    ls_change_t field;
+    assert(ls_receipt_change(receipt, impact.first_field, &field) == LS_OK);
+    assert(same(field.field, "default") && same(field.path, "/World.weight"));
+    check(ls_receipt_impact(receipt, TEXT("/"), &impact, &error), &error);
+    assert(!impact.affected && impact.subtree_affected);
     ls_receipt_t *inverse = NULL, *redo = NULL;
     check(ls_stage_undo(stage, receipt, &inverse, &error), &error);
     assert(weight(stage) == 2.5);

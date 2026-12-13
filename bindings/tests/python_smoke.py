@@ -127,6 +127,7 @@ def "Model" {
                 asset = edit.define_xform("/Asset")
                 asset.add_payload("tree.usda", "/Tree", offset=3, scale=2)
                 asset.add_variant("season", "winter")
+                asset.add_variant("season", "winter")  # Still one branch in this batch.
                 asset.set_variant_selection("season", "winter")
                 asset.create_relationship("owner")
                 asset.apply_api("MaterialBindingAPI")

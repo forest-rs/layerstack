@@ -72,6 +72,7 @@ def main():
             print("Preview", market / "roofs.svg")
 
         scene = market / "market.usda"
+        run(sys.executable, EXAMPLES / "recolor_canopy.py", scene, env=env)
         with (market / "csharp.json").open("wb") as output:
             dotnet(EXAMPLES / "Inspect" / "Inspect.csproj", scene, stdout=output)
         with (market / "python.json").open("wb") as output:

@@ -81,6 +81,15 @@ directory. It prints the missing identifier and both affected prim paths.
 The host supplies bytes explicitly, so the same pattern works with an
 application cache or a fetch completed outside the stage call.
 
+### Preview an edit to both roofs
+
+[recolor_canopy.py](recolor_canopy.py) follows the east roof's reference
+and swaps the two colors in the shared asset. The edit maps
+`/Market/East/Roof.primvars:displayColor` to `/Canopy.primvars:displayColor`.
+Both roofs pick up the new stripes while keeping their own heights. The
+program checks both palettes and undoes the change in memory before the
+preview is drawn.
+
 ## 3. Draw the composed result in C
 
 [preview.c](preview.c) reads two mesh snapshots from the exported scene,
@@ -166,6 +175,7 @@ export LAYERSTACK_NATIVE_LIBRARY="$PWD/target/debug/liblayerstack_ffi.so"
 mkdir -p target/market
 dotnet run --project bindings/examples/Canopy -- target/market/canopy.usdc
 python3 bindings/examples/raise_roof.py target/market
+python3 bindings/examples/recolor_canopy.py target/market/market.usda
 cc -std=c11 -Ilayerstack_ffi/include bindings/examples/preview.c \
     "$LAYERSTACK_NATIVE_LIBRARY" -Wl,-rpath,"$PWD/target/debug" -o target/market/preview
 target/market/preview target/market/market.usda > target/market/roofs.svg

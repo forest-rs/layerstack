@@ -581,6 +581,11 @@ class _Arc(c.Structure):
                 ("has_asset", c.c_uint32), ("has_author", c.c_uint32)]
 
 
+class _ArcTarget(c.Structure):
+    _fields_ = [("kind", _String), ("site", _String), ("layer", c.c_uint64),
+                ("offset", c.c_double), ("scale", c.c_double)]
+
+
 class _ArcLayer(c.Structure):
     _fields_ = [("layer", _LayerIdentity), ("offset", c.c_double), ("scale", c.c_double)]
 
@@ -823,6 +828,11 @@ def _library(path: str):
         "edit_set_numeric": (status, pointer, _String, _Time, pointer, out),
         "edit_set_targets": (status, pointer, _String, c.POINTER(_String), size, out),
         "edit_create_attribute": (status, pointer, _String, _String, status, status, out),
+        "stage_arc_edit_target": (status, pointer, _String, _ArcTarget, out, out),
+        "stage_variant_edit_target": (status, pointer, pointer, _String, out, out),
+        "edit_target_layer": (status, pointer, out, out),
+        "stage_map_to_spec_path": (status, pointer, pointer, _String, out, out),
+        "stage_apply_target": (status, pointer, pointer, pointer, out, out),
         "stage_apply": (status, pointer, pointer, pointer, out, out),
         "stage_undo": (status, pointer, pointer, out, out),
         "receipt_view": (status, pointer, c.POINTER(_ReceiptView)),
@@ -871,7 +881,7 @@ def _library(path: str):
         kind + "_free": (None, pointer)
         for kind in (
             "stage", "layer", "list", "value", "mesh", "bytes", "error", "schema", "numeric",
-            "load_report", "receipt", "edit_batch", "asset_status", "inspection", "primvars", "prototypes", "point_instances", "shading", "shading_trace", "opinions", "arcs", "variants",
+            "load_report", "receipt", "edit_batch", "asset_status", "inspection", "primvars", "prototypes", "point_instances", "shading", "shading_trace", "opinions", "arcs", "variants", "edit_target",
         )
     })
     for name, (result, *arguments) in signatures.items():
@@ -922,6 +932,33 @@ class Layer(_Owner):
         super().__init__(lib, pointer, lib.ls_layer_free)
         self.id = lib.ls_layer_id(pointer)
         self.identifier = lib.ls_layer_identifier(pointer).text()
+
+
+class EditTarget(_Owner):
+    """An owned path and time mapping. Keep it open until the edit commits."""
+
+    def __init__(self, stage: Stage, pointer):
+        self._stage = stage
+        super().__init__(stage._lib, pointer, stage._lib.ls_edit_target_free)
+
+    def layer(self) -> Layer:
+        """Return a separately owned handle to the layer receiving edits."""
+        pointer, error = c.c_void_p(), c.c_void_p()
+        with self._borrow() as target:
+            _check(self._lib, self._lib.ls_edit_target_layer(target, c.byref(pointer), c.byref(error)), error)
+        return Layer(self._lib, pointer)
+
+    def map_to_spec_path(self, path: str) -> str | None:
+        """Map a prim or property path, returning None outside this target."""
+        inputs = _Inputs()
+        with self._stage._borrow(), self._borrow() as target, self._stage._owned_result(
+            self._lib.ls_stage_map_to_spec_path, target, inputs.string(path), release=self._lib.ls_bytes_free,
+        ) as result:
+            return self._lib.ls_bytes_view(result).text() or None
+
+    def edit(self) -> EditSession:
+        """Begin a batch using stage paths and time codes through this target."""
+        return EditSession(self._stage, target=self)
 
 
 class NumericValue(_Owner):
@@ -1227,6 +1264,16 @@ class Prim:
                 ))
             return tuple(arcs)
 
+    def arc_edit_target(self, arc: CompositionArc, *, layer_index: int = 0) -> EditTarget:
+        """Select the matching occurrence on this prim. Layer zero is strongest."""
+        occurrence = arc.layers[layer_index]
+        inputs = _Inputs()
+        key = _ArcTarget(inputs.string(arc.kind), inputs.string(arc.site), occurrence.layer.id,
+                         occurrence.offset, occurrence.scale)
+        with self.stage._owned_result(self.stage._lib.ls_stage_arc_edit_target,
+                                      inputs.string(self.path), key) as pointer:
+            return EditTarget(self.stage, pointer)
+
     def variant_sets(self) -> dict[str, VariantSet]:
         """Read composed choices and selections, keyed by variant set name."""
         lib, inputs = self.stage._lib, _Inputs()
@@ -1529,6 +1576,18 @@ class Stage(_Owner):
         """Select the stage's root layer."""
         with self._owned_result(self._lib.ls_stage_root_layer) as result:
             return Layer(self._lib, result)
+
+    def variant_edit_target(self, site: str, layer: Layer | None = None) -> EditTarget:
+        """Select a local variant spec such as /Asset{style=plain}, in layer time."""
+        if layer is None:
+            with self.root_layer() as root:
+                return self.variant_edit_target(site, root)
+        self._check_layer(layer)
+        inputs = _Inputs()
+        with self._borrow(), layer._borrow() as handle, self._owned_result(
+            self._lib.ls_stage_variant_edit_target, handle, inputs.string(site),
+        ) as pointer:
+            return EditTarget(self, pointer)
 
     def local_layer(self, identifier: str) -> Layer:
         """Select a local layer by its exact storage identifier."""
@@ -1908,7 +1967,10 @@ class Stage(_Owner):
 class EditSession(_Owner):
     """An ordered, single-use transaction. The native batch retains each input."""
 
-    def __init__(self, stage: Stage, layer: Layer | None = None):
+    def __init__(self, stage: Stage, layer: Layer | None = None, *, target: EditTarget | None = None):
+        if target is not None and (target._stage is not stage or layer is not None):
+            raise ValueError("select one target belonging to this stage")
+        self._target = target
         if layer is not None:
             stage._check_layer(layer)
         self._stage = stage
@@ -1997,6 +2059,8 @@ class EditSession(_Owner):
         """Apply the batch once and close it even if rejected."""
         with self._borrow() as batch:
             try:
+                if self._target is not None:
+                    return self._apply(self._target, batch)
                 if self._layer is not None:
                     return self._apply(self._layer, batch)
                 with self._stage.root_layer() as root:
@@ -2006,7 +2070,8 @@ class EditSession(_Owner):
 
     def _apply(self, layer, batch):
         with self._stage._borrow(), layer._borrow() as target, self._stage._owned_result(
-            self._lib.ls_stage_apply, target, batch,
+            self._lib.ls_stage_apply_target if self._target is not None else self._lib.ls_stage_apply,
+            target, batch,
         ) as result:
             return EditReceipt(self._lib, result)
 

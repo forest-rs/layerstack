@@ -15,12 +15,14 @@ public sealed class EditSession : IDisposable
 {
     private readonly Stage stage;
     private readonly Layer? layer;
+    private readonly EditTarget? target;
     private readonly NativeHandle batch;
     private readonly object gate = new();
 
-    internal EditSession(Stage stage, Layer? layer)
+    internal EditSession(Stage stage, Layer? layer, EditTarget? target = null)
     {
         this.stage = stage;
+        this.target = target;
         this.layer = layer;
         Native.Check(Native.EditBatchCreate(out var pointer, out var error), error);
         batch = new(pointer, Native.EditBatchFree);
@@ -93,6 +95,8 @@ public sealed class EditSession : IDisposable
             ObjectDisposedException.ThrowIf(batch.IsClosed, this);
             try
             {
+                if (target != null)
+                    return stage.Commit(batch, target);
                 if (layer != null)
                     return stage.Commit(batch, layer);
                 using var root = stage.RootLayer();

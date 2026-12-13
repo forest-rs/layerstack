@@ -43,6 +43,9 @@ using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "com
     var sets = placed.GetVariantSets();
     Check(sets["style"].Choices.SequenceEqual(["plain", "round"]) && sets["finish"].Selection == null, "variants");
     var arcs = placed.GetCompositionArcs();
+    using var target = placed.GetArcEditTarget(arcs[2]);
+    using var direct = stage.GetVariantEditTarget("/Asset{style=plain}");
+    Check(direct.MapToSpecPath("/Asset/Shape.size") == "/Asset{style=plain}Shape.size", "direct variant target");
     Check(arcs[0].Parent == null && arcs[1].AuthoringLayer == arcs[0].Stack, "reference author");
     Check(arcs[2] is { Kind: "variants", Parent: 1 } && arcs[2].Layers.Single() is { Offset: 10, Scale: 2 },
         "variant inside retimed reference");
@@ -51,6 +54,12 @@ using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "com
     using var changed = edit.Commit();
     Check(sets["style"].Selection == "plain" && placed.GetVariantSets()["style"].Selection == "round",
         "selection snapshot");
+    try
+    {
+        target.MapToSpecPath("/Placed/Shape");
+        throw new InvalidOperationException("stale target was accepted");
+    }
+    catch (LayerstackException error) when (error.Code == "edit.stale_edit_target") { }
     using var restored = stage.Undo(changed);
     Check(placed.GetVariantSets()["style"].Selection == "plain", "undo variant selection");
 }
@@ -62,6 +71,17 @@ using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "opi
     Check(prim.GetPrimStack().Select(row => row.SpecPath).SequenceEqual(["/Delayed", "/Source"]), "prim stack");
     Check(prim.GetRelationship("owner")!.GetPropertyStack()[1].SpecPath == "/Source.owner", "relationship stack");
     delayed = prim.GetAttribute("size")!.Explain(14);
+    using var target = prim.GetArcEditTarget(prim.GetCompositionArcs()[1]);
+    using var layer = target.GetLayer();
+    Check(target.MapToSpecPath("/Delayed.size") == "/Source.size" && target.MapToSpecPath("/Blocked") == null,
+        "mapped source path");
+    using var edit = target.Edit();
+    edit.Prim(prim.Path).Set("size", new Scalar.Real(12), 14);
+    using var receipt = edit.Commit();
+    var size = stage.GetPrim("/Source").GetAttribute("size")!;
+    Check(size.ReadScalar(2).Value is Scalar.Real(12) && size.GetTimeSamples().Length == 3, "mapped sample");
+    using var undo = stage.Undo(receipt);
+    Check(size.GetTimeSamples().Length == 2, "undo mapped sample");
     var blocked = stage.GetPrim("/Blocked").GetAttribute("size")!.Explain(2);
     Check(blocked.Source.Kind == ValueSourceKind.Fallback && blocked.Opinions[1].Detail == "cutOffByBlock",
         "blocked value");

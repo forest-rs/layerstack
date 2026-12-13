@@ -356,5 +356,48 @@ C# uses `placed.GetVariantSets()["style"]` and
 `edit.Prim(placed.Path).SetVariantSelection("style", "round")`.
 TypeScript uses `prim.variantSets()`. In C, release the two snapshots
 with `ls_arcs_free` and `ls_variants_free`. Their strings and choice
-lists remain valid until release. These snapshots describe the graph.
-They do not authorize editing referenced assets.
+lists remain valid until release.
+
+## Editing through a reference or variant
+
+Use `stage.edit()` for a local override. To change the source shared by
+several placements, select an occurrence from the composition graph and
+edit through it. The [palette preview](examples/recolor_canopy.py) edits
+one roof and checks both placements before undoing.
+
+```python
+with Stage.open("bindings/tests/opinions.usda") as stage:
+    delayed = stage.prim("/Delayed")
+    arc = next(a for a in delayed.composition_arcs() if a.kind == "references")
+    with delayed.arc_edit_target(arc) as target, target.layer() as layer:
+        assert target.map_to_spec_path("/Delayed.size") == "/Source.size"
+        with target.edit() as edit:
+            edit.prim(delayed.path).set("size", Scalar(ScalarKind.REAL, 12), time=14)
+            with edit.commit() as receipt:
+                source = stage.prim("/Source").attribute("size")
+                assert source.read_scalar(time=2).value.value == 12
+                data = stage.export_layer(layer)
+                stage.undo(receipt).close()
+```
+
+Here the offset is 10 and the scale is 2. The edit uses stage time 14,
+which lands at layer time 2. Select a different layer in the same arc
+with `layer_index` (zero is strongest). A path outside a reference maps
+to `None` and writing it rejects the entire batch. Stage metadata requires
+a direct root layer edit. The stage checks the mapping again on commit,
+so reselect the arc if a variant switch removed it.
+
+C# uses `prim.GetArcEditTarget(arc)`, `target.MapToSpecPath(path)`,
+`target.Edit()` and `target.GetLayer()`. Keep the stage and target open
+through commit. Dispose the layer separately. In C, pass the arc kind,
+site and layer occurrence to `ls_stage_arc_edit_target`, commit with
+`ls_stage_apply_target` and release with `ls_edit_target_free`.
+These correspond to Rust's `Prim::edit_target_for_occurrence`,
+TypeScript's `arc.editTarget()` and OpenUSD's `UsdEditTarget(layer, node)`.
+
+For a direct local variant, even an unselected one, use
+`stage.variant_edit_target("/Asset{style=plain}")` or
+`stage.GetVariantEditTarget("/Asset{style=plain}")`. This uses layer
+time, like `UsdEditTarget::ForLocalDirectVariant`. Paths outside the
+variant's prim still map to themselves. To account for sublayer time
+offsets, use the selected variant's composition arc.

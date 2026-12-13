@@ -392,6 +392,70 @@ def Cube "Box" {
                 self.assertEqual(box.world_transform(time=t)[12], x)
                 self.assertEqual(box.world_bounds(time=t).minimum[0], x - 1)
 
+    def test_edit_through_a_retimed_reference(self):
+        with Stage.open(Path(FIXTURE).with_name("opinions.usda")) as stage:
+            delayed = stage.prim("/Delayed")
+            original = stage.prim("/Source").attribute("size")
+            with delayed.arc_edit_target(delayed.composition_arcs()[1]) as target:
+                self.assertEqual(target.map_to_spec_path("/Delayed.size"), "/Source.size")
+                self.assertIsNone(target.map_to_spec_path("/Blocked"))
+                # The source also lives in the root layer. A mapped edit
+                # must not move outside the reference and change stage units.
+                with target.edit() as edit:
+                    edit.set_meters_per_unit(100)
+                    with self.assertRaisesRegex(LayerstackError, "direct root"):
+                        edit.commit()
+                with target.edit() as edit:
+                    edit.prim(delayed.path).set("size", Scalar(ScalarKind.REAL, 12), time=14)
+                    with edit.commit() as receipt:
+                        self.assertEqual(original.time_samples(), [1, 2, 3])
+                        self.assertEqual(original.read_scalar(time=2).value.value, 12)
+                        stage.undo(receipt).close()
+                self.assertEqual(original.time_samples(), [1, 3])
+
+    def test_direct_variant_and_stale_arc(self):
+        with Stage.open(Path(FIXTURE).with_name("composition.usda")) as stage:
+            placed = stage.prim("/Placed")
+            with placed.arc_edit_target(placed.composition_arcs()[2]) as target:
+                with target.edit() as pending, stage.edit() as switch:
+                    pending.prim("/Placed/Shape").set("size", Scalar(ScalarKind.REAL, 9))
+                    switch.prim(placed.path).set_variant_selection("style", "round")
+                    switch.commit().close()
+                    with self.assertRaises(LayerstackError) as stale:
+                        pending.commit()
+                    self.assertEqual(stale.exception.code, "edit.stale_edit_target")
+            with stage.variant_edit_target("/Asset{style=plain}") as direct, direct.edit() as edit:
+                self.assertEqual(direct.map_to_spec_path("/Asset/Shape.size"), "/Asset{style=plain}Shape.size")
+                edit.prim("/Asset/Shape").set("size", Scalar(ScalarKind.REAL, 8))
+                edit.commit().close()
+            self.assertEqual(stage.prim("/Asset/Shape").attribute("size").read_scalar().value.value, 8)
+            self.assertTrue(stage.prim("/Placed/Shape").is_a("Sphere"))
+
+    def test_edit_shared_source_and_export_only_the_asset(self):
+        with Stage.open(MARKET / "market.usda") as stage, stage.root_layer() as root:
+            before = stage.export_layer(root)
+            east = stage.prim("/Market/East/Roof")
+            west = stage.prim("/Market/West/Roof")
+            with east.arc_edit_target(east.composition_arcs()[1]) as target, target.layer() as asset:
+                with target.edit() as edit:
+                    edit.prim(east.path).set("doubleSided", Scalar(ScalarKind.BOOL, False))
+                    edit.prim(west.path).set("doubleSided", Scalar(ScalarKind.BOOL, False))
+                    with self.assertRaises(LayerstackError) as unmapped:
+                        edit.commit()
+                    self.assertEqual(unmapped.exception.code, "edit.rejected.unmappable")
+                    self.assertEqual(unmapped.exception.edit_index, 1)
+                self.assertTrue(east.attribute("doubleSided").read_scalar().value.value)
+                with target.edit() as edit:
+                    edit.prim(east.path).set("doubleSided", Scalar(ScalarKind.BOOL, False))
+                    with edit.commit() as receipt:
+                        self.assertFalse(west.attribute("doubleSided").read_scalar().value.value)
+                        self.assertEqual(stage.export_layer(root), before)
+                        data = stage.export_layer(asset)
+                        with Stage.open_bytes("asset.usda", data) as exported:
+                            self.assertFalse(exported.prim("/Canopy").attribute("doubleSided").read_scalar().value.value)
+                        stage.undo(receipt).close()
+                self.assertTrue(west.attribute("doubleSided").read_scalar().value.value)
+
     def test_variant_switch_recomposes_a_retimed_reference(self):
         with Stage.open(Path(FIXTURE).with_name("composition.usda")) as stage:
             placed = stage.prim("/Placed")

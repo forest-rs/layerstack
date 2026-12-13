@@ -355,9 +355,20 @@ pub(crate) fn apply_edits(
             "layer is not in this stage's local stack",
         )
     })?;
+    apply_target(document, &target, edits)
+}
+
+pub(crate) fn target_error(error: EditError) -> Failure {
+    Failure::new(INVALID_ARGUMENT, error.code(), error.to_string())
+}
+
+pub(crate) fn apply_target(
+    document: &mut Document,
+    target: &layerstack::EditTarget,
+    edits: &[Edit],
+) -> Result<ApplyReport, Failure> {
     let (store, live) = document.parts_mut();
-    let mut author = SchemaEdit::new(live.stage(), store, target)
-        .map_err(|error| Failure::new(INVALID_ARGUMENT, "layer.edit_target", error.to_string()))?;
+    let mut author = SchemaEdit::new(live.stage(), store, target.clone()).map_err(target_error)?;
     let mut origins = Vec::new();
     for (index, edit) in edits.iter().enumerate() {
         collect(&mut author, edit).map_err(|e| e.at_edit(index, &edit.path))?;
@@ -434,8 +445,16 @@ fn add_arc(
 
 // AOUSD Core §7.6.1. These stage fields are authored on the root layer.
 fn metadata(author: &mut SchemaEdit<'_>, name: &str, value: Value) -> Result<(), Failure> {
-    if author.scene().stage().root_layer() != Some(author.target().layer()) {
-        return Err(Failure::argument("stage metadata requires the root layer"));
+    // An internal reference can point into the root layer too. Stage-wide
+    // edits require a direct root target so they cannot escape a mapped site.
+    let view = author.scene().view();
+    let root = view
+        .root_layer()
+        .and_then(|layer| view.edit_target_for_layer(&layer));
+    if root.as_ref() != Some(author.target()) {
+        return Err(Failure::argument(
+            "stage metadata requires a direct root layer target",
+        ));
     }
     let mut txn = Transaction::new();
     txn.set_layer_metadata(

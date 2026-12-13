@@ -763,7 +763,7 @@ ls_status_t ls_edit_define_prim(ls_edit_batch_t *batch, ls_string_t path,
 /* Add the reference at the back of the prepend list.
  * Use an empty target for the asset's default prim.
  * Translate sets the unsuffixed op, appending it when absent. The final
- * three calls require the root layer. Supply an absolute root prim path,
+ * three calls require a direct root layer target. Supply an absolute root prim path,
  * a Y or Z token and a positive number of meters per scene unit. */
 ls_status_t ls_edit_add_reference(ls_edit_batch_t *batch, ls_string_t path,
     ls_string_t asset, ls_string_t target, ls_error_t **error);
@@ -829,6 +829,28 @@ ls_status_t ls_edit_connect_to_source(ls_edit_batch_t *batch, ls_string_t path,
     ls_string_t source, ls_string_t type_name, ls_string_t mode, ls_error_t **error);
 ls_status_t ls_edit_disconnect_source(ls_edit_batch_t *batch, ls_string_t path,
     ls_string_t source, ls_error_t **error);
+
+/* Targets bind a path and time mapping to the source stage. Revalidation
+ * at commit rejects a target whose composition mapping has changed. */
+typedef struct ls_edit_target ls_edit_target_t;
+typedef struct {
+    ls_string_t kind, site; /* From ls_arc_view_t. */
+    uint64_t layer; /* ID from the selected ls_arc_layer_t. */
+    double offset, scale; /* Same layer occurrence. */
+} ls_arc_target_t;
+ls_status_t ls_stage_arc_edit_target(const ls_stage_t *stage, ls_string_t prim,
+    ls_arc_target_t arc, ls_edit_target_t **out, ls_error_t **error);
+/* A direct local variant site such as /Asset{style=plain}, in layer time. */
+ls_status_t ls_stage_variant_edit_target(const ls_stage_t *stage, const ls_layer_t *layer,
+    ls_string_t site, ls_edit_target_t **out, ls_error_t **error);
+/* Independently owned handle to the layer receiving the writes. */
+ls_status_t ls_edit_target_layer(const ls_edit_target_t *target, ls_layer_t **out, ls_error_t **error);
+/* Owned UTF-8 bytes. Empty for paths the target does not map. */
+ls_status_t ls_stage_map_to_spec_path(const ls_stage_t *stage, const ls_edit_target_t *target,
+    ls_string_t path, ls_bytes_t **out, ls_error_t **error);
+ls_status_t ls_stage_apply_target(const ls_stage_t *stage, const ls_edit_target_t *target,
+    const ls_edit_batch_t *batch, ls_receipt_t **out, ls_error_t **error);
+void ls_edit_target_free(ls_edit_target_t *target);
 
 /* Apply in order in one local-layer transaction. Undo consumes the inverse
  * on commit and returns a new receipt for redo. Only the originating stage

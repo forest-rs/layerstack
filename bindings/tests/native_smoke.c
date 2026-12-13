@@ -301,7 +301,33 @@ static void composition(const char *filename)
     ls_variants_t *variants = NULL;
     check(ls_stage_composition_arcs(stage, TEXT("/Placed"), &arcs, &error), &error);
     check(ls_stage_variant_sets(stage, TEXT("/Placed"), &variants, &error), &error);
+
+    ls_arc_view_t branch;
+    ls_arc_layer_t site;
+    ls_edit_target_t *target = NULL;
+    assert(ls_arcs_get(arcs, 2, &branch) == LS_OK && ls_arcs_layer(arcs, 2, 0, &site) == LS_OK);
+    ls_arc_target_t key = {branch.kind, branch.site, site.layer.id, site.offset, site.scale};
+    check(ls_stage_arc_edit_target(stage, TEXT("/Placed"), key, &target, &error), &error);
+    ls_layer_t *layer = NULL;
+    check(ls_edit_target_layer(target, &layer, &error), &error);
+    assert(ls_layer_id(layer) == site.layer.id);
+    ls_bytes_t *mapped = NULL;
+    check(ls_stage_map_to_spec_path(stage, target, TEXT("/Placed/Shape.size"), &mapped, &error), &error);
+    ls_stage_t *other = NULL;
+    check(ls_stage_open_file(file, &other, &error), &error);
+    ls_edit_batch_t *batch = NULL;
+    check(ls_edit_batch_create(&batch, &error), &error);
+    ls_receipt_t *receipt = NULL;
+    assert(ls_stage_apply_target(other, target, batch, &receipt, &error) == LS_INVALID_ARGUMENT);
+    assert(!receipt && error);
+    ls_error_free(error);
+    ls_edit_batch_free(batch);
+    ls_stage_free(other);
+    ls_edit_target_free(target);
+    ls_layer_free(layer);
     ls_stage_free(stage);
+    assert(same(ls_bytes_view(mapped), "/Asset{style=plain}Shape.size"));
+    ls_bytes_free(mapped);
 
     ls_arc_view_t arc;
     ls_arc_layer_t occurrence;

@@ -65,6 +65,7 @@ typedef struct ls_layer ls_layer_t;
 typedef struct ls_asset_status ls_asset_status_t;
 typedef struct ls_list ls_list_t;
 typedef struct ls_value ls_value_t;
+typedef struct ls_edit_batch ls_edit_batch_t;
 typedef struct ls_bytes ls_bytes_t;
 typedef struct ls_mesh ls_mesh_t;
 typedef struct ls_error ls_error_t;
@@ -438,10 +439,40 @@ size_t ls_list_count(const ls_list_t *list);
 /* Reads a list entry. Both strings are valid until the list is freed. */
 ls_status_t ls_list_get(const ls_list_t *list, size_t index, ls_list_entry_t *out);
 
-/* Borrows the scalar's declared USD type name. */
+/* Metadata values are detached snapshots. Scalar constructors take the USD
+ * storage type (bool, uchar, int, uint, int64, uint64, float, double, timecode,
+ * duration, string, token, asset). Dictionaries copy their entries, rejecting
+ * duplicate keys and nesting deeper than 32 dictionaries. */
+typedef struct {
+    ls_string_t key;
+    const ls_value_t *value;
+} ls_dictionary_entry_t;
+
+ls_status_t ls_value_scalar(ls_string_t type, ls_scalar_t value,
+    ls_value_t **out, ls_error_t **error);
+ls_status_t ls_value_dictionary(const ls_dictionary_entry_t *entries, size_t count,
+    ls_value_t **out, ls_error_t **error);
+
+/* Borrowed keys and child values live until the parent is freed. Do not free
+ * a child. Scalar values have zero entries. Out-of-range returns LS_NOT_FOUND. */
+size_t ls_value_entry_count(const ls_value_t *value);
+ls_status_t ls_value_entry(const ls_value_t *value, size_t index, ls_dictionary_entry_t *out);
+
+/* Composed prim or property metadata. Empty key_path selects the whole field,
+ * otherwise use a colon-separated dictionary path. LS_OK with *out == NULL
+ * means no value. Unsupported values fail instead of omitting entries. */
+ls_status_t ls_stage_metadata(const ls_stage_t *stage, ls_string_t path, ls_string_t field,
+    ls_string_t key_path, ls_value_t **out, ls_error_t **error);
+
+/* Copies the value into the batch. NULL clears the local field or key.
+ * Key edits preserve sibling opinions in the edit target. */
+ls_status_t ls_edit_metadata(ls_edit_batch_t *batch, ls_string_t path, ls_string_t field,
+    ls_string_t key_path, const ls_value_t *value, ls_error_t **error);
+
+/* Borrows the USD type name, or "dictionary" for a dictionary. */
 ls_string_t ls_value_type(const ls_value_t *value);
 
-/* Borrows the scalar's payload. Its text is valid until the value is freed. */
+/* Borrows the scalar's payload until the value is freed. Dictionaries return LS_UNSUPPORTED. */
 ls_status_t ls_value_get(const ls_value_t *value, ls_scalar_t *out);
 
 /* Borrows the layer's source identifier. */
@@ -822,7 +853,6 @@ ls_status_t ls_stage_flatten_primvar(const ls_stage_t *stage, ls_string_t prim,
 /* Each append needs exclusive access to the batch. Arguments are copied
  * or retained before return. Failed appends leave the prior batch intact.
  * A completed batch may be reused and freed independently of receipts. */
-typedef struct ls_edit_batch ls_edit_batch_t;
 typedef struct ls_receipt ls_receipt_t;
 
 ls_status_t ls_edit_batch_create(ls_edit_batch_t **out, ls_error_t **error);

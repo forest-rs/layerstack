@@ -220,7 +220,7 @@ pub(crate) fn pending(document: &Document) -> Vec<(String, String)> {
         .collect()
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum Scalar {
     Bool(bool),
     Signed(i64),
@@ -232,24 +232,30 @@ pub(crate) enum Scalar {
 }
 
 impl Scalar {
-    pub(crate) fn from_value(value: &Value, store: &impl LayerStore) -> Result<Self, Failure> {
+    pub(crate) fn from_value(
+        value: &Value,
+        store: &impl LayerStore,
+    ) -> Result<(&'static str, Self), Failure> {
         Ok(match value {
-            Value::Bool(value) => Self::Bool(*value),
-            Value::Int(value) => Self::Signed(i64::from(*value)),
-            Value::Int64(value) => Self::Signed(*value),
-            Value::UChar(value) => Self::Unsigned(u64::from(*value)),
-            Value::UInt(value) => Self::Unsigned(u64::from(*value)),
-            Value::UInt64(value) => Self::Unsigned(*value),
-            Value::Float(value) => Self::Real(f64::from(*value)),
-            Value::Double(value) | Value::TimeCode(value) | Value::Duration(value) => {
-                Self::Real(*value)
-            }
-            Value::String(value) => Self::String(value.to_string()),
-            Value::Token(value) => Self::Token(store.tokens().resolve(*value).to_owned()),
-            Value::Asset(value) => Self::Asset(value.to_string()),
+            Value::Bool(value) => ("bool", Self::Bool(*value)),
+            Value::Int(value) => ("int", Self::Signed(i64::from(*value))),
+            Value::Int64(value) => ("int64", Self::Signed(*value)),
+            Value::UChar(value) => ("uchar", Self::Unsigned(u64::from(*value))),
+            Value::UInt(value) => ("uint", Self::Unsigned(u64::from(*value))),
+            Value::UInt64(value) => ("uint64", Self::Unsigned(*value)),
+            Value::Float(value) => ("float", Self::Real(f64::from(*value))),
+            Value::Double(value) => ("double", Self::Real(*value)),
+            Value::TimeCode(value) => ("timecode", Self::Real(*value)),
+            Value::Duration(value) => ("duration", Self::Real(*value)),
+            Value::String(value) => ("string", Self::String(value.to_string())),
+            Value::Token(value) => (
+                "token",
+                Self::Token(store.tokens().resolve(*value).to_owned()),
+            ),
+            Value::Asset(value) => ("asset", Self::Asset(value.to_string())),
             _ => {
                 return Err(Failure::unsupported(
-                    "attribute value is outside the supported scalar types",
+                    "value is outside the supported scalar types",
                 ));
             }
         })
@@ -309,7 +315,8 @@ pub(crate) fn read_scalar(
         .get(time)
         .ok_or_else(|| Failure::missing("value.not_found", path))?;
     let kind = attr.type_name().unwrap_or("").to_owned();
-    Ok((kind, Scalar::from_value(&value.value, document.store())?))
+    let (_, scalar) = Scalar::from_value(&value.value, document.store())?;
+    Ok((kind, scalar))
 }
 
 #[derive(Debug)]
@@ -330,6 +337,7 @@ pub(crate) enum Operation {
     SetTargets(Vec<String>),
     Shading(Box<crate::shading_edit::Write>),
     SetPrimvar(Box<crate::primvar::Write>),
+    Metadata(Box<crate::metadata::Write>),
     SetScalar(Time, Scalar),
     SetNumeric(Time, Numeric),
 }
@@ -552,6 +560,7 @@ fn collect(author: &mut SchemaEdit<'_>, edit: &Edit) -> Result<(), Failure> {
         Operation::MetersPerUnit(meters) => {
             return metadata(author, "metersPerUnit", Value::Double(*meters));
         }
+        Operation::Metadata(write) => return write.author(author, path),
         Operation::Shading(write) => return write.author(author, path),
         Operation::SetPrimvar(write) => {
             let prim = PrimEdit::new(author, path)

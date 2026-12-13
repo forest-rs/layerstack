@@ -173,9 +173,9 @@ pub struct LsLayer(pub(crate) LayerHandle);
 #[derive(Debug)]
 pub struct LsList(pub(crate) Vec<(String, String)>);
 
-/// An owned scalar snapshot, opaque to C callers.
-#[derive(Debug)]
-pub struct LsValue(String, Scalar);
+/// A detached, typed scalar or dictionary snapshot, opaque to C callers.
+#[derive(Clone, Debug)]
+pub struct LsValue(pub(crate) String, pub(crate) crate::metadata::Payload);
 
 /// An owned byte buffer, opaque to C callers.
 #[derive(Debug)]
@@ -532,7 +532,7 @@ pub unsafe extern "C" fn ls_stage_read_scalar(
         owned(out, error, || {
             locked(handle(stage)?, |doc| {
                 let (kind, scalar) = document::read_scalar(doc, path.text()?, time.read()?)?;
-                Ok(LsValue(kind, scalar))
+                Ok(LsValue(kind, crate::metadata::Payload::Scalar(scalar)))
             })
         })
     }
@@ -596,7 +596,7 @@ pub unsafe extern "C" fn ls_list_get(
     .map_or_else(|error| error.status, |()| OK)
 }
 
-/// Borrows the scalar's declared USD type name.
+/// Borrows the USD type name, or `dictionary` for a dictionary.
 ///
 /// # Safety
 /// The caller must honor the pointer, ownership, and concurrency contract
@@ -618,7 +618,10 @@ pub unsafe extern "C" fn ls_value_get(value: *const LsValue, out: *mut LsScalar)
     let Some(value) = (unsafe { value.as_ref() }) else {
         return document::INVALID_ARGUMENT;
     };
-    unsafe { output(out, LsScalar::view(&value.1)) }.map_or_else(|error| error.status, |()| OK)
+    let crate::metadata::Payload::Scalar(scalar) = &value.1 else {
+        return document::UNSUPPORTED;
+    };
+    unsafe { output(out, LsScalar::view(scalar)) }.map_or_else(|error| error.status, |()| OK)
 }
 
 /// Borrows the layer's source identifier.

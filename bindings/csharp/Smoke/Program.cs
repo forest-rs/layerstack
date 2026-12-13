@@ -9,6 +9,20 @@ static void Check(bool condition, string message)
         throw new InvalidOperationException(message);
 }
 
+PointInstances visible;
+using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "point_instances.usda")))
+{
+    visible = stage.GetPointInstances("/Rocks");
+    Check(stage.GetInstanceMask("/Rocks").SequenceEqual(new byte[] { 1, 0, 1 }), "point instance mask");
+    var all = stage.GetPointInstances("/Rocks", applyMask: false);
+    Check(all.PrototypeIndices.SequenceEqual([0u, 1u, 0u]) && all.Matrices[29] == 5, "prototype transform");
+    var local = stage.GetPointInstances("/Rocks", includePrototypeTransform: false, applyMask: false);
+    Check(local.Matrices[29] == 0, "exclude prototype transform");
+}
+Check(visible.Count == 2 && visible.Indices.SequenceEqual([0u, 2u]) && visible.Matrices[28] == 4,
+    "point instance source positions");
+Check(visible.Ids[1] == 9007199254740993L && visible.Prototypes[1] == "/Rocks/Boulder", "instance identity");
+
 Prototype[] groups;
 using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "instances.usda")))
 {

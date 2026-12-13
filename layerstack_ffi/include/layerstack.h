@@ -194,6 +194,33 @@ size_t ls_prototypes_count(const ls_prototypes_t *groups);
 ls_status_t ls_prototypes_instances(const ls_prototypes_t *groups, size_t index, const ls_list_t **out);
 void ls_prototypes_free(ls_prototypes_t *groups);
 
+/* Point instancers use authored arrays, independently of native prototypes.
+ * Zero flags applies prototype transforms and removes masked instances.
+ * Use matching time and base_time unless sampling motion from another time. */
+typedef struct ls_point_instances ls_point_instances_t;
+enum {
+    LS_EXCLUDE_PROTOTYPE_TRANSFORM = 1,
+    LS_IGNORE_INSTANCE_MASK = 2
+};
+typedef struct {
+    const ls_list_t *prototypes; /* Relationship paths in order, borrowed. */
+    size_t count;
+    const double *matrices; /* 16 row-major values per instance, in instancer space. */
+    const int64_t *ids; /* Authored IDs, or the source indices when absent. */
+    const uint32_t *indices; /* Position in the source arrays before masking. */
+    const uint32_t *prototype_indices; /* Position in prototypes. */
+} ls_point_instances_view_t;
+ls_status_t ls_stage_point_instances(const ls_stage_t *stage, ls_string_t path,
+    ls_time_t time, ls_time_t base_time, uint32_t flags,
+    ls_point_instances_t **out, ls_error_t **error);
+/* The arrays and list borrow from owner. Do not free prototypes separately. */
+ls_status_t ls_point_instances_view(const ls_point_instances_t *owner, ls_point_instances_view_t *out);
+void ls_point_instances_free(ls_point_instances_t *owner);
+/* 1 for visible and 0 for hidden in source order. Empty means all visible.
+ * Release the result with ls_bytes_free. */
+ls_status_t ls_stage_instance_mask(const ls_stage_t *stage, ls_string_t path,
+    ls_time_t time, ls_bytes_t **out, ls_error_t **error);
+
 /* Typed schema ancestry includes fallback prim types.
  * A missing prim returns LS_NOT_FOUND. */
 ls_status_t ls_stage_prim_is_a(const ls_stage_t *stage, ls_string_t path,

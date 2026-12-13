@@ -86,7 +86,7 @@ def main():
             primvars = ROOT / "layerstack_conformance" / "fixtures" / "primvar_behavior.usda"
             if sys.platform != "win32":
                 c_program(TESTS / "native_smoke.c", fixture, TESTS / "geometry.usda", primvars,
-                          TESTS / "instances.usda")
+                          TESTS / "instances.usda", TESTS / "point_instances.usda")
             with (market / "pick.json").open("wb") as output:
                 run(sys.executable, EXAMPLES / "pick_triangle.py", TESTS / "geometry.usda",
                     "/Plate", "0", "--uv", "st1", env=env, stdout=output)

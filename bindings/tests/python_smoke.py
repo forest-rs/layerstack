@@ -104,6 +104,26 @@ class NativeSmoke(unittest.TestCase):
         with result:
             self.assertEqual(result.copy().tolist(), oracle["animated"]["at1"])
 
+    def test_point_instances(self):
+        with Stage.open(Path(FIXTURE).with_name("point_instances.usda")) as stage:
+            visible = stage.point_instances("/Rocks")
+            self.assertEqual(stage.instance_mask("/Rocks"), bytes([1, 0, 1]))
+            all_rows = stage.point_instances("/Rocks", apply_mask=False)
+            self.assertEqual(all_rows.prototype_indices.tolist(), [0, 1, 0])
+            self.assertEqual(all_rows.matrices[28:31].tolist(), [2, 5, 0])
+            local = stage.point_instances("/Rocks", time=1, apply_mask=False,
+                                          include_prototype_transform=False)
+            self.assertEqual(local.matrices[28:31].tolist(), [2, 0, 0])
+            for path, code in (("/Loose", "instancer.not_instancer"), ("/Bad", "instancer.prototype_index")):
+                with self.assertRaises(LayerstackError) as failure:
+                    stage.point_instances(path)
+                self.assertEqual(failure.exception.code, code)
+        self.assertEqual(visible.count, 2)
+        self.assertEqual(visible.prototypes, ("/Rocks/Pebble", "/Rocks/Boulder"))
+        self.assertEqual(visible.indices.tolist(), [0, 2])
+        self.assertEqual(visible.ids.tolist(), [10, 9007199254740993])
+        self.assertEqual(visible.matrices[28:31].tolist(), [4, 0, 0])
+
     def test_native_instances(self):
         with Stage.open(Path(FIXTURE).with_name("instances.usda")) as stage:
             groups = stage.prototypes()

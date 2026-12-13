@@ -14,6 +14,7 @@ The latest release notes for `layerstack_io` are for [0.1.1](#011-2026-12-11).
 
 ### Added
 
+- Select scene and package validators by name or keyword with `validation::ValidatorSelection`. Only whole-stage contexts gather package evidence.
 - Check a selection before authoring with `usda::writer::is_variant_selection`.
   The existing parser and writer rules are unchanged.
 - Expose `HostStorage` for host-supplied bytes and `StageDocument::apply_with_failures`

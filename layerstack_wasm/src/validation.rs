@@ -27,7 +27,7 @@ use alloc::{
 };
 
 use layerstack::{InMemoryStore, Time};
-use layerstack_io::validation::PackageRule;
+use layerstack_io::validation::{PackageRule, ValidatorSelection};
 use layerstack_schemas::sdr::ShaderNodeRegistry;
 use layerstack_schemas::validation::{
     BuiltinRule, ExecutionFailure, FixError, FixerMetadata, RuleTimeDomain, Severity,
@@ -113,12 +113,14 @@ fn domain_name(domain: ValidatorDomain) -> &'static str {
 
 /// The built-in rule named `name`, by identifier or name.
 fn rule(name: &str) -> Result<BuiltinRule, Error> {
-    ValidationContext::builtin(name).ok_or_else(|| {
-        Error::new(
-            "validation.unknown_validator",
-            alloc::format!("no validator is named `{name}`; Stage.validators lists them"),
-        )
-    })
+    ValidationContext::builtin(name).ok_or_else(|| unknown_validator(name))
+}
+
+fn unknown_validator(name: &str) -> Error {
+    Error::new(
+        "validation.unknown_validator",
+        alloc::format!("no validator is named `{name}`; Stage.validators lists them"),
+    )
 }
 
 /// `[prim, property, layer, spec]` for a site: the prim path (`null` for
@@ -208,29 +210,7 @@ impl Stage {
         times: Option<&[f64]>,
         shader_nodes: Option<Arc<ShaderNodeRegistry>>,
     ) -> Result<Wire, Error> {
-        let mut rules = Vec::new();
-        let mut packages = Vec::new();
-        for name in validators {
-            match PackageRule::named(name) {
-                Some(rule) => packages.push(rule),
-                None => rules.push(rule(name)?),
-            }
-        }
-        packages.extend(PackageRule::ALL.into_iter().filter(|rule| {
-            (validators.is_empty() && keywords.is_empty())
-                || keywords
-                    .iter()
-                    .any(|keyword| rule.keywords().contains(&&**keyword))
-        }));
-        rules.extend(
-            ValidationContext::builtins()
-                .iter()
-                .copied()
-                .filter(|rule| {
-                    (validators.is_empty() && keywords.is_empty())
-                        || keywords.iter().any(|keyword| rule.has_keyword(keyword))
-                }),
-        );
+        let selection = ValidatorSelection::new(validators, keywords).map_err(unknown_validator)?;
         let scope = match path {
             None => ValidationScope::Stage,
             Some(path) => {
@@ -265,21 +245,11 @@ impl Stage {
         }
         // Only `ShaderSdrCompliance` reads the nodes: the stock ones are
         // built for a run that has it.
-        let reads_nodes = rules.contains(&BuiltinRule::ShaderSdrCompliance);
-        let mut context = ValidationContext::new(rules);
+        let mut context = selection.context(self.document(), scope);
         if let Some(nodes) = shader_nodes {
             context = context.with_shader_nodes(nodes);
-        } else if reads_nodes {
+        } else if context.rules().contains(&BuiltinRule::ShaderSdrCompliance) {
             context = context.with_shader_nodes(Arc::new(ShaderNodeRegistry::openusd()));
-        }
-        // Package rules check the stage's files, so a prim or subtree run
-        // runs none and reads nothing.
-        if scope == ValidationScope::Stage && !packages.is_empty() {
-            for validator in self.document().package_checks(&packages).validators() {
-                context
-                    .add_validator(validator)
-                    .expect("package rules have distinct identifiers no built-in rule has");
-            }
         }
         let scene = self.scene();
         let store = self.document().store();

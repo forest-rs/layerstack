@@ -139,6 +139,63 @@ static void load_report(void)
     ls_error_free(error);
 }
 
+static void typed_metadata(void)
+{
+    ls_error_t *error = NULL;
+    ls_stage_t *stage = NULL;
+    ls_layer_t *root = NULL;
+    ls_edit_batch_t *batch = NULL;
+    ls_receipt_t *receipt = NULL;
+    ls_value_t *leaf = NULL, *dict = NULL, *snapshot = NULL;
+    ls_scalar_t scalar = { .kind = LS_TOKEN, .text = TEXT("oak") };
+    check(ls_stage_create(TEXT("model.usda"), &stage, &error), &error);
+    check(ls_stage_root_layer(stage, &root, &error), &error);
+    check(ls_edit_batch_create(&batch, &error), &error);
+    check(ls_edit_define_prim(batch, TEXT("/Model"), TEXT("Xform"), &error), &error);
+    assert(ls_value_scalar(TEXT("int"), scalar, &leaf, &error) == LS_INVALID_ARGUMENT);
+    ls_error_free(error);
+    error = NULL;
+    check(ls_value_scalar(TEXT("token"), scalar, &leaf, &error), &error);
+    ls_dictionary_entry_t entries[] = {{TEXT("wood"), leaf}, {TEXT("wood"), leaf}};
+    assert(ls_value_dictionary(entries, 2, &dict, &error) == LS_INVALID_ARGUMENT);
+    assert(dict == NULL);
+    ls_error_free(error);
+    error = NULL;
+    check(ls_value_dictionary(entries, 1, &dict, &error), &error);
+    ls_value_free(leaf);
+    /* The enclosing key path counts toward the same limit as the value. */
+    const ls_string_t path32 = TEXT("a:b:c:d:e:f:g:h:a:b:c:d:e:f:g:h:a:b:c:d:e:f:g:h:a:b:c:d:e:f:g:h");
+    assert(ls_edit_metadata(batch, TEXT("/Model"), TEXT("customData"), path32, dict,
+                            &error) == LS_INVALID_ARGUMENT);
+    assert(ls_error_edit_index(error) == 1);
+    ls_error_free(error);
+    error = NULL;
+    check(ls_edit_metadata(batch, TEXT("/Model"), TEXT("customData"), TEXT("supplier"),
+                           dict, &error), &error);
+    ls_value_free(dict);
+    check(ls_stage_apply(stage, root, batch, &receipt, &error), &error);
+    ls_edit_batch_free(batch);
+    ls_receipt_free(receipt);
+    check(ls_stage_metadata(stage, TEXT("/Model"), TEXT("customData"), TEXT("absent"),
+                            &snapshot, &error), &error);
+    assert(snapshot == NULL);
+    check(ls_stage_metadata(stage, TEXT("/Model"), TEXT("customData"), TEXT("supplier"),
+                            &snapshot, &error), &error);
+    ls_layer_free(root);
+    ls_stage_free(stage);
+
+    assert(same(ls_value_type(snapshot), "dictionary"));
+    assert(ls_value_get(snapshot, &scalar) == LS_UNSUPPORTED);
+    assert(ls_value_entry_count(snapshot) == 1);
+    ls_dictionary_entry_t entry;
+    assert(ls_value_entry(snapshot, 1, &entry) == LS_NOT_FOUND);
+    assert(ls_value_entry(snapshot, 0, &entry) == LS_OK);
+    assert(same(entry.key, "wood") && same(ls_value_type(entry.value), "token"));
+    assert(ls_value_get(entry.value, &scalar) == LS_OK);
+    assert(scalar.kind == LS_TOKEN && same(scalar.text, "oak"));
+    ls_value_free(snapshot);
+}
+
 static void scene_authoring(void)
 {
     ls_error_t *error = NULL;
@@ -592,6 +649,7 @@ int main(int argc, char **argv)
     assert(ls_abi_version() == LS_ABI_VERSION);
     navigation();
     inspect_bounds_failures();
+    typed_metadata();
     scene_authoring();
     load_report();
     ls_error_t *error = NULL;

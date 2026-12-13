@@ -39,7 +39,7 @@ pub unsafe extern "C" fn ls_edit_batch_create(
 
 // The caller gives each append exclusive access. Copy before publishing so
 // an invalid argument leaves the previous prefix of the batch intact.
-unsafe fn append(
+pub(crate) unsafe fn append(
     batch: *mut LsEditBatch,
     path: LsString,
     error: *mut *mut LsError,

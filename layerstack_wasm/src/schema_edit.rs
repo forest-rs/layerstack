@@ -815,23 +815,9 @@ impl Refusal {
                     port.display(store.paths(), store.tokens())
                 ),
             ),
-            Self::Binding(error) => {
-                let code = match &error {
-                    MaterialBindingError::MissingMaterial(_) => "material.not_found",
-                    _ => "material.binding_name",
-                };
-                Error::new(code, error.display(store).to_string())
-            }
+            Self::Binding(error) => Error::new(error.code(), error.display(store).to_string()),
             Self::Primvar(error) => Error::new(error.code(), error.display(store).to_string()),
-            Self::Port(error) => {
-                let code = match &error {
-                    PortError::MissingPrim(_) => "prim.not_found",
-                    PortError::InvalidName(_) => "shading.invalid_name",
-                    PortError::TypeMismatch { .. } => "shading.type_mismatch",
-                    _ => "shading.invalid_attribute",
-                };
-                Error::new(code, error.display(store).to_string())
-            }
+            Self::Port(error) => Error::new(error.code(), error.display(store).to_string()),
             Self::Subset(error) => {
                 let code = match &error {
                     SubsetAuthoringError::CannotEdit(_) => "schema.cannot_edit",

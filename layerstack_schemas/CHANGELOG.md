@@ -14,6 +14,8 @@ The latest release notes for `layerstack_schemas` are for [0.1.0](#010-2026-12-1
 
 ### Added
 
+- `PortError::code()` and `MaterialBindingError::code()` identify authoring failures across the bindings.
+
 - `ShadingIssue::diagnostic()` reports a stable code and the path affected by a failed connection.
 
 - `PointInstancerError::code()` exposes the same diagnostic in native and Wasm queries.

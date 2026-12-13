@@ -160,6 +160,31 @@ class ValueSource:
 
 
 @dataclass(frozen=True)
+class Opinion:
+    """One visit to an authored spec. Stage time is layer time times scale plus offset.
+
+    The layer ID belongs to the source document. Only explanations have
+    a role (contributed, block or ignored) and optional contribution or cause.
+    """
+    layer_id: int
+    identifier: str | None
+    spec_path: str
+    arc: str | None
+    offset: float
+    scale: float
+    role: str | None
+    detail: str | None
+
+
+@dataclass(frozen=True)
+class ValueExplanation:
+    """Resolution summary, stage-time sample bracket and consulted opinions, strongest first."""
+    source: ValueSource
+    samples: tuple[float, float] | None
+    opinions: tuple[Opinion, ...]
+
+
+@dataclass(frozen=True)
 class Scalar:
     kind: ScalarKind
     value: bool | int | float | str
@@ -506,6 +531,23 @@ def _copy_array(kind, pointer, count):
     return result
 
 
+class _Opinion(c.Structure):
+    _fields_ = [("layer", c.c_uint64), ("identifier", _String), ("spec_path", _String),
+                ("arc", _String), ("role", _String), ("detail", _String),
+                ("offset", c.c_double), ("scale", c.c_double)]
+
+
+class _Source(c.Structure):
+    _fields_ = [
+        ("kind", c.c_uint32), ("has_value", c.c_uint32),
+        ("seeded_by_fallback", c.c_uint32),
+    ]
+
+
+class _Resolution(c.Structure):
+    _fields_ = [("source", _Source), ("lower", c.c_double), ("upper", c.c_double)]
+
+
 class _Shading(c.Structure):
     _fields_ = [("id", _String), ("implementation", _String), ("base", _String),
                 ("metadata", c.c_void_p), ("inputs", c.c_size_t), ("outputs", c.c_size_t),
@@ -583,13 +625,6 @@ class _Property(c.Structure):
     _fields_ = [
         ("name", _String), ("type_name", _String),
         ("kind", c.c_uint32), ("flags", c.c_uint32),
-    ]
-
-
-class _Source(c.Structure):
-    _fields_ = [
-        ("kind", c.c_uint32), ("has_value", c.c_uint32),
-        ("seeded_by_fallback", c.c_uint32),
     ]
 
 
@@ -742,6 +777,11 @@ def _library(path: str):
         "stage_schemas": (status, pointer, out, out),
         "stage_schema_definition": (status, pointer, _String, out, out),
         "stage_inspect_schema": (status, pointer, _String, out, out),
+        "stage_spec_stack": (status, pointer, _String, out, out),
+        "stage_explain_attribute": (status, pointer, _String, _Time, out, out),
+        "opinions_count": (size, pointer),
+        "opinions_get": (status, pointer, size, c.POINTER(_Opinion)),
+        "opinions_resolution": (status, pointer, c.POINTER(_Resolution)),
         "stage_value_source": (status, pointer, _String, _Time, c.POINTER(_Source), out),
         "stage_relationship_targets": (status, pointer, _String, out, out),
         "schema_view": (status, pointer, c.POINTER(_Schema)),
@@ -765,7 +805,7 @@ def _library(path: str):
         kind + "_free": (None, pointer)
         for kind in (
             "stage", "layer", "list", "value", "mesh", "bytes", "error", "schema", "numeric",
-            "load_report", "receipt", "edit_batch", "asset_status", "inspection", "primvars", "prototypes", "point_instances", "shading", "shading_trace",
+            "load_report", "receipt", "edit_batch", "asset_status", "inspection", "primvars", "prototypes", "point_instances", "shading", "shading_trace", "opinions",
         )
     })
     for name, (result, *arguments) in signatures.items():
@@ -1100,6 +1140,10 @@ class Prim:
             inputs.string(self.path), _traversal_flags(include_all, instance_proxies),
         )
 
+    def prim_stack(self) -> tuple[Opinion, ...]:
+        """Return all prim spec occurrences, strongest first."""
+        return self.stage._stack(self.path)
+
     def schema(self) -> SchemaSnapshot:
         """Snapshot the effective type, applied APIs and composed properties."""
         return self.stage.inspect_schema(self.path)
@@ -1277,6 +1321,10 @@ class _PropertyHandle:
         """Property name including any USD namespace."""
         return self.path.rsplit(".", 1)[1]
 
+    def property_stack(self) -> tuple[Opinion, ...]:
+        """Return all authored property specs, including connections without values."""
+        return self.stage._stack(self.path)
+
     @property
     def prim(self) -> Prim:
         """The owning prim."""
@@ -1293,6 +1341,20 @@ class Attribute(_PropertyHandle):
     def read_numeric(self, *, time: float | None = None) -> NumericValue:
         """Return an owned numeric snapshot. Close it when done."""
         return self.stage.read_numeric(self.path, time=time)
+
+    def explain(self, *, time: float | None = None) -> ValueExplanation:
+        """Capture why a value resolves without copying the value itself."""
+        stage, inputs = self.stage, _Inputs()
+        lib = stage._lib
+        with stage._owned_result(lib.ls_stage_explain_attribute, inputs.string(self.path),
+                                 _Time.from_optional(time), release=lib.ls_opinions_free) as owner:
+            view = _Resolution()
+            _check(lib, lib.ls_opinions_resolution(owner, c.byref(view)))
+            source = view.source
+            summary = ValueSource(ValueSourceKind(source.kind), bool(source.has_value),
+                                  bool(source.seeded_by_fallback))
+            samples = (view.lower, view.upper) if summary.kind == ValueSourceKind.SAMPLES else None
+            return ValueExplanation(summary, samples, stage._opinions(owner))
 
     def value_source(self, *, time: float | None = None) -> ValueSource:
         """Explain how the composed value resolves."""
@@ -1670,6 +1732,22 @@ class Stage(_Owner):
         finally:
             if release is not None:
                 release(result)
+
+    def _opinions(self, owner):
+        result = []
+        for i in range(self._lib.ls_opinions_count(owner)):
+            row = _Opinion()
+            _check(self._lib, self._lib.ls_opinions_get(owner, i, c.byref(row)))
+            result.append(Opinion(row.layer, row.identifier.text() or None, row.spec_path.text(),
+                                  row.arc.text() or None, row.offset, row.scale,
+                                  row.role.text() or None, row.detail.text() or None))
+        return tuple(result)
+
+    def _stack(self, path):
+        inputs = _Inputs()
+        with self._owned_result(self._lib.ls_stage_spec_stack, inputs.string(path),
+                                release=self._lib.ls_opinions_free) as owner:
+            return self._opinions(owner)
 
     def _paths(self, pointer):
         return tuple(self._copy_list(pointer, lambda path, _: path))

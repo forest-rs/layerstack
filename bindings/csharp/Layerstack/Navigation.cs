@@ -152,6 +152,8 @@ public abstract class PrimProperty
     public string Path { get; }
     /// <summary>Property name including its USD namespace.</summary>
     public string Name => Path[(Path.LastIndexOf('.') + 1)..];
+    /// <summary>All authored property spec occurrences, including connections without values.</summary>
+    public Opinion[] GetPropertyStack() => Stage.SpecStack(Path);
     /// <summary>Owning prim.</summary>
     public Prim Prim => new(Stage, Path[..Path.LastIndexOf('.')]);
 }
@@ -164,6 +166,8 @@ public sealed class PrimAttribute : PrimProperty
     public AttributeValue ReadScalar(double? time = null) => Stage.ReadScalar(Path, time);
     /// <summary>Read an owned numeric snapshot. Dispose it after use.</summary>
     public NumericValue ReadNumeric(double? time = null) => Stage.ReadNumeric(Path, time);
+    /// <summary>Explain a value at stage time without copying the value payload.</summary>
+    public ValueExplanation Explain(double? time = null) => Stage.ExplainAttribute(Path, time);
     /// <summary>Explain how the attribute resolves.</summary>
     public ValueSource GetValueSource(double? time = null) => Stage.GetValueSource(Path, time);
     /// <summary>Ascending sample times in stage time, empty for an unsampled value.</summary>

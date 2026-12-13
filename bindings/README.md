@@ -281,3 +281,41 @@ the prim and setting its ID. A receipt undoes the entire transaction.
 
 The native helpers cover direct bindings. TypeScript also supports
 collection bindings. Existing generic property edits remain available.
+
+## Which layer supplied this value?
+
+A spec stack lists authored sites, strongest first. An explanation shows
+the opinions consulted for one value at one time. A connection-only spec
+can appear in the stack without participating in value resolution.
+
+| OpenUSD | C# | Python |
+| --- | --- | --- |
+| `UsdPrim.GetPrimStackWithLayerOffsets` | `prim.GetPrimStack()` | `prim.prim_stack()` |
+| `UsdProperty.GetPropertyStackWithLayerOffsets` | `property.GetPropertyStack()` | `prop.property_stack()` |
+| `UsdAttribute.GetResolveInfo` and `GetBracketingTimeSamples` | `attribute.Explain(14)` | `attr.explain(time=14)` |
+
+The native stacks use Rust's `Prim::sources` and `Property::opinions`.
+They keep repeated visits through different arcs. Property stacks describe
+static composition. Query an attribute at a particular time with `explain`
+to see its resolution method, including value clips. Each result owns the
+source information. It omits the value payload, which can be a large mesh
+array. TypeScript's `attr.explain(14)` also returns the value and an edit
+target for each mappable opinion.
+
+In [the delayed cube](tests/opinions.usda), the reference maps layer time
+to stage time by multiplying by two and adding ten. The samples at 1 and 3
+therefore bracket stage time 14 at 12 and 16. The
+[animation reviewer](examples/review_animation.py) lists the contributing
+spec paths and time mappings for each animated attribute.
+
+```python
+with Stage.open("target/market/market.usda") as stage:
+    points = stage.prim("/Market/East/Roof").attribute("points")
+    for opinion in points.explain().opinions:
+        print(opinion.identifier, opinion.spec_path, opinion.role, opinion.detail)
+```
+
+The local points in `market.usda` contribute the value. The referenced
+`/Canopy.points` in `canopy.usdc` is shadowed. The west roof still uses
+the shared points. A schema-only attribute has an empty property stack
+and may still resolve a fallback value.

@@ -392,6 +392,28 @@ def Cube "Box" {
                 self.assertEqual(box.world_transform(time=t)[12], x)
                 self.assertEqual(box.world_bounds(time=t).minimum[0], x - 1)
 
+    def test_spec_stacks_and_stage_time_explanations(self):
+        with Stage.open(Path(FIXTURE).with_name("opinions.usda")) as stage:
+            prim = stage.prim("/Delayed")
+            self.assertEqual([o.spec_path for o in prim.prim_stack()], ["/Delayed", "/Source"])
+            self.assertEqual([o.spec_path for o in prim.relationship("owner").property_stack()],
+                             ["/Delayed.owner", "/Source.owner"])
+            self.assertFalse(prim.attribute("visibility").property_stack())
+            size = prim.attribute("size")
+            why = size.explain(time=14)
+            self.assertEqual(why.source, size.value_source(time=14))
+            self.assertEqual(why.samples, (12, 16))
+            self.assertEqual(size.read_scalar(time=14).value.value, 4)
+            self.assertEqual(why.opinions[0].layer_id, size.property_stack()[0].layer_id)
+            blocked = stage.prim("/Blocked").attribute("size").explain(time=2)
+            self.assertEqual(blocked.source.kind, ValueSourceKind.FALLBACK)
+            self.assertIsNone(blocked.samples)
+            self.assertEqual([(o.role, o.detail) for o in blocked.opinions],
+                             [("block", None), ("ignored", "cutOffByBlock")])
+        source, = why.opinions
+        self.assertEqual((source.spec_path, source.arc, source.offset, source.scale),
+                         ("/Source.size", "references", 10, 2))
+
     def test_market_inventory(self):
         rows = json.loads((MARKET / "python.json").read_bytes())
         self.assertEqual([row["path"] for row in rows], ["/Market/West/Roof", "/Market/East/Roof"])
@@ -406,7 +428,13 @@ def Cube "Box" {
         # The C# asset stays reusable. Only the east roof overrides geometry.
         with Stage.open(MARKET / "canopy.usdc") as source, Stage.open(MARKET / "market.usda") as stage:
             self.assertEqual(stage.asset_status(), [])
-            fabric = stage.prim("/Market/East/Roof").bound_material()
+            east = stage.prim("/Market/East/Roof")
+            why = east.attribute("points").explain()
+            self.assertEqual([(Path(o.identifier).name, o.spec_path, o.detail) for o in why.opinions], [
+                ("market.usda", "/Market/East/Roof.points", "value"),
+                ("canopy.usdc", "/Canopy.points", "shadowed"),
+            ])
+            fabric = east.bound_material()
             surface = fabric.material_terminal().shader.inspect_shading()
             self.assertEqual(surface.shader_id, "UsdPreviewSurface")
             stripes = surface.inputs["diffuseColor"].value_sources().sources[0].attribute

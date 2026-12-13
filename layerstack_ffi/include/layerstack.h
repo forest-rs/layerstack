@@ -165,9 +165,34 @@ ls_status_t ls_stage_default_prim(const ls_stage_t *stage,
 /* Default traversal filtered by typed schema ancestry, including fallback types. */
 ls_status_t ls_stage_prims_of_type(const ls_stage_t *stage, ls_string_t schema,
     ls_list_t **out, ls_error_t **error);
-/* Direct children in composed order. Zero selects default children and one selects all. */
-ls_status_t ls_stage_children(const ls_stage_t *stage, ls_string_t path, uint32_t all,
+/* Zero selects active, loaded, defined, non-abstract prims and stops at
+ * native instance roots. OR these flags to change the two filters independently. */
+enum {
+    LS_INCLUDE_ALL = 1,
+    LS_INSTANCE_PROXIES = 2
+};
+/* Depth first, then filter by schema ancestry. Empty schema disables that filter. */
+ls_status_t ls_stage_traverse(const ls_stage_t *stage, ls_string_t schema, uint32_t flags,
     ls_list_t **out, ls_error_t **error);
+/* Direct children in composed order, using the same flags. */
+ls_status_t ls_stage_children(const ls_stage_t *stage, ls_string_t path, uint32_t flags,
+    ls_list_t **out, ls_error_t **error);
+
+typedef struct {
+    uint32_t active, loaded, defined, is_abstract, instance, instance_proxy;
+} ls_prim_status_t;
+ls_status_t ls_stage_prim_status(const ls_stage_t *stage, ls_string_t path,
+    ls_prim_status_t *out, ls_error_t **error);
+
+/* Native prototype groups in first-instance traversal order. Group indices
+ * are local to the snapshot. These groups exclude point instancers. */
+typedef struct ls_prototypes ls_prototypes_t;
+ls_status_t ls_stage_prototypes(const ls_stage_t *stage, ls_prototypes_t **out, ls_error_t **error);
+size_t ls_prototypes_count(const ls_prototypes_t *groups);
+/* Borrow the instance roots of one group (entry.name). The list and paths
+ * live until ls_prototypes_free. Do not pass the list to ls_list_free. */
+ls_status_t ls_prototypes_instances(const ls_prototypes_t *groups, size_t index, const ls_list_t **out);
+void ls_prototypes_free(ls_prototypes_t *groups);
 
 /* Typed schema ancestry includes fallback prim types.
  * A missing prim returns LS_NOT_FOUND. */

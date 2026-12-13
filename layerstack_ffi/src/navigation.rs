@@ -31,25 +31,41 @@ pub(crate) fn prim_entries<'a>(
 
 // AOUSD Core §11 (population), §13.3.1 (typed schemas). Test the
 // effective type after traversal so a nonmatching parent never prunes a mesh.
-pub(crate) fn of_type(doc: &Document, schema: &str) -> Entries {
+pub(crate) fn traverse(
+    doc: &Document,
+    schema: Option<&str>,
+    flags: u32,
+) -> Result<Entries, Failure> {
     let scene = Scene::new(doc.stage().stage(), doc.store());
-    prim_entries(
-        doc,
-        doc.view()
-            .traverse()
-            .filter(|prim| scene.is_a(prim.path(), schema)),
-    )
-}
-
-// UsdPrim::GetChildren and GetAllChildren both use composed sibling order.
-pub(crate) fn children(doc: &Document, path: &str, all: bool) -> Result<Entries, Failure> {
-    let prim = doc
-        .view()
-        .prim(path)
-        .ok_or_else(|| Failure::missing("prim.not_found", path))?;
     Ok(prim_entries(
         doc,
-        layerstack_bindings::child_prims(prim, all),
+        doc.view()
+            .traverse_with(predicate(flags)?)
+            .filter(|prim| schema.is_none_or(|name| scene.is_a(prim.path(), name))),
+    ))
+}
+
+fn predicate(flags: u32) -> Result<layerstack::PrimPredicate, Failure> {
+    if flags & !3 != 0 {
+        return Err(Failure::argument("unknown traversal flag"));
+    }
+    Ok(layerstack_bindings::prim_predicate(
+        flags & 1 != 0,
+        flags & 2 != 0,
+    ))
+}
+
+pub(crate) fn prim<'a>(doc: &'a Document, path: &str) -> Result<Prim<'a>, Failure> {
+    doc.view()
+        .prim(path)
+        .ok_or_else(|| Failure::missing("prim.not_found", path))
+}
+
+pub(crate) fn children(doc: &Document, path: &str, flags: u32) -> Result<Entries, Failure> {
+    let predicate = predicate(flags)?;
+    Ok(prim_entries(
+        doc,
+        prim(doc, path)?.filtered_children(predicate),
     ))
 }
 

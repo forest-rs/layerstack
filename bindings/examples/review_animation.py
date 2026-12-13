@@ -10,7 +10,7 @@ from pathlib import Path
 from layerstack import Stage
 
 
-def review(scene: Path) -> dict:
+def review(scene: Path, *, instance_proxies: bool = False) -> dict:
     with Stage.open(scene) as stage:
         report = stage.open_report()
         assets = stage.asset_status()
@@ -20,7 +20,7 @@ def review(scene: Path) -> dict:
         default = stage.default_prim()
         tracks = []
         links = []
-        for prim in stage.traverse():
+        for prim in stage.traverse(instance_proxies=instance_proxies):
             for attr in prim.attributes(authored_only=True):
                 times = attr.time_samples()
                 if times:
@@ -41,10 +41,16 @@ def review(scene: Path) -> dict:
                         link["forwarded"] = forwarded
                     links.append(link)
 
-        return {"defaultPrim": default.path if default else None, "tracks": tracks, "links": links}
+        result = {"defaultPrim": default.path if default else None, "tracks": tracks, "links": links}
+        if instance_proxies:
+            result["prototypeGroups"] = [group.instances for group in stage.prototypes()]
+        return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scene", type=Path)
-    print(json.dumps(review(parser.parse_args().scene), indent=2, allow_nan=False))
+    parser.add_argument("--instance-proxies", action="store_true",
+                        help="inspect each native instance and list shared prototypes")
+    args = parser.parse_args()
+    print(json.dumps(review(args.scene, instance_proxies=args.instance_proxies), indent=2, allow_nan=False))

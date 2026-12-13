@@ -104,6 +104,25 @@ class NativeSmoke(unittest.TestCase):
         with result:
             self.assertEqual(result.copy().tolist(), oracle["animated"]["at1"])
 
+    def test_native_instances(self):
+        with Stage.open(Path(FIXTURE).with_name("instances.usda")) as stage:
+            groups = stage.prototypes()
+            north = stage.prim("/North")
+            self.assertTrue(north.status().instance)
+            self.assertEqual(north.children(include_all=True), [])
+            bulb, = north.children(instance_proxies=True)
+            self.assertEqual(bulb.path, "/North/Bulb")
+            self.assertTrue(bulb.status().instance_proxy)
+            self.assertTrue(stage.prim("/Beacon").status().abstract)
+            def spheres(**options):
+                return [p.path for p in stage.traverse(is_a="Sphere", **options)]
+            self.assertEqual(spheres(), ["/Loose/Bulb"])
+            self.assertEqual(spheres(include_all=True), ["/Beacon/Bulb", "/Loose/Bulb"])
+            expanded = ["/South/Bulb", "/North/Bulb", "/Loose/Bulb"]
+            self.assertEqual(spheres(instance_proxies=True), expanded)
+            self.assertEqual(spheres(instance_proxies=True, include_all=True), ["/Beacon/Bulb", *expanded])
+        self.assertEqual([g.instances for g in groups], [("/South", "/North"), ("/Desk",)])
+
     def test_scene_navigation(self):
         with Stage.open(Path(FIXTURE).with_name("navigation.usda")) as stage:
             root = stage.pseudo_root()

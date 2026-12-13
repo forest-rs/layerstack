@@ -30,9 +30,31 @@ owned lists for navigation. Release sample times with `ls_numeric_free` and
 lists with `ls_list_free`. Their contents survive subsequent stage edits.
 
 Default children are active, loaded, defined and non-abstract. Both typed
-child queries stop at native instances. Rust's `all_children()` and
-TypeScript's `children()` expose the populated namespace, including proxies.
-The latter returns strings. Use `childPrims()` for TypeScript prim objects.
+child queries stop at native instances unless you request instance proxies.
+Rust's `all_children()` and TypeScript's `children()` expose the populated
+namespace, including proxies. The latter returns strings. Use `childPrims()`
+for TypeScript prim objects.
+
+### Native instances
+
+In [this scene](tests/instances.usda), South and North share a prototype.
+Loose references the same source without instancing. Default traversal sees
+one sphere under Loose. OpenUSD 26.11's `Usd.TraverseInstanceProxies()`
+also visits the spheres under South and North.
+
+| Task | C# | Python | TypeScript |
+| --- | --- | --- | --- |
+| Expand instances | `stage.Traverse("Sphere", instanceProxies: true)` | `stage.traverse(is_a="Sphere", instance_proxies=True)` | `stage.primPaths({isA: "Sphere", instanceProxies: true})` |
+| Check a proxy | `prim.GetStatus().InstanceProxy` | `prim.status().instance_proxy` | `prim.instanceProxy` |
+| Group instance roots | `stage.GetPrototypes()` | `stage.prototypes()` | `stage.prototypes()` |
+
+The all-prims option also includes inactive, abstract and undefined prims.
+It controls a separate filter from instance expansion. C callers can
+combine `LS_INCLUDE_ALL` and `LS_INSTANCE_PROXIES` in `ls_stage_traverse`
+or `ls_stage_children`. In Rust use `PrimPredicate` with `traverse_with`
+or `filtered_children`. Prototype groups follow first-instance traversal
+order. Requery after composition changes since group numbers are local
+to a snapshot. These groups cover native instances only.
 
 The [navigation scene](tests/navigation.usda) exercises the two child filters,
 a connection, a forwarded target and an animated size. On OpenUSD 26.11 the

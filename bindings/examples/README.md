@@ -168,6 +168,16 @@ target/market/preview target/market/market.usda > target/market/roofs.svg
 See the [binding guide](../../layerstack_ffi/) for handle lifetimes,
 load reports, schema queries and undo.
 
+To review animation inside instances, run
+
+```sh
+python3 bindings/examples/review_animation.py bindings/tests/instances.usda --instance-proxies
+```
+
+The report lists three animated bulb radii. South and North share a
+prototype, while Loose uses a plain reference. Leave off the flag to see
+only the track under Loose.
+
 ## Trace a triangle back to the scene
 
 With the same Python environment and native library, run

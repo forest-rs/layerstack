@@ -464,6 +464,11 @@ class _Entry(c.Structure):
     _fields_ = [("name", _String), ("detail", _String)]
 
 
+class _PrimStatus(c.Structure):
+    _fields_ = [(field, c.c_uint32) for field in
+                ("active", "loaded", "defined", "abstract", "instance", "instance_proxy")]
+
+
 class _PrimvarIndices(c.Structure):
     _fields_ = [("data", c.POINTER(c.c_int32)), ("count", c.c_size_t)]
 
@@ -628,6 +633,11 @@ def _library(path: str):
         "stage_prims": (status, pointer, out, out),
         "stage_default_prim": (status, pointer, out, out),
         "stage_prims_of_type": (status, pointer, _String, out, out),
+        "stage_traverse": (status, pointer, _String, c.c_uint32, out, out),
+        "stage_prim_status": (status, pointer, _String, c.POINTER(_PrimStatus), out),
+        "stage_prototypes": (status, pointer, out, out),
+        "prototypes_count": (size, pointer),
+        "prototypes_instances": (status, pointer, size, out),
         "stage_children": (status, pointer, _String, c.c_uint32, out, out),
         "stage_property_kind": (status, pointer, _String, c.POINTER(c.c_uint32), out),
         "stage_time_samples": (status, pointer, _String, out, out),
@@ -711,7 +721,7 @@ def _library(path: str):
         kind + "_free": (None, pointer)
         for kind in (
             "stage", "layer", "list", "value", "mesh", "bytes", "error", "schema", "numeric",
-            "load_report", "receipt", "edit_batch", "asset_status", "inspection", "primvars",
+            "load_report", "receipt", "edit_batch", "asset_status", "inspection", "primvars", "prototypes",
         )
     })
     for name, (result, *arguments) in signatures.items():
@@ -918,6 +928,27 @@ class PrimInspection(PrimInfo):
 
 
 @dataclass(frozen=True)
+class PrimStatus:
+    """Snapshot of the prim's composed traversal flags."""
+    active: bool
+    loaded: bool
+    defined: bool
+    abstract: bool
+    instance: bool
+    instance_proxy: bool
+
+
+@dataclass(frozen=True)
+class Prototype:
+    """Paths of native instance roots sharing a prototype at the time of lookup."""
+    instances: tuple[str, ...]
+
+
+def _traversal_flags(include_all, instance_proxies):
+    return int(bool(include_all)) | (int(bool(instance_proxies)) << 1)
+
+
+@dataclass(frozen=True)
 class Prim:
     """A live stage path. Reads observe later edits and require an open stage."""
     stage: Stage
@@ -932,12 +963,22 @@ class Prim:
         """Return the parent, including the pseudo-root for top-level prims."""
         return None if self.path == "/" else self.stage.prim(self.path.rsplit("/", 1)[0] or "/")
 
-    def children(self, *, include_all: bool = False) -> list[Prim]:
-        """Return default children in composed order, or all populated children."""
+    def status(self) -> PrimStatus:
+        """Read all six composed traversal flags at the same revision."""
+        inputs = _Inputs()
+        view, error = _PrimStatus(), c.c_void_p()
+        lib = self.stage._lib
+        with self.stage._borrow() as stage:
+            _check(lib, lib.ls_stage_prim_status(stage, inputs.string(self.path),
+                                                c.byref(view), c.byref(error)), error)
+        return PrimStatus(*(bool(getattr(view, field)) for field, _ in view._fields_))
+
+    def children(self, *, include_all: bool = False, instance_proxies: bool = False) -> list[Prim]:
+        """Read direct children. Opt into instance proxies to descend into instances."""
         inputs = _Inputs()
         return self.stage._read_list(
             self.stage._lib.ls_stage_children, lambda path, _: Prim(self.stage, path),
-            inputs.string(self.path), int(include_all),
+            inputs.string(self.path), _traversal_flags(include_all, instance_proxies),
         )
 
     def schema(self) -> SchemaSnapshot:
@@ -1179,13 +1220,24 @@ class Stage(_Owner):
     def prims(self) -> list[PrimInfo]:
         return self._read_list(self._lib.ls_stage_prims, PrimInfo)
 
-    def traverse(self, *, is_a: str | None = None) -> list[Prim]:
-        """Capture default traversal order, optionally filtering by effective schema."""
-        make = lambda path, _: Prim(self, path)
-        if is_a is None:
-            return self._read_list(self._lib.ls_stage_prims, make)
+    def traverse(self, *, is_a: str | None = None, include_all: bool = False,
+                 instance_proxies: bool = False) -> list[Prim]:
+        """Depth-first traversal with optional schema filtering and instance expansion."""
         inputs = _Inputs()
-        return self._read_list(self._lib.ls_stage_prims_of_type, make, inputs.string(is_a))
+        return self._read_list(self._lib.ls_stage_traverse, lambda path, _: Prim(self, path),
+                               inputs.string("" if is_a is None else is_a),
+                               _traversal_flags(include_all, instance_proxies))
+
+    def prototypes(self) -> list[Prototype]:
+        """Native prototype groups in first-instance order, scoped to this snapshot."""
+        lib = self._lib
+        with self._owned_result(lib.ls_stage_prototypes, release=lib.ls_prototypes_free) as groups:
+            result = []
+            for i in range(lib.ls_prototypes_count(groups)):
+                roots = c.c_void_p()
+                _check(lib, lib.ls_prototypes_instances(groups, i, c.byref(roots)))
+                result.append(Prototype(tuple(self._copy_list(roots, lambda path, _: path))))
+            return result
 
     def default_prim(self) -> Prim | None:
         """Resolve the root layer's default prim, if present."""

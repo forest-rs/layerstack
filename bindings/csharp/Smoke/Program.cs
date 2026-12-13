@@ -9,6 +9,20 @@ static void Check(bool condition, string message)
         throw new InvalidOperationException(message);
 }
 
+Prototype[] groups;
+using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "instances.usda")))
+{
+    groups = stage.GetPrototypes();
+    var north = stage.GetPrim("/North");
+    Check(north.GetStatus().Instance && north.GetChildren().Length == 0, "default stops at instances");
+    Check(north.GetChildren(instanceProxies: true).Single().GetStatus().InstanceProxy, "proxy child");
+    Check(stage.Traverse("Sphere").Single().Path == "/Loose/Bulb", "plain reference");
+    Check(stage.Traverse("Sphere", instanceProxies: true).Select(p => p.Path)
+        .SequenceEqual(["/South/Bulb", "/North/Bulb", "/Loose/Bulb"]), "expanded traversal");
+}
+Check(groups.Length == 2 && groups[0].Instances.SequenceEqual(["/South", "/North"])
+    && groups[1].Instances.Single() == "/Desk", "prototype groups survive stage disposal");
+
 using (var stage = Stage.Create("plate.usda"))
 {
     using var edit = stage.Edit();

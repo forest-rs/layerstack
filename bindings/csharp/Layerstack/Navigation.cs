@@ -6,20 +6,47 @@ using System.Runtime.InteropServices;
 
 namespace Layerstack;
 
+/// <summary>Snapshot of the six composed flags used for traversal.</summary>
+public sealed record PrimStatus(bool Active, bool Loaded, bool Defined, bool Abstract, bool Instance, bool InstanceProxy);
+
+/// <summary>Native instance roots sharing a prototype at the time of lookup.</summary>
+public sealed record Prototype(IReadOnlyList<string> Instances);
+
 public sealed partial class Stage
 {
-    /// <summary>Return live prim handles in default traversal order, optionally filtered by schema.</summary>
-    public Prim[] Traverse(string? isA = null)
+    private static uint TraversalFlags(bool includeAll, bool instanceProxies) =>
+        (includeAll ? 1u : 0u) | (instanceProxies ? 2u : 0u);
+
+    /// <summary>Depth-first traversal with optional schema filtering and instance expansion.</summary>
+    public Prim[] Traverse(string? isA = null, bool includeAll = false, bool instanceProxies = false)
     {
-        nint pointer, error;
-        if (isA is null)
-            Native.Check(Native.Prims(handle, out pointer, out error), error);
-        else
-        {
-            using var schema = new PinnedUtf8(isA);
-            Native.Check(Native.PrimsOfType(handle, schema.View, out pointer, out error), error);
-        }
+        using var schema = new PinnedUtf8(isA ?? "");
+        Native.Check(Native.Traverse(handle, schema.View, TraversalFlags(includeAll, instanceProxies),
+            out var pointer, out var error), error);
         return CopyList(pointer, (path, _) => new Prim(this, path));
+    }
+
+    /// <summary>Native prototype groups in first-instance order. Indices are local to this snapshot.</summary>
+    public Prototype[] GetPrototypes()
+    {
+        Native.Check(Native.Prototypes(handle, out var pointer, out var error), error);
+        using var groups = new NativeHandle(pointer, Native.PrototypesFree);
+        var result = new Prototype[checked((int)Native.PrototypesCount(groups))];
+        for (int i = 0; i < result.Length; i++)
+        {
+            Native.Check(Native.PrototypeInstances(groups, (nuint)i, out var roots));
+            using var borrowed = new NativeHandle(roots, static _ => { });
+            result[i] = new(CopyList(borrowed, static (path, _) => path));
+        }
+        return result;
+    }
+
+    internal PrimStatus ReadStatus(string path)
+    {
+        using var text = new PinnedUtf8(path);
+        Native.Check(Native.PrimStatus(handle, text.View, out var s, out var error), error);
+        return new(s.Active != 0, s.Loaded != 0, s.Defined != 0, s.Abstract != 0,
+            s.Instance != 0, s.InstanceProxy != 0);
     }
 
     /// <summary>The namespace root at /.</summary>
@@ -32,10 +59,11 @@ public sealed partial class Stage
         return CopyList(pointer, (path, _) => new Prim(this, path)).SingleOrDefault();
     }
 
-    internal Prim[] Children(string path, bool includeAll)
+    internal Prim[] Children(string path, bool includeAll, bool instanceProxies)
     {
         using var text = new PinnedUtf8(path);
-        Native.Check(Native.Children(handle, text.View, includeAll ? 1u : 0u, out var pointer, out var error), error);
+        Native.Check(Native.Children(handle, text.View, TraversalFlags(includeAll, instanceProxies),
+            out var pointer, out var error), error);
         return CopyList(pointer, (child, _) => new Prim(this, child));
     }
 
@@ -85,8 +113,12 @@ public sealed partial class Prim
     /// <summary>Return the parent, including the pseudo-root for top-level prims.</summary>
     public Prim? GetParent() => Path == "/" ? null : Stage.GetPrim(Path[..Math.Max(1, Path.LastIndexOf('/'))]);
 
-    /// <summary>Default children in composed order, or every populated child.</summary>
-    public Prim[] GetChildren(bool includeAll = false) => Stage.Children(Path, includeAll);
+    /// <summary>Read the composed traversal flags at this path.</summary>
+    public PrimStatus GetStatus() => Stage.ReadStatus(Path);
+
+    /// <summary>Read direct children. Opt into instance proxies to descend into instances.</summary>
+    public Prim[] GetChildren(bool includeAll = false, bool instanceProxies = false) =>
+        Stage.Children(Path, includeAll, instanceProxies);
 
     /// <summary>Snapshot effective type, applied APIs and composed property declarations.</summary>
     public SchemaSnapshot InspectSchema() => Stage.InspectSchema(Path);
@@ -149,8 +181,38 @@ public sealed class PrimRelationship : PrimProperty
         forwarded ? Stage.ForwardedTargets(Path) : Stage.RelationshipTargets(Path);
 }
 
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct NativePrimStatus(uint Active, uint Loaded, uint Defined, uint Abstract,
+    uint Instance, uint InstanceProxy);
+
 internal static partial class Native
 {
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_stage_traverse")]
+    internal static partial uint Traverse(NativeHandle stage, NativeString schema, uint flags,
+        out nint result, out nint error);
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_stage_prim_status")]
+    internal static partial uint PrimStatus(NativeHandle stage, NativeString path,
+        out NativePrimStatus result, out nint error);
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_stage_prototypes")]
+    internal static partial uint Prototypes(NativeHandle stage, out nint groups, out nint error);
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_prototypes_count")]
+    internal static partial nuint PrototypesCount(NativeHandle groups);
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_prototypes_instances")]
+    internal static partial uint PrototypeInstances(NativeHandle groups, nuint index, out nint roots);
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_prototypes_free")]
+    internal static partial void PrototypesFree(nint groups);
+
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_stage_default_prim")]
     internal static partial uint DefaultPrim(NativeHandle stage,

@@ -201,7 +201,7 @@ static void navigation(void)
     check(ls_stage_children(stage, TEXT("/World"), 1, &list, &error), &error);
     assert(ls_list_count(list) == 2);
     ls_list_free(list);
-    assert(ls_stage_children(stage, TEXT("/World"), 2, &list, NULL) == LS_INVALID_ARGUMENT);
+    assert(ls_stage_children(stage, TEXT("/World"), 4, &list, NULL) == LS_INVALID_ARGUMENT);
     assert(!list);
     uint32_t kind = 0;
     check(ls_stage_property_kind(stage, TEXT("/World/Box.size"), &kind, &error), &error);
@@ -238,6 +238,33 @@ static void inspect_bounds_failures(void)
     assert(!ls_inspection_bounds_error(snapshot, 2).code.length);
     assert(!ls_inspection_bounds_error(NULL, 0).code.length);
     ls_inspection_free(snapshot);
+}
+
+static void instances(const char *filename)
+{
+    ls_stage_t *stage = NULL;
+    ls_error_t *error = NULL;
+    ls_string_t file = {(const uint8_t *)filename, strlen(filename)};
+    check(ls_stage_open_file(file, &stage, &error), &error);
+    ls_prim_status_t status;
+    check(ls_stage_prim_status(stage, TEXT("/North"), &status, &error), &error);
+    assert(status.instance && !status.instance_proxy);
+    check(ls_stage_prim_status(stage, TEXT("/North/Bulb"), &status, &error), &error);
+    assert(status.instance_proxy && !status.instance && status.loaded);
+    ls_list_t *list = NULL;
+    check(ls_stage_traverse(stage, TEXT("Sphere"), LS_INSTANCE_PROXIES, &list, &error), &error);
+    assert(ls_list_count(list) == 3);
+    ls_list_free(list);
+    ls_prototypes_t *groups = NULL;
+    check(ls_stage_prototypes(stage, &groups, &error), &error);
+    ls_stage_free(stage);
+    assert(ls_prototypes_count(groups) == 2);
+    const ls_list_t *roots = NULL;
+    assert(ls_prototypes_instances(groups, 2, &roots) == LS_NOT_FOUND);
+    assert(ls_prototypes_instances(groups, 0, &roots) == LS_OK && ls_list_count(roots) == 2);
+    ls_list_entry_t row;
+    assert(ls_list_get(roots, 1, &row) == LS_OK && same(row.name, "/North"));
+    ls_prototypes_free(groups);
 }
 
 static void primvars(const char *filename)
@@ -344,7 +371,8 @@ static void geometry(const char *filename)
 
 int main(int argc, char **argv)
 {
-    assert(argc == 4);
+    assert(argc == 5);
+    instances(argv[4]);
     primvars(argv[3]);
     geometry(argv[2]);
     _Static_assert(LS_ABI_VERSION == 0x00010000u, "expected native ABI 1.0");

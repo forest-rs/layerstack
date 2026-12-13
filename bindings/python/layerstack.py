@@ -175,6 +175,58 @@ class ArcLayer:
 
 
 @dataclass(frozen=True)
+class ValidationSite:
+    """Composed prim or property and authored source, where known."""
+    path: str | None
+    layer: LayerIdentity | None
+    spec: str | None
+
+
+@dataclass(frozen=True)
+class ValidationProblem:
+    """Scene finding. Fixers list applicable names and descriptions."""
+    rule: str
+    code: str
+    severity: str
+    message: str
+    site: ValidationSite
+    related: tuple[ValidationSite, ...]
+    time: float | None
+    fixers: dict[str, str]
+
+
+@dataclass(frozen=True)
+class ValidationFailure:
+    """An incomplete check, separate from scene findings."""
+    rule: str
+    code: str
+    message: str
+
+
+@dataclass(frozen=True)
+class ValidationWork:
+    """Observed counts for this run."""
+    prims: int
+    rule_invocations: int
+    custom_invocations: int
+    property_specs: int
+    token_values: int
+    mesh_time_evaluations: int
+    subset_families: int
+    connections: int
+
+
+@dataclass(frozen=True)
+class ValidationReport:
+    """Detached validation result. Valid means complete with no errors."""
+    valid: bool
+    rules: tuple[str, ...]
+    problems: tuple[ValidationProblem, ...]
+    failures: tuple[ValidationFailure, ...]
+    work: ValidationWork
+
+
+@dataclass(frozen=True)
 class CompositionArc:
     """One prim index node. Parent indexes the same snapshot, or None at the root."""
     kind: str
@@ -597,6 +649,66 @@ class _LayerIdentity(c.Structure):
         return LayerIdentity(self.id, self.identifier.text() or None)
 
 
+class _ValidationOptions(c.Structure):
+    _fields_ = [
+        ("names", c.POINTER(_String)),
+        ("name_count", c.c_size_t),
+        ("keywords", c.POINTER(_String)),
+        ("keyword_count", c.c_size_t),
+        ("times", c.POINTER(_Time)),
+        ("time_count", c.c_size_t),
+        ("prim", _String),
+        ("subtree", c.c_uint32),
+    ]
+
+
+class _ValidationSite(c.Structure):
+    _fields_ = [
+        ("path", _String),
+        ("layer", _LayerIdentity),
+        ("spec", _String),
+        ("has_layer", c.c_uint32),
+    ]
+
+
+class _ValidationView(c.Structure):
+    _fields_ = [
+        ("rules", c.c_void_p),
+        ("problem_count", c.c_size_t),
+        ("failure_count", c.c_size_t),
+        ("valid", c.c_uint32),
+        ("prims", c.c_size_t),
+        ("rule_invocations", c.c_size_t),
+        ("custom_invocations", c.c_size_t),
+        ("property_specs", c.c_size_t),
+        ("token_values", c.c_size_t),
+        ("mesh_time_evaluations", c.c_size_t),
+        ("subset_families", c.c_size_t),
+        ("connections", c.c_size_t),
+    ]
+
+
+class _ValidationProblem(c.Structure):
+    _fields_ = [
+        ("rule", _String),
+        ("code", _String),
+        ("severity", _String),
+        ("message", _String),
+        ("site", _ValidationSite),
+        ("related_count", c.c_size_t),
+        ("time", _Time),
+        ("fixers", c.c_void_p),
+    ]
+
+
+class _ValidationFailure(c.Structure):
+    _fields_ = [
+        ("rule", _String),
+        ("code", _String),
+        ("message", _String),
+    ]
+
+
 class _Arc(c.Structure):
     _fields_ = [("kind", _String), ("site", _String), ("stack", _LayerIdentity),
                 ("author", _LayerIdentity), ("asset", _String), ("parent", c.c_size_t),
@@ -870,6 +982,12 @@ def _library(path: str):
         "stage_schemas": (status, pointer, out, out),
         "stage_schema_definition": (status, pointer, _String, out, out),
         "stage_inspect_schema": (status, pointer, _String, out, out),
+        "stage_validators": (status, pointer, out, out),
+        "stage_validate": (status, pointer, _ValidationOptions, out, out),
+        "validation_view": (status, pointer, c.POINTER(_ValidationView)),
+        "validation_problem": (status, pointer, size, c.POINTER(_ValidationProblem)),
+        "validation_failure": (status, pointer, size, c.POINTER(_ValidationFailure)),
+        "validation_related": (status, pointer, size, size, c.POINTER(_ValidationSite)),
         "stage_composition_arcs": (status, pointer, _String, out, out),
         "arcs_count": (size, pointer),
         "arcs_get": (status, pointer, size, c.POINTER(_Arc)),
@@ -905,7 +1023,7 @@ def _library(path: str):
         kind + "_free": (None, pointer)
         for kind in (
             "stage", "layer", "list", "value", "mesh", "bytes", "error", "schema", "numeric",
-            "load_report", "receipt", "edit_batch", "asset_status", "inspection", "primvars", "prototypes", "point_instances", "shading", "shading_trace", "opinions", "arcs", "variants", "edit_target",
+            "load_report", "receipt", "edit_batch", "asset_status", "inspection", "primvars", "prototypes", "point_instances", "shading", "shading_trace", "opinions", "arcs", "variants", "edit_target", "validation",
         )
     })
     for name, (result, *arguments) in signatures.items():
@@ -1607,6 +1725,59 @@ class Stage(_Owner):
             inputs.string(identifier), payload, len(data), c.byref(stage), c.byref(error),
         ), error)
         return cls(lib, stage)
+
+    def validators(self) -> dict[str, str]:
+        """List validator identifiers and descriptions without reading scene files."""
+        return dict(self._read_list(self._lib.ls_stage_validators, lambda name, desc: (name, desc)))
+
+    def validate(self, *, validators: Sequence[str] = (), keywords: Sequence[str] = (),
+                 prim: str | None = None, subtree: bool = False,
+                 times: Sequence[float | None] = (None,)) -> ValidationReport:
+        """Run the union of named validators and keyword matches, all by default.
+
+        Only stage runs gather package evidence, which can read files. Use
+        None for default time. Reports remain usable after the stage closes.
+        """
+        if not times or prim == "":
+            raise ValueError("expected at least one time and a nonempty path when supplied")
+        if isinstance(validators, str) or isinstance(keywords, str):
+            raise TypeError("validators and keywords require sequences of names")
+        lib, inputs = self._lib, _Inputs()
+        names = (_String * len(validators))(*(inputs.string(name) for name in validators))
+        keys = (_String * len(keywords))(*(inputs.string(key) for key in keywords))
+        samples = (_Time * len(times))(*(_Time.from_optional(t) for t in times))
+        options = _ValidationOptions(names, len(names), keys, len(keys), samples, len(samples),
+                                     inputs.string(prim or ""), subtree)
+
+        def site(row):
+            return ValidationSite(row.path.text() or None, row.layer.copy() if row.has_layer else None,
+                                  row.spec.text() or None)
+
+        with self._owned_result(lib.ls_stage_validate, options, release=lib.ls_validation_free) as owner:
+            view = _ValidationView()
+            _check(lib, lib.ls_validation_view(owner, c.byref(view)))
+            problems, failures = [], []
+            for i in range(view.problem_count):
+                p, related = _ValidationProblem(), []
+                _check(lib, lib.ls_validation_problem(owner, i, c.byref(p)))
+                for j in range(p.related_count):
+                    row = _ValidationSite()
+                    _check(lib, lib.ls_validation_related(owner, i, j, c.byref(row)))
+                    related.append(site(row))
+                problems.append(ValidationProblem(
+                    p.rule.text(), p.code.text(), p.severity.text(), p.message.text(), site(p.site),
+                    tuple(related), p.time.value if p.time.kind else None,
+                    dict(self._copy_list(p.fixers, lambda name, desc: (name, desc))),
+                ))
+            for i in range(view.failure_count):
+                f = _ValidationFailure()
+                _check(lib, lib.ls_validation_failure(owner, i, c.byref(f)))
+                failures.append(ValidationFailure(f.rule.text(), f.code.text(), f.message.text()))
+            rules = tuple(self._copy_list(view.rules, lambda name, _: name))
+            work = ValidationWork(view.prims, view.rule_invocations, view.custom_invocations,
+                                  view.property_specs, view.token_values, view.mesh_time_evaluations,
+                                  view.subset_families, view.connections)
+            return ValidationReport(bool(view.valid), rules, tuple(problems), tuple(failures), work)
 
     def root_layer(self) -> Layer:
         """Select the stage's root layer."""

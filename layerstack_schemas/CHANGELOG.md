@@ -28,6 +28,13 @@ The latest release notes for `layerstack_schemas` are for [0.1.0](#010-2026-12-1
 - Query the pending attribute type and parse prim or property targets through
   `SchemaEdit` while building an ordered transaction.
 
+### Fixed
+
+- Mesh topology findings identify the offending property and, when unique,
+  the opinion that supplied its value. Use the site's prim for the mesh
+  and its property for the array. Related sites identify the other array
+  in a size or index mismatch.
+
 ## [0.1.0][] (2026-12-10)
 
 This release has an [MSRV][] of 1.89.

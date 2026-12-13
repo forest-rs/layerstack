@@ -614,7 +614,13 @@ fn finding(doc: &Document, problem: &ValidationProblem) -> Option<Record> {
     let store = doc.store();
     let mut fields = Vec::new();
     if let Some(prim) = problem.site.prim {
-        let path = problem.site.property.map_or_else(
+        // The meshTopology record names the mesh. Its input fields below
+        // identify the contributing arrays, including both clip endpoints.
+        let property = problem
+            .site
+            .property
+            .filter(|_| !matches!(problem.kind, ValidationProblemKind::MeshTopology(_)));
+        let path = property.map_or_else(
             || store.paths().display(prim, store.tokens()),
             |property| PropertyPath::new(prim, property).display(store.paths(), store.tokens()),
         );

@@ -163,3 +163,43 @@ and its `:indices` attribute. Rust callers with an existing shared index
 buffer can use `PrimEdit::create_indexed_primvar_shared`. As in OpenUSD,
 authoring an index does not check its range against every sample.
 Flattening reports invalid indices.
+
+### Point instancers
+
+A `PointInstancer` stores parallel arrays on one prim. Read its transforms
+and prototype targets together, especially if the stage can change during
+a frame. The default includes each prototype's local transform and omits
+inactive and invisible IDs, just like OpenUSD's
+`UsdGeomPointInstancer::ComputeInstanceTransformsAtTime`.
+
+| Task | C# | Python | TypeScript |
+| --- | --- | --- | --- |
+| Sample visible instances | `stage.GetPointInstances(path)` | `stage.point_instances(path)` | `stage.pointInstances(path)` |
+| Include hidden instances | `stage.GetPointInstances(path, applyMask: false)` | `stage.point_instances(path, apply_mask=False)` | `stage.pointInstances(path, {applyMask: false})` |
+| Read mask only | `stage.GetInstanceMask(path)` | `stage.instance_mask(path)` | `stage.instanceMask(path)` |
+
+Rust's `PointInstancer::prepare_instance_transforms` provides the sampled
+iterator. In C the list of prototype paths and parallel arrays in
+`ls_point_instances_view_t` borrow from one owner. Release that owner
+with `ls_point_instances_free`. The separate mask uses `ls_bytes_free`.
+
+For the [rocks scene](tests/point_instances.usda), the mask is
+`[1, 0, 1]`. An empty mask means every instance is visible. An application
+picking the second visible rock needs source array slot 2, even though its
+row in the compact result is 1.
+
+```python
+rocks = stage.point_instances("/Rocks")
+row = 1
+source = rocks.indices[row]                         # 2
+identity = rocks.ids[row]                           # 9007199254740993
+prototype = rocks.prototypes[rocks.prototype_indices[row]]
+matrix = rocks.matrices[row * 16:(row + 1) * 16]
+print(prototype, list(matrix[12:15]))              # /Rocks/Pebble [4.0, 0.0, 0.0]
+```
+
+Keep IDs as signed 64-bit integers (`bigint` in TypeScript). A matrix maps
+into the instancer's space. Multiply it on the right by the instancer's
+world matrix for world placement using USD row vectors. Specify a separate
+base time for motion sampling. Invalid data raises a diagnostic such as
+`instancer.prototype_index` without returning a partial result.

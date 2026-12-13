@@ -69,7 +69,7 @@ pub(crate) fn children(doc: &Document, path: &str, flags: u32) -> Result<Entries
     ))
 }
 
-fn targets(doc: &Document, paths: Vec<TargetPath>) -> Entries {
+pub(crate) fn targets(doc: &Document, paths: Vec<TargetPath>) -> Entries {
     let store = doc.store();
     paths
         .into_iter()

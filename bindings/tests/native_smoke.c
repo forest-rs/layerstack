@@ -240,6 +240,34 @@ static void inspect_bounds_failures(void)
     ls_inspection_free(snapshot);
 }
 
+static void point_instances(const char *filename)
+{
+    ls_stage_t *stage = NULL;
+    ls_error_t *error = NULL;
+    ls_string_t file = {(const uint8_t *)filename, strlen(filename)};
+    check(ls_stage_open_file(file, &stage, &error), &error);
+    ls_point_instances_t *rows = NULL;
+    ls_time_t now = {0};
+    assert(ls_stage_point_instances(stage, TEXT("/Bad"), now, now, 0, &rows, &error) == LS_FAILED);
+    assert(!rows && same(ls_error_code(error), "instancer.prototype_index"));
+    ls_error_free(error);
+    error = NULL;
+    ls_bytes_t *mask = NULL;
+    check(ls_stage_instance_mask(stage, TEXT("/Rocks"), now, &mask, &error), &error);
+    check(ls_stage_point_instances(stage, TEXT("/Rocks"), now, now, 0, &rows, &error), &error);
+    ls_stage_free(stage);
+    ls_string_t bits = ls_bytes_view(mask);
+    assert(bits.length == 3 && bits.data[0] == 1 && bits.data[1] == 0 && bits.data[2] == 1);
+    ls_bytes_free(mask);
+    ls_point_instances_view_t view;
+    assert(ls_point_instances_view(rows, &view) == LS_OK && view.count == 2);
+    assert(view.ids[1] == INT64_C(9007199254740993) && view.indices[1] == 2 && view.matrices[28] == 4);
+    ls_list_entry_t row;
+    assert(ls_list_get(view.prototypes, view.prototype_indices[1], &row) == LS_OK);
+    assert(same(row.name, "/Rocks/Pebble"));
+    ls_point_instances_free(rows);
+}
+
 static void instances(const char *filename)
 {
     ls_stage_t *stage = NULL;
@@ -371,7 +399,8 @@ static void geometry(const char *filename)
 
 int main(int argc, char **argv)
 {
-    assert(argc == 5);
+    assert(argc == 6);
+    point_instances(argv[5]);
     instances(argv[4]);
     primvars(argv[3]);
     geometry(argv[2]);

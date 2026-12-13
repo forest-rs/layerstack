@@ -499,6 +499,19 @@ class _MeshRange(c.Structure):
     _fields_ = [("subset_path", _String), ("first", c.c_uint32), ("count", c.c_uint32)]
 
 
+def _copy_array(kind, pointer, count):
+    result = array(kind)
+    if count:
+        result.frombytes(c.string_at(pointer, count * result.itemsize))
+    return result
+
+
+class _PointInstances(c.Structure):
+    _fields_ = [("prototypes", c.c_void_p), ("count", c.c_size_t),
+                ("matrices", c.c_void_p), ("ids", c.c_void_p),
+                ("indices", c.c_void_p), ("prototype_indices", c.c_void_p)]
+
+
 class _Mesh(c.Structure):
     _fields_ = [
         ("positions", c.c_void_p),
@@ -511,32 +524,26 @@ class _Mesh(c.Structure):
     ]
 
     def copy(self, lib, mesh) -> MeshBuffers:
-        def copy_array(kind, pointer, count):
-            result = array(kind)
-            if count:
-                result.frombytes(c.string_at(pointer, count * result.itemsize))
-            return result
-
         channels = _MeshChannels()
         _check(lib, lib.ls_mesh_channels(mesh, c.byref(channels)))
         uv_sets = {}
         for i in range(channels.uv_set_count):
             uv = _MeshUvSet()
             _check(lib, lib.ls_mesh_uv_set(mesh, i, c.byref(uv)))
-            uv_sets[uv.name.text()] = copy_array("f", uv.values, self.vertex_count * 2)
+            uv_sets[uv.name.text()] = _copy_array("f", uv.values, self.vertex_count * 2)
         ranges = []
         for i in range(channels.range_count):
             row = _MeshRange()
             _check(lib, lib.ls_mesh_range(mesh, i, c.byref(row)))
             ranges.append(DrawRange(row.subset_path.text() or None, row.first, row.count))
         return MeshBuffers(
-            copy_array("f", self.positions, self.vertex_count * 3),
-            copy_array("f", self.normals, self.vertex_count * 3),
-            copy_array("f", self.st, self.vertex_count * 2) if self.st else None,
-            copy_array("I", self.indices, self.index_count),
-            copy_array("I", self.triangle_faces, self.index_count // 3),
-            copy_array("I", channels.vertex_points, self.vertex_count),
-            copy_array("f", channels.colors, self.vertex_count * 3) if channels.colors else None,
+            _copy_array("f", self.positions, self.vertex_count * 3),
+            _copy_array("f", self.normals, self.vertex_count * 3),
+            _copy_array("f", self.st, self.vertex_count * 2) if self.st else None,
+            _copy_array("I", self.indices, self.index_count),
+            _copy_array("I", self.triangle_faces, self.index_count // 3),
+            _copy_array("I", channels.vertex_points, self.vertex_count),
+            _copy_array("f", channels.colors, self.vertex_count * 3) if channels.colors else None,
             uv_sets, tuple(ranges),
         )
 
@@ -635,6 +642,9 @@ def _library(path: str):
         "stage_prims_of_type": (status, pointer, _String, out, out),
         "stage_traverse": (status, pointer, _String, c.c_uint32, out, out),
         "stage_prim_status": (status, pointer, _String, c.POINTER(_PrimStatus), out),
+        "stage_point_instances": (status, pointer, _String, _Time, _Time, c.c_uint32, out, out),
+        "stage_instance_mask": (status, pointer, _String, _Time, out, out),
+        "point_instances_view": (status, pointer, c.POINTER(_PointInstances)),
         "stage_prototypes": (status, pointer, out, out),
         "prototypes_count": (size, pointer),
         "prototypes_instances": (status, pointer, size, out),
@@ -721,7 +731,7 @@ def _library(path: str):
         kind + "_free": (None, pointer)
         for kind in (
             "stage", "layer", "list", "value", "mesh", "bytes", "error", "schema", "numeric",
-            "load_report", "receipt", "edit_batch", "asset_status", "inspection", "primvars", "prototypes",
+            "load_report", "receipt", "edit_batch", "asset_status", "inspection", "primvars", "prototypes", "point_instances",
         )
     })
     for name, (result, *arguments) in signatures.items():
@@ -936,6 +946,25 @@ class PrimStatus:
     abstract: bool
     instance: bool
     instance_proxy: bool
+
+
+@dataclass(frozen=True)
+class PointInstances:
+    """Detached point instances in instancer space.
+
+    Matrices hold 16 row-major doubles per instance. indices addresses
+    the original arrays before masking. prototype_indices addresses prototypes.
+    """
+    prototypes: tuple[str, ...]
+    matrices: array
+    ids: array
+    indices: array
+    prototype_indices: array
+
+    @property
+    def count(self) -> int:
+        """Number of returned instances."""
+        return len(self.ids)
 
 
 @dataclass(frozen=True)
@@ -1227,6 +1256,34 @@ class Stage(_Owner):
         return self._read_list(self._lib.ls_stage_traverse, lambda path, _: Prim(self, path),
                                inputs.string("" if is_a is None else is_a),
                                _traversal_flags(include_all, instance_proxies))
+
+    def point_instances(self, path: str, *, time: float | None = None, base_time: float | None = None,
+                        include_prototype_transform: bool = True, apply_mask: bool = True) -> PointInstances:
+        """Sample point instances. By default include prototype transforms and omit hidden IDs."""
+        inputs = _Inputs()
+        flags = int(not include_prototype_transform) | (int(not apply_mask) << 1)
+        lib = self._lib
+        with self._owned_result(
+            lib.ls_stage_point_instances, inputs.string(path), _Time.from_optional(time),
+            _Time.from_optional(time if base_time is None else base_time), flags,
+            release=lib.ls_point_instances_free,
+        ) as result:
+            view = _PointInstances()
+            _check(lib, lib.ls_point_instances_view(result, c.byref(view)))
+            return PointInstances(
+                tuple(self._copy_list(view.prototypes, lambda name, _: name)),
+                _copy_array("d", view.matrices, view.count * 16),
+                _copy_array("q", view.ids, view.count),
+                _copy_array("I", view.indices, view.count),
+                _copy_array("I", view.prototype_indices, view.count),
+            )
+
+    def instance_mask(self, path: str, *, time: float | None = None) -> bytes:
+        """One byte per source instance, 1 visible and 0 hidden. Empty means all visible."""
+        inputs = _Inputs()
+        with self._owned_result(self._lib.ls_stage_instance_mask, inputs.string(path),
+                                _Time.from_optional(time), release=self._lib.ls_bytes_free) as mask:
+            return self._lib.ls_bytes_view(mask).copy()
 
     def prototypes(self) -> list[Prototype]:
         """Native prototype groups in first-instance order, scoped to this snapshot."""

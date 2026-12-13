@@ -179,7 +179,7 @@ pub struct LsValue(String, Scalar);
 
 /// An owned byte buffer, opaque to C callers.
 #[derive(Debug)]
-pub struct LsBytes(Vec<u8>);
+pub struct LsBytes(pub(crate) Vec<u8>);
 
 /// An owned error, opaque to C callers.
 #[derive(Debug)]

@@ -18,7 +18,7 @@ def bake(directory: Path):
         if not t.has_range or t.frames_per_second != t.time_codes_per_second:
             raise ValueError("Expected the playback settings from AnimateFin")
         frames = range(int(t.start), int(t.end) + 1)
-        with cache.edit() as edit:
+        with cache.transaction() as edit:
             edit.set_timing(t.start, t.end, time_codes_per_second=t.time_codes_per_second,
                             frames_per_second=t.frames_per_second)
             mesh = edit.define_mesh("/Fin")
@@ -29,8 +29,7 @@ def bake(directory: Path):
             # Transfer owned arrays directly. No per-component Python loop.
             for frame in frames:
                 with fin.deformed_points(frame) as pose:
-                    mesh.set("points", pose, time=frame)
-            edit.commit().close()
+                    mesh.points.set(pose, time=frame)
 
         output = directory / "baked.usdc"
         with cache.root_layer() as root:

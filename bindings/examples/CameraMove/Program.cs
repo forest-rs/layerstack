@@ -37,18 +37,18 @@ shot.SetMetadata("customData", new DictionaryValue(new Dictionary<string, Metada
     ["move"] = new AttributeValue("token", new Scalar.Token("westToEast")),
     ["take"] = new AttributeValue("int", new Scalar.Signed(1)),
 }), "production");
-shot.ApplyApi("CollectionAPI", "subjects");
-shot.SetTargets("collection:subjects:includes", subjects);
-var camera = edit.DefinePrim(cameraPath, "Camera");
-var fill = edit.DefinePrim("/Shot/Fill", "DistantLight");
-fill.Set("inputs:intensity", new Scalar.Real(2));
-camera.Set("focalLength", new Scalar.Real(35));
+shot.ApplyCollection("subjects").Includes.SetTargets(subjects);
+var camera = edit.DefineCamera(cameraPath);
+var fill = edit.DefineDistantLight("/Shot/Fill");
+fill.Intensity.Set(2);
+camera.ClippingRange.Set(0.1f, 1000f);
+camera.FocalLength.Set(35);
 for (int i = 0; i < marks.Length; ++i)
 {
     var mark = marks[i];
     double time = 1 + 24 * i;
     camera.Translate(mark.X, mark.Y, mark.Z, time);
-    camera.Set("focalLength", new Scalar.Real(35 + 10 * i), time);
+    camera.FocalLength.Set(35 + 10 * i, time);
 }
 
 // Store the original camera marks so a later script can compare or reuse them.

@@ -10,6 +10,37 @@ const ls = await loadLayerstack();
 const text = (stage: Stage) => new TextDecoder().decode(stage.exportLayer(stage.root, "usda"));
 
 describe("authoring sessions", () => {
+  it("uses the schema for camera, light, mesh and animation values in one transaction", () => {
+    using stage = ls.create("shot.usda");
+    using edit = stage.edit();
+    const camera = edit.defineCamera("/Cam");
+    camera.focalLength.set(35, 1);
+    camera.focalLength.set(55, 25);
+    camera.clippingRange.set([0.125, 1000]);
+    camera.visibility.set("inherited");
+    camera.applyCollection("shot:subjects").includes.setTargets("/Fin");
+    edit.defineDomeLight("/Fill").textureFile.set("sky.exr");
+    const mesh = edit.defineMesh("/Fin");
+    const points = new Float32Array([1, 2, 3]);
+    mesh.points.set(points);
+    points.fill(0);
+    mesh.applySkelBinding().animationSource.setTargets("/Swim");
+    const swim = edit.defineSkelAnimation("/Swim");
+    swim.joints.set(["root"]);
+    swim.scales.set([[1, 0.5, 1]]);
+    using receipt = edit.commit();
+    assert.deepEqual(stage.attribute("/Cam.focalLength")?.get(13), { kind: "scalar", type: "float", value: 45 });
+    assert.match(text(stage), /rel collection:shot:subjects:includes = <\/Fin>/);
+    assert.match(text(stage), /float2 clippingRange = \(0.125, 1000\)/);
+    assert.match(text(stage), /asset inputs:texture:file = @sky.exr@/);
+    assert.match(text(stage), /points = \[\(1, 2, 3\)\]/);
+    assert.match(text(stage), /rel skel:animationSource = <\/Swim>/);
+    assert.match(text(stage), /scales = \[\(1, 0.5, 1\)\]/);
+    assert.throws(() => camera.focalLength.set(85), { code: "edit.closed" });
+    using undo = receipt.undo();
+    assert.equal(stage.prim("/Cam"), null);
+  });
+
   it("creates a reusable asset and composes a reference and payload in one undoable transaction", async () => {
     using asset = ls.create("canopy.usdc");
     using build = asset.edit();

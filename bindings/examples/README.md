@@ -27,8 +27,11 @@ replaces the example outputs. A custom `CARGO_TARGET_DIR` replaces `target`.
 stage. Each station along a parabola contributes a pair of points.
 Connecting neighboring stations makes twelve quad panels. The Mesh schema
 defines the properties, so the program can define the prim and write all
-of its geometry in one transaction. The same edit sets Y up, metres as the
-unit and `/Canopy` as the default prim. The program exports a USDC layer.
+of its geometry in one transaction. The canopy also carries an indexed
+`displayColor` primvar. Two linear RGB values form the palette. One index
+per panel (`uniform` interpolation) selects a stripe color. The same edit
+sets Y up, metres as the unit and `/Canopy` as the default prim. The
+program exports a USDC layer.
 
 Try changing the even panel count from 12 to 24 and rerun the examples.
 The curve becomes smoother and both roofs pick up the additional panels.
@@ -76,8 +79,9 @@ application cache or a fetch completed outside the stage call.
 
 [preview.c](preview.c) reads two mesh snapshots from the exported scene,
 closes the stage, and draws the borrowed buffers while keeping their owners
-alive. It uses triangle indices to find positions and source face numbers to
-color each panel consistently across both triangles. The comparison uses
+alive. It uses triangle indices to find the packed positions and linear
+display colors, then converts the colors to sRGB for the SVG. Change the
+palette in C# to repaint both roofs without touching the preview. The comparison uses
 local coordinates at the same scale. The scene's parent transforms do not
 enter this projection.
 

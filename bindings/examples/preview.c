@@ -5,6 +5,7 @@
  * The projection assumes the Y-up, single-span geometry built by Canopy.
  */
 #include "layerstack.h"
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -13,7 +14,18 @@ static ls_string_t text(const char *s)
     return (ls_string_t){(const uint8_t *)s, strlen(s)};
 }
 
-static void draw(const ls_mesh_view_t *mesh, const char *label, int center)
+/* Convert the asset's linear displayColor to an sRGB byte for SVG. */
+static unsigned srgb(float x)
+{
+    if (!(x > 0))
+        return 0;
+    if (x >= 1)
+        return 255;
+    double y = x <= 0.0031308 ? 12.92 * x : 1.055 * pow(x, 1.0 / 2.4) - 0.055;
+    return (unsigned)(255 * y + 0.5);
+}
+
+static void draw(const ls_mesh_view_t *mesh, const float *colors, const char *label, int center)
 {
     float peak = mesh->positions[1];
     for (size_t i = 1; i < mesh->vertex_count; ++i) {
@@ -25,11 +37,11 @@ static void draw(const ls_mesh_view_t *mesh, const char *label, int center)
     printf("<g transform='translate(%d 0)'>\n", center);
     printf("<text y='66' font-size='17' letter-spacing='3'>%s</text>\n", label);
     printf("<text y='110' font-size='34' font-weight='bold'>%.1f m</text>\n", peak);
-    /* Both triangles from a panel share its source face number. Coloring
-       by that number keeps the stripes independent of vertex packing. */
+    /* The canopy has uniform color, so all three corners agree. */
     for (size_t i = 0; i < mesh->index_count; i += 3) {
-        const char *color = mesh->triangle_faces[i / 3] % 2 ? "#15786f" : "#a4dfc8";
-        printf("<polygon fill='%s' stroke='#153c40' stroke-width='0.8' points='", color);
+        const float *rgb = colors + 3 * (size_t)mesh->indices[i];
+        printf("<polygon fill='#%02x%02x%02x' stroke='#153c40' stroke-width='0.8' points='",
+               srgb(rgb[0]), srgb(rgb[1]), srgb(rgb[2]));
         for (size_t j = 0; j < 3; ++j) {
             const float *p = mesh->positions + 3 * (size_t)mesh->indices[i + j];
             double x = 86 * (p[0] - 0.18 * p[2]);
@@ -57,6 +69,7 @@ int main(int argc, char **argv)
     ls_error_t *error = NULL;
     ls_mesh_t *west = NULL, *east = NULL;
     ls_mesh_view_t a, b;
+    ls_mesh_channels_t left, right;
     const ls_time_t now = {0};
 
     if (ls_stage_open_file(text(argv[1]), &stage, &error) != LS_OK ||
@@ -73,8 +86,9 @@ int main(int argc, char **argv)
     ls_stage_free(stage);
     stage = NULL;
     if (ls_mesh_view(west, &a) != LS_OK || ls_mesh_view(east, &b) != LS_OK ||
-        !a.vertex_count || !b.vertex_count || !a.index_count || !b.index_count) {
-        fprintf(stderr, "Expected two nonempty roof meshes\n");
+        ls_mesh_channels(west, &left) != LS_OK || ls_mesh_channels(east, &right) != LS_OK ||
+        !left.colors || !right.colors || !a.vertex_count || !b.vertex_count || !a.index_count || !b.index_count) {
+        fprintf(stderr, "Expected two nonempty roof meshes with displayColor\n");
         goto done;
     }
 
@@ -84,8 +98,8 @@ int main(int argc, char **argv)
          "<rect width='1080' height='500' fill='#f5f6f0'/>"
          "<path stroke='#c1d0ca' d='M540 40V460'/>"
          "<g fill='#153c40' font-family='sans-serif' text-anchor='middle'>");
-    draw(&a, "WEST / ORIGINAL", 270);
-    draw(&b, "EAST / OVERRIDE", 810);
+    draw(&a, left.colors, "WEST / ORIGINAL", 270);
+    draw(&b, right.colors, "EAST / OVERRIDE", 810);
     puts("</g></svg>");
     result = fflush(stdout) != 0 || ferror(stdout);
 

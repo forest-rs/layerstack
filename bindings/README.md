@@ -102,3 +102,42 @@ with pv.attribute.read_numeric() as raw, pv.flattened() as expanded:
     print(raw.copy().tolist())       # [10, 20, 30, 40, 50, 60]
     print(expanded.copy().tolist())  # [50, 60, 10, 20, 30, 40]
 ```
+
+### Author an indexed palette
+
+The [market example](examples/Canopy/Program.cs) stores two colors for
+twelve panels. This smaller version colors two faces of an existing mesh.
+
+```python
+from array import array
+from layerstack import NumericKind, NumericValue
+
+with stage.edit() as edit:
+    plate = edit.prim("/Plate")
+    colors = array("f", [0.1, 0.3, 0.9, 0.9, 0.3, 0.1])
+    with NumericValue.create("color3f[]", NumericKind.F32, colors) as palette:
+        plate.set_primvar("displayColor", palette, "uniform", indices=[0, 1])
+    with edit.commit() as receipt:
+        print(receipt.target)
+```
+
+C# uses `plate.SetPrimvar("displayColor", palette, "uniform", [0, 1])`.
+C uses `ls_edit_set_primvar` with an optional `ls_primvar_indices_t`.
+TypeScript accepts this operation in a `stage.apply` batch.
+
+```ts
+stage.apply([{
+  type: "setPrimvar", path: "/Plate", name: "displayColor",
+  interpolation: "uniform", indices: [0, 1],
+  value: { type: "color3f[]", value: [[0.1, 0.3, 0.9], [0.9, 0.3, 0.1]] },
+}], stage.root).release();
+```
+
+Each edit writes a default and explicitly sets the element size (one
+unless specified). Omitting indices blocks weaker indexing on array
+values. Empty indices author an indexed array with zero entries.
+For later samples use ordinary value edits on the declared attribute
+and its `:indices` attribute. Rust callers with an existing shared index
+buffer can use `PrimEdit::create_indexed_primvar_shared`. As in OpenUSD,
+authoring an index does not check its range against every sample.
+Flattening reports invalid indices.

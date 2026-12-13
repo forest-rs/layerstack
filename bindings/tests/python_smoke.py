@@ -40,6 +40,37 @@ class NativeSmoke(unittest.TestCase):
                 seam[data.triangle_faces[i // 3]] = tuple(data.uv_sets["st1"][2*vertex:2*vertex+2])
         self.assertEqual(seam, {0: (1, 1), 1: (2, 1)})
 
+    def test_primvar_edits_are_atomic_and_reversible(self):
+        with Stage.create("plate.usda") as stage:
+            with stage.edit() as edit:
+                mesh = edit.define_mesh("/Plate")
+                indices = array("i", [1, 0])
+                with NumericValue.create("float[]", NumericKind.F32, array("f", [1, 2, 3, 4])) as data:
+                    mesh.set_primvar("weight", data, "vertex", indices=indices, element_size=2)
+                    mesh.set_primvar("empty", data, "vertex", indices=[])
+                indices[0] = 0
+                edit.commit().close()
+            prim = stage.prim("/Plate")
+            self.assertEqual(prim.primvar("empty").indices().tolist(), [])
+            weight = prim.primvar("weight")
+            with weight.flattened() as data:
+                self.assertEqual(data.copy().tolist(), [3, 4, 1, 2])
+                with stage.edit() as edit:
+                    edit.prim("/Plate").set_primvar("weight", data, "uniform")
+                    with edit.commit() as receipt:
+                        self.assertIsNone(weight.indices())
+                        self.assertEqual(prim.primvar("weight").element_size, 1)
+                        stage.undo(receipt).close()
+                self.assertEqual(weight.indices().tolist(), [1, 0])
+                with stage.edit() as edit:
+                    mesh = edit.prim("/Plate")
+                    mesh.set_primvar("valid", data, "vertex")
+                    mesh.set_primvar("invalid", data, "perCorner")
+                    with self.assertRaises(LayerstackError) as failure:
+                        edit.commit()
+                    self.assertEqual(failure.exception.edit_index, 1)
+                    self.assertIsNone(prim.primvar("valid"))
+
     def test_primvar_values_match_openusd(self):
         fixture = Path(__file__).resolve().parents[2] / "layerstack_conformance/fixtures/primvar_behavior.usda"
         oracle = json.loads(fixture.with_suffix(".json").read_bytes())
@@ -227,6 +258,10 @@ def Cube "Box" {
                     self.assertEqual(list(position.copy()), [-2.25 if side == "West" else 2.25, 0, 0])
                 mesh = stage.read_mesh(path)
                 self.assertEqual(mesh.indices, original.indices)
+                self.assertEqual(mesh.colors, original.colors)
+                stripes = stage.prim(path).primvar("displayColor")
+                self.assertEqual(stripes.interpolation, "uniform")
+                self.assertEqual(stripes.indices().tolist(), [0, 1] * 6)
                 self.assertEqual(max(mesh.positions[1::3]), peak)
                 with stage.read_numeric(path + ".extent") as extent:
                     self.assertEqual(extent.copy()[4], peak)
@@ -238,9 +273,24 @@ def Cube "Box" {
                 self.assertNotIn(b"faceVertexIndices", layer)
         if sys.platform != "win32":
             preview = ET.parse(MARKET / "roofs.svg")
-            self.assertEqual(len(preview.findall(".//{*}polygon")), 48)
+            fills = [p.get("fill") for p in preview.findall(".//{*}polygon")]
+            self.assertEqual(fills, ["#a4dfc8", "#a4dfc8", "#15786f", "#15786f"] * 12)
             self.assertEqual([e.text for e in preview.findall(".//{*}text") if e.text.endswith(" m")],
                              ["3.5 m", "4.5 m"])
+
+    def test_unindexed_override_blocks_referenced_indices(self):
+        east = "/Market/East/Roof"
+        with Stage.open(MARKET / "market.usda") as stage, stage.edit() as edit:
+            color = stage.prim(east).primvar("displayColor")
+            self.assertEqual(color.indices().tolist(), [0, 1] * 6)
+            with NumericValue.create("color3f[]", NumericKind.F32, array("f", [1, 0, 0])) as red:
+                edit.prim(east).set_primvar("displayColor", red, "constant")
+            with edit.commit() as receipt:
+                self.assertIsNone(color.indices())
+                painted = stage.read_mesh(east)
+                self.assertEqual(painted.colors.tolist(), [1, 0, 0] * painted.vertex_count)
+                stage.undo(receipt).close()
+            self.assertEqual(color.indices().tolist(), [0, 1] * 6)
 
     def test_scene_session_undo_and_lifetime(self):
         with Stage.create("set/model.usda") as stage, stage.root_layer() as root:

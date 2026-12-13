@@ -121,10 +121,10 @@ cargo run -p layerstack_examples --example light_rig_slots
 
 ## Release verification
 
-The published crates and the TypeScript package share version `0.1.0`,
-except `opinionated`, which is versioned on its own (`0.2.0`); the crates need
-Rust 1.89. The conformance harness, examples, the schema generator's downstream
-fixture crate and benchmarks are repository tools marked `publish = false`.
+The Rust crates require Rust 1.89 and are versioned individually. Check each
+crate's manifest and changelog for its version. The two npm packages carry
+their own versions and bundle their Wasm modules. The native C ABI, C# and
+Python adapters and the Rust Stagehand crates are built from this repository.
 
 Verify the actual library archives, including their registry dependency versions
 and license files, before publishing. The archive checker requires Python 3.11

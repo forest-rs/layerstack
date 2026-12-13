@@ -8,36 +8,41 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest release notes for `layerstack_wasm` are for [0.1.1](#011-2026-12-11).
+The latest release notes for `layerstack_wasm` are for [0.1.2](#012-2026-12-14).
 
 ## [Unreleased]
 
+## [0.1.2][] (2026-12-14)
+
 ### Added
 
-- Attribute explanations include the schema fallback seed flag.
-
-- Material terminal records retain connection issues across render context fallback.
-
-- Select all populated prims and traverse native instance proxies independently in `primPaths` and `childPrims`.
-- Author primvar defaults with interpolation, element size and optional indices in one edit.
-- Include the unauthored values index in primvar metadata.
-- Navigate from the default prim and read typed children and attribute
-  connections. Existing child path reads stay unchanged.
-- Use `inspectWorldBounds` to report unavailable bounds by input position.
+- Create an empty stage, set its default prim and edit a translate op on an
+  arbitrary transform stack. ([#595][] by [@waywardmonkeys][])
+- Collect prim paths by schema, resolve the default prim and read typed children
+  and attribute connections. Select all populated prims and instance proxies
+  independently. ([#596][], [#600][] and [#603][] by [@waywardmonkeys][])
+- Report unavailable bounds by input position with `inspectWorldBounds`.
   Existing `worldBounds` queries still throw on the first bounds error.
-- Create an empty stage and author the default prim and an individual
-  translate op. Existing ABI 11 records are unchanged.
+  ([#599][] by [@waywardmonkeys][])
+- Read the unauthored primvar index and author a primvar default, interpolation,
+  element size and optional indices in one edit.
+  ([#602][] by [@waywardmonkeys][])
+- Retain failed connections across material render contexts and report when a
+  schema fallback seeded an attribute value.
+  ([#604][] and [#606][] by [@waywardmonkeys][])
 
 ### Changed
 
-- Share host storage, numeric array views and property change names with the
-  native bindings. The existing `HostStorage` and `Released` imports still work.
+- Share host storage, numeric views, typed schema registration and diagnostics
+  with native bindings. Existing `HostStorage`, `Released` and `TypedSchema`
+  imports still work. ([#592][] and [#619][] by [@waywardmonkeys][])
 
 ### Fixed
 
+- Reject invalid variant selections during editing before they can prevent USDA
+  export. ([#595][] by [@waywardmonkeys][])
 - Keep newer navigation and bounds methods optional for TypeScript consumers
-  linking an earlier ABI 11 module.
-- Reject invalid variant selections during editing before they can prevent USDA export.
+  linking an earlier ABI 11 module. ([#621][] by [@waywardmonkeys][])
 
 ## [0.1.1][] (2026-12-11)
 
@@ -71,11 +76,23 @@ This is the initial release.
 - Return change records and undo receipts. Save dirty layers and export a layer,
   a flattened stage or a localized USDZ package.
 
-[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.1...HEAD
+[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.2...HEAD
+[0.1.2]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.1...layerstack-0.1.2
 [0.1.1]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.0...layerstack-0.1.1
 [0.1.0]: https://github.com/forest-rs/layerstack/releases/tag/layerstack-0.1.0
 
 [MSRV]: https://github.com/forest-rs/layerstack#release-verification
 
 [#590]: https://github.com/forest-rs/layerstack/pull/590
+[#592]: https://github.com/forest-rs/layerstack/pull/592
+[#595]: https://github.com/forest-rs/layerstack/pull/595
+[#596]: https://github.com/forest-rs/layerstack/pull/596
+[#599]: https://github.com/forest-rs/layerstack/pull/599
+[#600]: https://github.com/forest-rs/layerstack/pull/600
+[#602]: https://github.com/forest-rs/layerstack/pull/602
+[#603]: https://github.com/forest-rs/layerstack/pull/603
+[#604]: https://github.com/forest-rs/layerstack/pull/604
+[#606]: https://github.com/forest-rs/layerstack/pull/606
+[#619]: https://github.com/forest-rs/layerstack/pull/619
+[#621]: https://github.com/forest-rs/layerstack/pull/621
 [@waywardmonkeys]: https://github.com/waywardmonkeys

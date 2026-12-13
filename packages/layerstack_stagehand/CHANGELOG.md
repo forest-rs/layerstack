@@ -8,9 +8,17 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest release notes for `@forest-rs/layerstack_stagehand` are for [0.1.1](#011-2026-12-11).
+The latest release notes for `@forest-rs/layerstack_stagehand` are for [0.1.2](#012-2026-12-14).
 
 ## [Unreleased]
+
+## [0.1.2][] (2026-12-14)
+
+### Changed
+
+- Use less temporary and retained memory when planning meshes. Reuse vertices
+  directly by point where possible and keep only the source maps needed by the
+  mesh's primvars. ([#597][] by [@waywardmonkeys][])
 
 ## [0.1.1][] (2026-12-11)
 
@@ -35,9 +43,11 @@ This is the initial release.
 - Install the bundled Wasm module in browsers or Node.js 22.18 and later with
   `@forest-rs/layerstack@0.1.0` as a peer.
 
-[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.1...HEAD
+[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.2...HEAD
+[0.1.2]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.1...layerstack-0.1.2
 [0.1.1]: https://github.com/forest-rs/layerstack/compare/88209cdf4e86853b1242f580f828ccad264b7fa2...layerstack-0.1.1
 [0.1.0]: https://www.npmjs.com/package/@forest-rs/layerstack_stagehand/v/0.1.0
 
 [#590]: https://github.com/forest-rs/layerstack/pull/590
+[#597]: https://github.com/forest-rs/layerstack/pull/597
 [@waywardmonkeys]: https://github.com/waywardmonkeys

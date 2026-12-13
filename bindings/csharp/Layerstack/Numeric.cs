@@ -1,6 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -43,19 +44,32 @@ public sealed class NumericValue : IDisposable
     internal NativeHandle Handle { get; }
     public NumericLayout Layout { get; }
 
-    /// <summary>Copies a managed buffer into an owned USD value of the declared type.</summary>
+    /// <summary>Copies packed scalars or Vector3 values into an owned USD value.</summary>
+    public static NumericValue Create<T>(
+        string typeName, T[] components, NumericKind? kind = null) where T : unmanaged =>
+        Create<T>(typeName, components.AsSpan(), kind);
+
+    /// <summary>Copies a slice into native storage. Vector3 spans require three-component
+    /// float elements such as point3f, normal3f or color3f, including arrays.</summary>
     public static unsafe NumericValue Create<T>(
-        string typeName, T[] components, NumericKind? kind = null) where T : unmanaged
+        string typeName, ReadOnlySpan<T> components, NumericKind? kind = null) where T : unmanaged
     {
         var storage = kind ?? DefaultKind<T>();
         RequireKind<T>(storage);
         Native.RequireAbi();
         using var type = new PinnedUtf8(typeName);
+        var count = checked((nuint)components.Length * Width<T>());
         fixed (T* data = components)
         {
-            Native.Check(Native.NumericCreate(type.View, (uint)storage, data, (nuint)components.Length,
+            Native.Check(Native.NumericCreate(type.View, (uint)storage, data, count,
                                                out var pointer, out var error), error);
-            return new(pointer);
+            var result = new NumericValue(pointer);
+            if (typeof(T) == typeof(Vector3) && result.Layout.Components != 3)
+            {
+                result.Dispose();
+                throw new ArgumentException("Vector3 requires three-component USD elements.", nameof(typeName));
+            }
+            return result;
         }
     }
 
@@ -66,23 +80,51 @@ public sealed class NumericValue : IDisposable
     public NumericValue WithComponents<T>(T[] components) where T : unmanaged =>
         Create(Layout.TypeName, components, Layout.Kind);
 
-    /// <summary>Copies packed components. Matrices are row-major and quaternions imaginary-first.</summary>
-    public unsafe T[] Copy<T>() where T : unmanaged
+    /// <summary>Copies packed components or Vector3 values. Matrices are row-major and quaternions imaginary-first.</summary>
+    public T[] Copy<T>() where T : unmanaged
     {
-        RequireKind<T>(Layout.Kind);
+        var result = new T[Length<T>()];
+        CopyTo<T>(result);
+        return result;
+    }
+
+    /// <summary>Copies into caller storage, leaving any unused tail untouched.
+    /// The result is the number of T values copied.</summary>
+    public unsafe int CopyTo<T>(Span<T> destination) where T : unmanaged
+    {
+        var count = Length<T>();
+        if (destination.Length < count)
+            throw new ArgumentException("Destination is too small.", nameof(destination));
         var retained = false;
         try
         {
             Handle.DangerousAddRef(ref retained);
             Native.Check(Native.NumericView(Handle.DangerousGetHandle(), out var view));
-            var count = checked((int)(view.ElementCount * view.Components));
-            return new ReadOnlySpan<T>((void*)view.Data, count).ToArray();
+            new ReadOnlySpan<T>((void*)view.Data, count).CopyTo(destination);
+            return count;
         }
         finally
         {
             if (retained)
                 Handle.DangerousRelease();
         }
+    }
+
+    private static nuint Width<T>() where T : unmanaged
+    {
+        if (typeof(T) != typeof(Vector3)) return 1;
+        if (Unsafe.SizeOf<T>() != 3 * sizeof(float))
+            throw new PlatformNotSupportedException("Vector3 must contain three packed floats.");
+        return 3;
+    }
+
+    private int Length<T>() where T : unmanaged
+    {
+        RequireKind<T>(Layout.Kind);
+        var width = Width<T>();
+        if (width != 1 && Layout.Components != width)
+            throw new ArgumentException("Vector3 requires three-component USD elements.");
+        return checked((int)(Layout.ElementCount * (Layout.Components / width)));
     }
 
     private static NumericKind DefaultKind<T>() where T : unmanaged
@@ -94,7 +136,7 @@ public sealed class NumericValue : IDisposable
         if (type == typeof(long)) return NumericKind.I64;
         if (type == typeof(ulong)) return NumericKind.U64;
         if (type == typeof(ushort) || type == typeof(Half)) return NumericKind.HalfBits;
-        if (type == typeof(float)) return NumericKind.F32;
+        if (type == typeof(float) || type == typeof(Vector3)) return NumericKind.F32;
         if (type == typeof(double)) return NumericKind.F64;
         throw new ArgumentException($"Unsupported packed component type {type.Name}.");
     }

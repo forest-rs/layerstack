@@ -1,12 +1,47 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+using System.Numerics;
 using Layerstack;
 
 static void Check(bool condition, string message)
 {
     if (!condition)
         throw new InvalidOperationException(message);
+}
+
+// An authoring tool can keep its vector storage across frames.
+{
+    var landmarks = Enumerable.Range(0, 32768).Select(i => new Vector3(i, i % 128, i / 128)).ToArray();
+    using var value = NumericValue.Create("point3f[]", landmarks);
+    Check(value.Layout.ElementCount == 32768 && value.Layout.Components == 3, "dense vector shape");
+    var buffer = new Vector3[landmarks.Length + 1];
+    buffer[^1] = -Vector3.One;
+    Check(value.CopyTo(buffer.AsSpan()) == landmarks.Length && buffer[^1] == -Vector3.One, "copy length and tail");
+    Check(buffer.AsSpan(0, landmarks.Length).SequenceEqual(landmarks), "packed Vector3 data");
+    using var slice = NumericValue.Create<Vector3>("normal3f[]", landmarks.AsSpan(10, 2));
+    Check(slice.Copy<float>().Length == 6 && slice.Copy<Vector3>()[0] == landmarks[10], "vector slice");
+    using var empty = NumericValue.Create("point3f[]", Array.Empty<Vector3>());
+    Check(empty.CopyTo(Span<Vector3>.Empty) == 0, "empty vectors");
+    try
+    {
+        value.CopyTo(buffer.AsSpan(0, 1));
+        throw new InvalidOperationException("short vector destination accepted");
+    }
+    catch (ArgumentException) { }
+    using var scalars = NumericValue.Create("float[]", new float[] { 1, 2, 3 });
+    try
+    {
+        scalars.Copy<Vector3>();
+        throw new InvalidOperationException("scalar array reinterpreted as vectors");
+    }
+    catch (ArgumentException) { }
+    try
+    {
+        using var invalid = NumericValue.Create("float[]", new[] { Vector3.One });
+        throw new InvalidOperationException("vector input accepted for scalar array");
+    }
+    catch (ArgumentException) { }
 }
 
 using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "bad_mesh.usda")))

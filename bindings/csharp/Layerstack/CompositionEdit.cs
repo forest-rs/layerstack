@@ -50,7 +50,7 @@ public sealed partial class Stage
     }
 }
 
-public sealed partial class PrimEdit
+public partial class PrimEdit
 {
     private void Arc(uint payload, string asset, string target, double offset, double scale, ListPosition? position)
         => session.AppendScene(batch =>

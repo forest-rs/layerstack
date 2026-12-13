@@ -19,7 +19,7 @@ public enum ListPosition : uint
     BackOfAppend = 3,
 }
 
-public sealed partial class PrimEdit
+public partial class PrimEdit
 {
     /// <summary>Add a target at the chosen list position.</summary>
     public void AddTarget(string name, string target, ListPosition position = ListPosition.BackOfPrepend) => session.AppendScene(batch =>

@@ -67,6 +67,13 @@ accepts any plain-data edit. Inputs are copied or retained on append.
 Only `commit()` writes to the layer. It returns one undo receipt and closes
 the session even on rejection. Leaving a `using` scope discards pending edits.
 
+When you know the schema, the editor supplies the USD type and role.
+For example, `edit.defineCamera("/Cam").focalLength.set(35, 12)` writes a float
+at time code 12. `edit.camera("/Cam").clippingRange.set([0.1, 1000])`
+edits an existing camera without defining it again. Apply named APIs with
+`roof.applyCollection("parts").includes.setTargets("/Market/East")`.
+The generated editors inherit all the generic prim operations.
+
 Use `edit.prim(path)` to edit existing prims. Its `translate` method updates
 the unsuffixed translate op in place, including on imported stacks that
 `setTranslate` rejects under the common transform API. `addPayload` accepts

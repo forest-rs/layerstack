@@ -66,6 +66,25 @@ describe("validation", () => {
     assert.match(nested?.message ?? "", /Gprim/);
   });
 
+  it("locates invalid indices through a reference and a stronger declaration", () => {
+    const bytes = text.encode(`#usda 1.0
+def Mesh "Source" {
+    point3f[] points = [(0,0,0), (1,0,0), (0,1,0)]
+    int[] faceVertexCounts = [3]
+    int[] faceVertexIndices = [0,1,9]
+}
+def "Placed" (references = </Source>) {
+    int[] faceVertexIndices
+}
+`);
+    using stage = layerstack.open({ identifier: "scene.usda", bytes });
+    const report = stage.validate({ validators: ["MeshTopology"], prim: "/Placed" });
+    const [problem] = report.problems;
+    assert.equal(problem?.site.property, "/Placed.faceVertexIndices");
+    assert.equal(problem?.site.spec, "/Source.faceVertexIndices");
+    assert.equal(problem?.related[0]?.spec, "/Source.points");
+  });
+
   it("applies the fixer a problem offers", () => {
     using stage = layerstack.open({ identifier: "scene.usda", bytes: text.encode(scene) });
     const [problem] = stage.validate({ validators: [BINDING] }).problems;

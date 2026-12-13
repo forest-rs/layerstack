@@ -565,12 +565,69 @@ fn mesh_topology(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'_>) {
         for time in findings.times().to_vec() {
             findings.work().mesh_time_evaluations += 1;
             if let Err(problem) = mesh.validate_topology(time) {
-                findings.push(
+                // The strongest prim spec may only place a reference. Trace
+                // the array value at this sample (AOUSD Core §12.3), not the
+                // prim or a stronger property declaration with no value.
+                use crate::subset::MeshTopologyError;
+                let site = |property| {
+                    let source = scene
+                        .attribute(PropertyPath::new(prim, property))
+                        .and_then(|attr| attr.explain(time))
+                        .and_then(|why| {
+                            if let Some(clip) = why.clip {
+                                // Never attribute a blend across layers to just one endpoint.
+                                if clip.lower.layer != clip.upper.layer
+                                    || clip.lower.spec_path != clip.upper.spec_path
+                                {
+                                    return None;
+                                }
+                                return Some(ValidationSource {
+                                    layer: clip.lower.layer?,
+                                    spec: Some(clip.lower.spec_path),
+                                });
+                            }
+                            let mut contributors = why.opinions.iter().filter(|op| {
+                                matches!(
+                                    op.role,
+                                    layerstack::OpinionRole::Contributed(_)
+                                        | layerstack::OpinionRole::Block
+                                )
+                            });
+                            let op = contributors.next()?;
+                            // A sparse edit over a base has no unique author.
+                            contributors.next().is_none().then(|| ValidationSource {
+                                layer: op.layer(),
+                                spec: Some(op.spec_path()),
+                            })
+                        });
+                    ValidationSite {
+                        prim: Some(prim),
+                        property: Some(property),
+                        source,
+                    }
+                };
+                let tokens = scene.store().tokens();
+                let (primary, related) = match &problem {
+                    MeshTopologyError::InvalidFaceCounts => {
+                        (tokens.intern("faceVertexCounts"), None)
+                    }
+                    MeshTopologyError::InvalidVertexIndex(_) => {
+                        (tokens.intern("faceVertexIndices"), Some("points"))
+                    }
+                    MeshTopologyError::SizeMismatch => {
+                        (tokens.intern("faceVertexCounts"), Some("faceVertexIndices"))
+                    }
+                    MeshTopologyError::Decode { property, .. } => (property.property(), None),
+                };
+                let finding = findings.push(
                     Severity::Error,
-                    ValidationSite::prim(scene, prim),
+                    site(primary),
                     Some(time),
                     ValidationProblemKind::MeshTopology(problem),
                 );
+                if let Some(other) = related {
+                    finding.related.push(site(tokens.intern(other)));
+                }
             }
         }
     }

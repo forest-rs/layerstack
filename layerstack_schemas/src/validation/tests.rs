@@ -293,6 +293,11 @@ fn mesh_checks_use_exact_requested_times_and_subtree_scope() {
         .unwrap();
     assert_eq!(report.problems.len(), 1);
     assert_eq!(report.problems[0].site.prim, Some(m));
+    assert_eq!(report.problems[0].site.property, Some(indices));
+    assert_eq!(
+        report.problems[0].related[0].property,
+        Some(store.tokens().intern("points"))
+    );
     assert_eq!(report.problems[0].time, Some(Time::held(1.)));
     assert!(matches!(
         report.problems[0].kind,

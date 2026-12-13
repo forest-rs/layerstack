@@ -282,6 +282,47 @@ the prim and setting its ID. A receipt undoes the entire transaction.
 The native helpers cover direct bindings. TypeScript also supports
 collection bindings. Existing generic property edits remain available.
 
+## Editing relationship targets and attribute connections
+
+On the [example rig](tests/property_lists.usda), `/Placed` references
+`/Rig`. Both the relationship and the attribute start with paths to A
+and B. Edit the lists on `/Placed` in stage coordinates.
+
+```csharp
+using var edit = stage.Edit();
+var placed = edit.Prim("/Placed");
+placed.RemoveTarget("subjects", "/Placed/A");
+placed.AddTarget("subjects", "/Placed/C", ListPosition.BackOfAppend);
+placed.RemoveConnection("drive", "/Placed/A.out");
+placed.AddConnection("drive", "/Placed/C.out");
+using var receipt = edit.Commit();
+```
+
+```python
+from layerstack import ListPosition
+
+with stage.edit() as edit:
+    placed = edit.prim("/Placed")
+    placed.remove_target("subjects", "/Placed/A")
+    placed.add_target("subjects", "/Placed/C", ListPosition.BACK_OF_APPEND)
+    placed.remove_connection("drive", "/Placed/A.out")
+    placed.add_connection("drive", "/Placed/C.out")
+    with edit.commit():
+        rig = stage.prim("/Placed")
+        assert rig.relationship("subjects").targets() == ["/Placed/B", "/Placed/C"]
+        assert rig.attribute("drive").connections() == ["/Placed/C.out", "/Placed/B.out"]
+```
+
+An addition goes to the back of the prepend list by default. Choose the
+front or back of either the prepend or append list with `ListPosition`.
+Removing a path can suppress a weaker layer's entry. To replace the entire
+list use `SetTargets` or `SetConnections` (`set_targets` or
+`set_connections` in Python). An explicit empty list masks weaker
+paths. Use `ClearTargets` or `ClearConnections` (`clear_targets` or
+`clear_connections`) to erase the local list opinion and see the weaker
+paths again. Connections require a declared attribute and preserve its
+value. These operations do not check shader port compatibility.
+
 ## Clearing and blocking attribute values
 
 Use the prim in an edit session. These operations preserve metadata,

@@ -42,6 +42,14 @@ class ScalarKind(IntEnum):
     ASSET = 7
 
 
+class ListPosition(IntEnum):
+    """Position in the target layer's prepend or append list."""
+    BACK_OF_PREPEND = 0
+    FRONT_OF_PREPEND = 1
+    FRONT_OF_APPEND = 2
+    BACK_OF_APPEND = 3
+
+
 class NumericKind(IntEnum):
     BOOL = 1
     U8 = 2
@@ -982,6 +990,13 @@ def _library(path: str):
         "edit_set_primvar": (status, pointer, _String, _String, pointer, _String, c.c_int32,
                              c.POINTER(_PrimvarIndices), out),
         "edit_set_numeric": (status, pointer, _String, _Time, pointer, out),
+        "edit_add_target": (status, pointer, _String, _String, c.c_uint32, out),
+        "edit_remove_target": (status, pointer, _String, _String, out),
+        "edit_clear_targets": (status, pointer, _String, out),
+        "edit_set_connections": (status, pointer, _String, c.POINTER(_String), size, out),
+        "edit_add_connection": (status, pointer, _String, _String, c.c_uint32, out),
+        "edit_remove_connection": (status, pointer, _String, _String, out),
+        "edit_clear_connections": (status, pointer, _String, out),
         "edit_set_targets": (status, pointer, _String, c.POINTER(_String), size, out),
         "edit_create_attribute": (status, pointer, _String, _String, status, status, out),
         "stage_arc_edit_target": (status, pointer, _String, _ArcTarget, out, out),
@@ -2513,3 +2528,33 @@ class PrimEdit:
     def set_targets(self, name: str, *targets: str):
         """Replace the explicit targets of a relationship."""
         self._session.add(SetTargetsEdit(f"{self.path}.{name}", targets))
+
+    def add_target(self, name: str, target: str, position: ListPosition = ListPosition.BACK_OF_PREPEND):
+        """Add a target at the chosen list position."""
+        self._session._scene("add_target", (f"{self.path}.{name}", target), ListPosition(position))
+
+    def remove_target(self, name: str, target: str):
+        """Remove a target, including one authored by a weaker layer."""
+        self._session._scene("remove_target", (f"{self.path}.{name}", target))
+
+    def clear_targets(self, name: str):
+        """Clear the local target list to reveal weaker opinions."""
+        self._session._scene("clear_targets", (f"{self.path}.{name}",))
+
+    def set_connections(self, name: str, *sources: str):
+        """Replace all connections. An explicit empty list hides weaker opinions."""
+        inputs = _Inputs()
+        paths = (_String * len(sources))(*(inputs.string(source) for source in sources))
+        self._session._scene("set_connections", (f"{self.path}.{name}",), paths, len(paths))
+
+    def add_connection(self, name: str, source: str, position: ListPosition = ListPosition.BACK_OF_PREPEND):
+        """Add a connection at the chosen list position."""
+        self._session._scene("add_connection", (f"{self.path}.{name}", source), ListPosition(position))
+
+    def remove_connection(self, name: str, source: str):
+        """Remove a connection, including one authored by a weaker layer."""
+        self._session._scene("remove_connection", (f"{self.path}.{name}", source))
+
+    def clear_connections(self, name: str):
+        """Clear the local connection list to reveal weaker opinions."""
+        self._session._scene("clear_connections", (f"{self.path}.{name}",))

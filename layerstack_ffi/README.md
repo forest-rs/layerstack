@@ -260,6 +260,24 @@ equivalent uses an empty variant name.
 Use `edit.Add(operation)` or `edit.add(operation)` to mix the operations
 below into the same session.
 
+## Prim and property metadata
+
+Use `ls_stage_metadata` with an empty key path for the complete field or a
+colon-separated path such as `production:take` for a nested dictionary entry.
+A missing value returns `LS_OK` with a null output. A non-null result is an
+owned snapshot. Use `ls_value_type` to distinguish `dictionary` from a scalar.
+Each `ls_value_entry` borrows the key and child until the parent snapshot is
+freed. Release only the owner with `ls_value_free`.
+
+Construct typed leaves with `ls_value_scalar` and combine them with
+`ls_value_dictionary`. Each constructor copies its inputs. Pass an owned
+or borrowed value to `ls_edit_metadata` to copy it into the batch. Pass
+null to clear the local opinion. See the [managed examples](../bindings/#editing-typed-metadata)
+for composition behavior and supported values.
+
+Existing scalar calls keep their signatures. Rebuild the native library
+alongside the wrappers to make the new metadata entry points available.
+
 ## Schema authoring
 
 An ordered edit batch can define a prim, apply a registered API schema,

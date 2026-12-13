@@ -160,6 +160,11 @@ transaction. The program undoes and redoes the edit, validates the market
 and saves `shot.usdc` beside the shared canopy. Scrub to time code 13 for
 the midpoint at 40 mm. Set the viewer's playback range to 1–25 if needed.
 
+The example also records the move name as a token and the take as an
+integer under `/Shot`'s `customData.production`. The Python test reads
+the exported USDC and [changes the take](../README.md#editing-typed-metadata)
+while keeping the C# move name.
+
 `NumericValue.Create("point3f[]", marks)` accepts a
 `System.Numerics.Vector3[]`. For part of an existing buffer, pass
 `NumericValue.Create<Vector3>("point3f[]", marks.AsSpan(start, count))`.

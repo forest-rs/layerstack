@@ -174,6 +174,11 @@ public sealed partial class Stage
             nint error;
             switch (edit)
             {
+                case MetadataEdit metadata:
+                    using (var value = metadata.Value is null ? null : EncodeMetadata(metadata.Value, Pin))
+                        Native.Check(Native.EditMetadata(batch, path, Pin(metadata.Field), Pin(metadata.KeyPath),
+                            value?.DangerousGetHandle() ?? 0, out error), error);
+                    break;
                 case ShaderScalarEdit input:
                     Native.Check(Native.SetShaderInput(batch, path, Pin(input.TypeName), NativeTime.From(input.Time),
                         EncodeScalar(input.Value, Pin), out error), error);

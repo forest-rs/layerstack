@@ -7,13 +7,14 @@ from __future__ import annotations
 
 from array import array
 from collections.abc import Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import ctypes as c
 from dataclasses import dataclass
 from enum import IntEnum, IntFlag
 from functools import lru_cache
 import os
 from threading import RLock
+from typing import Union
 import weakref
 
 
@@ -284,6 +285,18 @@ class AttributeValue:
     value: Scalar
 
 
+MetadataValue = Union[AttributeValue, dict[str, "MetadataValue"]]
+
+
+@dataclass(frozen=True)
+class MetadataEdit:
+    """Set a prim or property field or dictionary key. None clears the local opinion."""
+    path: str
+    field: str
+    value: MetadataValue | None
+    key_path: str = ""
+
+
 @dataclass(frozen=True)
 class DefaultEdit:
     path: str
@@ -543,6 +556,10 @@ class _Time(c.Structure):
     @classmethod
     def from_optional(cls, time: float | None) -> _Time:
         return cls() if time is None else cls(time, 1)
+
+
+class _DictionaryEntry(c.Structure):
+    _fields_ = [("key", _String), ("value", c.c_void_p)]
 
 
 class _Scalar(c.Structure):
@@ -1008,6 +1025,12 @@ def _library(path: str):
         "schema_property": (status, pointer, size, c.POINTER(_Property)),
         "list_count": (size, pointer),
         "list_get": (status, pointer, size, c.POINTER(_Entry)),
+        "value_scalar": (status, _String, _Scalar, out, out),
+        "value_dictionary": (status, c.POINTER(_DictionaryEntry), size, out, out),
+        "value_entry_count": (size, pointer),
+        "value_entry": (status, pointer, size, c.POINTER(_DictionaryEntry)),
+        "stage_metadata": (status, pointer, _String, _String, _String, out, out),
+        "edit_metadata": (status, pointer, _String, _String, _String, pointer, out),
         "value_type": (_String, pointer),
         "value_get": (status, pointer, c.POINTER(_Scalar)),
         "layer_identifier": (_String, pointer),
@@ -1038,6 +1061,44 @@ def _load(path):
     if not filename:
         raise ValueError("supply a native library path or set LAYERSTACK_NATIVE_LIBRARY")
     return _library(os.fspath(filename))
+
+
+def _decode_metadata(lib, handle) -> MetadataValue:
+    kind = lib.ls_value_type(handle).text()
+    if kind != "dictionary":
+        scalar = _Scalar()
+        _check(lib, lib.ls_value_get(handle, c.byref(scalar)))
+        return AttributeValue(kind, scalar.decode())
+    result = {}
+    for index in range(lib.ls_value_entry_count(handle)):
+        entry = _DictionaryEntry()
+        _check(lib, lib.ls_value_entry(handle, index, c.byref(entry)))
+        result[entry.key.text()] = _decode_metadata(lib, entry.value)
+    return result
+
+
+@contextmanager
+def _encode_metadata(lib, value: MetadataValue, depth: int = 0):
+    inputs = _Inputs()
+    result, error = c.c_void_p(), c.c_void_p()
+    if isinstance(value, AttributeValue):
+        _check(lib, lib.ls_value_scalar(inputs.string(value.type_name), inputs.scalar(value.value),
+                                       c.byref(result), c.byref(error)), error)
+    elif isinstance(value, dict):
+        if depth >= 32:
+            raise ValueError("dictionary nesting exceeds 32 levels")
+        with ExitStack() as children:
+            entries = (_DictionaryEntry * len(value))()
+            for index, (key, child) in enumerate(value.items()):
+                handle = children.enter_context(_encode_metadata(lib, child, depth + 1))
+                entries[index] = _DictionaryEntry(inputs.string(key), handle)
+            _check(lib, lib.ls_value_dictionary(entries, len(entries), c.byref(result), c.byref(error)), error)
+    else:
+        raise TypeError("expected AttributeValue or a dictionary of typed values")
+    try:
+        yield result
+    finally:
+        lib.ls_value_free(result)
 
 
 class _Owner:
@@ -1370,6 +1431,10 @@ class Prim:
     stage: Stage
     path: str
 
+    def metadata(self, field: str, key_path: str = "") -> MetadataValue | None:
+        """Read a composed field or a colon-separated dictionary entry."""
+        return self.stage.metadata(self.path, field, key_path)
+
     @property
     def name(self) -> str:
         """Last path component, empty at the pseudo-root."""
@@ -1617,6 +1682,10 @@ class Mesh:
 class _PropertyHandle:
     stage: Stage
     path: str
+
+    def metadata(self, field: str, key_path: str = "") -> MetadataValue | None:
+        """Read a composed field or a colon-separated dictionary entry."""
+        return self.stage.metadata(self.path, field, key_path)
 
     @property
     def name(self) -> str:
@@ -2005,6 +2074,15 @@ class Stage(_Owner):
         with self._owned_result(operation, release=self._lib.ls_load_report_free) as report:
             return _copy_report(self._lib, report)
 
+    def metadata(self, path: str, field: str, key_path: str = "") -> MetadataValue | None:
+        """Read a composed prim or property field. Missing fields and keys return None."""
+        inputs = _Inputs()
+        with self._owned_result(
+            self._lib.ls_stage_metadata, inputs.string(path), inputs.string(field),
+            inputs.string(key_path), release=self._lib.ls_value_free,
+        ) as result:
+            return _decode_metadata(self._lib, result) if result else None
+
     def read_scalar(self, path: str, *, time: float | None = None) -> AttributeValue:
         inputs = _Inputs()
         with self._owned_result(
@@ -2033,7 +2111,7 @@ class Stage(_Owner):
 
     def apply_edits(
         self, layer: Layer,
-        *edits: DefinePrimEdit | ApplySchemaEdit | CreateAttributeEdit | SetTargetsEdit | ValueEdit,
+        *edits: MetadataEdit | DefinePrimEdit | ApplySchemaEdit | CreateAttributeEdit | SetTargetsEdit | ValueEdit,
     ) -> EditReceipt:
         """Commit ordered operations together and return a guarded undo handle."""
         self._check_layer(layer)
@@ -2198,7 +2276,7 @@ class EditSession(_Owner):
         self._append(getattr(self._lib, "ls_edit_" + name),
                      *(inputs.string(text) for text in strings), *args)
 
-    def add(self, edit: DefinePrimEdit | ApplySchemaEdit | CreateAttributeEdit | SetTargetsEdit | ValueEdit):
+    def add(self, edit: MetadataEdit | DefinePrimEdit | ApplySchemaEdit | CreateAttributeEdit | SetTargetsEdit | ValueEdit):
         """Append an operation accepted by Stage.apply_edits without committing it."""
         lib = self._lib
         inputs = _Inputs()
@@ -2215,6 +2293,13 @@ class EditSession(_Owner):
         elif isinstance(edit, SetTargetsEdit):
             paths = (_String * len(edit.targets))(*(inputs.string(t) for t in edit.targets))
             self._append(lib.ls_edit_set_targets, path, paths, len(paths))
+        elif isinstance(edit, MetadataEdit):
+            field, key = inputs.string(edit.field), inputs.string(edit.key_path)
+            if edit.value is None:
+                self._append(lib.ls_edit_metadata, path, field, key, None)
+            else:
+                with _encode_metadata(lib, edit.value) as value:
+                    self._append(lib.ls_edit_metadata, path, field, key, value)
         elif isinstance(edit, ValueEdit):
             time = _Time.from_optional(edit.time)
             if isinstance(edit.value, NumericValue):
@@ -2289,6 +2374,16 @@ class PrimEdit:
 
     _session: EditSession
     path: str
+
+    def set_metadata(self, field: str, value: MetadataValue, key_path: str = ""):
+        """Author a whole field or a single dictionary key, preserving sibling keys."""
+        if value is None:
+            raise TypeError("use clear_metadata to clear an opinion")
+        self._session.add(MetadataEdit(self.path, field, value, key_path))
+
+    def clear_metadata(self, field: str, key_path: str = ""):
+        """Erase the local field or key, revealing weaker opinions."""
+        self._session.add(MetadataEdit(self.path, field, None, key_path))
 
     def make_default(self):
         """Use this top-level prim as the root layer's default prim."""

@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 from layerstack import (
     ApplySchemaEdit, CreateAttributeEdit, SetTargetsEdit, DefaultEdit, DefinePrimEdit, LayerstackError, NumericKind, NumericValue,
-    PropertyFlags, Scalar, ScalarKind, SchemaKind, Stage, ValueEdit, ValueSourceKind,
+    AttributeValue, LayerFormat, MetadataEdit, PropertyFlags, Scalar, ScalarKind, SchemaKind, Stage, ValueEdit, ValueSourceKind,
 )
 
 FIXTURE = sys.argv.pop(1)
@@ -19,6 +19,108 @@ MARKET = Path(sys.argv.pop(1))
 
 
 class NativeSmoke(unittest.TestCase):
+    def test_metadata_on_csharp_camera_move(self):
+        with Stage.open(MARKET / "shot.usdc") as stage:
+            shot = stage.prim("/Shot")
+            original = shot.metadata("customData", "production")
+            self.assertEqual(original["move"], AttributeValue("token", Scalar(ScalarKind.TOKEN, "westToEast")))
+            self.assertEqual(original["take"], AttributeValue("int", Scalar(ScalarKind.SIGNED, 1)))
+            with stage.edit() as edit:
+                second = AttributeValue("int", Scalar(ScalarKind.SIGNED, 2))
+                edit.prim("/Shot").set_metadata("customData", second, "production:take")
+                with edit.commit():
+                    self.assertEqual(shot.metadata("customData", "production"), {**original, "take": second})
+
+    def test_metadata_roundtrip_and_atomic_validation(self):
+        token = AttributeValue("token", Scalar(ScalarKind.TOKEN, "oak"))
+        revision = AttributeValue("int", Scalar(ScalarKind.SIGNED, 7))
+        note = AttributeValue("string", Scalar(ScalarKind.STRING, "façade"))
+        data = {"rig": {"id": token, "revision": revision}, "note": note}
+        with Stage.create("look.usda") as stage, stage.root_layer() as root:
+            with stage.edit() as edit:
+                prim = edit.define_prim("/Lens", "Camera")
+                prim.set_metadata("customData", data)
+                edit.add(MetadataEdit("/Lens.focalLength", "customData", note, "ui:label"))
+                with edit.commit():
+                    pass
+            lens = stage.prim("/Lens")
+            snapshot = lens.metadata("customData")
+            self.assertEqual(snapshot, data)
+            self.assertEqual(lens.attribute("focalLength").metadata("customData", "ui:label"), note)
+            self.assertIsNone(lens.metadata("customData", "rig:missing"))
+            for fmt in LayerFormat:
+                with Stage.open_bytes("look.usd", stage.export_layer(root, fmt)) as saved:
+                    self.assertEqual(saved.metadata("/Lens", "customData"), data)
+                    self.assertEqual(saved.metadata("/Lens.focalLength", "customData", "ui:label"), note)
+            with self.assertRaises(LayerstackError) as failure:
+                stage.apply_edits(root, MetadataEdit("/Lens", "customData", None),
+                                  MetadataEdit("/Lens", "hidden", token))
+            self.assertEqual(failure.exception.edit_index, 1)
+            self.assertEqual(lens.metadata("customData"), data)
+            with self.assertRaises(LayerstackError):
+                stage.apply_edits(root, MetadataEdit("/Lens", "customData", note, "rig::label"))
+            with stage.apply_edits(root, MetadataEdit("/Lens", "customData", None)):
+                self.assertIsNone(lens.metadata("customData"))
+        self.assertEqual(snapshot, data)
+
+    def test_metadata_in_a_mapped_edit_target(self):
+        with Stage.open(Path(FIXTURE).with_name("opinions.usda")) as stage:
+            placed = stage.prim("/Delayed")
+            start = AttributeValue("timecode", Scalar(ScalarKind.REAL, 14))
+            version = AttributeValue("int", Scalar(ScalarKind.SIGNED, 3))
+            with placed.arc_edit_target(placed.composition_arcs()[1]) as target, target.edit() as edit:
+                edit.prim(placed.path).set_metadata("customData", start, "clock:start")
+                edit.add(MetadataEdit("/Delayed.owner", "customData", version, "version"))
+                with edit.commit():
+                    self.assertEqual(placed.metadata("customData", "clock:start"), start)
+                    source = stage.prim("/Source")
+                    self.assertEqual(source.metadata("customData", "clock:start"),
+                                     AttributeValue("timecode", Scalar(ScalarKind.REAL, 2)))
+                    self.assertEqual(source.relationship("owner").metadata("customData", "version"), version)
+
+    def test_metadata_unsupported_sibling_is_preserved(self):
+        source = b'#usda 1.0\ndef "P" (customData = { int[] numbers = [1, 2]; string name = "ok" }) {}'
+        with Stage.open_bytes("data.usda", source) as stage, stage.root_layer() as root:
+            with self.assertRaises(LayerstackError) as error:
+                stage.metadata("/P", "customData")
+            self.assertEqual(error.exception.code, "value.unsupported")
+            self.assertEqual(stage.metadata("/P", "customData", "name").value.value, "ok")
+            with stage.edit() as edit:
+                edit.prim("/P").set_metadata("customData", AttributeValue("string", Scalar(ScalarKind.STRING, "new")), "name")
+                with edit.commit():
+                    self.assertIn(b"int[] numbers = [1, 2]", stage.export_layer(root))
+
+    def test_metadata_key_edits_do_not_pin_weaker_dictionary(self):
+        with Stage.open_bytes("scene.usda", b'#usda 1.0\n( subLayers = [@./base.usda@] )\n') as stage:
+            stage.supply_asset("base.usda", b"""#usda 1.0
+def Xform "Set" (
+    customData = { dictionary rig = {
+        int revision = 1
+        string label = "from base"
+    } }
+) {}
+""")
+            stage.load_supplied()
+            prim = stage.prim("/Set")
+            newer = AttributeValue("int", Scalar(ScalarKind.SIGNED, 2))
+            with stage.edit() as edit:
+                target = edit.prim("/Set")
+                target.set_metadata("customData", newer, "rig:revision")
+                target.set_metadata("customData", newer, "rig:other")
+                with edit.commit():
+                    pass
+            self.assertEqual(prim.metadata("customData", "rig:revision"), newer)
+            self.assertEqual(prim.metadata("customData", "rig:label").value.value, "from base")
+            with stage.root_layer() as root:
+                self.assertNotIn(b"from base", stage.export_layer(root))
+            with stage.edit() as edit:
+                edit.prim("/Set").clear_metadata("customData", "rig:revision")
+                with edit.commit() as receipt:
+                    self.assertEqual(prim.metadata("customData", "rig:revision").value.value, 1)
+                    self.assertEqual(prim.metadata("customData", "rig:other"), newer)
+                    with stage.undo(receipt):
+                        self.assertEqual(prim.metadata("customData", "rig:revision"), newer)
+
     def test_validation_reports_the_authored_mesh_and_sample(self):
         source = Path(FIXTURE).with_name("bad_mesh.usda")
         with Stage.open_bytes("assembly.usda", b'#usda 1.0\ndef "World" {\n def "Placed" '

@@ -152,6 +152,8 @@ public abstract class PrimProperty
     public string Path { get; }
     /// <summary>Property name including its USD namespace.</summary>
     public string Name => Path[(Path.LastIndexOf('.') + 1)..];
+    /// <summary>Read a composed field or a colon-separated dictionary entry. Missing values return null.</summary>
+    public MetadataValue? GetMetadata(string field, string keyPath = "") => Stage.GetMetadata(Path, field, keyPath);
     /// <summary>All authored property spec occurrences, including connections without values.</summary>
     public Opinion[] GetPropertyStack() => Stage.SpecStack(Path);
     /// <summary>Owning prim.</summary>

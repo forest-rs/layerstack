@@ -30,6 +30,13 @@ var marks = subjects.Select(path =>
 const string cameraPath = "/Shot/Camera";
 using var edit = stage.Edit();
 var shot = edit.DefineXform("/Shot");
+// Keep shot tracking data in a namespaced part of customData. A later
+// edit can update production:take without claiming unrelated entries.
+shot.SetMetadata("customData", new DictionaryValue(new Dictionary<string, MetadataValue>
+{
+    ["move"] = new AttributeValue("token", new Scalar.Token("westToEast")),
+    ["take"] = new AttributeValue("int", new Scalar.Signed(1)),
+}), "production");
 shot.ApplyApi("CollectionAPI", "subjects");
 shot.SetTargets("collection:subjects:includes", subjects);
 var camera = edit.DefinePrim(cameraPath, "Camera");
@@ -66,6 +73,7 @@ var lens = reopened.GetPrim(cameraPath).GetAttribute("focalLength")!;
 var scene = reopened.GetPrim("/Shot");
 using var savedMarks = reopened.ReadNumeric("/Shot.cameraMarks");
 if (reopened.OpenReport().HasErrors || reopened.AssetStatus().Length != 0 ||
+    scene.GetMetadata("customData", "production:take") is not AttributeValue("int", Scalar.Signed(1)) ||
     !scene.InspectSchema().HasApi("CollectionAPI", "subjects") ||
     !scene.GetRelationship("collection:subjects:includes")!.GetTargets().SequenceEqual(subjects) ||
     !savedMarks.Copy<Vector3>().SequenceEqual(marks) ||

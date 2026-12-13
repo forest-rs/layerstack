@@ -53,6 +53,32 @@ using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "bad
     Check(report.Problems[0].Site is { Path: "/Plate.faceVertexIndices", Spec: "/Plate.faceVertexIndices", Layer.Identifier: not null }, "authored source");
 }
 
+using (var stage = Stage.Create("metadata.usda"))
+{
+    using var edit = stage.Edit();
+    var camera = edit.DefinePrim("/Lens", "Camera");
+    var label = new AttributeValue("string", new Scalar.String("Close-up"));
+    var revision = new AttributeValue("int", new Scalar.Signed(7));
+    camera.SetMetadata("customData", new DictionaryValue(new Dictionary<string, MetadataValue>
+    {
+        ["label"] = label, ["revision"] = revision,
+    }), "rig");
+    edit.Add(new MetadataEdit("/Lens.focalLength", "customData", label, "ui:label"));
+    using var receipt = edit.Commit();
+    var lens = stage.GetPrim(camera.Path);
+    var snapshot = (DictionaryValue)lens.GetMetadata("customData", "rig")!;
+    Check(snapshot.Entries["revision"] == revision, "typed dictionary");
+    Check(lens.GetAttribute("focalLength")!.GetMetadata("customData", "ui:label") == label, "property metadata");
+    using var clear = stage.Edit();
+    clear.Prim(camera.Path).ClearMetadata("customData", "rig:revision");
+    using var cleared = clear.Commit();
+    Check(lens.GetMetadata("customData", "rig:revision") == null &&
+        lens.GetMetadata("customData", "rig:label") == label, "clear one key");
+    Check(snapshot.Entries["revision"] == revision, "detached metadata");
+    using var restored = stage.Undo(cleared);
+    Check(lens.GetMetadata("customData", "rig:revision") == revision, "undo metadata");
+}
+
 using (var stage = Stage.Create("clay.usda"))
 {
     using var edit = stage.Edit();

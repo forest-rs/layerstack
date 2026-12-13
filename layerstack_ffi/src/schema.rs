@@ -217,16 +217,30 @@ pub(crate) fn value_source(
     path: &str,
     time: Time,
 ) -> Result<ResolvedSource, Failure> {
+    Ok(summary(explain(document, path, time)?.as_ref()))
+}
+
+pub(crate) fn explain<'a>(
+    document: &'a Document,
+    path: &str,
+    time: Time,
+) -> Result<Option<layerstack::ValueExplanation<'a, layerstack::Value>>, Failure> {
     let attr = document
         .view()
         .attribute(path)
         .ok_or_else(|| Failure::missing("attribute.not_found", path))?;
-    let Some(explanation) = attr.explain(time) else {
-        return Ok(ResolvedSource {
+    Ok(attr.explain(time))
+}
+
+pub(crate) fn summary(
+    why: Option<&layerstack::ValueExplanation<'_, layerstack::Value>>,
+) -> ResolvedSource {
+    let Some(explanation) = why else {
+        return ResolvedSource {
             kind: 0,
             has_value: false,
             seeded_by_fallback: false,
-        });
+        };
     };
     let kind = match explanation.source {
         ValueSource::None => 0,
@@ -236,11 +250,11 @@ pub(crate) fn value_source(
         ValueSource::Spline => 4,
         ValueSource::ValueClips => 5,
     };
-    Ok(ResolvedSource {
+    ResolvedSource {
         kind,
         has_value: explanation.value.is_some(),
         seeded_by_fallback: explanation.seeded_by_fallback,
-    })
+    }
 }
 
 pub(crate) fn targets(document: &Document, path: &str) -> Result<Vec<(String, String)>, Failure> {

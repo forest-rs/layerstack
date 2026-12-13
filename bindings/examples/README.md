@@ -172,6 +172,17 @@ Read a new array with `Copy<Vector3>()` or reuse a destination with
 `CopyTo(buffer.AsSpan())`. Each call copies between managed and native
 storage. The vector overloads require three float components per element.
 
+## 7. Preview a fixed lens in Python
+
+[preview_lens.py](preview_lens.py) composes the C# shot beneath an in-memory
+layer. It updates the take number and blocks animation on just the focal
+length, leaving the camera translation animated. This reveals the shot's
+35 mm default. Undo restores the zoom and original take number together.
+
+```sh
+PYTHONPATH=bindings/python python3 bindings/examples/preview_lens.py target/market
+```
+
 ## Review animation and links
 
 [review_animation.py](review_animation.py) takes any local scene and prints

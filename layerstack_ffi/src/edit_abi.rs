@@ -23,7 +23,7 @@ use crate::{
 
 /// A reusable batch that owns its strings and shares immutable numeric storage.
 #[derive(Debug, Default)]
-pub struct LsEditBatch(Vec<Edit>);
+pub struct LsEditBatch(pub(crate) Vec<Edit>);
 
 /// Creates an empty edit batch.
 ///
@@ -584,7 +584,7 @@ pub struct LsReceipt {
 }
 
 impl LsReceipt {
-    fn new(doc: &Document, target: &LayerHandle, report: ApplyReport) -> Self {
+    pub(crate) fn new(doc: &Document, target: &LayerHandle, report: ApplyReport) -> Self {
         let store = doc.store();
         let tokens = store.tokens();
         let paths = store.paths();
@@ -711,7 +711,7 @@ pub unsafe extern "C" fn ls_stage_undo(
 #[repr(C)]
 #[derive(Debug)]
 pub struct LsReceiptView {
-    /// Local edit target.
+    /// Document-local ID of the layer receiving the edits.
     pub target: u64,
     /// Written layer IDs in first-write order.
     pub written: *const u64,

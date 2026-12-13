@@ -576,6 +576,76 @@ size_t ls_variants_count(const ls_variants_t *owner);
 ls_status_t ls_variants_get(const ls_variants_t *owner, size_t index, ls_variant_set_view_t *out);
 void ls_variants_free(ls_variants_t *owner);
 
+/* Validation. Zeroed options select all rules at default time on the stage.
+ * Whole-stage package validators can read files through stage storage.
+ * A prim or subtree run skips package validators. Release the validator
+ * catalog with ls_list_free and the report with ls_validation_free. */
+typedef struct ls_validation ls_validation_t;
+
+/* Borrowed inputs for one run. */
+typedef struct {
+    const ls_string_t *names; /* Validator identifiers or short names. */
+    size_t name_count; /*Number of names. */
+    const ls_string_t *keywords; /* Select rules matching any keyword. */
+    size_t keyword_count; /*Number of keywords. */
+    const ls_time_t *times; /* Requested times, empty selects default time. */
+    size_t time_count; /*Number of requested times. */
+    ls_string_t prim; /*Scope root, empty selects the whole stage. */
+    uint32_t subtree; /*Include descendants of that prim. */
+} ls_validation_options_t;
+
+/* A composed location and its authored origin when known. */
+typedef struct {
+    ls_string_t path; /*Prim or property path, empty for a stage or layer site. */
+    ls_layer_identity_t layer; /*Source layer, meaningful when has_layer is set. */
+    ls_string_t spec; /*Authored spec path if known. */
+    uint32_t has_layer; /*Whether a source layer is known. */
+} ls_validation_site_t;
+
+/* Run summary. All lists and strings borrow from the validation owner. */
+typedef struct {
+    const ls_list_t *rules; /* Selected validators in execution order. */
+    size_t problem_count; /*Number of scene findings. */
+    size_t failure_count; /*Number of incomplete checks. */
+    uint32_t valid; /*All checks completed without error findings. */
+    size_t prims; /*Prims visited. */
+    size_t rule_invocations; /*Rule invocations. */
+    size_t custom_invocations; /*Custom callback invocations. */
+    size_t property_specs; /*Property declarations examined. */
+    size_t token_values; /*Token values checked. */
+    size_t mesh_time_evaluations; /*Mesh topology evaluations. */
+    size_t subset_families; /*Subset families checked. */
+    size_t connections; /*Connection targets examined. */
+} ls_validation_view_t;
+
+/* A scene finding at one site. */
+typedef struct {
+    ls_string_t rule; /*Validator identifier. */
+    ls_string_t code; /*Problem code. */
+    ls_string_t severity; /*error, warning or info. */
+    ls_string_t message; /*Human-readable finding. */
+    ls_validation_site_t site; /*Primary location. */
+    size_t related_count; /*Number of related locations. */
+    ls_time_t time; /*Sample time when known, default otherwise. */
+    const ls_list_t *fixers; /* Available fixer names and descriptions. */
+} ls_validation_problem_t;
+
+/* An incomplete check, separate from scene findings. */
+typedef struct {
+    ls_string_t rule; /*Validator identifier. */
+    ls_string_t code; /*Failure code. */
+    ls_string_t message; /*Reason the check failed. */
+} ls_validation_failure_t;
+
+ls_status_t ls_stage_validators(const ls_stage_t *stage, ls_list_t **out, ls_error_t **error);
+ls_status_t ls_stage_validate(const ls_stage_t *stage, ls_validation_options_t options,
+    ls_validation_t **out, ls_error_t **error);
+ls_status_t ls_validation_view(const ls_validation_t *report, ls_validation_view_t *out);
+ls_status_t ls_validation_problem(const ls_validation_t *report, size_t index, ls_validation_problem_t *out);
+ls_status_t ls_validation_related(const ls_validation_t *report, size_t index, size_t related, ls_validation_site_t *out);
+ls_status_t ls_validation_failure(const ls_validation_t *report, size_t index, ls_validation_failure_t *out);
+void ls_validation_free(ls_validation_t *owner);
+
 /* Detached, strongest-first snapshots. Each string borrows from the owner.
  * Repeated visits to a spec retain each occurrence and its composed offset.
  * stage_time = layer_time * scale + offset. Layer IDs are local to a document. */

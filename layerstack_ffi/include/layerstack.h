@@ -424,6 +424,30 @@ ls_status_t ls_load_report_composition(const ls_load_report_t *report, size_t in
 ls_status_t ls_load_report_diagnostic(const ls_load_report_t *report, size_t index, ls_import_diagnostic_t *out);
 void ls_load_report_free(ls_load_report_t *report);
 
+/* Value clips use explicit, bounded loading before timed reads. The
+ * returned plan is owned. All strings borrow from it. A complete plan
+ * can describe a gap. For unavailable rows supply identifier and retry.
+ * Default time prepares the untimed introspection query. */
+typedef struct ls_clips ls_clips_t;
+typedef struct {
+    ls_string_t error;
+    size_t attempts, demands, unavailable, failures, issues;
+    uint32_t complete, exhausted;
+} ls_clips_view_t;
+typedef struct {
+    ls_string_t asset, owner, set_name, role, status, reason, identifier;
+    uint64_t anchor;
+} ls_clip_demand_t;
+typedef struct { ls_string_t owner, set_name, code; } ls_clip_issue_t;
+ls_status_t ls_stage_prepare_clip_query(const ls_stage_t *stage, ls_string_t path, ls_time_t time,
+    size_t max_loads, size_t max_demands, ls_clips_t **out, ls_error_t **error);
+ls_status_t ls_clips_view(const ls_clips_t *owner, ls_clips_view_t *out);
+ls_status_t ls_clips_demand(const ls_clips_t *owner, size_t index, ls_clip_demand_t *out);
+ls_status_t ls_clips_unavailable(const ls_clips_t *owner, size_t index, ls_clip_demand_t *out);
+ls_status_t ls_clips_issue(const ls_clips_t *owner, size_t index, ls_clip_issue_t *out);
+ls_status_t ls_clips_failure(const ls_clips_t *owner, size_t index, ls_asset_failure_t *out);
+void ls_clips_free(ls_clips_t *owner);
+
 /* The root timing edit sets both endpoints and rates. Rates must be positive. */
 typedef struct {
     double start, end, time_codes_per_second, frames_per_second;

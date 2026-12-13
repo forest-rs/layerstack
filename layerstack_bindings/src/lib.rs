@@ -14,6 +14,10 @@ use core::slice;
 use layerstack::{
     ArcKind, Contribution, EditTarget, IgnoreCause, Layer, LayerStore, ListOp, OpinionRole, PathId,
     PathInterner, PropertyField, Reference, SpecPath, TokenId, TypedArray, Value, ValueType,
+    value_clips::{
+        ClipAssetRole, ClipAssetStatus, ClipAssetUnavailable, ClipDemandReason, ClipEvalError,
+        ClipIssueKind,
+    },
 };
 
 /// Classify a concrete absolute USD path: 1 for a prim or pseudo-root,
@@ -34,6 +38,78 @@ pub fn path_kind(path: &str) -> u8 {
         2
     } else {
         0
+    }
+}
+
+/// The name of a clip asset's role; `""` for a role this build does not
+/// name.
+#[must_use]
+pub fn clip_role(role: ClipAssetRole) -> &'static str {
+    match role {
+        ClipAssetRole::Value => "value",
+        ClipAssetRole::Manifest => "manifest",
+        ClipAssetRole::TemplateCandidate => "templateCandidate",
+        _ => "",
+    }
+}
+
+/// The name of why a clip query needs an asset; `""` for a reason this
+/// build does not name.
+#[must_use]
+pub fn clip_demand_reason(reason: ClipDemandReason) -> &'static str {
+    match reason {
+        ClipDemandReason::Manifest => "manifest",
+        ClipDemandReason::AutomaticManifest => "automaticManifest",
+        ClipDemandReason::ActiveInterval => "activeInterval",
+        ClipDemandReason::LowerInterpolationBound => "lowerInterpolationBound",
+        ClipDemandReason::UpperInterpolationBound => "upperInterpolationBound",
+        ClipDemandReason::TemplateSchedule => "templateSchedule",
+        ClipDemandReason::MissingValueSearch => "missingValueSearch",
+        ClipDemandReason::StrongerSourceComposition => "strongerSourceComposition",
+        ClipDemandReason::SingleClipSamples => "singleClipSamples",
+        _ => "",
+    }
+}
+
+/// The code of a clip set's preparation issue; `""` for a kind this build
+/// does not name.
+#[must_use]
+pub fn clip_issue_code(kind: &ClipIssueKind) -> &'static str {
+    match kind {
+        ClipIssueKind::InvalidMetadata(_) => "invalidMetadata",
+        ClipIssueKind::InvalidTemplate => "invalidTemplate",
+        ClipIssueKind::UnresolvedTemplate => "unresolvedTemplate",
+        ClipIssueKind::UnsupportedSpline => "unsupportedSpline",
+        ClipIssueKind::InvalidSchedule => "invalidSchedule",
+        ClipIssueKind::AssetExpression { .. } => "assetExpression",
+        _ => "",
+    }
+}
+
+/// The code of a clip evaluation error; `""` for one this build does not
+/// name.
+#[must_use]
+pub fn clip_eval_code(error: ClipEvalError) -> &'static str {
+    match error {
+        ClipEvalError::EmptySchedule => "emptySchedule",
+        ClipEvalError::InvalidActivation => "invalidActivation",
+        ClipEvalError::InvalidTimeMapping => "invalidTimeMapping",
+        ClipEvalError::InvalidSamples => "invalidSamples",
+        ClipEvalError::InvalidQuery => "invalidQuery",
+        ClipEvalError::UnsupportedSpline => "unsupportedSpline",
+        ClipEvalError::InvalidSpline => "invalidSpline",
+        _ => "",
+    }
+}
+
+/// Residency of a planned value-clip source.
+#[must_use]
+pub fn clip_status(status: ClipAssetStatus) -> &'static str {
+    match status {
+        ClipAssetStatus::Loaded(_) => "loaded",
+        ClipAssetStatus::Unavailable(ClipAssetUnavailable::Missing) => "missing",
+        ClipAssetStatus::Unavailable(ClipAssetUnavailable::NotResident(_)) => "notResident",
+        ClipAssetStatus::Unavailable(_) => "unanswered",
     }
 }
 

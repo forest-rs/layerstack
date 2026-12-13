@@ -19,10 +19,10 @@ use layerstack::{
     ResolvedValue, SchemaKind, Specifier, StageOptions, TargetPath, Time, Transaction,
     UnrepairedPath, Value, ValueSource, Variability,
     asset_dependencies::{DependencyTarget, UnresolvedDependency},
-    value_clips::{
-        ClipAssetRequest, ClipAssetRole, ClipAssetStatus, ClipAssetUnavailable, ClipDemandReason,
-        ClipEvalError, ClipIssueKind,
-    },
+    value_clips::ClipAssetRequest,
+};
+use layerstack_bindings::{
+    clip_demand_reason, clip_eval_code, clip_issue_code, clip_role, clip_status,
 };
 use layerstack_io::{
     ApplyError, FlattenFailure, ImportPolicy, IoError, LayerFailure, LoadOptions, LoadReport,
@@ -630,14 +630,7 @@ impl Stage {
                     Wire::UInt64(request.anchor.0),
                     Wire::text(clip_role(request.role)),
                     Wire::text(clip_demand_reason(demand.reason)),
-                    Wire::text(match request.status {
-                        ClipAssetStatus::Loaded(_) => "loaded",
-                        ClipAssetStatus::Unavailable(ClipAssetUnavailable::Missing) => "missing",
-                        ClipAssetStatus::Unavailable(ClipAssetUnavailable::NotResident(_)) => {
-                            "notResident"
-                        }
-                        ClipAssetStatus::Unavailable(_) => "unanswered",
-                    }),
+                    Wire::text(clip_status(request.status)),
                     owner(request),
                     Wire::text(&*request.set_name),
                 ])
@@ -4344,63 +4337,6 @@ fn unavailable_row(asset: UnavailableAsset, store: &InMemoryStore) -> Wire {
         Wire::text(asset.used_by.name()),
         Wire::List(prims),
     ])
-}
-
-/// The name of a clip asset's role; `""` for a role this build does not
-/// name.
-fn clip_role(role: ClipAssetRole) -> &'static str {
-    match role {
-        ClipAssetRole::Value => "value",
-        ClipAssetRole::Manifest => "manifest",
-        ClipAssetRole::TemplateCandidate => "templateCandidate",
-        _ => "",
-    }
-}
-
-/// The name of why a clip query needs an asset; `""` for a reason this
-/// build does not name.
-fn clip_demand_reason(reason: ClipDemandReason) -> &'static str {
-    match reason {
-        ClipDemandReason::Manifest => "manifest",
-        ClipDemandReason::AutomaticManifest => "automaticManifest",
-        ClipDemandReason::ActiveInterval => "activeInterval",
-        ClipDemandReason::LowerInterpolationBound => "lowerInterpolationBound",
-        ClipDemandReason::UpperInterpolationBound => "upperInterpolationBound",
-        ClipDemandReason::TemplateSchedule => "templateSchedule",
-        ClipDemandReason::MissingValueSearch => "missingValueSearch",
-        ClipDemandReason::StrongerSourceComposition => "strongerSourceComposition",
-        ClipDemandReason::SingleClipSamples => "singleClipSamples",
-        _ => "",
-    }
-}
-
-/// The code of a clip set's preparation issue; `""` for a kind this build
-/// does not name.
-fn clip_issue_code(kind: &ClipIssueKind) -> &'static str {
-    match kind {
-        ClipIssueKind::InvalidMetadata(_) => "invalidMetadata",
-        ClipIssueKind::InvalidTemplate => "invalidTemplate",
-        ClipIssueKind::UnresolvedTemplate => "unresolvedTemplate",
-        ClipIssueKind::UnsupportedSpline => "unsupportedSpline",
-        ClipIssueKind::InvalidSchedule => "invalidSchedule",
-        ClipIssueKind::AssetExpression { .. } => "assetExpression",
-        _ => "",
-    }
-}
-
-/// The code of a clip evaluation error; `""` for one this build does not
-/// name.
-fn clip_eval_code(error: ClipEvalError) -> &'static str {
-    match error {
-        ClipEvalError::EmptySchedule => "emptySchedule",
-        ClipEvalError::InvalidActivation => "invalidActivation",
-        ClipEvalError::InvalidTimeMapping => "invalidTimeMapping",
-        ClipEvalError::InvalidSamples => "invalidSamples",
-        ClipEvalError::InvalidQuery => "invalidQuery",
-        ClipEvalError::UnsupportedSpline => "unsupportedSpline",
-        ClipEvalError::InvalidSpline => "invalidSpline",
-        _ => "",
-    }
 }
 
 /// `[loaded, failures]` for a load's report, each failure `[assetPath,

@@ -5,6 +5,7 @@
 //! public declarations and ownership contract.
 
 mod abi;
+mod clips_abi;
 mod composition;
 mod composition_abi;
 mod document;
@@ -42,6 +43,7 @@ mod validation;
 mod validation_abi;
 
 pub use abi::*;
+pub use clips_abi::*;
 pub use composition_abi::*;
 pub use edit_abi::*;
 pub use edit_target_abi::*;

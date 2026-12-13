@@ -168,6 +168,9 @@ public sealed class PrimAttribute : PrimProperty
     public AttributeValue ReadScalar(double? time = null) => Stage.ReadScalar(Path, time);
     /// <summary>Read an owned numeric snapshot. Dispose it after use.</summary>
     public NumericValue ReadNumeric(double? time = null) => Stage.ReadNumeric(Path, time);
+    /// <summary>Prepare clips before reading. Supply pending identifiers and retry as needed.</summary>
+    public ClipPreparation PrepareClipQuery(double? time = null, nuint maxLoads = 16, nuint maxDemands = 64)
+        => Stage.PrepareClipQuery(Path, time, maxLoads, maxDemands);
     /// <summary>Copy the winning spline. Throws spline.not_found for other value sources.</summary>
     public Spline ReadSpline() => Stage.ReadSpline(Path);
     /// <summary>Copy a token array, preserving order and duplicate names.</summary>

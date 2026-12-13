@@ -700,6 +700,39 @@ static void geometry(const char *filename)
     ls_mesh_free(mesh);
 }
 
+static void clip_plan(void)
+{
+    const char *source =
+        "#usda 1.0\n"
+        "def \"Model\" (\n"
+        "    clips = {\n"
+        "        dictionary default = {\n"
+        "            asset[] assetPaths = [@./clip.usda@]\n"
+        "            string primPath = \"/Clip\"\n"
+        "            double2[] active = [(0, 0)]\n"
+        "        }\n"
+        "    }\n"
+        ") {\n"
+        "    double height\n"
+        "}\n";
+    ls_stage_t *stage = NULL;
+    ls_error_t *error = NULL;
+    check(ls_stage_open_bytes(TEXT("models/root.usda"), (const uint8_t *)source, strlen(source),
+                              &stage, &error), &error);
+    ls_clips_t *plan = NULL;
+    check(ls_stage_prepare_clip_query(stage, TEXT("/Model.height"), (ls_time_t){2, 1}, 1, 64,
+                                      &plan, &error), &error);
+    ls_stage_free(stage);
+    ls_clips_view_t view;
+    assert(ls_clips_view(plan, &view) == LS_OK && !view.complete && view.attempts == 1);
+    assert(view.unavailable == 1 && view.failures == 0 && view.demands == 1);
+    ls_clip_demand_t row;
+    assert(ls_clips_unavailable(plan, 0, &row) == LS_OK && same(row.identifier, "models/clip.usda"));
+    assert(ls_clips_demand(plan, 0, &row) == LS_OK && same(row.owner, "/Model"));
+    assert(ls_clips_demand(plan, 1, &row) == LS_NOT_FOUND);
+    ls_clips_free(plan);
+}
+
 static void replay_fin(const char *file)
 {
     ls_string_t path = {(const uint8_t *)file, strlen(file)};
@@ -726,6 +759,7 @@ static void replay_fin(const char *file)
 int main(int argc, char **argv)
 {
     assert(argc == 9);
+    clip_plan();
     replay_fin(argv[8]);
     validation();
     composition(argv[7]);

@@ -203,3 +203,40 @@ into the instancer's space. Multiply it on the right by the instancer's
 world matrix for world placement using USD row vectors. Specify a separate
 base time for motion sampling. Invalid data raises a diagnostic such as
 `instancer.prototype_index` without returning a partial result.
+
+## Inspecting materials
+
+The [material audit](examples/audit_materials.py) walks mesh bindings and
+inspects each distinct material once. It follows shader inputs through node
+graphs and reports authored texture asset paths and broken connections.
+The example covers whole-mesh bindings and `UsdUVTexture` file inputs at
+default time. Subset bindings need a separate pass over the mesh ranges.
+
+```sh
+python3 bindings/examples/audit_materials.py bindings/tests/shading.usda --context preview
+```
+
+On [this plate](tests/shading.usda), the preview connection is broken.
+The universal output still reaches `/Glaze/Graph/Surface` and its texture
+`glaze.png`. The report preserves both the missing preview shader and the
+missing metallic input source. Texture names are USD asset values. Reading
+them does not fetch files or test whether they exist.
+
+| OpenUSD C++ and Python | C# | Python | TypeScript |
+| --- | --- | --- | --- |
+| `MaterialBindingAPI.ComputeBoundMaterial` | `prim.BoundMaterial()` | `prim.bound_material()` | `prim.boundMaterial()` |
+| `Material.ComputeSurfaceSource` | `material.GetMaterialTerminal()` | `material.material_terminal()` | `material.surface()` |
+| `ConnectableAPI.GetInputs(true)` | `prim.InspectShading(authoredOnly: true).Inputs` | `prim.inspect_shading(authored_only=True).inputs` | `shader.inputs({authoredOnly: true})` |
+| `Input.GetValueProducingAttributes` | `port.GetValueSources()` | `port.value_sources()` | `port.valueSources()` |
+
+Rust's `Material::compute_terminal_source` tries the requested render contexts
+in order, then the universal context unless already requested. An empty
+context string identifies universal. A null context means no source was
+found. `Port::value_sources` identifies values to sample and shader outputs
+a renderer would need to evaluate. Both traces preserve connection order.
+
+The native port tables include schema declarations by default. Each table
+and trace captures one revision. Returned prim and attribute handles read
+the live stage, so re-inspect after editing connections. For C, release
+the snapshots with `ls_shading_free` and `ls_shading_trace_free`. Their
+nested lists borrow from those owners.

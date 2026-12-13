@@ -19,6 +19,50 @@ MARKET = Path(sys.argv.pop(1))
 
 
 class NativeSmoke(unittest.TestCase):
+    def test_material_fallback_keeps_broken_paths(self):
+        with Stage.open(Path(FIXTURE).with_name("shading.usda")) as stage:
+            material = stage.prim("/Plate").bound_material()
+            self.assertEqual(stage.prim("/Clear").inspect_shading().base_material, material)
+            self.assertIsNone(stage.prim("/Empty").material_terminal().context)
+            self.assertFalse(material.material_terminal("volume").sources)
+            self.assertFalse(material.material_terminal().issues)
+            with self.assertRaises(TypeError):
+                material.material_terminal(contexts="preview")
+            with self.assertRaises(LayerstackError):
+                material.material_terminal("glow")
+            surface = material.material_terminal(contexts=["preview"])
+            self.assertEqual(surface.context, "")
+            self.assertEqual(surface.sources[0].chain, (
+                "/Glaze.outputs:surface", "/Glaze/Graph.outputs:out", "/Glaze/Graph/Surface.outputs:surface"))
+            self.assertEqual(surface.issues[0].kind, "invalidTarget")
+            self.assertEqual(surface.issues[0].at, "/Glaze/Missing.outputs:surface")
+            shader = surface.shader.inspect_shading()
+            self.assertEqual(shader.shader_id, "UsdPreviewSurface")
+            self.assertEqual(shader.implementation_source, "id")
+            self.assertEqual(shader.sdr_metadata, {"role": "surface"})
+            self.assertEqual(shader.outputs["surface"].attribute, surface.sources[0].attribute)
+            roughness = shader.inputs["roughness"]
+            self.assertEqual(roughness.sdr_metadata, {"page": "basic"})
+            value = roughness.value_sources().sources[0]
+            self.assertEqual(value.kind, "authoredValue")
+            self.assertEqual(value.attribute.read_scalar().value.value, 0.75)
+            texture = shader.inputs["diffuseColor"].value_sources().sources[0]
+            self.assertEqual(texture.kind, "shaderOutput")
+            file = texture.attribute.prim.inspect_shading().inputs["file"]
+            self.assertEqual(file.attribute.read_scalar().value.value, "glaze.png")
+            metal = shader.inputs["metallic"]
+            self.assertEqual(metal.value_sources().issues[0].at, metal.invalid_connections[0])
+        self.assertEqual(metal.invalid_connections, ("/Glaze/Graph/Missing.outputs:r",))
+        self.assertEqual(shader.inputs["diffuseColor"].connections, ("/Glaze/Graph/Texture.outputs:rgb",))
+
+    def test_authored_and_schema_shading_ports(self):
+        with Stage.open(Path(FIXTURE).with_name("shading.usda")) as stage:
+            light = stage.prim("/Light")
+            self.assertFalse(light.inspect_shading().inputs["color"].authored)
+            authored = light.inspect_shading(authored_only=True).inputs
+            self.assertEqual(list(authored), ["intensity"])
+            self.assertTrue(authored["intensity"].authored)
+
     def test_mesh_snapshot_maps_seams_to_source_points(self):
         with Stage.open(Path(FIXTURE).with_name("geometry.usda")) as stage:
             mesh = stage.prim("/Plate").as_mesh()

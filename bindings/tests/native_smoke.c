@@ -240,6 +240,47 @@ static void inspect_bounds_failures(void)
     ls_inspection_free(snapshot);
 }
 
+static void shading(const char *filename)
+{
+    ls_stage_t *stage = NULL;
+    ls_error_t *error = NULL;
+    ls_string_t file = {(const uint8_t *)filename, strlen(filename)};
+    check(ls_stage_open_file(file, &stage, &error), &error);
+    ls_shading_t *ports = NULL;
+    ls_shading_trace_t *trace = NULL;
+    ls_string_t preview = TEXT("preview");
+    assert(ls_stage_material_terminal(stage, TEXT("/Glaze"), TEXT("surface"),
+        NULL, 1, &trace, &error) == LS_INVALID_ARGUMENT);
+    assert(!trace);
+    ls_error_free(error);
+    error = NULL;
+    check(ls_stage_material_terminal(stage, TEXT("/Glaze"), TEXT("surface"),
+        &preview, 1, &trace, &error), &error);
+    ls_shading_trace_view_t result;
+    assert(ls_shading_trace_view(trace, &result) == LS_OK);
+    check(ls_stage_shading(stage, result.shader, 1, &ports, &error), &error);
+    ls_stage_free(stage);
+
+    assert(result.has_context && !result.context.length && result.count == 1);
+    ls_list_entry_t row;
+    assert(ls_list_get(result.issues, 0, &row) == LS_OK);
+    assert(same(row.name, "invalidTarget") && same(row.detail, "/Glaze/Missing.outputs:surface"));
+    ls_shading_source_t source;
+    assert(ls_shading_trace_source(trace, 1, &source) == LS_NOT_FOUND);
+    assert(ls_shading_trace_source(trace, 0, &source) == LS_OK && !source.authored_value);
+    assert(ls_list_get(source.chain, 1, &row) == LS_OK && same(row.name, "/Glaze/Graph.outputs:out"));
+    ls_shading_trace_free(trace);
+
+    ls_shading_view_t view;
+    assert(ls_shading_view(ports, &view) == LS_OK && view.inputs == 3 && view.outputs == 1);
+    assert(view.has_id && same(view.id, "UsdPreviewSurface"));
+    ls_port_view_t port;
+    assert(ls_shading_port(ports, 4, &port) == LS_NOT_FOUND);
+    assert(ls_shading_port(ports, 0, &port) == LS_OK && same(port.name, "diffuseColor"));
+    assert(ls_list_get(port.connections, 0, &row) == LS_OK && same(row.name, "/Glaze/Graph/Texture.outputs:rgb"));
+    ls_shading_free(ports);
+}
+
 static void point_instances(const char *filename)
 {
     ls_stage_t *stage = NULL;
@@ -399,7 +440,8 @@ static void geometry(const char *filename)
 
 int main(int argc, char **argv)
 {
-    assert(argc == 6);
+    assert(argc == 7);
+    shading(argv[6]);
     point_instances(argv[5]);
     instances(argv[4]);
     primvars(argv[3]);

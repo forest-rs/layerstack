@@ -221,6 +221,52 @@ void ls_point_instances_free(ls_point_instances_t *owner);
 ls_status_t ls_stage_instance_mask(const ls_stage_t *stage, ls_string_t path,
     ls_time_t time, ls_bytes_t **out, ls_error_t **error);
 
+/* Port and trace snapshots can outlive the stage. All strings and lists
+ * borrow from the corresponding snapshot. Never free these lists separately.
+ * Metadata entries are (key, value), path lists are (path, empty). */
+typedef struct ls_shading ls_shading_t;
+typedef struct ls_shading_trace ls_shading_trace_t;
+typedef struct {
+    ls_string_t id, implementation_source, base_material;
+    const ls_list_t *metadata; /* Shader sdrMetadata. */
+    size_t inputs, outputs;
+    uint32_t has_id; /* Distinguishes an authored empty ID from no ID. */
+} ls_shading_view_t;
+typedef struct {
+    ls_string_t name, type_name; /* Name excludes inputs: or outputs:. */
+    const ls_list_t *metadata, *connections, *invalid_connections;
+    uint32_t authored;
+} ls_port_view_t;
+/* Any prim. Pass 0 to include schema ports or 1 for authored ports only. */
+ls_status_t ls_stage_shading(const ls_stage_t *stage, ls_string_t path,
+    uint32_t authored_only, ls_shading_t **out, ls_error_t **error);
+ls_status_t ls_shading_view(const ls_shading_t *owner, ls_shading_view_t *out);
+/* Inputs first then outputs, in property order within each group. */
+ls_status_t ls_shading_port(const ls_shading_t *owner, size_t index, ls_port_view_t *out);
+void ls_shading_free(ls_shading_t *owner);
+
+typedef struct {
+    ls_string_t shader, context; /* Terminal only, empty shader if none. */
+    const ls_list_t *issues; /* (code, path), including failed contexts. */
+    size_t count; /* Successful branches, in connection order. */
+    uint32_t has_context; /* 1 with empty context means universal. */
+} ls_shading_trace_view_t;
+typedef struct {
+    const ls_list_t *chain; /* Requested attribute first, producer last. */
+    uint32_t authored_value; /* 1 to read a value, 0 for a shader output. */
+} ls_shading_source_t;
+/* Material path and surface, displacement or volume. Try contexts in order,
+ * then universal unless explicitly requested. NULL with zero selects universal. */
+ls_status_t ls_stage_material_terminal(const ls_stage_t *stage, ls_string_t path,
+    ls_string_t terminal, const ls_string_t *contexts, size_t count,
+    ls_shading_trace_t **out, ls_error_t **error);
+/* Full input or output property path. Follows connections without evaluating shaders. */
+ls_status_t ls_stage_value_sources(const ls_stage_t *stage, ls_string_t path,
+    ls_shading_trace_t **out, ls_error_t **error);
+ls_status_t ls_shading_trace_view(const ls_shading_trace_t *owner, ls_shading_trace_view_t *out);
+ls_status_t ls_shading_trace_source(const ls_shading_trace_t *owner, size_t index, ls_shading_source_t *out);
+void ls_shading_trace_free(ls_shading_trace_t *owner);
+
 /* Typed schema ancestry includes fallback prim types.
  * A missing prim returns LS_NOT_FOUND. */
 ls_status_t ls_stage_prim_is_a(const ls_stage_t *stage, ls_string_t path,

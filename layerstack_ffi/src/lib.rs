@@ -22,6 +22,8 @@ mod primvar_abi;
 mod schema;
 
 mod schema_abi;
+mod shading;
+mod shading_abi;
 
 pub use abi::*;
 pub use edit_abi::*;
@@ -33,3 +35,4 @@ pub use navigation_abi::*;
 pub use numeric_abi::*;
 pub use primvar_abi::*;
 pub use schema_abi::*;
+pub use shading_abi::*;

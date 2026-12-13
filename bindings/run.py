@@ -74,6 +74,7 @@ def main():
         scene = market / "market.usda"
         run(sys.executable, EXAMPLES / "recolor_canopy.py", scene, env=env)
         run(sys.executable, EXAMPLES / "repair_triangle.py", env=env)
+        dotnet(EXAMPLES / "CameraMove" / "CameraMove.csproj", market)
         with (market / "csharp.json").open("wb") as output:
             dotnet(EXAMPLES / "Inspect" / "Inspect.csproj", scene, stdout=output)
         with (market / "python.json").open("wb") as output:

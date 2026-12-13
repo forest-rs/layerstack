@@ -40,7 +40,7 @@ def preview(market: Path) -> None:
             edit.prim(shot.path).set_metadata(
                 "customData", AttributeValue("int", Scalar(ScalarKind.SIGNED, 2)), "production:take"
             )
-            edit.prim(camera.path).block_animation("focalLength")
+            edit.camera(camera.path).focal_length.block_animation()
             with edit.commit() as preview_edit:
                 check_take(2, [35, 35, 35])
                 if lens.time_samples():

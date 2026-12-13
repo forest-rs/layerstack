@@ -120,6 +120,36 @@ using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "bad
     Check(report.Problems[0].Site is { Path: "/Plate.faceVertexIndices", Spec: "/Plate.faceVertexIndices", Layer.Identifier: not null }, "authored source");
 }
 
+using (var stage = Stage.Create("shot.usda"))
+{
+    using var edit = stage.Edit();
+    var lens = edit.DefineCamera("/Cam");
+    lens.Projection.Set("perspective");
+    lens.ClippingRange.Set(0.125f, 1000f);
+    lens.FocalLength.Set(35, time: 1);
+    lens.FocalLength.Set(55, time: 25);
+    var fill = edit.DefineDomeLight("/Fill");
+    fill.Color.Set(Vector3.One);
+    fill.TextureFile.Set("sky.exr");
+    using var receipt = edit.Commit();
+    Check(stage.ReadScalar("/Cam.focalLength", 13).Value is Scalar.Real(45), "camera sample");
+    Check(stage.ReadScalar("/Fill.inputs:texture:file").Value is Scalar.Asset("sky.exr"), "typed asset");
+    using var clipping = stage.ReadNumeric("/Cam.clippingRange");
+    Check(clipping.Copy<float>().SequenceEqual([0.125f, 1000f]), "typed range");
+    using var second = stage.Edit();
+    second.Camera("/Cam").FocalLength.Set(85, time: 13);
+    using var updated = second.Commit();
+    Check(stage.ReadScalar("/Cam.focalLength", 13).Value is Scalar.Real(85), "existing camera");
+    using var undo = stage.Undo(updated);
+    Check(stage.ReadScalar("/Cam.focalLength", 13).Value is Scalar.Real(45), "camera undo");
+    try
+    {
+        lens.FocalLength.Set(50);
+        throw new InvalidOperationException("stale lens editor");
+    }
+    catch (ObjectDisposedException) { }
+}
+
 using (var stage = Stage.Create("metadata.usda"))
 {
     using var edit = stage.Edit();

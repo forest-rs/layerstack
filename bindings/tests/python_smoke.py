@@ -1,6 +1,7 @@
 # Copyright 2026 the LayerStack Authors
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 
+import inspect
 import json
 import sys
 import unittest
@@ -10,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from layerstack import (
-    ApplySchemaEdit, CreateAttributeEdit, SetTargetsEdit, DefaultEdit, DefinePrimEdit, LayerstackError, NumericKind, NumericValue,
+    AttributeEdit, RelationshipEdit, ApplySchemaEdit, CreateAttributeEdit, SetTargetsEdit, DefaultEdit, DefinePrimEdit, LayerstackError, NumericKind, NumericValue,
     AttributeValue, LayerFormat, ListPosition, MetadataEdit, PropertyFlags, Scalar, ScalarKind, SchemaKind, Stage, Sublayer, ValueEdit, ValueSourceKind,
 )
 
@@ -1099,6 +1100,86 @@ def "Shot" (references = </Base>) {
                 self.assertEqual(painted.colors.tolist(), [1, 0, 0] * painted.vertex_count)
                 stage.undo(receipt).close()
             self.assertEqual(color.indices().tolist(), [0, 1] * 6)
+
+    def test_generated_editors_match_the_native_registry(self):
+        with Stage.create("schemas.usda") as stage:
+            with stage.transaction() as edit:
+                editors = [define("/" + name) for name, define in inspect.getmembers(edit, inspect.ismethod)
+                           if name.startswith("define_") and name != "define_prim"]
+            concrete = {s.name for s in stage.schemas() if s.kind == SchemaKind.CONCRETE_TYPED}
+            self.assertEqual({p.type_name for p in stage.prims()}, concrete)
+            for editor in editors:
+                schema = stage.inspect_schema(editor.path)
+                self.assertEqual(type(editor).__name__, schema.type_name + "Edit")
+                declared = {p.name: p.type_name for p in schema.properties}
+                for _, field in inspect.getmembers(editor):
+                    if isinstance(field, AttributeEdit):
+                        self.assertEqual(declared[field.name], field.type_name, editor.path)
+                    elif isinstance(field, RelationshipEdit):
+                        self.assertIsNone(declared[field.name], editor.path)
+
+    def test_generated_camera_and_light(self):
+        with Stage.create("shot.usda") as stage:
+            with stage.transaction() as edit:
+                camera = edit.define_camera("/Cam")
+                with self.assertRaises(AttributeError):
+                    camera.focal_length = 50
+                camera.projection.set("perspective")
+                camera.clipping_range.set((0.125, 1000))
+                camera.focal_length.set(35, time=1)
+                camera.focal_length.set(55, time=25)
+                camera.visibility.set("inherited")
+                subjects = camera.apply_collection("shot:subjects")
+                subjects.includes.set_targets("/Fill")
+                camera.apply_collection("background").include_root.set(True)
+                fill = edit.define_dome_light("/Fill")
+                fill.intensity.set(2)
+                fill.texture_file.set("sky.exr")
+            self.assertEqual(stage.relationship_targets("/Cam.collection:shot:subjects:includes"), ["/Fill"])
+            self.assertEqual(stage.read_scalar("/Cam.collection:background:includeRoot").value,
+                             Scalar(ScalarKind.BOOL, True))
+            self.assertEqual(stage.read_scalar("/Cam.focalLength", time=13),
+                             AttributeValue("float", Scalar(ScalarKind.REAL, 45)))
+            self.assertEqual(stage.read_scalar("/Fill.inputs:texture:file").value, Scalar(ScalarKind.ASSET, "sky.exr"))
+            self.assertEqual(stage.read_scalar("/Cam.visibility").value, Scalar(ScalarKind.TOKEN, "inherited"))
+            with stage.read_numeric("/Cam.clippingRange") as value:
+                self.assertEqual(value.copy().tolist(), [0.125, 1000])
+            with self.assertRaises(RuntimeError):
+                camera.focal_length.set(85)
+            with self.assertRaises(TypeError):
+                with stage.transaction() as edit:
+                    camera = edit.define_camera("/Rejected")
+                    camera.focal_length.set(True)
+            self.assertNotIn("/Rejected", [p.path for p in stage.prims()])
+            with self.assertRaises(ValueError):
+                with stage.transaction() as edit:
+                    edit.define_mesh("/Bad").points.set([(1, 2), (3, 4, 5, 6)])
+            self.assertNotIn("/Bad", [p.path for p in stage.prims()])
+
+    def test_generated_skinning_and_half_values(self):
+        with Stage.create("rig.usda") as stage, stage.edit() as edit:
+            rig = edit.define_skel_root("/Rig")
+            rig.apply_skel_binding().animation_source.set_targets("/Rig/Move")
+            anim = edit.define_skel_animation("/Rig/Move")
+            anim.joints.set(["root", "root/child"])
+            anim.scales.set([(1, 1, 1), (1, 0.5, 1)])
+            anim.rotations.set([(0, 0, 0, 1), (0, 1, 0, 0)])
+            mesh = edit.define_mesh("/Rig/Body")
+            points = array("f", [1, 2, 3])
+            mesh.points.set(points)
+            points[0] = 99
+            with edit.commit() as receipt:
+                self.assertEqual(stage.relationship_targets("/Rig.skel:animationSource"), ["/Rig/Move"])
+                self.assertEqual(stage.attribute("/Rig/Move.joints").read_tokens(), ["root", "root/child"])
+                with stage.read_numeric("/Rig/Body.points") as value:
+                    self.assertEqual(value.layout.type_name, "point3f[]")
+                    self.assertEqual(value.copy().tolist(), [1, 2, 3])
+                with stage.read_numeric("/Rig/Move.scales") as value:
+                    self.assertEqual(value.copy().tolist(), [0x3c00] * 4 + [0x3800, 0x3c00])
+                with stage.read_numeric("/Rig/Move.rotations") as value:
+                    self.assertEqual(value.copy().tolist(), [0, 0, 0, 1, 0, 1, 0, 0])
+                stage.undo(receipt).close()
+                self.assertNotIn("/Rig", [p.path for p in stage.prims()])
 
     def test_scene_session_undo_and_lifetime(self):
         with Stage.create("set/model.usda") as stage, stage.root_layer() as root:

@@ -14,6 +14,8 @@ The latest release notes for `layerstack_wasm` are for [0.1.1](#011-2026-12-11).
 
 ### Added
 
+- Material terminal records retain connection issues across render context fallback.
+
 - Select all populated prims and traverse native instance proxies independently in `primPaths` and `childPrims`.
 - Author primvar defaults with interpolation, element size and optional indices in one edit.
 - Include the unauthored values index in primvar metadata.

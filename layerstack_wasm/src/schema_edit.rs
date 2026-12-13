@@ -1317,7 +1317,7 @@ mod tests {
                     .unwrap()
             ),
             "[/Looks/Clay/Surface, , [[/Looks/Clay/Surface.outputs:surface, \
-             [/Looks/Clay.outputs:surface, /Looks/Clay/Surface.outputs:surface]]]]"
+             [/Looks/Clay.outputs:surface, /Looks/Clay/Surface.outputs:surface]]], []]"
         );
         assert_eq!(
             show(&stage.ports("/Looks/Clay/Surface", "input").unwrap()),

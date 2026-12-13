@@ -1,0 +1,41 @@
+#usda 1.0
+def Mesh "Plate" (
+    prepend apiSchemas = ["MaterialBindingAPI"]
+) {
+    rel material:binding = </Glaze>
+}
+def Material "Glaze" {
+    token outputs:preview:surface.connect = </Glaze/Missing.outputs:surface>
+    token outputs:surface.connect = </Glaze/Graph.outputs:out>
+    def NodeGraph "Graph" {
+        token outputs:out.connect = </Glaze/Graph/Surface.outputs:surface>
+        def Shader "Surface" (
+            sdrMetadata = {
+                string role = "surface"
+            }
+        ) {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor.connect = </Glaze/Graph/Texture.outputs:rgb>
+            float inputs:roughness = 0.75 (
+                sdrMetadata = {
+                    string page = "basic"
+                }
+            )
+            float inputs:metallic.connect = </Glaze/Graph/Missing.outputs:r>
+            token outputs:surface
+        }
+        def Shader "Texture" {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @glaze.png@
+            float3 outputs:rgb
+        }
+    }
+}
+def Material "Clear" (
+    specializes = </Glaze>
+) {
+}
+def Material "Empty" {}
+def SphereLight "Light" {
+    float inputs:intensity = 3
+}

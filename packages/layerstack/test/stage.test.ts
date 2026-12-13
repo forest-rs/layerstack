@@ -400,6 +400,7 @@ describe("values and explanations", () => {
     await stage.resolve(mockSource(scene));
     const local = stage.attribute("/Ball.size")?.explain();
     assert.deepEqual(local?.value, { kind: "scalar", type: "double", value: 5 });
+    assert.equal(local?.seededByFallback, false);
     const [strongest, weaker] = local?.opinions ?? [];
     assert.equal(strongest?.layer.identifier, "sub.usda");
     assert.equal(strongest?.arc, "local");

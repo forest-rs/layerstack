@@ -12,9 +12,53 @@ extern crate alloc;
 use alloc::sync::Arc;
 use core::slice;
 use layerstack::{
-    EditTarget, Layer, LayerStore, ListOp, PathId, PathInterner, PropertyField, Reference,
-    SpecPath, TokenId, TypedArray, Value, ValueType,
+    ArcKind, Contribution, EditTarget, IgnoreCause, Layer, LayerStore, ListOp, OpinionRole, PathId,
+    PathInterner, PropertyField, Reference, SpecPath, TokenId, TypedArray, Value, ValueType,
 };
+
+/// The name of an arc kind, as records give it.
+#[must_use]
+pub fn arc_name(arc: ArcKind) -> &'static str {
+    match arc {
+        ArcKind::Local => "local",
+        ArcKind::Inherits => "inherits",
+        ArcKind::Variants => "variants",
+        ArcKind::Relocates => "relocates",
+        ArcKind::References => "references",
+        ArcKind::Payloads => "payloads",
+        ArcKind::Specializes => "specializes",
+    }
+}
+
+/// Stable role and detail for a consulted opinion (AOUSD Core §12.3).
+/// The empty detail means that no contribution or cause applies.
+#[must_use]
+pub fn opinion_role(role: &OpinionRole) -> (&'static str, &'static str) {
+    match role {
+        OpinionRole::Contributed(contribution) => (
+            "contributed",
+            match contribution {
+                Contribution::Value => "value",
+                Contribution::ArrayEdit => "arrayEdit",
+                Contribution::Dictionary(_) => "dictionary",
+                Contribution::ListEdit => "listEdit",
+                // A contribution this build does not name.
+                _ => "",
+            },
+        ),
+        OpinionRole::Block => ("block", ""),
+        OpinionRole::Ignored(cause) => (
+            "ignored",
+            match cause {
+                IgnoreCause::Shadowed => "shadowed",
+                IgnoreCause::CutOffByBlock => "cutOffByBlock",
+                IgnoreCause::Incompatible => "incompatible",
+                // A cause this build does not name.
+                _ => "",
+            },
+        ),
+    }
+}
 
 /// Shared predicate for stage traversal and child navigation (AOUSD Core
 /// §11.3.3 and §11.5). Both the default and all-prims predicates stop at

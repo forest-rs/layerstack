@@ -4084,11 +4084,12 @@ export class Attribute {
   explain(time?: number): Explanation | null {
     const record = this.stage.native("explain", (native) => native.explain(this.path, time)) as Row | null;
     if (record === null) return null;
-    const [value, source, lower, upper, opinions] = record;
+    const [value, source, lower, upper, opinions, seededByFallback] = record;
     return {
       value: decodeValue(this.stage.layerstack, value),
       source: source as ValueSource,
       samples: lower === null ? null : { lower: lower as number, upper: upper as number },
+      seededByFallback: seededByFallback as boolean,
       opinions: (opinions as Row[]).map(
         ([layer, specPath, arc, role, detail, offset, scale, target]): Opinion => ({
           editTarget: target === null ? null : this.stage.mintTarget(target as NativeTarget),

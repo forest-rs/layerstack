@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { EditReceipt, LayerstackError, UndoHistory, loadLayerstack } from "../dist/index.js";
+import { ChangeIndex, EditReceipt, LayerstackError, UndoHistory, loadLayerstack } from "../dist/index.js";
 import type { AuthoredReference, Changes, Edit, Layerstack, Stage, Value } from "../dist/index.js";
 import { mockSource, usdz } from "./fixtures.ts";
 
@@ -1164,6 +1164,32 @@ describe("applying", () => {
     const outside = failure(() => stage.apply([{ type: "setActive", path: "/Part", active: false }], spare));
     assert.equal(outside.code, "layer.outside_stack");
     assert.match(outside.message, /editTarget/, "the error says how to edit it through its arc");
+  });
+
+  it("indexes change notices by namespace and exact field after undo", async () => {
+    using stage = await openScene();
+    const edit = stage.apply([
+      { type: "setValue", path: "/World.size", value: { type: "double", value: 4 } },
+      { type: "definePrim", path: "/World/Rocky", typeName: "Cube" },
+    ]);
+    const index = new ChangeIndex(edit.changes);
+    edit.undo().release();
+    assert.deepEqual(index.impact("/World.size"), {
+      resynced: false, infoOnly: true, affected: true, subtreeAffected: true, fields: ["default"],
+    });
+    assert.equal(index.impact("/World").affected, true);
+    assert.equal(index.impact("/World").infoOnly, false);
+    assert.equal(index.impact("/").affected, false);
+    assert.equal(index.impact("/").subtreeAffected, true);
+    assert.equal(index.impact("/World/Rock").subtreeAffected, false);
+    assert.equal(index.impact("/World/Rocky/Child.size").resynced, true);
+    assert.throws(() => index.impact("relative"), TypeError);
+    using override = stage.apply([{ type: "setValue", path: "/World/Rock.radius", value: { type: "double", value: 3 } }]);
+    const property = new ChangeIndex(override.changes);
+    assert.equal(property.impact("/World/Rock.radius").resynced, true);
+    assert.equal(property.impact("/World/Rock").resynced, false);
+    assert.equal(property.impact("/World/Rock").affected, true);
+    assert.equal(property.impact("/World/Rock.visibility").affected, false);
   });
 
   it("undoes once, refuses another stage's receipt and a stale undo", async () => {

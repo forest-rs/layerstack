@@ -478,7 +478,6 @@ impl Stage {
         let document = self.document();
         let store = document.store();
         let graph = prim.composition_graph();
-        let ids: Vec<NodeId> = graph.nodes().map(|(id, _)| id).collect();
         let rows = graph
             .nodes()
             .map(|(id, node)| {
@@ -511,8 +510,7 @@ impl Stage {
                     Wire::List(layers),
                     Wire::Bool(node.is_implied()),
                     node.parent()
-                        .and_then(|parent| ids.iter().position(|id| *id == parent))
-                        .map_or(Wire::Null, |index| Wire::Number(index as f64)),
+                        .map_or(Wire::Null, |parent| Wire::Number(parent.index() as f64)),
                     kind,
                     maps_outside,
                     Wire::text_or_null(node.asset_path().map(|path| store.tokens().resolve(path))),

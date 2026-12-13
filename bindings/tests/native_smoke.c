@@ -179,6 +179,36 @@ static void scene_authoring(void)
     ls_stage_free(stage);
 }
 
+static void validation(void)
+{
+    const char text[] = "#usda 1.0\ndef Mesh \"M\" {\n int[] faceVertexCounts = [1]\n"
+                        " int[] faceVertexIndices = [9]\n}\n";
+    ls_stage_t *stage = NULL;
+    ls_error_t *error = NULL;
+    ls_validation_t *report = NULL;
+    check(ls_stage_open_bytes(TEXT("plate.usda"), (const uint8_t *)text, sizeof(text) - 1,
+                              &stage, &error), &error);
+    ls_string_t name = TEXT("MeshTopology");
+    ls_validation_options_t options = {.names = &name, .name_count = 1};
+    check(ls_stage_validate(stage, options, &report, &error), &error);
+    ls_stage_free(stage);
+
+    ls_validation_view_t view;
+    assert(ls_validation_view(report, &view) == LS_OK);
+    assert(!view.valid && view.problem_count == 1 && !view.failure_count);
+    assert(view.mesh_time_evaluations == 1 && ls_list_count(view.rules) == 1);
+    ls_validation_problem_t problem;
+    assert(ls_validation_problem(report, 0, &problem) == LS_OK);
+    assert(same(problem.code, "InvalidMeshTopology") && problem.site.has_layer);
+    assert(same(problem.site.path, "/M.faceVertexIndices"));
+    assert(same(problem.site.spec, "/M.faceVertexIndices"));
+    ls_validation_site_t related;
+    assert(ls_validation_related(report, 0, 0, &related) == LS_OK);
+    assert(same(related.path, "/M.points") && !related.has_layer);
+    assert(ls_validation_related(report, 0, 1, &related) == LS_NOT_FOUND);
+    ls_validation_free(report);
+}
+
 static void navigation(void)
 {
     const char text[] = "#usda 1.0\n(defaultPrim = \"World\")\ndef Xform \"World\" {\n"
@@ -550,6 +580,7 @@ static void geometry(const char *filename)
 int main(int argc, char **argv)
 {
     assert(argc == 8);
+    validation();
     composition(argv[7]);
     author_shading();
     shading(argv[6]);

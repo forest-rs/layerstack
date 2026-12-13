@@ -15,7 +15,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 layerstack = { features = ["std"], workspace = true }
 layerstack_bindings = { workspace = true }
-layerstack_io = { features = ["std"], workspace = true }
+layerstack_io = { features = ["std", "validation"], workspace = true }
 layerstack_schemas = { features = ["all", "materialx-attributes", "std"], workspace = true }
 layerstack_stagehand = { workspace = true }
 

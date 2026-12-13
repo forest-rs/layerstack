@@ -31,6 +31,8 @@ mod schema_abi;
 mod shading;
 mod shading_abi;
 mod shading_edit;
+mod validation;
+mod validation_abi;
 
 pub use abi::*;
 pub use composition_abi::*;
@@ -47,3 +49,4 @@ pub use opinions_abi::*;
 pub use primvar_abi::*;
 pub use schema_abi::*;
 pub use shading_abi::*;
+pub use validation_abi::*;

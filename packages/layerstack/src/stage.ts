@@ -198,9 +198,9 @@ export interface NativeStage extends Disposable {
   loadSet(): string[];
   status(): unknown;
   prim(path: string): unknown;
-  primPaths(schema?: string): string[];
+  primPaths(schema: string | undefined, includeAll: boolean, instanceProxies: boolean): string[];
   defaultPrim(): string | undefined;
-  childPrims(path: string, includeAll: boolean): unknown;
+  childPrims(path: string, includeAll: boolean, instanceProxies: boolean): unknown;
   attributeConnections(path: string): string[];
   children(path: string): string[];
   attributeNames(path: string): string[];
@@ -2851,11 +2851,12 @@ export class Stage implements Disposable {
 
   /**
    * Paths in default traversal order (active, loaded, defined, non-abstract).
-   * Filter in Wasm with {@link Prim.isA}, including schema fallbacks.
+   * Set `includeAll` to visit every populated prim or `instanceProxies` to
+   * enter native instances. Filter with {@link Prim.isA} after traversal.
    * Pass the result straight to worldTransforms, worldBounds or boundMaterials.
    */
-  primPaths(options: { readonly isA?: string } = {}): string[] {
-    return this.#call("primPaths", (native) => native.primPaths(options.isA));
+  primPaths(options: { readonly isA?: string; readonly includeAll?: boolean; readonly instanceProxies?: boolean } = {}): string[] {
+    return this.#call("primPaths", (native) => native.primPaths(options.isA, options.includeAll ?? false, options.instanceProxies ?? false));
   }
 
   /** The paths of every composed child of the prim at `path`, in namespace order, inactive and abstract ones included. Throws `prim.not_found`. */
@@ -3719,11 +3720,11 @@ export class Prim {
    * Direct children as typed prim handles in composed order. By default
    * returns active, loaded, defined and non-abstract children. Set
    * `includeAll` for inactive, undefined and abstract children as well.
-   * Both stop at instance roots.
+   * Set `instanceProxies` to enter native instances.
    */
-  childPrims(options: { readonly includeAll?: boolean } = {}): Prim[] {
+  childPrims(options: { readonly includeAll?: boolean; readonly instanceProxies?: boolean } = {}): Prim[] {
     const rows = this.stage.native("childPrims", (native) =>
-      native.childPrims(this.path, options.includeAll ?? false),
+      native.childPrims(this.path, options.includeAll ?? false, options.instanceProxies ?? false),
     ) as [string, Row][];
     return rows.map(([path, row]) => new Prim(this.stage, path, row));
   }

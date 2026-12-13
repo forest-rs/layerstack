@@ -1,0 +1,32 @@
+#usda 1.0
+class "Beacon" {
+    def Sphere "Bulb" {
+        double radius.timeSamples = {
+            1: 0.5,
+            12: 1,
+        }
+    }
+}
+class "Lamp" {
+    def Cube "Base" {
+    }
+}
+def "South" (
+    instanceable = true
+    prepend references = </Beacon>
+) {
+}
+def "North" (
+    instanceable = true
+    prepend references = </Beacon>
+) {
+}
+def "Desk" (
+    instanceable = true
+    prepend references = </Lamp>
+) {
+}
+def "Loose" (
+    prepend references = </Beacon>
+) {
+}

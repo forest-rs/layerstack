@@ -116,7 +116,10 @@ clears the local selection.
   to go up one level. `attribute.connections()` gives composed source paths.
   See [scene navigation](../../bindings/) for the OpenUSD equivalents.
   `stage.primPaths({ isA: "Mesh" })` collects matching paths in
-  default traversal order for batch reads. Omit the filter to visit every
+  default traversal order for batch reads. Add `instanceProxies: true`
+  to descend inside native instances in either `primPaths` or `childPrims`.
+  The independent `includeAll` option also admits inactive, undefined and
+  abstract prims. Omit all options to visit every
   active, loaded, defined, non-abstract prim. `prim.isA("Mesh")` (`UsdPrim::IsA`) is how a reader asks
   what a prim is, rather than comparing `prim.typeName`;
   `prim.hasAPI("ShapingAPI")` (`UsdPrim::HasAPI`) which API schemas it has.

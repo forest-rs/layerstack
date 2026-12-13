@@ -94,12 +94,16 @@ export class ShaderPort {
         kind: kind as "shaderOutput" | "authoredValue",
         chain: chain as string[],
       })),
-      issues: issues.map(([kind, at]) => ({
-        kind: kind as ValueSources["issues"][number]["kind"],
-        at: at as string | null,
-      })),
+      issues: shadingIssues(issues),
     };
   }
+}
+
+function shadingIssues(rows: Row[]): ValueSources["issues"] {
+  return rows.map(([kind, at]) => ({
+    kind: kind as ValueSources["issues"][number]["kind"],
+    at: at as string | null,
+  }));
 }
 
 /** Options for enumerating shading inputs or outputs. */
@@ -175,10 +179,10 @@ export class Material {
 
   /** The source of its terminal output `terminal`. Throws `prim.not_found` when it is no longer a material. */
   terminal(terminal: MaterialTerminal, contexts: readonly string[] = []): TerminalSource {
-    const [shader, context, sources] = this.stage.native("materialTerminal", (native) =>
+    const [shader, context, sources, issues] = this.stage.native("materialTerminal", (native) =>
       native.materialTerminal(this.path, terminal, [...contexts]),
-    ) as [string | null, string | null, [string, string[]][]];
-    return { shader, context, sources: sources.map(([output, chain]) => ({ output, chain })) };
+    ) as [string | null, string | null, [string, string[]][], Row[]];
+    return { shader, context, sources: sources.map(([output, chain]) => ({ output, chain })), issues: shadingIssues(issues) };
   }
 
   /** Its interface inputs, in property order. */

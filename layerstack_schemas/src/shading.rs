@@ -82,6 +82,19 @@ pub enum ShadingIssue {
     NonContainerInput(PropertyPath),
 }
 
+impl ShadingIssue {
+    /// Stable issue code and affected path for scene inspectors. Invalid
+    /// connections identify the missing target, cycles the repeated port.
+    #[must_use]
+    pub const fn diagnostic(&self) -> (&'static str, TargetPath) {
+        match self {
+            Self::InvalidTarget { target, .. } => ("invalidTarget", *target),
+            Self::Cycle(at) => ("cycle", TargetPath::Property(*at)),
+            Self::NonContainerInput(at) => ("nonContainerInput", TargetPath::Property(*at)),
+        }
+    }
+}
+
 /// A terminal endpoint with the branch that led to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]

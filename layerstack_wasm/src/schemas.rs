@@ -47,6 +47,21 @@ pub(crate) fn target_text(store: &InMemoryStore, path: TargetPath) -> Wire {
     Wire::Text(path.display(store.paths(), store.tokens()))
 }
 
+fn shading_issues(
+    store: &InMemoryStore,
+    issues: &[layerstack_schemas::shading::ShadingIssue],
+) -> Wire {
+    Wire::List(
+        issues
+            .iter()
+            .map(|issue| {
+                let (code, at) = issue.diagnostic();
+                Wire::List(vec![Wire::text(code), target_text(store, at)])
+            })
+            .collect(),
+    )
+}
+
 /// A binding strength as the wrapper spells it, the `bindMaterialAs` token.
 pub(crate) fn strength_name(strength: BindingStrength) -> &'static str {
     match strength {
@@ -427,12 +442,12 @@ impl Stage {
 
     /// The source of the material's `terminal` output (`surface`,
     /// `displacement` or `volume`) for the render `contexts`, tried in
-    /// order and then the universal one: `[shader, context, sources]`, the
+    /// order and then the universal one: `[shader, context, sources, issues]`, the
     /// first source's prim when it is a `Shader` (else `null`), the context
     /// that supplied the sources (`null` when none did, `""` universal),
     /// and every terminal source as `[output, chain]`, the shader output
     /// and the outputs and inputs the connection passed through, requested
-    /// output first.
+    /// output first. Issues include failed branches of earlier contexts.
     ///
     /// OpenUSD: `UsdShadeMaterial::ComputeSurfaceSource` (and its
     /// displacement and volume siblings).
@@ -492,8 +507,9 @@ impl Stage {
             source
                 .shader
                 .map_or(Wire::Null, |shader| path_text(store, shader)),
-            Wire::text_or_null(source.context.clone()),
+            Wire::text_or_null(source.context),
             Wire::List(sources),
+            shading_issues(store, &source.trace.issues),
         ]))
     }
 
@@ -664,30 +680,10 @@ impl Stage {
                 ])
             })
             .collect();
-        let issues = found
-            .issues
-            .iter()
-            .map(|issue| match issue {
-                layerstack_schemas::shading::ShadingIssue::InvalidTarget { target, .. } => {
-                    Wire::List(vec![
-                        Wire::text("invalidTarget"),
-                        target_text(store, *target),
-                    ])
-                }
-                layerstack_schemas::shading::ShadingIssue::Cycle(at) => {
-                    Wire::List(vec![Wire::text("cycle"), property_text(store, *at)])
-                }
-                layerstack_schemas::shading::ShadingIssue::NonContainerInput(at) => {
-                    Wire::List(vec![
-                        Wire::text("nonContainerInput"),
-                        property_text(store, *at),
-                    ])
-                }
-                // An issue this build does not name.
-                _ => Wire::List(vec![Wire::text("other"), Wire::Null]),
-            })
-            .collect();
-        Ok(Wire::List(vec![Wire::List(sources), Wire::List(issues)]))
+        Ok(Wire::List(vec![
+            Wire::List(sources),
+            shading_issues(store, &found.issues),
+        ]))
     }
 
     /// The prim's geometry subsets at `time`: its active, defined
@@ -1192,7 +1188,7 @@ def Scope "Looks" {
                     .unwrap()
             ),
             "[/Looks/Moss/Surface, , [[/Looks/Moss/Surface.outputs:surface, \
-             [/Looks/Moss.outputs:surface, /Looks/Moss/Surface.outputs:surface]]]]"
+             [/Looks/Moss.outputs:surface, /Looks/Moss/Surface.outputs:surface]]], []]"
         );
         assert_eq!(
             show(&stage.shader("/Looks/Stone/Surface").unwrap()),

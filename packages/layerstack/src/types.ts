@@ -2915,6 +2915,8 @@ export type MaterialTerminal = "surface" | "displacement" | "volume";
 export interface TerminalSource {
   /** The first source's prim when it is a `Shader`, else `null`. */
   readonly shader: string | null;
+  /** Problems encountered while tracing, including contexts skipped before a successful fallback. */
+  readonly issues: ValueSources["issues"];
   /** The render context that supplied the sources (`""` universal); `null` when none did. */
   readonly context: string | null;
   /** Every source in connection order: the shader output, and the outputs the connection passed through, the material's first. */

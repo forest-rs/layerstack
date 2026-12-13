@@ -145,6 +145,21 @@ describe("a renderer resolving materials", () => {
     assert.match(error.message, /\/World is not a mesh/);
   });
 
+  it("keeps a failed context's diagnostics when a universal shader resolves through a graph", () => {
+    using stage = openShaded(readFileSync(new URL("../../../bindings/tests/shading.usda", import.meta.url), "utf8"));
+    const surface = stage.material("/Glaze")!.surface(["preview"]);
+    assert.equal(surface.shader, "/Glaze/Graph/Surface");
+    assert.equal(surface.context, "");
+    assert.deepEqual(surface.issues, [{ kind: "invalidTarget", at: "/Glaze/Missing.outputs:surface" }]);
+    assert.deepEqual(surface.sources[0]?.chain, [
+      "/Glaze.outputs:surface",
+      "/Glaze/Graph.outputs:out",
+      "/Glaze/Graph/Surface.outputs:surface",
+    ]);
+    assert.equal(stage.material("/Empty")!.surface().context, null);
+    assert.deepEqual(stage.material("/Glaze")!.surface().issues, []);
+  });
+
   it("walks a material's network to its inputs' values and sources", () => {
     using stage = openShaded();
     const material = stage.material("/Looks/Moss");

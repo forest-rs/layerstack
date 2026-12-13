@@ -14,6 +14,8 @@ The latest release notes for `@forest-rs/layerstack` are for [0.1.1](#011-2026-1
 
 ### Added
 
+- `TerminalSource.issues` includes failed connections even when a later render context succeeds. Code constructing its own terminal results should supply an empty array when there are no issues.
+
 - Select all populated prims and traverse native instance proxies independently in `primPaths` and `childPrims`.
 - `setPrimvar` writes a default and its interpolation, element size and optional indices in one edit.
 - `Primvar.unauthoredValuesIndex` exposes the placeholder index, or −1 when absent.

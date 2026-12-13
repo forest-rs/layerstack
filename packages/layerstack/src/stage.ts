@@ -149,6 +149,10 @@ export const PACKAGE_VERSION = "0.1.1";
  */
 export const ABI = 11;
 
+function missingOperation(operation: string): never {
+  throw new LayerstackError("module.abi", operation, "this operation requires a matching Layerstack Wasm build");
+}
+
 /** The record `loadSupplied` and `readSupplied` return: `[loaded, failures, reads, compositions, diagnostics]`. */
 type DiagnosticRow = [string | null, string, ImportDiagnostic["severity"], string];
 
@@ -198,10 +202,10 @@ export interface NativeStage extends Disposable {
   loadSet(): string[];
   status(): unknown;
   prim(path: string): unknown;
-  primPaths(schema: string | undefined, includeAll: boolean, instanceProxies: boolean): string[];
-  defaultPrim(): string | undefined;
-  childPrims(path: string, includeAll: boolean, instanceProxies: boolean): unknown;
-  attributeConnections(path: string): string[];
+  primPaths?(schema: string | undefined, includeAll: boolean, instanceProxies: boolean): string[];
+  defaultPrim?(): string | undefined;
+  childPrims?(path: string, includeAll: boolean, instanceProxies: boolean): unknown;
+  attributeConnections?(path: string): string[];
   children(path: string): string[];
   attributeNames(path: string): string[];
   relationshipNames(path: string): string[];
@@ -319,7 +323,7 @@ export interface NativeStage extends Disposable {
     ignoreVisibility: boolean,
     space: string,
   ): unknown;
-  inspectWorldBounds(
+  inspectWorldBounds?(
     paths: string[],
     time: number | null | undefined,
     purposes: string[],
@@ -2635,13 +2639,13 @@ export class Stage implements Disposable {
   inspectWorldBounds(paths: readonly string[], options: BoundsOptions = {}): BoundsReport {
     const names = [...paths];
     const row = this.#call("inspectWorldBounds", (native) =>
-      native.inspectWorldBounds(
+      native.inspectWorldBounds ? native.inspectWorldBounds(
         names,
         options.time,
         [...(options.purposes ?? [])],
         options.useExtentsHint ?? false,
         options.ignoreVisibility ?? false,
-      ),
+      ) : missingOperation("inspectWorldBounds"),
     ) as Row;
     const failures = (row[3] as [number, string, string][]).map(([index, code, message]) => ({
       index, path: names[index]!, code, message,
@@ -2834,7 +2838,14 @@ export class Stage implements Disposable {
 
   /** The root layer's default prim, or null if it does not resolve. */
   defaultPrim(): Prim | null {
-    const path = this.#call("defaultPrim", (native) => native.defaultPrim());
+    const path = this.#call("defaultPrim", (native) => {
+      if (native.defaultPrim) return native.defaultPrim();
+      const root = this.layerSpec(this.root, "/");
+      if (root?.type !== "pseudoRoot" || !root.defaultPrim) return null;
+      const name = root.defaultPrim;
+      const path = name.startsWith("/") ? name : "/" + name;
+      return this.layerstack.pathKind(path) === "prim" ? path : null;
+    });
     return path == null ? null : this.prim(path);
   }
 
@@ -2856,7 +2867,21 @@ export class Stage implements Disposable {
    * Pass the result straight to worldTransforms, worldBounds or boundMaterials.
    */
   primPaths(options: { readonly isA?: string; readonly includeAll?: boolean; readonly instanceProxies?: boolean } = {}): string[] {
-    return this.#call("primPaths", (native) => native.primPaths(options.isA, options.includeAll ?? false, options.instanceProxies ?? false));
+    const { isA, includeAll = false, instanceProxies = false } = options;
+    const paths = this.#call("primPaths", native => native.primPaths?.(isA, includeAll, instanceProxies));
+    if (paths) return paths;
+    // Earlier ABI 11 modules expose all direct children. Keep traversal
+    // iterative and filter by schema only after deciding which prims to visit.
+    if (instanceProxies) missingOperation("primPaths");
+    const result: string[] = [];
+    const stack = this.pseudoRoot().childPrims({ includeAll }).reverse();
+    while (stack.length) {
+      const prim = stack.pop()!;
+      if (isA === undefined || prim.isA(isA)) result.push(prim.path);
+      const children = prim.childPrims({ includeAll });
+      for (let i = children.length - 1; i >= 0; --i) stack.push(children[i]!);
+    }
+    return result;
   }
 
   /** The paths of every composed child of the prim at `path`, in namespace order, inactive and abstract ones included. Throws `prim.not_found`. */
@@ -3724,8 +3749,13 @@ export class Prim {
    */
   childPrims(options: { readonly includeAll?: boolean; readonly instanceProxies?: boolean } = {}): Prim[] {
     const rows = this.stage.native("childPrims", (native) =>
-      native.childPrims(this.path, options.includeAll ?? false, options.instanceProxies ?? false),
-    ) as [string, Row][];
+      native.childPrims?.(this.path, options.includeAll ?? false, options.instanceProxies ?? false),
+    ) as [string, Row][] | undefined;
+    if (!rows) {
+      if (options.instanceProxies) missingOperation("childPrims");
+      return this.children().map(path => this.stage.prim(path)!).filter(child =>
+        options.includeAll || (child.active && child.loaded && child.defined && !child.abstract));
+    }
     return rows.map(([path, row]) => new Prim(this.stage, path, row));
   }
 
@@ -4061,7 +4091,8 @@ export class Attribute {
 
   /** Composed connection paths in list order. */
   connections(): string[] {
-    return this.stage.native("attributeConnections", (native) => native.attributeConnections(this.path));
+    return this.stage.native("attributeConnections", (native) =>
+      native.attributeConnections?.(this.path) ?? missingOperation("attributeConnections"));
   }
 
   /**
@@ -4081,7 +4112,7 @@ export class Attribute {
   }
 
   /** Why it has its value at `time`, or `null` when it does not exist on the prim. */
-  explain(time?: number): Explanation | null {
+  explain(time?: number): Required<Explanation> | null {
     const record = this.stage.native("explain", (native) => native.explain(this.path, time)) as Row | null;
     if (record === null) return null;
     const [value, source, lower, upper, opinions, seededByFallback] = record;

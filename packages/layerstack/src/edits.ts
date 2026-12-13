@@ -92,7 +92,7 @@ export interface NativeEditBatch extends Disposable {
     bindingName: string | null,
   ): void;
   unbindMaterial(path: string, purpose: string, bindingName: string | null): void;
-  setPrimvar(path: string, name: string, value: number, interpolation: string, elementSize: number, indices?: Int32Array): void;
+  setPrimvar?(path: string, name: string, value: number, interpolation: string, elementSize: number, indices?: Int32Array): void;
   setShaderInput(path: string, time: number | null, value: number): void;
   connectToSource(path: string, source: string, typeName: string | null, position: string): void;
   disconnectSource(path: string, source: string | null): void;
@@ -405,6 +405,7 @@ function lowerEdit(batch: NativeEditBatch, edit: Edit, host: ArrayHost): void {
       );
       return;
     case "setPrimvar": {
+      if (!batch.setPrimvar) throw new EditFailure("module.abi", "setPrimvar requires a matching Layerstack Wasm build");
       const size = edit.elementSize === undefined ? 1 : edit.elementSize;
       if (!Number.isInteger(size) || size <= 0 || size >= 2 ** 31) fail("`elementSize` must be a positive 32-bit integer");
       batch.setPrimvar(

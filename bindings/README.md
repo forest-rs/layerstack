@@ -282,6 +282,24 @@ the prim and setting its ID. A receipt undoes the entire transaction.
 The native helpers cover direct bindings. TypeScript also supports
 collection bindings. Existing generic property edits remain available.
 
+## Clearing and blocking attribute values
+
+Use the prim in an edit session. These operations preserve metadata,
+connections and the attribute declaration. An explicit time is always in
+stage coordinates, even through a reference with a layer offset.
+
+| C# | Python | TypeScript edit | Effect in the selected layer |
+| --- | --- | --- | --- |
+| `ClearValue("size")` | `clear_value("size")` | `clearValue` | Erase the default only |
+| `ClearValue("size", 12)` | `clear_value("size", time=12)` | `clearValue` with `time` | Erase one time sample |
+| `ClearAttribute("size")` | `clear_attribute("size")` | `clearAttribute` | Erase the default, samples and spline to reveal weaker opinions |
+| `BlockValue("size")` | `block_value("size")` | `blockValue` | Replace those opinions with a value block. Schema fallback may still apply |
+| `BlockAnimation("size")` | `block_animation("size")` | `blockAnimation` | Suppress animation and allow a weaker default to resolve |
+
+To keep the static default from the original shot, author the animation
+block in a stronger layer. A block in the shot's own layer would replace
+that default too. See the [fixed lens preview](examples/preview_lens.py).
+
 ## Editing typed metadata
 
 The [camera example](examples/CameraMove/Program.cs) writes a move name

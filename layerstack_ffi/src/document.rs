@@ -320,6 +320,14 @@ pub(crate) fn read_scalar(
 }
 
 #[derive(Debug)]
+pub(crate) enum AttributeReset {
+    ClearValue(Time),
+    ClearAttribute,
+    BlockValue,
+    BlockAnimation,
+}
+
+#[derive(Debug)]
 pub(crate) enum Operation {
     Define(String),
     AddArc {
@@ -338,6 +346,7 @@ pub(crate) enum Operation {
     Shading(Box<crate::shading_edit::Write>),
     SetPrimvar(Box<crate::primvar::Write>),
     Metadata(Box<crate::metadata::Write>),
+    Reset(AttributeReset),
     SetScalar(Time, Scalar),
     SetNumeric(Time, Numeric),
 }
@@ -629,6 +638,26 @@ fn collect(author: &mut SchemaEdit<'_>, edit: &Edit) -> Result<(), Failure> {
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             prim.write_targets(author, name, &targets);
+            return Ok(());
+        }
+        Operation::Reset(reset) => {
+            declared.ok_or_else(|| Failure::missing("attribute.not_found", path))?;
+            // AOUSD Core §12.3.2.1, §12.3.6. Use stage addresses so the target
+            // maps time once. Clearing one sample leaves the default and
+            // other animation intact. Whole-attribute edits reset both.
+            let property = PropertyPath::new(prim.path(), author.tokens().intern(name));
+            let at = author.target().property(property);
+            let mut txn = Transaction::new();
+            match reset {
+                AttributeReset::ClearValue(Time::Default) => txn.clear_default(at),
+                AttributeReset::ClearValue(Time::At { code, .. }) => {
+                    txn.remove_time_sample(at, *code)
+                }
+                AttributeReset::ClearAttribute => txn.clear_attribute(at),
+                AttributeReset::BlockValue => txn.block_attribute(at),
+                AttributeReset::BlockAnimation => txn.block_animation(at),
+            };
+            author.append(txn);
             return Ok(());
         }
         Operation::SetScalar(time, scalar) => {

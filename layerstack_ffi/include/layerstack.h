@@ -888,6 +888,15 @@ ls_status_t ls_edit_create_attribute(ls_edit_batch_t *batch, ls_string_t path,
     ls_string_t type_name, uint32_t uniform, uint32_t custom, ls_error_t **error);
 ls_status_t ls_edit_set_targets(ls_edit_batch_t *batch, ls_string_t path,
     const ls_string_t *targets, size_t count, ls_error_t **error);
+/* Remove the local default or one sample at stage time. */
+ls_status_t ls_edit_clear_value(ls_edit_batch_t *batch, ls_string_t path, ls_time_t time, ls_error_t **error);
+/* Remove the local default, time samples and spline, revealing weaker opinions. */
+ls_status_t ls_edit_clear_attribute(ls_edit_batch_t *batch, ls_string_t path, ls_error_t **error);
+/* Replace local values and animation with a value block. */
+ls_status_t ls_edit_block_value(ls_edit_batch_t *batch, ls_string_t path, ls_error_t **error);
+/* Suppress weaker animation while allowing a weaker static default. */
+ls_status_t ls_edit_block_animation(ls_edit_batch_t *batch, ls_string_t path, ls_error_t **error);
+
 ls_status_t ls_edit_set_scalar(ls_edit_batch_t *batch, ls_string_t path,
     ls_time_t time, ls_scalar_t value, ls_error_t **error);
 ls_status_t ls_edit_set_numeric(ls_edit_batch_t *batch, ls_string_t path,

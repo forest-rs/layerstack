@@ -152,6 +152,25 @@ using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "opi
     Check(size.ReadScalar(2).Value is Scalar.Real(12) && size.GetTimeSamples().Length == 3, "mapped sample");
     using var undo = stage.Undo(receipt);
     Check(size.GetTimeSamples().Length == 2, "undo mapped sample");
+    using var erase = target.Edit();
+    erase.Prim(prim.Path).ClearValue("size", 12);
+    using var erased = erase.Commit();
+    Check(size.GetTimeSamples().SequenceEqual([3d]), "remove mapped sample");
+    using var restoredSample = stage.Undo(erased);
+    Check(size.GetTimeSamples().SequenceEqual([1d, 3d]), "restore mapped sample");
+    using var clear = stage.Edit();
+    clear.Prim("/Blocked").ClearAttribute("size");
+    using var cleared = clear.Commit();
+    Check(stage.GetPrim("/Blocked").GetAttribute("size")!.ReadScalar(2).Value is Scalar.Real(4),
+        "clear reveals weaker animation");
+    using var stop = stage.Edit();
+    stop.Prim("/Blocked").BlockAnimation("size");
+    using var stopped = stop.Commit();
+    Check(stage.GetPrim("/Blocked").GetAttribute("size")!.GetTimeSamples().Length == 0,
+        "block weaker animation");
+    using var block = stage.Edit();
+    block.Prim("/Blocked").BlockValue("size");
+    using var valueBlock = block.Commit();
     var blocked = stage.GetPrim("/Blocked").GetAttribute("size")!.Explain(2);
     Check(blocked.Source.Kind == ValueSourceKind.Fallback && blocked.Opinions[1].Detail == "cutOffByBlock",
         "blocked value");

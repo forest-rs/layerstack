@@ -545,6 +545,69 @@ def Cube "Box" {
                 self.assertEqual(box.world_transform(time=t)[12], x)
                 self.assertEqual(box.world_bounds(time=t).minimum[0], x - 1)
 
+    def test_clear_and_block_attribute_values(self):
+        source = b"""#usda 1.0
+def "Base" {
+    custom double weight = 10
+    double weight.timeSamples = { 1: 1, 3: 9 }
+}
+def "Shot" (references = </Base>) {
+    custom double weight = 20 (documentation = "Keep me")
+    double weight.timeSamples = { 2: 12, 4: 14 }
+    custom rel owner = </Base>
+}
+"""
+        with Stage.open_bytes("take.usda", source) as stage, stage.root_layer() as root:
+            weight = stage.attribute("/Shot.weight")
+
+            def check(attr, default, sampled, times):
+                self.assertEqual(attr.time_samples(), times)
+                self.assertEqual(attr.metadata("documentation").value.value, "Keep me")
+                for time, expected in [(None, default), (2, sampled)]:
+                    if expected is None:
+                        self.assertFalse(attr.explain(time=time).source.has_value)
+                    else:
+                        self.assertEqual(attr.read_scalar(time=time).value.value, expected)
+
+            for method, default, sample, times in [
+                ("clear_value", 10, 12, [2, 4]),
+                ("clear_attribute", 10, 5, [1, 3]),
+                ("block_animation", 10, 10, []),
+                ("block_value", None, None, []),
+            ]:
+                with self.subTest(method=method), stage.edit() as edit:
+                    getattr(edit.prim("/Shot"), method)("weight")
+                    with edit.commit() as receipt:
+                        check(weight, default, sample, times)
+                        for fmt in LayerFormat:
+                            with Stage.open_bytes("saved.usd", stage.export_layer(root, fmt)) as saved:
+                                check(saved.attribute("/Shot.weight"), default, sample, times)
+                        stage.undo(receipt).close()
+                    check(weight, 20, 12, [2, 4])
+
+            with stage.edit() as edit:
+                prim = edit.prim("/Shot")
+                prim.clear_attribute("weight")
+                prim.block_value("owner")
+                with self.assertRaises(LayerstackError) as failure:
+                    edit.commit()
+                self.assertEqual(failure.exception.edit_index, 1)
+            check(weight, 20, 12, [2, 4])
+
+    def test_clear_sample_in_stage_time(self):
+        with Stage.open(Path(FIXTURE).with_name("opinions.usda")) as stage:
+            delayed = stage.prim("/Delayed")
+            with delayed.arc_edit_target(delayed.composition_arcs()[1]) as target, target.edit() as edit:
+                prim = edit.prim(delayed.path)
+                with self.assertRaises(LayerstackError):
+                    prim.clear_value("size", time=float("nan"))
+                prim.clear_value("size", time=12)
+                with edit.commit() as receipt:
+                    self.assertEqual(stage.attribute("/Source.size").time_samples(), [3])
+                    self.assertEqual(delayed.attribute("size").time_samples(), [16])
+                    stage.undo(receipt).close()
+                self.assertEqual(delayed.attribute("size").time_samples(), [12, 16])
+
     def test_edit_through_a_retimed_reference(self):
         with Stage.open(Path(FIXTURE).with_name("opinions.usda")) as stage:
             delayed = stage.prim("/Delayed")

@@ -464,6 +464,10 @@ class _Entry(c.Structure):
     _fields_ = [("name", _String), ("detail", _String)]
 
 
+class _PrimvarIndices(c.Structure):
+    _fields_ = [("data", c.POINTER(c.c_int32)), ("count", c.c_size_t)]
+
+
 class _PrimvarView(c.Structure):
     _fields_ = [
         ("prim", _String), ("name", _String), ("type_name", _String), ("interpolation", _String),
@@ -666,6 +670,8 @@ def _library(path: str):
         "edit_set_meters_per_unit": (status, pointer, c.c_double, out),
         "edit_apply_api": (status, pointer, _String, _String, _String, out),
         "edit_set_scalar": (status, pointer, _String, _Time, _Scalar, out),
+        "edit_set_primvar": (status, pointer, _String, _String, pointer, _String, c.c_int32,
+                             c.POINTER(_PrimvarIndices), out),
         "edit_set_numeric": (status, pointer, _String, _Time, pointer, out),
         "edit_set_targets": (status, pointer, _String, c.POINTER(_String), size, out),
         "edit_create_attribute": (status, pointer, _String, _String, status, status, out),
@@ -1590,6 +1596,30 @@ class PrimEdit:
     def set(self, name: str, value: Scalar | NumericValue, *, time: float | None = None):
         """Set a declared attribute by USD name, retaining its value immediately."""
         self._session.add(ValueEdit(f"{self.path}.{name}", value, time))
+
+    def set_primvar(self, name: str, value: NumericValue, interpolation: str, *,
+                    indices: Sequence[int] | None = None, element_size: int = 1):
+        """Author a numeric default. Omit indices to block weaker array indexing.
+
+        An empty sequence authors empty indices. Both buffers can be released
+        after this call. Use set() for later time samples on a declared attribute.
+        """
+        if value._lib is not self._session._lib:
+            raise ValueError("numeric values must come from the same native library")
+        if type(element_size) is not int or not 0 < element_size < 2**31:
+            raise ValueError("expected a positive 32-bit element size")
+        sidecar = None
+        if indices is not None:
+            data = indices if isinstance(indices, array) and indices.typecode == "i" else array("i", indices)
+            if data.itemsize != 4:
+                raise ValueError("expected 32-bit indices")
+            view = (c.c_int32 * len(data)).from_buffer(data)
+            sidecar = _PrimvarIndices(view, len(data))
+        inputs = _Inputs()
+        with value._borrow() as numeric:
+            self._session._append(self._session._lib.ls_edit_set_primvar,
+                                  inputs.string(self.path), inputs.string(name), numeric,
+                                  inputs.string(interpolation), element_size, sidecar)
 
     def apply_api(self, schema: str, instance: str | None = None):
         """Apply a registered API schema to this prim."""

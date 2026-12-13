@@ -673,6 +673,15 @@ pub enum MaterialBindingError {
 }
 
 impl MaterialBindingError {
+    /// Stable diagnostic code for language bindings.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::MissingMaterial(_) => "material.not_found",
+            Self::InvalidName(_) | Self::NamespacedBindingName(_) => "material.binding_name",
+        }
+    }
+
     /// The error in words, a material's path written with `store`, the
     /// store the stage was composed from. `Display` writes the same with
     /// ids.

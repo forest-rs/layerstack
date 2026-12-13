@@ -194,6 +194,19 @@ pub enum PortError {
     },
 }
 impl PortError {
+    /// Stable diagnostic code for language bindings.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::MissingPrim(_) => "prim.not_found",
+            Self::InvalidName(_) => "shading.invalid_name",
+            Self::TypeMismatch { .. } => "shading.type_mismatch",
+            Self::InvalidAttribute { .. } | Self::ExpectedInput { .. } | Self::Metadata(_) => {
+                "shading.invalid_attribute"
+            }
+        }
+    }
+
     /// The error in words, its prim written as a path with `store`, the
     /// store the stage was composed from. `Display` writes the same with
     /// ids.

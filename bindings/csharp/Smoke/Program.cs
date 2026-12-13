@@ -9,6 +9,34 @@ static void Check(bool condition, string message)
         throw new InvalidOperationException(message);
 }
 
+using (var stage = Stage.Create("clay.usda"))
+{
+    using var edit = stage.Edit();
+    var plate = edit.DefineMesh("/Plate");
+    var clay = edit.DefineMaterial("/Clay");
+    var shader = edit.DefineShader("/Clay/Surface", "UsdPreviewSurface");
+    shader.SetShaderInput("roughness", "float", new Scalar.Real(0.25));
+    using (var red = NumericValue.Create("color3f", new float[] { 1, 0, 0 }))
+        shader.SetShaderInput("diffuseColor", red);
+    clay.ConnectToSource("outputs:surface", shader.CreateOutput("surface", "token"), "token");
+    plate.BindMaterial(clay.Path, "preview", "strongerThanDescendants");
+    using var receipt = edit.Commit();
+    var platePrim = stage.GetPrim(plate.Path);
+    var material = platePrim.BoundMaterial("preview")!;
+    var inputs = material.GetMaterialTerminal().Shader!.InspectShading().Inputs;
+    Check(inputs["roughness"].Attribute.ReadScalar().Value is Scalar.Real(0.25), "authored roughness");
+    Check(inputs["diffuseColor"].TypeName == "color3f", "authored color");
+    using var remove = stage.Edit();
+    remove.Prim(plate.Path).UnbindMaterial("preview");
+    remove.Prim(clay.Path).DisconnectSource("outputs:surface");
+    using var removed = remove.Commit();
+    Check(platePrim.BoundMaterial("preview") == null && material.GetMaterialTerminal().Shader == null, "disconnect");
+    using var restored = stage.Undo(removed);
+    Check(platePrim.BoundMaterial("preview")?.GetMaterialTerminal().Shader?.Path == shader.Path, "restore material");
+    using var undo = stage.Undo(receipt);
+    Check(stage.Traverse().Length == 0, "undo material");
+}
+
 Shading surface;
 using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "shading.usda")))
 {

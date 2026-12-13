@@ -54,6 +54,17 @@ public sealed class EditSession : IDisposable
         return Prim(path);
     }
 
+    /// <summary>Define a Material in this edit.</summary>
+    public PrimEdit DefineMaterial(string path) => DefinePrim(path, "Material");
+
+    /// <summary>Define a Shader and set its info:id token in this edit.</summary>
+    public PrimEdit DefineShader(string path, string shaderId)
+    {
+        var shader = DefinePrim(path, "Shader");
+        shader.Set("info:id", new Scalar.Token(shaderId));
+        return shader;
+    }
+
     /// <summary>Define a Mesh in this edit.</summary>
     public PrimEdit DefineMesh(string path) => DefinePrim(path, "Mesh");
 
@@ -103,7 +114,7 @@ public sealed class EditSession : IDisposable
 }
 
 /// <summary>A prim path bound to one open edit session.</summary>
-public sealed class PrimEdit
+public sealed partial class PrimEdit
 {
     private readonly EditSession session;
 

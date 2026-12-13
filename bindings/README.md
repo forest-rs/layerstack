@@ -240,3 +240,44 @@ and trace captures one revision. Returned prim and attribute handles read
 the live stage, so re-inspect after editing connections. For C, release
 the snapshots with `ls_shading_free` and `ls_shading_trace_free`. Their
 nested lists borrow from those owners.
+
+## Authoring a material
+
+Define prims before using them as sources or targets. One edit can define a
+shader, declare its ports, connect a material terminal and bind the material.
+The [market example](examples/raise_roof.py) uses this to read each roof's
+indexed color palette from one shared surface shader.
+
+```csharp
+using var edit = stage.Edit();
+var fabric = edit.DefineMaterial("/Fabric");
+var shader = edit.DefineShader("/Fabric/Surface", "UsdPreviewSurface");
+shader.SetShaderInput("roughness", "float", new Scalar.Real(0.75));
+fabric.ConnectToSource("outputs:surface", shader.CreateOutput("surface", "token"));
+edit.Prim("/Plate").BindMaterial(fabric.Path);
+using var receipt = edit.Commit();
+```
+
+| OpenUSD C++ and Python | C# | Python |
+| --- | --- | --- |
+| `UsdShadeShader.Define` and `CreateIdAttr` | `edit.DefineShader(path, id)` | `edit.define_shader(path, id)` |
+| `ConnectableAPI.CreateInput` | `shader.CreateInput(name, type)` | `shader.create_input(name, type_name)` |
+| `ConnectableAPI.CreateOutput` | `shader.CreateOutput(name, type)` | `shader.create_output(name, type_name)` |
+| `Output.ConnectToSource` | `fabric.ConnectToSource(port, source)` | `fabric.connect_to_source(port, source)` |
+| `MaterialBindingAPI.Bind` | `mesh.BindMaterial(path)` | `mesh.bind_material(path)` |
+| `MaterialBindingAPI.UnbindDirectBinding` | `mesh.UnbindMaterial()` | `mesh.unbind_material()` |
+
+Input and output creation returns the absolute property path. Connections
+take a local destination name including its namespace and an absolute
+source property path. Supply the destination type to declare or check it.
+Explicitly declare the source when its type differs from the destination.
+Disconnect one source by path or omit it to block all connections.
+
+Scalar input writes require a USD type. Numeric values carry their own
+type, including roles such as `color3f`. The batch retains them until
+commit. A rejected operation reports its zero-based edit index and leaves
+the stage unchanged. The shader helper queues two operations, defining
+the prim and setting its ID. A receipt undoes the entire transaction.
+
+The native helpers cover direct bindings. TypeScript also supports
+collection bindings. Existing generic property edits remain available.

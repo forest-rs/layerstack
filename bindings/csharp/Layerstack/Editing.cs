@@ -159,6 +159,10 @@ public sealed partial class Stage
             nint error;
             switch (edit)
             {
+                case ShaderScalarEdit input:
+                    Native.Check(Native.SetShaderInput(batch, path, Pin(input.TypeName), NativeTime.From(input.Time),
+                        EncodeScalar(input.Value, Pin), out error), error);
+                    break;
                 case ValueEdit { Numeric: { } numeric } value:
                     Native.Check(Native.SetNumeric(batch, path, NativeTime.From(value.Time), numeric.Handle,
                         out error), error);

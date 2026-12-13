@@ -183,21 +183,7 @@ pub fn trap_cause() -> u32 {
 #[wasm_bindgen(js_name = pathKind)]
 #[must_use]
 pub fn path_kind(path: &str) -> u8 {
-    let prim = |text: &str| {
-        text == "/"
-            || text
-                .strip_prefix('/')
-                .is_some_and(|segments| segments.split('/').all(layerstack::ident::is_identifier))
-    };
-    if prim(path) {
-        1
-    } else if layerstack::PropertyPath::split(path).is_ok_and(|(owner, property)| {
-        prim(owner) && property.split(':').all(layerstack::ident::is_identifier)
-    }) {
-        2
-    } else {
-        0
-    }
+    layerstack_bindings::path_kind(path)
 }
 
 pub use array::ArrayHandle;

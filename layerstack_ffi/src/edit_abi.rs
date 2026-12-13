@@ -579,7 +579,7 @@ pub struct LsReceipt {
     target: LayerHandle,
     inverse: Mutex<Option<Transaction>>,
     written: Vec<u64>,
-    changes: Vec<(&'static str, String, String)>,
+    changes: crate::impact::Changes,
     load: LsLoadReport,
 }
 
@@ -589,49 +589,11 @@ impl LsReceipt {
         let tokens = store.tokens();
         let paths = store.paths();
         let applied = report.applied;
-        let delta = applied.changes;
-        let mut changes = Vec::new();
-        for (kind, ids) in [
-            ("created", delta.created),
-            ("removed", delta.removed),
-            ("resynced", delta.resynced),
-            ("changedInfoOnly", delta.changed_info_only),
-        ] {
-            for id in ids {
-                changes.push((kind, paths.display(id, tokens), String::new()));
-            }
-        }
-        for path in delta.resynced_properties {
-            changes.push((
-                "resyncedProperty",
-                path.display(paths, tokens),
-                String::new(),
-            ));
-        }
-        for change in delta.prim_fields {
-            changes.push((
-                "primField",
-                paths.display(change.prim, tokens),
-                change.field.name(tokens).to_owned(),
-            ));
-        }
-        for change in delta.changed_properties {
-            let (field, key) = layerstack_bindings::property_field(change.field);
-            let detail = key.map_or_else(
-                || field.to_owned(),
-                |key| format!("metadata:{}", tokens.resolve(key)),
-            );
-            changes.push((
-                "propertyField",
-                change.property.display(paths, tokens),
-                detail,
-            ));
-        }
         Self {
             target: target.clone(),
             inverse: Mutex::new(Some(applied.inverse)),
             written: applied.layers.iter().map(|layer| layer.id().0).collect(),
-            changes,
+            changes: crate::impact::Changes::new(applied.changes, paths, tokens),
             load: LsLoadReport::new(doc, report.loaded),
         }
     }
@@ -754,12 +716,30 @@ pub unsafe extern "C" fn ls_receipt_view(
                 target: receipt.target.id().0,
                 written: receipt.written.as_ptr(),
                 written_count: receipt.written.len(),
-                change_count: receipt.changes.len(),
+                change_count: receipt.changes.rows.len(),
                 load: &receipt.load,
             },
         )
     }
     .map_or_else(|e| e.status, |()| OK)
+}
+
+/// Queries a prim or property using only the receipt's captured changes.
+///
+/// # Safety
+/// See `include/layerstack.h` for the lifetime contract.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_receipt_impact(
+    receipt: *const LsReceipt,
+    path: LsString,
+    out: *mut crate::LsChangeImpact,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        call(error, || {
+            output(out, handle(receipt)?.changes.impact(path.text()?)?)
+        })
+    }
 }
 
 /// Borrows a change by zero-based index.
@@ -775,7 +755,7 @@ pub unsafe extern "C" fn ls_receipt_change(
     let Ok(receipt) = (unsafe { handle(receipt) }) else {
         return INVALID_ARGUMENT;
     };
-    let Some((kind, path, field)) = receipt.changes.get(index) else {
+    let Some((kind, path, field)) = receipt.changes.rows.get(index) else {
         return NOT_FOUND;
     };
     unsafe {

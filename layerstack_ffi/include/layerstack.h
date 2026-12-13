@@ -878,6 +878,18 @@ typedef struct {
 
 ls_status_t ls_receipt_view(const ls_receipt_t *receipt, ls_receipt_view_t *out);
 ls_status_t ls_receipt_change(const ls_receipt_t *receipt, size_t index, ls_change_t *out);
+/* Query one absolute prim or property path, even after undo or stage close.
+ * Builds a sorted index on first use. Read the field rows at this exact path
+ * with ls_receipt_change starting at first_field, for field_count entries. */
+typedef struct {
+    uint32_t resynced;         /* This object or an ancestor was resynced. */
+    uint32_t info_only;        /* This exact object changed info-only. */
+    uint32_t affected;         /* Object or own properties. */
+    uint32_t subtree_affected; /* Also includes descendants. */
+    size_t first_field, field_count;
+} ls_change_impact_t;
+ls_status_t ls_receipt_impact(const ls_receipt_t *receipt, ls_string_t path,
+    ls_change_impact_t *out, ls_error_t **error);
 void ls_receipt_free(ls_receipt_t *receipt);
 
 #ifdef __cplusplus

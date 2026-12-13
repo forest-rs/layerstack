@@ -16,6 +16,27 @@ use layerstack::{
     PathInterner, PropertyField, Reference, SpecPath, TokenId, TypedArray, Value, ValueType,
 };
 
+/// Classify a concrete absolute USD path: 1 for a prim or pseudo-root,
+/// 2 for a property, 0 for other path text. AOUSD Core §7.3.3 and §7.4.
+#[must_use]
+pub fn path_kind(path: &str) -> u8 {
+    let prim = |text: &str| {
+        text == "/"
+            || text
+                .strip_prefix('/')
+                .is_some_and(|segments| segments.split('/').all(layerstack::ident::is_identifier))
+    };
+    if prim(path) {
+        1
+    } else if layerstack::PropertyPath::split(path).is_ok_and(|(owner, property)| {
+        prim(owner) && property.split(':').all(layerstack::ident::is_identifier)
+    }) {
+        2
+    } else {
+        0
+    }
+}
+
 /// The name of an arc kind, as records give it.
 #[must_use]
 pub fn arc_name(arc: ArcKind) -> &'static str {

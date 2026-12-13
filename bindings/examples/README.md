@@ -150,6 +150,23 @@ It filters paths by schema in Wasm, then reads three batches in path order.
 The native programs use one inspection snapshot. All three reject incomplete
 loads to avoid reporting a partial inventory.
 
+## 6. Bake a camera move in C#
+
+[CameraMove/Program.cs](CameraMove/Program.cs) reads the composed bounds of
+the two roofs. It places a camera in front of each center at time codes 1
+and 25 and animates the lens from 35 to 45 mm. A light, a collection of
+subjects and a custom point array holding the marks belong to the same
+transaction. The program undoes and redoes the edit, validates the market
+and saves `shot.usdc` beside the shared canopy. Scrub to time code 13 for
+the midpoint at 40 mm. Set the viewer's playback range to 1–25 if needed.
+
+`NumericValue.Create("point3f[]", marks)` accepts a
+`System.Numerics.Vector3[]`. For part of an existing buffer, pass
+`NumericValue.Create<Vector3>("point3f[]", marks.AsSpan(start, count))`.
+Read a new array with `Copy<Vector3>()` or reuse a destination with
+`CopyTo(buffer.AsSpan())`. Each call copies between managed and native
+storage. The vector overloads require three float components per element.
+
 ## Review animation and links
 
 [review_animation.py](review_animation.py) takes any local scene and prints
@@ -176,6 +193,7 @@ mkdir -p target/market
 dotnet run --project bindings/examples/Canopy -- target/market/canopy.usdc
 python3 bindings/examples/raise_roof.py target/market
 python3 bindings/examples/recolor_canopy.py target/market/market.usda
+dotnet run --project bindings/examples/CameraMove -- target/market
 cc -std=c11 -Ilayerstack_ffi/include bindings/examples/preview.c \
     "$LAYERSTACK_NATIVE_LIBRARY" -Wl,-rpath,"$PWD/target/debug" -o target/market/preview
 target/market/preview target/market/market.usda > target/market/roofs.svg

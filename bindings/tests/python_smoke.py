@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 from layerstack import (
     ApplySchemaEdit, CreateAttributeEdit, SetTargetsEdit, DefaultEdit, DefinePrimEdit, LayerstackError, NumericKind, NumericValue,
-    AttributeValue, LayerFormat, ListPosition, MetadataEdit, PropertyFlags, Scalar, ScalarKind, SchemaKind, Stage, ValueEdit, ValueSourceKind,
+    AttributeValue, LayerFormat, ListPosition, MetadataEdit, PropertyFlags, Scalar, ScalarKind, SchemaKind, Stage, Sublayer, ValueEdit, ValueSourceKind,
 )
 
 FIXTURE = sys.argv.pop(1)
@@ -19,6 +19,48 @@ MARKET = Path(sys.argv.pop(1))
 
 
 class NativeSmoke(unittest.TestCase):
+    def test_session_and_sublayers(self):
+        with Stage.create("main.usda", session=True, schemas={"Panel": "Mesh", "Door": "Panel"}) as stage, \
+                stage.root_layer() as root, stage.session_layer() as session:
+            base = stage.export_layer(root)
+            with stage.edit(session) as edit:
+                edit.define_prim("/Preview", "Door")
+                with edit.commit() as receipt:
+                    self.assertEqual([p.path for p in stage.traverse(is_a="Mesh")], ["/Preview"])
+                    self.assertEqual(stage.export_layer(root), base)
+                    self.assertIn(b"Preview", stage.export_layer(session))
+                    with stage.undo(receipt):
+                        self.assertFalse(stage.prims())
+            self.assertEqual(stage.local_layers(), ["main.usda"])
+            stage.supply_asset("a.usda", b'#usda 1.0\ndef Mesh "A" {}')
+            stage.supply_asset("b.usda", b'#usda 1.0\ndef Mesh "B" {}')
+            rows = [Sublayer("a.usda", 10, 2), Sublayer("b.usda")]
+            with stage.edit() as edit:
+                with self.assertRaises(LayerstackError):
+                    edit.set_sublayers([Sublayer("a", 0, 0)])
+                edit.set_sublayers(rows)
+                edit.commit().close()
+            self.assertEqual(stage.sublayers(root), rows)
+            with stage.edit() as edit:
+                edit.set_sublayers(reversed(rows))
+                with edit.commit() as receipt:
+                    self.assertEqual(stage.local_layers(), ["main.usda", "b.usda", "a.usda"])
+                    stage.undo(receipt).close()
+            self.assertEqual(stage.sublayers(root), rows)
+            stage.set_muted("a.usda", True)
+            self.assertEqual(stage.muted_layers(), ["a.usda"])
+            self.assertEqual([p.path for p in stage.prims()], ["/B"])
+            stage.set_muted("a.usda", False)
+            self.assertEqual({p.path for p in stage.prims()}, {"/A", "/B"})
+            with self.assertRaises(LayerstackError):
+                stage.set_muted("main.usda", True)
+        with Stage.create("clean.usda") as stage:
+            with self.assertRaises(LayerstackError):
+                stage.session_layer()
+        for schemas in ({"Mesh": "Xform"}, {"Bad": "NoBase"}, {"Foo": "ModelAPI"}, {"a:b": "Mesh"}):
+            with self.assertRaises(LayerstackError):
+                Stage.create("bad.usda", schemas=schemas)
+
     def test_metadata_on_csharp_camera_move(self):
         with Stage.open(MARKET / "shot.usdc") as stage:
             shot = stage.prim("/Shot")

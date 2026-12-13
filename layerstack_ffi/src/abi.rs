@@ -150,7 +150,7 @@ pub(crate) struct StageState {
 }
 
 impl LsStage {
-    fn new(document: Document) -> Self {
+    pub(crate) fn new(document: Document) -> Self {
         Self(Mutex::new(StageState {
             document,
             geometry: None,
@@ -325,7 +325,10 @@ pub unsafe extern "C" fn ls_stage_create(
 ) -> u32 {
     unsafe {
         owned(out, error, || {
-            Ok(LsStage::new(document::create(identifier.text()?)?))
+            Ok(LsStage::new(document::create(
+                identifier.text()?,
+                layerstack_io::OpenOptions::default().with_schemas(layerstack_schemas::openusd),
+            )?))
         })
     }
 }
@@ -343,7 +346,10 @@ pub unsafe extern "C" fn ls_stage_open_file(
 ) -> u32 {
     unsafe {
         owned(out, error, || {
-            Ok(LsStage::new(document::open_file(path.text()?)?))
+            Ok(LsStage::new(document::open_file(
+                path.text()?,
+                layerstack_io::OpenOptions::default().with_schemas(layerstack_schemas::openusd),
+            )?))
         })
     }
 }
@@ -363,7 +369,11 @@ pub unsafe extern "C" fn ls_stage_open_bytes(
 ) -> u32 {
     unsafe {
         owned(out, error, || {
-            let document = document::open_bytes(identifier.text()?, input_slice(data, length)?)?;
+            let document = document::open_bytes(
+                identifier.text()?,
+                input_slice(data, length)?,
+                layerstack_io::OpenOptions::default().with_schemas(layerstack_schemas::openusd),
+            )?;
             Ok(LsStage::new(document))
         })
     }
@@ -434,6 +444,7 @@ pub unsafe extern "C" fn ls_stage_local_layers(
                 Ok(LsList(
                     doc.view()
                         .layer_stack()
+                        .filter(|layer| layer.identifier().is_some())
                         .map(|layer| {
                             (
                                 layer.identifier().unwrap_or_default().to_owned(),

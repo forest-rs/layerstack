@@ -10,6 +10,26 @@ static void Check(bool condition, string message)
         throw new InvalidOperationException(message);
 }
 
+using (var doc = Stage.Create("stage.usda", new StageOptions(Session: true,
+    Schemas: new Dictionary<string, string> { ["Panel"] = "Mesh" })))
+using (var session = doc.SessionLayer())
+using (var rootLayer = doc.RootLayer())
+{
+    using var edit = doc.Edit(session);
+    edit.DefinePrim("/Preview", "Panel");
+    using var preview = edit.Commit();
+    Check(doc.Prims().Single().Path == "/Preview", "session preview");
+    using var undone = doc.Undo(preview);
+    using var layers = doc.Edit();
+    var sub = new Sublayer("model.usda", 10, 2);
+    layers.SetSublayers(sub);
+    using var inserted = layers.Commit();
+    Check(doc.Sublayers(rootLayer).Single() == sub, "sublayer offset");
+    doc.SetMuted(sub.Asset, true);
+    Check(doc.MutedLayers().Single() == sub.Asset, "mute pending layer");
+    doc.SetMuted(sub.Asset, false);
+}
+
 // An authoring tool can keep its vector storage across frames.
 {
     var landmarks = Enumerable.Range(0, 32768).Select(i => new Vector3(i, i % 128, i / 128)).ToArray();

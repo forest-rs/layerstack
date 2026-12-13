@@ -11,7 +11,7 @@ namespace Layerstack;
 /// an uncommitted session discards its operations and closes its prim handles.
 /// Keep the stage and any explicit edit layer open through commit.
 /// </summary>
-public sealed class EditSession : IDisposable
+public sealed partial class EditSession : IDisposable
 {
     private readonly Stage stage;
     private readonly Layer? layer;

@@ -42,6 +42,35 @@ static double weight(ls_stage_t *stage)
     return scalar.real_value;
 }
 
+static void session_stack(void)
+{
+    ls_stage_t *stage = NULL;
+    ls_layer_t *session = NULL;
+    ls_error_t *error = NULL;
+    ls_string_t schemas[] = {TEXT("Panel"), TEXT("Mesh")};
+    ls_open_options_t options = {schemas, 1, LS_SESSION};
+    check(ls_stage_open_with_options(LS_CREATE, TEXT("root.usda"), NULL, 0, options,
+                                     &stage, &error), &error);
+    check(ls_stage_session_layer(stage, &session, &error), &error);
+    ls_edit_batch_t *batch = NULL;
+    ls_receipt_t *receipt = NULL;
+    check(ls_edit_batch_create(&batch, &error), &error);
+    ls_sublayer_t entry = {TEXT("base.usda"), 5, 2};
+    check(ls_edit_set_sublayers(batch, &entry, 1, &error), &error);
+    check(ls_stage_apply(stage, session, batch, &receipt, &error), &error);
+    ls_sublayers_t *rows = NULL;
+    check(ls_stage_sublayers(stage, session, &rows, &error), &error);
+    ls_receipt_free(receipt);
+    ls_edit_batch_free(batch);
+    ls_layer_free(session);
+    ls_stage_free(stage);
+    assert(ls_sublayers_count(rows) == 1);
+    ls_sublayer_t row;
+    assert(ls_sublayers_get(rows, 0, &row) == LS_OK);
+    assert(same(row.asset, "base.usda") && row.offset == 5 && row.scale == 2);
+    ls_sublayers_free(rows);
+}
+
 static void load_report(void)
 {
     const char root[] = "#usda 1.0\n"
@@ -689,6 +718,7 @@ int main(int argc, char **argv)
     property_lists();
     typed_metadata();
     scene_authoring();
+    session_stack();
     load_report();
     ls_error_t *error = NULL;
     ls_stage_t *stage = NULL;

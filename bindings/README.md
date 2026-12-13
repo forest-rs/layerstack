@@ -5,6 +5,37 @@ C#, Python and C programs. The [TypeScript package](../packages/layerstack/)
 runs on Wasm. Start with the [market walkthrough](examples/) to create and
 inspect a scene.
 
+## Temporary edits and custom types
+
+Keep preview changes separate from the asset. An anonymous session is
+stronger than the root and lives as long as the stage. Each edit chooses
+its own target, so there is no global target to restore.
+
+```csharp
+using var stage = Stage.Open("set.usda", new StageOptions(Session: true,
+    Schemas: new Dictionary<string, string> { ["Panel"] = "Mesh" }));
+using var session = stage.SessionLayer();
+using var edit = stage.Edit(session);
+edit.DefinePrim("/Preview", "Panel");
+using var preview = edit.Commit();
+// Inspect or export the preview layer here.
+using var redo = stage.Undo(preview);
+```
+
+Python accepts `Stage.open(path, session=True, schemas={"Panel": "Mesh"})`.
+In C use `ls_stage_open_with_options`. Supply bases before derived types.
+The registry belongs to this stage. Derived types inherit their base's
+properties and fallbacks. This does not load plugins or add new properties.
+
+Read `stage.sublayers(root)` and pass the desired strongest-first sequence
+to `edit.set_sublayers([Sublayer("anim.usda", offset=12, scale=2)])`.
+This replaces the complete list on a direct local layer. Muting with
+`stage.set_muted("anim.usda", True)` affects composition only. Pass False
+to restore it. Both calls return dependency load reports. Anonymous layers
+have no storage identifier and are selected separately from named layers.
+
+Existing calls are unchanged. Rebuild the native library and wrappers together.
+
 ## Scene navigation
 
 These operations read a composed stage. OpenUSD names apply to its C++ and

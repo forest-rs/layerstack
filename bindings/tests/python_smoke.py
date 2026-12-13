@@ -19,6 +19,79 @@ MARKET = Path(sys.argv.pop(1))
 
 
 class NativeSmoke(unittest.TestCase):
+    def test_material_edits_connect_disconnect_and_undo(self):
+        with Stage.create("clay.usda") as stage:
+            with stage.edit() as edit:
+                mesh = edit.define_mesh("/Plate")
+                material = edit.define_material("/Clay")
+                shader = edit.define_shader("/Clay/Surface", "UsdPreviewSurface")
+                shader.set_shader_input("roughness", Scalar(ScalarKind.REAL, 0.25), type_name="float", time=2)
+                with NumericValue.create("color3f", NumericKind.F32, array("f", [1, 0, 0])) as red:
+                    shader.set_shader_input("diffuseColor", red)
+                upstream = shader.create_output("surface", "token")
+                material.connect_to_source("outputs:surface", upstream)
+                mesh.bind_material(material.path, purpose="preview", strength="strongerThanDescendants")
+                created = edit.commit()
+            with created:
+                plate = stage.prim("/Plate")
+                self.assertIsNone(plate.bound_material())
+                clay = plate.bound_material("preview")
+                inputs = clay.material_terminal().shader.inspect_shading().inputs
+                self.assertEqual(inputs["roughness"].attribute.read_scalar(time=2).value.value, 0.25)
+                with inputs["diffuseColor"].attribute.read_numeric() as color:
+                    self.assertEqual(color.copy().tolist(), [1, 0, 0])
+                with stage.edit() as edit:
+                    edit.prim("/Clay").disconnect_source("outputs:surface", upstream)
+                    edit.prim("/Plate").unbind_material(purpose="preview")
+                    with edit.commit() as removal:
+                        self.assertIsNone(plate.bound_material("preview"))
+                        self.assertIsNone(clay.material_terminal().shader)
+                        stage.undo(removal).close()
+                self.assertEqual(plate.bound_material("preview").material_terminal().shader.path, shader.path)
+                stage.undo(created).close()
+                self.assertEqual(stage.traverse(), [])
+
+    def test_material_sources_keep_list_order_and_live_attributes(self):
+        with Stage.create("paint.usda") as stage:
+            with stage.edit() as edit:
+                material = edit.define_material("/Paint")
+                first = edit.define_shader("/Paint/First", "UsdPreviewSurface")
+                second = edit.define_shader("/Paint/Second", "UsdPreviewSurface")
+                a = first.create_output("surface", "token")
+                b = second.create_output("surface", "token")
+                material.connect_to_source("outputs:surface", a)
+                material.connect_to_source("outputs:surface", b, mode="prepend")
+                scale = material.create_input("scale", "float")
+                first.connect_to_source("inputs:roughness", scale, type_name="float")
+                edit.commit().close()
+            paint = stage.prim("/Paint")
+            surface = paint.inspect_shading().outputs["surface"]
+            self.assertEqual(surface.connections, (b, a))
+            with stage.edit() as edit:
+                edit.prim("/Paint").disconnect_source("outputs:surface", b)
+                edit.prim("/Paint").set_shader_input("scale", Scalar(ScalarKind.REAL, 0.5), type_name="float")
+                edit.commit().close()
+            self.assertEqual(surface.connections, (b, a))
+            self.assertEqual(surface.attribute.connections(), [a])
+            roughness = paint.material_terminal().shader.inspect_shading().inputs["roughness"]
+            self.assertEqual(roughness.value_sources().sources[0].attribute.path, scale)
+
+    def test_invalid_shader_edits_leave_no_partial_network(self):
+        with Stage.create("clay.usda") as stage:
+            for missing, code in [(True, "material.not_found"), (False, "shading.type_mismatch")]:
+                with stage.edit() as edit:
+                    shader = edit.define_prim("/Surface", "Shader")
+                    shader.set_shader_input("scale", Scalar(ScalarKind.REAL, 1), type_name="float")
+                    if missing:
+                        shader.bind_material("/Missing")
+                    else:
+                        shader.set_shader_input("scale", Scalar(ScalarKind.REAL, 1), type_name="double")
+                    with self.assertRaises(LayerstackError) as refused:
+                        edit.commit()
+                self.assertEqual(refused.exception.code, code)
+                self.assertEqual(refused.exception.edit_index, 2)
+                self.assertEqual(stage.traverse(), [])
+
     def test_material_fallback_keeps_broken_paths(self):
         with Stage.open(Path(FIXTURE).with_name("shading.usda")) as stage:
             material = stage.prim("/Plate").bound_material()
@@ -333,6 +406,14 @@ def Cube "Box" {
         # The C# asset stays reusable. Only the east roof overrides geometry.
         with Stage.open(MARKET / "canopy.usdc") as source, Stage.open(MARKET / "market.usda") as stage:
             self.assertEqual(stage.asset_status(), [])
+            fabric = stage.prim("/Market/East/Roof").bound_material()
+            surface = fabric.material_terminal().shader.inspect_shading()
+            self.assertEqual(surface.shader_id, "UsdPreviewSurface")
+            stripes = surface.inputs["diffuseColor"].value_sources().sources[0].attribute
+            self.assertEqual(stripes.path, "/Market/Fabric/Stripes.outputs:result")
+            reader = stripes.prim.inspect_shading()
+            self.assertEqual(reader.shader_id, "UsdPrimvarReader_float3")
+            self.assertEqual(reader.inputs["varname"].attribute.read_scalar().value.value, "displayColor")
             original = source.read_mesh("/Canopy")
             self.assertEqual(len(original.indices), 72)
             for side, peak in [("West", 3.5), ("East", 4.5)]:

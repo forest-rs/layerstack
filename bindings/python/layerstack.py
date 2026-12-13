@@ -716,6 +716,13 @@ def _library(path: str):
         "edit_set_up_axis": (status, pointer, _String, out),
         "edit_set_meters_per_unit": (status, pointer, c.c_double, out),
         "edit_apply_api": (status, pointer, _String, _String, _String, out),
+        "edit_bind_material": (status, pointer, _String, _String, _String, _String, out),
+        "edit_unbind_material": (status, pointer, _String, _String, out),
+        "edit_set_shader_input": (status, pointer, _String, _String, _Time, _Scalar, out),
+        "edit_set_shader_input_numeric": (status, pointer, _String, _Time, pointer, out),
+        "edit_create_port": (status, pointer, _String, _String, out),
+        "edit_connect_to_source": (status, pointer, _String, _String, _String, _String, out),
+        "edit_disconnect_source": (status, pointer, _String, _String, out),
         "edit_set_scalar": (status, pointer, _String, _Time, _Scalar, out),
         "edit_set_primvar": (status, pointer, _String, _String, pointer, _String, c.c_int32,
                              c.POINTER(_PrimvarIndices), out),
@@ -1777,6 +1784,16 @@ class EditSession(_Owner):
         self.add(DefinePrimEdit(path, schema))
         return self.prim(path)
 
+    def define_material(self, path: str) -> PrimEdit:
+        """Define a Material in this edit."""
+        return self.define_prim(path, "Material")
+
+    def define_shader(self, path: str, shader_id: str) -> PrimEdit:
+        """Define a Shader and set its info:id token in this edit."""
+        shader = self.define_prim(path, "Shader")
+        shader.set("info:id", Scalar(ScalarKind.TOKEN, shader_id))
+        return shader
+
     def define_mesh(self, path: str) -> PrimEdit:
         """Define a Mesh in this edit."""
         return self.define_prim(path, "Mesh")
@@ -1845,6 +1862,59 @@ class PrimEdit:
     def set(self, name: str, value: Scalar | NumericValue, *, time: float | None = None):
         """Set a declared attribute by USD name, retaining its value immediately."""
         self._session.add(ValueEdit(f"{self.path}.{name}", value, time))
+
+    def create_input(self, name: str, type_name: str) -> str:
+        """Declare a typed shading input and return its absolute path for connections."""
+        path = f"{self.path}.inputs:{name}"
+        self._session._scene("create_port", (path, type_name))
+        return path
+
+    def create_output(self, name: str, type_name: str) -> str:
+        """Declare a typed shading output and return its absolute path for connections."""
+        path = f"{self.path}.outputs:{name}"
+        self._session._scene("create_port", (path, type_name))
+        return path
+
+    def bind_material(self, material: str, *, purpose: str = "", strength: str = ""):
+        """Bind a material path, applying MaterialBindingAPI if needed.
+
+        Use strongerThanDescendants, weakerThanDescendants or empty for fallback.
+        """
+        self._session._scene("bind_material", (self.path, material, purpose, strength))
+
+    def unbind_material(self, *, purpose: str = ""):
+        """Block this prim's direct material binding for one purpose."""
+        self._session._scene("unbind_material", (self.path, purpose))
+
+    def set_shader_input(self, name: str, value: Scalar | NumericValue, *,
+                         type_name: str | None = None, time: float | None = None):
+        """Create or validate an input and set its value. Supply the USD type for scalars."""
+        path = f"{self.path}.inputs:{name}"
+        sample = _Time.from_optional(time)
+        if isinstance(value, NumericValue):
+            if value._lib is not self._session._lib:
+                raise ValueError("numeric values must come from the same native library")
+            if type_name is not None and type_name != value.layout.type_name:
+                raise ValueError("type_name disagrees with numeric value")
+            with value._borrow() as numeric:
+                self._session._scene("set_shader_input_numeric", (path,), sample, numeric)
+        else:
+            if not type_name:
+                raise TypeError("a scalar shader input requires type_name")
+            inputs = _Inputs()
+            self._session._scene("set_shader_input", (path, type_name), sample, inputs.scalar(value))
+
+    def connect_to_source(self, port: str, source: str, *, type_name: str = "", mode: str = "replace"):
+        """Connect inputs:name or outputs:name to an absolute source property path.
+
+        Supply type_name to declare or validate the destination. Mode is replace,
+        prepend or append. An absent source port inherits the destination type.
+        """
+        self._session._scene("connect_to_source", (f"{self.path}.{port}", source, type_name, mode))
+
+    def disconnect_source(self, port: str, source: str = ""):
+        """Disconnect one absolute source path or block all connections when omitted."""
+        self._session._scene("disconnect_source", (f"{self.path}.{port}", source))
 
     def set_primvar(self, name: str, value: NumericValue, interpolation: str, *,
                     indices: Sequence[int] | None = None, element_size: int = 1):

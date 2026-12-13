@@ -51,9 +51,15 @@ with stage.edit() as edit:
     edit.set_meters_per_unit(1)
     market = edit.define_xform("/Market")
     market.make_default()
-    edit.define_prim("/Market/Fabric", "Material")
-    market.apply_api("MaterialBindingAPI")
-    market.set_targets("material:binding", "/Market/Fabric")
+    fabric = edit.define_material("/Market/Fabric")
+    surface = edit.define_shader(f"{fabric.path}/Surface", "UsdPreviewSurface")
+    surface.set_shader_input("roughness", Scalar(ScalarKind.REAL, 0.75), type_name="float")
+    reader = edit.define_shader(f"{fabric.path}/Stripes", "UsdPrimvarReader_float3")
+    reader.set_shader_input("varname", Scalar(ScalarKind.STRING, "displayColor"), type_name="string")
+    surface.connect_to_source("inputs:diffuseColor", reader.create_output("result", "float3"),
+                              type_name="color3f")
+    fabric.connect_to_source("outputs:surface", surface.create_output("surface", "token"))
+    market.bind_material(fabric.path)
     for side, x in (("West", -2.25), ("East", 2.25)):
         stall = edit.define_xform(f"/Market/{side}")
         stall.translate(x, 0, 0)

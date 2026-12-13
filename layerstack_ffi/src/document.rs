@@ -1,7 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use std::{path::Path, sync::Arc};
+use std::{collections::HashSet, path::Path, sync::Arc};
 
 use layerstack::{
     EditError, LayerHandle, LayerOffset, LayerStore, ListOp, ListPosition, PrimPathArg,
@@ -411,8 +411,9 @@ pub(crate) fn apply_target(
     let (store, live) = document.parts_mut();
     let mut author = SchemaEdit::new(live.stage(), store, target.clone()).map_err(target_error)?;
     let mut origins = Vec::new();
+    let mut variants = HashSet::new();
     for (index, edit) in edits.iter().enumerate() {
-        collect(&mut author, edit).map_err(|e| e.at_edit(index, &edit.path))?;
+        collect(&mut author, edit, &mut variants).map_err(|e| e.at_edit(index, &edit.path))?;
         origins.resize(author.transaction().len(), index);
     }
     let transaction = author.finish();
@@ -637,7 +638,11 @@ impl PathListEdit {
     }
 }
 
-fn collect(author: &mut SchemaEdit<'_>, edit: &Edit) -> Result<(), Failure> {
+fn collect(
+    author: &mut SchemaEdit<'_>,
+    edit: &Edit,
+    variants: &mut HashSet<layerstack::SpecPath>,
+) -> Result<(), Failure> {
     let path = edit.path.as_str();
     let cannot_edit = |error: layerstack_schemas::CannotEdit| {
         Failure::new(INVALID_ARGUMENT, "schema.cannot_edit", error.to_string())
@@ -735,9 +740,12 @@ fn collect(author: &mut SchemaEdit<'_>, edit: &Edit) -> Result<(), Failure> {
                         store.tokens().intern(set),
                         ListPosition::BackOfPrepend,
                     );
+                    // The store still reflects the start of this transaction. Multiple
+                    // tools may request the same variant before the batch commits.
                     if !store
                         .layer(target.layer())
                         .is_some_and(|layer| layer.variant_spec_at(&spec, paths).is_some())
+                        && variants.insert(spec.clone())
                     {
                         txn.create_prim(
                             layerstack::Address::spec(target.layer(), spec),

@@ -4089,7 +4089,8 @@ export class Attribute {
       value: decodeValue(this.stage.layerstack, value),
       source: source as ValueSource,
       samples: lower === null ? null : { lower: lower as number, upper: upper as number },
-      seededByFallback: seededByFallback as boolean,
+      // TODO(next ABI break): Require the seed flag. Earlier ABI 11 records omit it.
+      seededByFallback: typeof seededByFallback === "boolean" ? seededByFallback : null,
       opinions: (opinions as Row[]).map(
         ([layer, specPath, arc, role, detail, offset, scale, target]): Opinion => ({
           editTarget: target === null ? null : this.stage.mintTarget(target as NativeTarget),

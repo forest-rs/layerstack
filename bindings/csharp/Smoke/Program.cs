@@ -37,6 +37,21 @@ using (var stage = Stage.Create("clay.usda"))
     Check(stage.Traverse().Length == 0, "undo material");
 }
 
+ValueExplanation delayed;
+using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "opinions.usda")))
+{
+    var prim = stage.GetPrim("/Delayed");
+    Check(prim.GetPrimStack().Select(row => row.SpecPath).SequenceEqual(["/Delayed", "/Source"]), "prim stack");
+    Check(prim.GetRelationship("owner")!.GetPropertyStack()[1].SpecPath == "/Source.owner", "relationship stack");
+    delayed = prim.GetAttribute("size")!.Explain(14);
+    var blocked = stage.GetPrim("/Blocked").GetAttribute("size")!.Explain(2);
+    Check(blocked.Source.Kind == ValueSourceKind.Fallback && blocked.Opinions[1].Detail == "cutOffByBlock",
+        "blocked value");
+}
+Check(delayed.Samples == (12d, 16d), "stage-time sample bracket");
+Check(delayed.Opinions.Single() is { Arc: "references", SpecPath: "/Source.size", Offset: 10, Scale: 2 },
+    "reference offset");
+
 Shading surface;
 using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "shading.usda")))
 {

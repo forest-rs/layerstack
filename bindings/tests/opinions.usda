@@ -1,0 +1,18 @@
+#usda 1.0
+def Cube "Source" {
+    double size.timeSamples = {
+        1: 2,
+        3: 6,
+    }
+    custom rel owner = </Source>
+}
+def "Delayed" (
+    prepend references = </Source> (offset = 10; scale = 2)
+) {
+    custom rel owner = </Delayed>
+}
+def "Blocked" (
+    prepend references = </Source>
+) {
+    double size = None
+}

@@ -27,6 +27,11 @@ def review(scene: Path, *, instance_proxies: bool = False) -> dict:
                     tracks.append({
                         "path": attr.path, "samples": len(times),
                         "start": times[0], "end": times[-1],
+                        "specs": [
+                            {"layer": site.identifier, "path": site.spec_path,
+                             "offset": site.offset, "scale": site.scale}
+                            for site in attr.property_stack()
+                        ],
                     })
                 sources = attr.connections()
                 if sources:

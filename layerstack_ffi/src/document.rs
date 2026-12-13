@@ -4,7 +4,7 @@
 use std::{path::Path, sync::Arc};
 
 use layerstack::{
-    EditError, LayerHandle, LayerOffset, LayerStore, ListPosition, PrimPathArg,
+    EditError, LayerHandle, LayerOffset, LayerStore, ListOp, ListPosition, PrimPathArg,
     PropertyDeclaration, PropertyKind, PropertyPath, PropertyType, Reference, ReferenceTarget,
     Time, TokenInterner, Transaction, UpAxis, Value, Variability, encoded_bytes::EncodedBytes,
 };
@@ -328,6 +328,14 @@ pub(crate) enum AttributeReset {
 }
 
 #[derive(Debug)]
+pub(crate) enum PathListEdit {
+    Set(Vec<String>),
+    Add(String, ListPosition),
+    Remove(String),
+    Clear,
+}
+
+#[derive(Debug)]
 pub(crate) enum Operation {
     Define(String),
     AddArc {
@@ -342,7 +350,7 @@ pub(crate) enum Operation {
     MetersPerUnit(f64),
     ApplyApi(String, Option<String>),
     CreateAttribute(PropertyType, bool, bool),
-    SetTargets(Vec<String>),
+    Paths(PropertyKind, PathListEdit),
     Shading(Box<crate::shading_edit::Write>),
     SetPrimvar(Box<crate::primvar::Write>),
     Metadata(Box<crate::metadata::Write>),
@@ -517,6 +525,74 @@ fn translate(
     Ok(())
 }
 
+impl PathListEdit {
+    // AOUSD Core §7.6.4.2.3, §7.6.5.1.1, §12.4. Relationships may be
+    // created by a target edit. A connection needs a declared attribute.
+    fn author(
+        &self,
+        edit: &mut SchemaEdit<'_>,
+        prim: &PrimEdit,
+        name: &str,
+        kind: PropertyKind,
+        path: &str,
+    ) -> Result<(), Failure> {
+        match edit.property_kind(prim.path(), name) {
+            Some(actual) if actual != kind => {
+                return Err(Failure::argument(match actual {
+                    PropertyKind::Attribute => "property is an attribute",
+                    PropertyKind::Relationship => "property is a relationship",
+                }));
+            }
+            None if matches!(self, Self::Clear) => return Ok(()),
+            None if kind == PropertyKind::Attribute => {
+                return Err(Failure::missing("attribute.not_found", path));
+            }
+            _ => {}
+        }
+        let property = PropertyPath::new(prim.path(), edit.tokens().intern(name));
+        let parse = |path: &str| {
+            edit.parse_target(path)
+                .map_err(|error| Failure::argument(format!("{path}: {error}")))
+        };
+        let at = edit.target().property(property);
+        let mut txn = Transaction::new();
+        match self {
+            Self::Set(paths) => {
+                let targets = paths
+                    .iter()
+                    .map(|p| parse(p))
+                    .collect::<Result<Vec<_>, _>>()?;
+                if kind == PropertyKind::Relationship {
+                    prim.write_targets(edit, name, &targets);
+                    return Ok(());
+                }
+                txn.set_targets(at, ListOp::explicit(targets));
+            }
+            Self::Add(path, position) => {
+                let target = parse(path)?;
+                if kind == PropertyKind::Relationship {
+                    prim.add_target(edit, name, target, *position);
+                    return Ok(());
+                }
+                txn.add_target(at, target, *position);
+            }
+            Self::Remove(path) => {
+                let target = parse(path)?;
+                if kind == PropertyKind::Relationship {
+                    prim.remove_target(edit, name, target);
+                    return Ok(());
+                }
+                txn.remove_target(at, target);
+            }
+            Self::Clear => {
+                txn.clear_targets(at);
+            }
+        }
+        edit.append(txn);
+        Ok(())
+    }
+}
+
 fn collect(author: &mut SchemaEdit<'_>, edit: &Edit) -> Result<(), Failure> {
     let path = edit.path.as_str();
     let cannot_edit = |error: layerstack_schemas::CannotEdit| {
@@ -595,6 +671,9 @@ fn collect(author: &mut SchemaEdit<'_>, edit: &Edit) -> Result<(), Failure> {
         .ok_or_else(|| Failure::missing("prim.not_found", prim))?;
     // AOUSD Core §7.6.4 and §12.4. A declaration in this batch is visible
     // to the following operations, including on newly defined prims.
+    if let Operation::Paths(kind, op) = &edit.operation {
+        return op.author(author, &prim, name, *kind, path);
+    }
     let declared = author.attribute_type(prim.path(), name);
     let (time, value) = match &edit.operation {
         Operation::CreateAttribute(ty, uniform, custom) => {
@@ -623,21 +702,6 @@ fn collect(author: &mut SchemaEdit<'_>, edit: &Edit) -> Result<(), Failure> {
                     },
                 },
             );
-            return Ok(());
-        }
-        Operation::SetTargets(paths) => {
-            if author.property_kind(prim.path(), name) == Some(PropertyKind::Attribute) {
-                return Err(Failure::argument("property is an attribute"));
-            }
-            let targets = paths
-                .iter()
-                .map(|path| {
-                    author
-                        .parse_target(path)
-                        .map_err(|error| Failure::argument(format!("{path}: {error}")))
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            prim.write_targets(author, name, &targets);
             return Ok(());
         }
         Operation::Reset(reset) => {

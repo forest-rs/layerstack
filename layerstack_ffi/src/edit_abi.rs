@@ -621,29 +621,6 @@ pub unsafe extern "C" fn ls_edit_create_attribute(
     }
 }
 
-/// Replaces a relationship's explicit targets in stage space.
-///
-/// # Safety
-/// The caller has exclusive access to the batch and follows `include/layerstack.h`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ls_edit_set_targets(
-    batch: *mut LsEditBatch,
-    path: LsString,
-    targets: *const LsString,
-    count: usize,
-    error: *mut *mut LsError,
-) -> u32 {
-    unsafe {
-        append(batch, path, error, || {
-            let paths = input_slice(targets, count)?
-                .iter()
-                .map(|path| Ok(path.text()?.to_owned()))
-                .collect::<Result<Vec<_>, Failure>>()?;
-            Ok(Operation::SetTargets(paths))
-        })
-    }
-}
-
 /// An edit receipt owns its report and inverse independently of the stage.
 #[derive(Debug)]
 pub struct LsReceipt {

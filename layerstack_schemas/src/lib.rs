@@ -617,7 +617,7 @@ pub use xform::{
 #[cfg(feature = "usd-geom")]
 pub use xform_edit::{MatrixXformError, XformOpEdit, XformOpError, XformOpPrecision, XformOpValue};
 
-use alloc::vec::Vec;
+use alloc::{format, string::String, vec::Vec};
 
 use layerstack::{SchemaRegistry, SchemaRegistryBuilder, TokenInterner};
 
@@ -651,6 +651,76 @@ pub fn registry(domains: &[Domain], tokens: &TokenInterner) -> SchemaRegistry {
 #[must_use]
 pub fn openusd(tokens: &TokenInterner) -> SchemaRegistry {
     registry(Domain::ALL, tokens)
+}
+
+/// A concrete typed schema a stage registers when it opens, besides
+/// OpenUSD's: `name` is `base`, a registered typed schema (OpenUSD's, or
+/// one declared before it), and has `base`'s properties and none of its
+/// own, as a codeless schema whose `generatedSchema.usda` declares
+/// `class "Name" (inherits = </Base>)` and nothing else. A prim of type
+/// `name` is `base` to every `IsA` read (`UsdPrim::IsA`), so it draws,
+/// bounds and binds as `base` does.
+///
+/// Spec: AOUSD Core §13.3.1 (typed schemas and their inheritance).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypedSchema {
+    /// The schema's name, an identifier no registered schema has.
+    pub name: String,
+    /// The typed schema it derives from.
+    pub base: String,
+}
+
+/// OpenUSD's schemas (`openusd`), and `schemas`.
+///
+/// # Errors
+///
+/// Returns an explanation for a name that is not an identifier or is
+/// registered already, or a base that is not a registered typed schema.
+pub fn openusd_with_schemas(
+    schemas: &[TypedSchema],
+    tokens: &TokenInterner,
+) -> Result<SchemaRegistry, String> {
+    let openusd = openusd(tokens);
+    if schemas.is_empty() {
+        return Ok(openusd);
+    }
+    let mut builder = SchemaRegistry::builder();
+    register(&mut builder, Domain::ALL, tokens)
+        .expect("generated OpenUSD metadata declarations agree");
+    let mut declared: Vec<&str> = Vec::new();
+    for schema in schemas {
+        let invalid = |why: String| format!("schemas: {why}");
+        let identifier = schema
+            .name
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && schema
+                .name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if !identifier {
+            return Err(invalid(format!("`{}` is not an identifier", schema.name)));
+        }
+        let name = tokens.intern(&schema.name);
+        if openusd.schema(name).is_some() || declared.contains(&schema.name.as_str()) {
+            return Err(invalid(format!("`{}` is registered already", schema.name)));
+        }
+        let base = tokens.intern(&schema.base);
+        let typed = declared.contains(&schema.base.as_str())
+            || openusd
+                .schema(base)
+                .is_some_and(|definition| definition.kind.is_typed());
+        if !typed {
+            return Err(invalid(format!(
+                "`{}` is not a registered typed schema",
+                schema.base
+            )));
+        }
+        builder.register(layerstack::SchemaDefinition::typed(name).with_parent(base));
+        declared.push(&schema.name);
+    }
+    Ok(builder.build(tokens))
 }
 
 /// `domains` and everything they depend on, in [`Domain::ALL`] order.

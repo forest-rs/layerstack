@@ -838,6 +838,8 @@ export interface Explanation {
   readonly source: ValueSource;
   /** The bracketing sample times, for `timeSamples`. */
   readonly samples: { readonly lower: number; readonly upper: number } | null;
+  /** True for a sparse array or dictionary composed over a schema fallback. */
+  readonly seededByFallback: boolean;
   /** Every opinion consulted, strongest first. */
   readonly opinions: readonly Opinion[];
 }

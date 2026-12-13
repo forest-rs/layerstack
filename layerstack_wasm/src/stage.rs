@@ -13,11 +13,11 @@ use alloc::{
 use layerstack::sorted::SortedSet;
 
 use layerstack::{
-    ArcKind, AssetResolveError, ChangeCursor, Changes, CompositionLimits, Contribution, EditError,
-    EditTarget, FlattenError, FlattenRequirements, IgnoreCause, InMemoryStore, Layer, LayerId,
-    LayerMuteError, LayerStore, LoadPolicy, NamespaceEdit, NamespaceError, OpinionRole, PathField,
-    PathId, PayloadLoadRules, PayloadRule, ResolvedValue, SchemaKind, Specifier, StageOptions,
-    TargetPath, Time, Transaction, UnrepairedPath, Value, ValueSource, Variability,
+    AssetResolveError, ChangeCursor, Changes, CompositionLimits, EditError, EditTarget,
+    FlattenError, FlattenRequirements, InMemoryStore, Layer, LayerId, LayerMuteError, LayerStore,
+    LoadPolicy, NamespaceEdit, NamespaceError, PathField, PathId, PayloadLoadRules, PayloadRule,
+    ResolvedValue, SchemaKind, Specifier, StageOptions, TargetPath, Time, Transaction,
+    UnrepairedPath, Value, ValueSource, Variability,
     asset_dependencies::{DependencyTarget, UnresolvedDependency},
     value_clips::{
         ClipAssetRequest, ClipAssetRole, ClipAssetStatus, ClipAssetUnavailable, ClipDemandReason,
@@ -1731,7 +1731,7 @@ impl Stage {
     }
 
     /// Why the attribute has its value at `time`:
-    /// `[value, source, lower, upper, opinions]`, or `null` when the
+    /// `[value, source, lower, upper, opinions, seededByFallback]`, or `null` when the
     /// attribute does not exist. `value` is a value record or `null`;
     /// `source` is `none`, `default`, `timeSamples`, `spline`,
     /// `valueClips` or `fallback`, with the bracketing sample times
@@ -1744,7 +1744,7 @@ impl Stage {
     /// (`null` without a node), `contributed`, `block` or `ignored`, what it
     /// contributed (`value`, `arrayEdit`, `dictionary`, `listEdit`) or why
     /// it was ignored (`shadowed`, `cutOffByBlock`, `incompatible`), the
-    /// layer offset mapping stage time to its layer, and the record of the
+    /// layer offset mapping layer time to stage time, and the record of the
     /// edit target that writes where the opinion lives ([`crate::target`]:
     /// the opinion's node, in its layer; `null` without a node, or for a
     /// layer outside the node's stack, such as a value clip's).
@@ -1789,30 +1789,7 @@ impl Stage {
             .opinions
             .iter()
             .map(|opinion| {
-                let (role, detail) = match &opinion.role {
-                    OpinionRole::Contributed(contribution) => (
-                        "contributed",
-                        match contribution {
-                            Contribution::Value => "value",
-                            Contribution::ArrayEdit => "arrayEdit",
-                            Contribution::Dictionary(_) => "dictionary",
-                            Contribution::ListEdit => "listEdit",
-                            // A contribution this build does not name.
-                            _ => "",
-                        },
-                    ),
-                    OpinionRole::Block => ("block", ""),
-                    OpinionRole::Ignored(cause) => (
-                        "ignored",
-                        match cause {
-                            IgnoreCause::Shadowed => "shadowed",
-                            IgnoreCause::CutOffByBlock => "cutOffByBlock",
-                            IgnoreCause::Incompatible => "incompatible",
-                            // A cause this build does not name.
-                            _ => "",
-                        },
-                    ),
-                };
+                let (role, detail) = layerstack_bindings::opinion_role(&opinion.role);
                 let offset = opinion.layer_offset();
                 let target = opinion
                     .node
@@ -1849,6 +1826,7 @@ impl Stage {
             lower,
             upper,
             Wire::List(opinions),
+            Wire::Bool(why.seeded_by_fallback),
         ]))
     }
 
@@ -4568,18 +4546,7 @@ pub(crate) fn time_of(time: Option<f64>) -> Time {
 
 /// An arc kind as the wrapper spells it: the scene description field's
 /// name, `local` for a local opinion.
-/// The name of an arc kind, as records give it.
-pub(crate) fn arc_name(arc: ArcKind) -> &'static str {
-    match arc {
-        ArcKind::Local => "local",
-        ArcKind::Inherits => "inherits",
-        ArcKind::Variants => "variants",
-        ArcKind::Relocates => "relocates",
-        ArcKind::References => "references",
-        ArcKind::Payloads => "payloads",
-        ArcKind::Specializes => "specializes",
-    }
-}
+pub(crate) use layerstack_bindings::arc_name;
 
 /// The format of a layer by its identifier's extension, a package
 /// member's own (`scene.usdz[root.usdc]` is `usdc`).

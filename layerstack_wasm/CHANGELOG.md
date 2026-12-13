@@ -14,6 +14,8 @@ The latest release notes for `layerstack_wasm` are for [0.1.1](#011-2026-12-11).
 
 ### Added
 
+- Attribute explanations include the schema fallback seed flag.
+
 - Material terminal records retain connection issues across render context fallback.
 
 - Select all populated prims and traverse native instance proxies independently in `primPaths` and `childPrims`.

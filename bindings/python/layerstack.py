@@ -852,6 +852,22 @@ class _Property(c.Structure):
     ]
 
 
+@dataclass(frozen=True)
+class Sublayer:
+    """An authored asset path with parent time equal to local time * scale + offset."""
+    asset: str
+    offset: float = 0
+    scale: float = 1
+
+
+class _Sublayer(c.Structure):
+    _fields_ = [("asset", _String), ("offset", c.c_double), ("scale", c.c_double)]
+
+
+class _Options(c.Structure):
+    _fields_ = [("schemas", c.POINTER(_String)), ("count", c.c_size_t), ("flags", c.c_uint32)]
+
+
 class _Inputs:
     """Keep UTF-8 owners alive until a native call returns."""
 
@@ -911,6 +927,15 @@ def _library(path: str):
     signatures = {
         "error_edit_index": (size, pointer),
         "layer_id": (c.c_uint64, pointer),
+        "stage_open_with_options": (status, c.c_uint32, _String, pointer, size, _Options, out, out),
+        "stage_session_layer": (status, pointer, out, out),
+        "stage_set_muted": (status, pointer, _String, c.c_uint32, out, out),
+        "stage_muted_layers": (status, pointer, out, out),
+        "stage_sublayers": (status, pointer, pointer, out, out),
+        "sublayers_count": (size, pointer),
+        "sublayers_get": (status, pointer, size, c.POINTER(_Sublayer)),
+        "sublayers_free": (None, pointer),
+        "edit_set_sublayers": (status, pointer, c.POINTER(_Sublayer), size, out),
         "stage_create": (status, _String, out, out),
         "stage_open_file": (status, _String, out, out),
         "stage_open_bytes": (status, _String, pointer, size, out, out),
@@ -1785,33 +1810,32 @@ class Stage(_Owner):
         super().__init__(lib, pointer, lib.ls_stage_free)
 
     @classmethod
-    def create(cls, identifier: str, *, library=None) -> Stage:
-        """Create an empty host-backed stage. Only export_layer produces bytes."""
-        lib = _load(library)
-        inputs = _Inputs()
-        stage, error = c.c_void_p(), c.c_void_p()
-        _check(lib, lib.ls_stage_create(inputs.string(identifier), c.byref(stage), c.byref(error)), error)
-        return cls(lib, stage)
+    def create(cls, identifier: str, *, session=False, load_payloads=True, schemas=None, library=None) -> Stage:
+        """Create a host stage. Optional schemas map typed names to previously registered bases."""
+        return cls._open(0, identifier, b"", session, load_payloads, schemas, library)
 
     @classmethod
-    def open(cls, path, *, library=None) -> Stage:
-        """Open a filesystem-backed stage."""
-        lib = _load(library)
-        inputs = _Inputs()
-        stage, error = c.c_void_p(), c.c_void_p()
-        _check(lib, lib.ls_stage_open_file(inputs.string(os.fspath(path)), c.byref(stage), c.byref(error)), error)
-        return cls(lib, stage)
+    def open(cls, path, *, session=False, load_payloads=True, schemas=None, library=None) -> Stage:
+        """Open a file, optionally with a stronger anonymous session layer."""
+        return cls._open(1, os.fspath(path), b"", session, load_payloads, schemas, library)
 
     @classmethod
-    def open_bytes(cls, identifier: str, data: bytes, *, library=None) -> Stage:
-        """Open bytes, leaving unresolved dependencies for the host to answer."""
+    def open_bytes(cls, identifier: str, data: bytes, *, session=False, load_payloads=True,
+                   schemas=None, library=None) -> Stage:
+        """Open host bytes. Set load_payloads=False to defer payload reads."""
+        return cls._open(2, identifier, data, session, load_payloads, schemas, library)
+
+    @classmethod
+    def _open(cls, source, identifier, data, session, load_payloads, schemas, library):
         lib = _load(library)
         inputs = _Inputs()
         stage, error = c.c_void_p(), c.c_void_p()
-        payload = c.c_char_p(data)
-        _check(lib, lib.ls_stage_open_bytes(
-            inputs.string(identifier), payload, len(data), c.byref(stage), c.byref(error),
-        ), error)
+        pairs = [inputs.string(s) for pair in (schemas or {}).items() for s in pair]
+        options = _Options((_String * len(pairs))(*pairs), len(pairs) // 2,
+                           int(bool(session)) | (0 if load_payloads else 2))
+        _check(lib, lib.ls_stage_open_with_options(
+            source, inputs.string(identifier), c.c_char_p(data), len(data), options,
+            c.byref(stage), c.byref(error)), error)
         return cls(lib, stage)
 
     def validators(self) -> dict[str, str]:
@@ -1883,6 +1907,33 @@ class Stage(_Owner):
             self._lib.ls_stage_variant_edit_target, handle, inputs.string(site),
         ) as pointer:
             return EditTarget(self, pointer)
+
+    def session_layer(self) -> Layer:
+        """Select the anonymous layer requested with session=True."""
+        with self._owned_result(self._lib.ls_stage_session_layer) as result:
+            return Layer(self._lib, result)
+
+    def sublayers(self, layer: Layer) -> list[Sublayer]:
+        """Copy the layer's authored sublayers in strength order."""
+        self._check_layer(layer)
+        lib = self._lib
+        with layer._borrow() as handle, self._owned_result(
+                lib.ls_stage_sublayers, handle, release=lib.ls_sublayers_free) as owner:
+            result = []
+            for i in range(lib.ls_sublayers_count(owner)):
+                row = _Sublayer()
+                _check(lib, lib.ls_sublayers_get(owner, i, c.byref(row)))
+                result.append(Sublayer(row.asset.text(), row.offset, row.scale))
+            return result
+
+    def muted_layers(self) -> list[str]:
+        """Return the current muted identifiers."""
+        return self._read_list(self._lib.ls_stage_muted_layers, lambda name, _: name)
+
+    def set_muted(self, identifier: str, muted: bool) -> LoadReport:
+        """Change stage muting and read any newly requested assets."""
+        inputs = _Inputs()
+        return self._load_report(self._lib.ls_stage_set_muted, inputs.string(identifier), muted)
 
     def local_layer(self, identifier: str) -> Layer:
         """Select a local layer by its exact storage identifier."""
@@ -2089,8 +2140,8 @@ class Stage(_Owner):
         """Revisit unresolved assets and changed sources while protecting dirty layers."""
         return self._load_report(self._lib.ls_stage_reload)
 
-    def _load_report(self, operation) -> LoadReport:
-        with self._owned_result(operation, release=self._lib.ls_load_report_free) as report:
+    def _load_report(self, operation, *args) -> LoadReport:
+        with self._owned_result(operation, *args, release=self._lib.ls_load_report_free) as report:
             return _copy_report(self._lib, report)
 
     def metadata(self, path: str, field: str, key_path: str = "") -> MetadataValue | None:
@@ -2330,6 +2381,12 @@ class EditSession(_Owner):
                 self._append(lib.ls_edit_set_scalar, path, time, inputs.scalar(edit.value))
         else:
             raise TypeError("expected a stage edit")
+
+    def set_sublayers(self, entries):
+        """Replace all sublayers on a direct local target. Pass an empty iterable to clear."""
+        inputs = _Inputs()
+        rows = [_Sublayer(inputs.string(e.asset), e.offset, e.scale) for e in entries]
+        self._append(self._lib.ls_edit_set_sublayers, (_Sublayer * len(rows))(*rows), len(rows))
 
     def define_prim(self, path: str, schema: str = "") -> PrimEdit:
         """Define a prim and any missing ancestors in this edit."""

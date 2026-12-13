@@ -129,6 +129,23 @@ uint32_t ls_abi_version(void);
  * No filesystem I/O. Persist with ls_stage_export_layer. */
 ls_status_t ls_stage_create(ls_string_t identifier, ls_stage_t **out, ls_error_t **error);
 
+/* All inputs borrowed through the call. With zero options these three
+ * sources match create/open_file/open_bytes respectively. Only BYTES
+ * accepts a nonzero length. Schemas inherit all properties of their base. */
+enum { LS_CREATE = 0, LS_FILE = 1, LS_BYTES = 2 };
+enum { LS_SESSION = 1, LS_LOAD_NONE = 2 };
+typedef struct {
+    const ls_string_t *schemas; /* Alternating name, base in dependency order. */
+    size_t schema_count; /* Number of pairs. */
+    uint32_t flags;
+} ls_open_options_t;
+ls_status_t ls_stage_open_with_options(uint32_t source, ls_string_t identifier,
+    const uint8_t *data, size_t length, ls_open_options_t options,
+    ls_stage_t **out, ls_error_t **error);
+/* Own the returned selection. LS_NOT_FOUND unless LS_SESSION was set.
+ * The anonymous session has no identifier and is omitted by local_layers. */
+ls_status_t ls_stage_session_layer(const ls_stage_t *stage, ls_layer_t **out, ls_error_t **error);
+
 /* Zero-based failing edit, or SIZE_MAX when unrelated or unavailable. */
 size_t ls_error_edit_index(const ls_error_t *error);
 /* Stage-local identifier used by receipts. */
@@ -373,6 +390,12 @@ typedef struct {
 /* Initial import evidence retained by the document, including missing dependencies. */
 ls_status_t ls_stage_open_report(
     const ls_stage_t *stage, ls_load_report_t **out, ls_error_t **error);
+
+/* Stage state only. Mute (1) or unmute (0) by root-anchored identifier.
+ * Returns an owned report of newly requested assets. */
+ls_status_t ls_stage_set_muted(const ls_stage_t *stage, ls_string_t name, uint32_t muted,
+    ls_load_report_t **out, ls_error_t **error);
+ls_status_t ls_stage_muted_layers(const ls_stage_t *stage, ls_list_t **out, ls_error_t **error);
 
 /* Revisit unresolved dependencies and changed sources. Refuses dirty layers. */
 ls_status_t ls_stage_reload(
@@ -854,6 +877,19 @@ ls_status_t ls_stage_flatten_primvar(const ls_stage_t *stage, ls_string_t prim,
  * or retained before return. Failed appends leave the prior batch intact.
  * A completed batch may be reused and freed independently of receipts. */
 typedef struct ls_receipt ls_receipt_t;
+
+/* Owned snapshot in strongest-first authored order. Entry text borrows
+ * from the snapshot. The edit copies all entries, including offsets.
+ * Parent time = scale * local time + offset. Requires a direct local target. */
+typedef struct ls_sublayers ls_sublayers_t;
+typedef struct { ls_string_t asset; double offset, scale; } ls_sublayer_t;
+ls_status_t ls_stage_sublayers(const ls_stage_t *stage, const ls_layer_t *layer,
+    ls_sublayers_t **out, ls_error_t **error);
+size_t ls_sublayers_count(const ls_sublayers_t *owner);
+ls_status_t ls_sublayers_get(const ls_sublayers_t *owner, size_t index, ls_sublayer_t *out);
+void ls_sublayers_free(ls_sublayers_t *owner);
+ls_status_t ls_edit_set_sublayers(ls_edit_batch_t *batch, const ls_sublayer_t *entries,
+    size_t count, ls_error_t **error);
 
 ls_status_t ls_edit_batch_create(ls_edit_batch_t **out, ls_error_t **error);
 void ls_edit_batch_free(ls_edit_batch_t *batch);

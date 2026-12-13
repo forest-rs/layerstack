@@ -152,8 +152,7 @@ impl Storage for Input {
     }
 }
 
-pub(crate) fn create(identifier: &str) -> Result<Document, Failure> {
-    let options = OpenOptions::default().with_schemas(layerstack_schemas::openusd);
+pub(crate) fn create(identifier: &str, options: OpenOptions) -> Result<Document, Failure> {
     Ok(StageDocument::create(
         Input::Host(HostStorage::new()),
         identifier,
@@ -161,7 +160,7 @@ pub(crate) fn create(identifier: &str) -> Result<Document, Failure> {
     )?)
 }
 
-pub(crate) fn open_file(path: &str) -> Result<Document, Failure> {
+pub(crate) fn open_file(path: &str, options: OpenOptions) -> Result<Document, Failure> {
     let path = Path::new(path);
     let name = path
         .file_name()
@@ -171,22 +170,29 @@ pub(crate) fn open_file(path: &str) -> Result<Document, Failure> {
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    open(Input::Disk(Filesystem::new(root, [])?), name)
+    Ok(StageDocument::open(
+        Input::Disk(Filesystem::new(root, [])?),
+        name,
+        options,
+    )?)
 }
 
-pub(crate) fn open_bytes(identifier: &str, data: &[u8]) -> Result<Document, Failure> {
+pub(crate) fn open_bytes(
+    identifier: &str,
+    data: &[u8],
+    options: OpenOptions,
+) -> Result<Document, Failure> {
     let mut storage = HostStorage::new();
     let identifier = storage.identify(identifier, None)?;
     if identifier.is_empty() {
         return Err(Failure::argument("expected a root identifier"));
     }
     storage.supply(&identifier, data.to_vec());
-    open(Input::Host(storage), &identifier)
-}
-
-fn open(input: Input, identifier: &str) -> Result<Document, Failure> {
-    let options = OpenOptions::default().with_schemas(layerstack_schemas::openusd);
-    Ok(StageDocument::open(input, identifier, options)?)
+    Ok(StageDocument::open(
+        Input::Host(storage),
+        &identifier,
+        options,
+    )?)
 }
 
 pub(crate) fn supply(
@@ -337,6 +343,7 @@ pub(crate) enum PathListEdit {
 
 #[derive(Debug)]
 pub(crate) enum Operation {
+    Sublayers(Vec<(String, LayerOffset)>),
     Define(String),
     AddArc {
         payload: bool,
@@ -466,6 +473,16 @@ fn add_arc(
     }
     author.append(txn);
     Ok(())
+}
+
+// AOUSD Core §12.3.2.1: parent time = local time * scale + offset.
+pub(crate) fn layer_offset(offset: f64, scale: f64) -> Result<LayerOffset, Failure> {
+    if !offset.is_finite() || !scale.is_finite() || scale <= 0.0 {
+        return Err(Failure::argument(
+            "expected a finite offset and finite positive scale",
+        ));
+    }
+    Ok(LayerOffset { offset, scale })
 }
 
 // AOUSD Core §7.6.1. These stage fields are authored on the root layer.
@@ -599,6 +616,48 @@ fn collect(author: &mut SchemaEdit<'_>, edit: &Edit) -> Result<(), Failure> {
         Failure::new(INVALID_ARGUMENT, "schema.cannot_edit", error.to_string())
     };
     match &edit.operation {
+        Operation::Sublayers(entries) => {
+            let target = author.target();
+            let scene = author.scene();
+            let view = scene.view();
+            if view
+                .layer(target.layer())
+                .and_then(|layer| view.edit_target_for_layer(&layer))
+                .as_ref()
+                != Some(target)
+            {
+                return Err(Failure::argument(
+                    "sublayers require a direct local layer target",
+                ));
+            }
+            let current = scene
+                .store()
+                .layer(target.layer())
+                .ok_or_else(|| Failure::argument("missing local layer"))?
+                .sublayers();
+            let mut txn = Transaction::new();
+            // Keep the resolved ID across reordering, including muted layers.
+            txn.set_sublayers(
+                target.layer(),
+                entries
+                    .iter()
+                    .map(|(asset, offset)| {
+                        use layerstack::SublayerEntry;
+                        match current
+                            .iter()
+                            .find(|entry| entry.asset_path.as_deref() == Some(asset))
+                        {
+                            Some(entry) => {
+                                SublayerEntry::with_asset(entry.layer, asset.as_str(), *offset)
+                            }
+                            None => SublayerEntry::unresolved(asset.as_str(), *offset),
+                        }
+                    })
+                    .collect(),
+            );
+            author.append(txn);
+            return Ok(());
+        }
         Operation::Define(schema) => {
             author.define_prim(path, schema).map_err(cannot_edit)?;
             return Ok(());

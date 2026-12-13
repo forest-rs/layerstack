@@ -401,3 +401,41 @@ For a direct local variant, even an unselected one, use
 time, like `UsdEditTarget::ForLocalDirectVariant`. Paths outside the
 variant's prim still map to themselves. To account for sublayer time
 offsets, use the selected variant's composition arc.
+
+## Refreshing cached objects after an edit
+
+An edit, undo or redo returns a receipt. Query its captured changes even
+after the stage closes. The first native query indexes the change rows
+by path. Subsequent queries search that index and walk the path's
+ancestors. The [palette preview](examples/recolor_canopy.py) checks that
+both palettes changed and the point buffers stayed valid.
+
+```python
+if receipt.impact("/Market").subtree_affected:
+    for roof in cached_roofs:
+        points = receipt.impact(roof.path + ".points")
+        if points.resynced:
+            roof.rebuild_geometry()
+        elif points.info_only:
+            roof.refresh_points(points.fields)
+```
+
+Here `cached_roofs` and its refresh methods belong to the application.
+A resync can remove the object altogether. An info-only change applies
+to the exact path and can have no named fields. Property metadata fields
+use `metadata:key`. On a prim, `affected` includes its own properties,
+while `subtree_affected` also includes descendants. Track dependencies
+such as a parent's transform or a bound material separately.
+
+| API | Query |
+| --- | --- |
+| OpenUSD | `UsdNotice::ObjectsChanged` with `ResyncedObject`, `ChangedInfoOnly` and `GetChangedFields` |
+| Rust | `Changes::affects_prim`, `affects_subtree`, `fields_of_property` |
+| C | `ls_receipt_impact`, then `ls_receipt_change` for the field range |
+| Python | `receipt.impact(path)` |
+| C# | `receipt.Impact(path)` |
+| TypeScript | `new ChangeIndex(receipt.changes).impact(path)` or index one `onChange` notice |
+
+Keep the native receipt open while querying it. Returned managed
+results can outlive the receipt. In TypeScript, build one index per
+notice and reuse it across paths.

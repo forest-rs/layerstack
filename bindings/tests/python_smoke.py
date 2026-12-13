@@ -752,6 +752,40 @@ def "Model" (prepend references = @./part.usda@</Part>) {}
         with self.assertRaisesRegex(RuntimeError, "closed"):
             stage.prims()
 
+    def test_receipt_impact_survives_undo_and_stage_close(self):
+        with Stage.open(FIXTURE) as stage, stage.edit() as edit:
+            edit.prim("/World").set("weight", Scalar(ScalarKind.REAL, 9.5))
+            edit.prim("/World").set("weight", Scalar(ScalarKind.REAL, 10), time=2)
+            edit.define_xform("/World/Plateau")
+            receipt = edit.commit()
+            with stage.undo(receipt) as inverse:
+                self.assertTrue(inverse.impact("/World/Plateau").resynced)
+        with receipt:
+            self.assertEqual(receipt.impact("/World.weight").fields, ("default", "timeSamples"))
+            self.assertTrue(receipt.impact("/World.weight").info_only)
+            self.assertTrue(receipt.impact("/World").affected)
+            self.assertFalse(receipt.impact("/World").info_only)
+            self.assertFalse(receipt.impact("/World/Plate").subtree_affected)
+            self.assertTrue(receipt.impact("/World/Plateau/Child.value").resynced)
+            self.assertTrue(receipt.impact("/").subtree_affected)
+            self.assertFalse(receipt.impact("/").affected)
+            with self.assertRaises(LayerstackError):
+                receipt.impact("relative")
+        with self.assertRaises(RuntimeError):
+            receipt.impact("/World")
+
+    def test_property_resync_stays_local(self):
+        with Stage.open(MARKET / "market.usda") as stage, stage.edit() as edit:
+            roof = "/Market/East/Roof"
+            edit.prim(roof).set("doubleSided", Scalar(ScalarKind.BOOL, False))
+            with edit.commit() as receipt:
+                self.assertTrue(receipt.impact(roof + ".doubleSided").resynced)
+                self.assertFalse(receipt.impact(roof + ".points").affected)
+                self.assertTrue(receipt.impact(roof).affected)
+                self.assertFalse(receipt.impact(roof).resynced)
+                self.assertTrue(receipt.impact("/Market/East").subtree_affected)
+                self.assertFalse(receipt.impact("/Market/West").subtree_affected)
+
     def test_receipt_undo_and_property_creation(self):
         with Stage.open(FIXTURE) as stage, stage.root_layer() as root, Stage.open(FIXTURE) as other:
             with self.assertRaises(LayerstackError) as rejected:

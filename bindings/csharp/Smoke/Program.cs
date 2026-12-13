@@ -300,6 +300,9 @@ using (var layer = stage.RootLayer())
     Check(stage.ReadScalar("/World.weight").Value is Scalar.Real(14.5), "authored scalar");
     Check(defaults.Target == layer.Id && defaults.WrittenLayers.SequenceEqual([layer.Id]), "target and writes");
     Check(defaults.Changes.Any(c => c.Path == "/World.weight") && !defaults.Load.HasErrors, "change receipt");
+    var weight = defaults.Impact("/World.weight");
+    Check(weight is { InfoOnly: true, Resynced: false } && weight.Fields.SequenceEqual(["default"]), "exact field");
+    Check(defaults.Impact("/World").Affected && !defaults.Impact("/World/Plate").SubtreeAffected, "local change");
     using var undo = stage.Undo(defaults);
     Check(stage.ReadScalar("/World.weight").Value is Scalar.Real(2.5), "undo defaults");
     using var redo = stage.Undo(undo);

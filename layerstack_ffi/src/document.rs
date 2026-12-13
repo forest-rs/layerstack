@@ -259,7 +259,7 @@ impl Scalar {
         clippy::cast_possible_truncation,
         reason = "a USD float intentionally rounds to binary32 after a range check"
     )]
-    fn as_value(&self, kind: &str, tokens: &TokenInterner) -> Result<Value, Failure> {
+    pub(crate) fn as_value(&self, kind: &str, tokens: &TokenInterner) -> Result<Value, Failure> {
         let incompatible = || {
             Failure::new(
                 INVALID_ARGUMENT,
@@ -328,6 +328,7 @@ pub(crate) enum Operation {
     ApplyApi(String, Option<String>),
     CreateAttribute(PropertyType, bool, bool),
     SetTargets(Vec<String>),
+    Shading(Box<crate::shading_edit::Write>),
     SetPrimvar(Box<crate::primvar::Write>),
     SetScalar(Time, Scalar),
     SetNumeric(Time, Numeric),
@@ -532,6 +533,7 @@ fn collect(author: &mut SchemaEdit<'_>, edit: &Edit) -> Result<(), Failure> {
         Operation::MetersPerUnit(meters) => {
             return metadata(author, "metersPerUnit", Value::Double(*meters));
         }
+        Operation::Shading(write) => return write.author(author, path),
         Operation::SetPrimvar(write) => {
             let prim = PrimEdit::new(author, path)
                 .map_err(cannot_edit)?

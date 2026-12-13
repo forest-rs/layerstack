@@ -146,6 +146,7 @@ pub struct LsStage(Mutex<StageState>);
 #[derive(Debug)]
 pub(crate) struct StageState {
     pub(crate) document: Document,
+    pub(crate) rig: Option<Box<crate::skel::Rig>>,
     pub(crate) geometry: Option<Box<crate::inspection::Geometry>>,
 }
 
@@ -153,6 +154,7 @@ impl LsStage {
     pub(crate) fn new(document: Document) -> Self {
         Self(Mutex::new(StageState {
             document,
+            rig: None,
             geometry: None,
         }))
     }

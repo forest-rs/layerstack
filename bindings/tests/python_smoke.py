@@ -19,6 +19,69 @@ MARKET = Path(sys.argv.pop(1))
 
 
 class NativeSmoke(unittest.TestCase):
+    def test_skel_openusd_samples(self):
+        fixture = Path(__file__).resolve().parents[2] / "layerstack_conformance/fixtures/skel_blend_shapes.usda"
+        frames = json.loads(fixture.with_suffix(".json").read_text())["frames"]
+        # Match the normals supplied by skel_blend_shapes_oracle.py.
+        source = fixture.read_text().replace('point3f[] points =',
+            'normal3f[] normals = [(0,0,1),(0,0,1)] (interpolation = "vertex")\n            point3f[] points =', 1)
+        with Stage.open_bytes("rig.usda", source.encode()) as stage:
+            mesh = stage.prim("/Rig/Geometry/Mesh")
+            binding = mesh.skinning()
+            self.assertEqual((binding.skeleton, binding.animation), ("/Rig/Skeleton", "/Rig/Animation"))
+            self.assertEqual((binding.method, binding.element_size, binding.interpolation),
+                             ("classicLinear", 2, "vertex"))
+            skeleton = stage.prim(binding.skeleton)
+            self.assertEqual(skeleton.joints(), [("root", None), ("root/child", "root"), ("other", None)])
+            self.assertEqual(skeleton.attribute("joints").read_tokens(), ["root", "root/child", "other"])
+            self.assertEqual(mesh.blend_shapes(), [("smile", "/Rig/Smile"), ("frown", "/Rig/Frown")])
+            for frame in frames:
+                with mesh.blend_shape_weights(frame["time"]) as weights:
+                    self.assertEqual(list(weights.copy()), frame["weights"])
+                for sample, field in [(mesh.blend_shaped_points, "local"),
+                                      (mesh.blend_shaped_normals, "normals"),
+                                      (mesh.deformed_points, "skinned"),
+                                      (mesh.deformed_normals, "skinned_normals")]:
+                    with sample(frame["time"]) as data:
+                        expected = [v for xyz in frame[field] for v in xyz]
+                        for x, y in zip(data.copy(), expected, strict=True):
+                            self.assertAlmostEqual(x, y, places=5)
+            with mesh.joint_indices() as indices, mesh.joint_weights() as weights:
+                self.assertEqual(list(indices.copy()), [0, 2, 1, 2])
+                self.assertEqual(list(weights.copy()), [1, 0, 0.25, 0.75])
+            with mesh.geom_bind_transform() as geom:
+                self.assertEqual(list(geom.copy()[12:15]), [1, 1, 0])
+            for sample in (mesh.skinning_transforms, skeleton.local_transforms,
+                           skeleton.skeleton_transforms, skeleton.rest_transforms):
+                with sample(2) as palette:
+                    self.assertEqual(len(palette.copy()), 48)
+            with self.assertRaises(LayerstackError) as error:
+                stage.prim("/Rig/Unbound").deformed_points()
+            self.assertEqual(error.exception.code, "skel.unbound")
+
+    def test_skel_live_animation(self):
+        with Stage.open(MARKET / "fin.usdc", session=True) as stage, stage.session_layer() as session:
+            fin = stage.prim("/Fish/Fin")
+            original = fin.deformed_points(13)
+            self.addCleanup(original.close)
+            self.assertEqual(list(original.copy()[-3:]), [1, 1, 1])
+            with stage.edit(session) as edit:
+                anim = edit.prim("/Fish/Swim")
+                anim.set_tokens("blendShapes", ["other"])
+                with edit.commit() as receipt:
+                    with fin.deformed_points(13) as changed:
+                        self.assertEqual(list(changed.copy()[-3:]), [1, 1, 0])
+                    stage.undo(receipt).close()
+            with fin.deformed_points(13) as restored:
+                self.assertEqual(restored.copy(), original.copy())
+            with stage.edit(session) as edit:
+                with NumericValue.create("float[]", NumericKind.F32, array("f", [0.25])) as value:
+                    edit.prim("/Fish/Swim").set("blendShapeWeights", value, time=13)
+                edit.commit().close()
+            with fin.deformed_points(13) as changed:
+                self.assertEqual(list(changed.copy()[-3:]), [1, 1, 0.5])
+        self.assertEqual(list(original.copy()[-3:]), [1, 1, 1])
+
     def test_payload_control_and_composition_edits(self):
         with Stage.create("set.usda", load_payloads=False) as stage, stage.root_layer() as root:
             stage.supply_asset("tree.usda", b'#usda 1.0\ndef Xform "Tree" {\n def Mesh "Leaves" {}\n}')

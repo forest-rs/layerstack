@@ -74,6 +74,7 @@ def main():
         scene = market / "market.usda"
         run(sys.executable, EXAMPLES / "recolor_canopy.py", scene, env=env)
         run(sys.executable, EXAMPLES / "repair_triangle.py", env=env)
+        dotnet(EXAMPLES / "AnimateFin" / "AnimateFin.csproj", market / "fin.usdc")
         dotnet(EXAMPLES / "CameraMove" / "CameraMove.csproj", market)
         run(sys.executable, EXAMPLES / "preview_lens.py", market, env=env)
         with (market / "csharp.json").open("wb") as output:
@@ -91,7 +92,7 @@ def main():
             if sys.platform != "win32":
                 c_program(TESTS / "native_smoke.c", fixture, TESTS / "geometry.usda", primvars,
                           TESTS / "instances.usda", TESTS / "point_instances.usda", TESTS / "shading.usda",
-                          TESTS / "composition.usda")
+                          TESTS / "composition.usda", market / "fin.usdc")
             with (market / "materials.json").open("wb") as output:
                 run(sys.executable, EXAMPLES / "audit_materials.py", TESTS / "shading.usda",
                     "--context", "preview", env=env, stdout=output)

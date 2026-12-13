@@ -364,6 +364,7 @@ pub(crate) enum Operation {
     SetPrimvar(Box<crate::primvar::Write>),
     Metadata(Box<crate::metadata::Write>),
     Reset(AttributeReset),
+    SetTokens(Time, Vec<String>),
     SetScalar(Time, Scalar),
     SetNumeric(Time, Numeric),
 }
@@ -876,6 +877,19 @@ fn collect(author: &mut SchemaEdit<'_>, edit: &Edit) -> Result<(), Failure> {
             };
             author.append(txn);
             return Ok(());
+        }
+        Operation::SetTokens(time, values) => {
+            let ty = declared.ok_or_else(|| Failure::missing("attribute.not_found", path))?;
+            if ty.type_name() != "token[]" {
+                return Err(Failure::argument("expected a token[] attribute"));
+            }
+            let tokens = author.tokens();
+            (
+                *time,
+                Value::TypedArray(layerstack::TypedArray::Token(
+                    values.iter().map(|name| tokens.intern(name)).collect(),
+                )),
+            )
         }
         Operation::SetScalar(time, scalar) => {
             let ty = declared.ok_or_else(|| Failure::missing("attribute.not_found", path))?;

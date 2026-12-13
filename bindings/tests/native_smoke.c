@@ -700,9 +700,33 @@ static void geometry(const char *filename)
     ls_mesh_free(mesh);
 }
 
+static void replay_fin(const char *file)
+{
+    ls_string_t path = {(const uint8_t *)file, strlen(file)};
+    ls_stage_t *stage = NULL;
+    ls_skinning_t *binding = NULL;
+    ls_numeric_t *points = NULL;
+    ls_error_t *error = NULL;
+    check(ls_stage_open_file(path, &stage, &error), &error);
+    check(ls_stage_skinning(stage, TEXT("/Fish/Fin"), &binding, &error), &error);
+    check(ls_stage_skel_sample(stage, TEXT("/Fish/Fin"), (ls_time_t){13, 1},
+                               LS_SKEL_DEFORMED_POINTS, &points, &error), &error);
+    ls_stage_free(stage);
+    ls_skinning_view_t skin;
+    assert(ls_skinning_view(binding, &skin) == LS_OK);
+    assert(same(skin.skeleton, "/Fish/Spine") && same(skin.animation, "/Fish/Swim"));
+    assert(skin.element_size == 1 && same(skin.interpolation, "constant"));
+    ls_skinning_free(binding);
+    ls_numeric_view_t view;
+    assert(ls_numeric_view(points, &view) == LS_OK && view.element_count == 3);
+    assert(same(view.type_name, "point3f[]") && ((const float *)view.data)[8] == 1.0f);
+    ls_numeric_free(points);
+}
+
 int main(int argc, char **argv)
 {
-    assert(argc == 8);
+    assert(argc == 9);
+    replay_fin(argv[8]);
     validation();
     composition(argv[7]);
     author_shading();

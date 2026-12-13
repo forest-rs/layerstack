@@ -19,6 +19,58 @@ MARKET = Path(sys.argv.pop(1))
 
 
 class NativeSmoke(unittest.TestCase):
+    def test_clip_preparation(self):
+        with Stage.open_bytes("models/root.usda", b"""#usda 1.0
+def "Model" (
+    clips = {
+        dictionary default = {
+            asset[] assetPaths = [@./clip.usda@]
+            string primPath = "/Clip"
+            double2[] active = [(0, 0)]
+        }
+    }
+) {
+    double height
+}""") as stage:
+            attr = stage.attribute("/Model.height")
+            with self.assertRaises(ValueError):
+                attr.prepare_clip_query(2, max_loads=-1)
+            plan = attr.prepare_clip_query(2, max_loads=0)
+            self.assertTrue(plan.budget_exhausted)
+            self.assertEqual(plan.load_attempts, 0)
+            self.assertEqual(plan.demands[0].reason, "automaticManifest")
+            pending = attr.prepare_clip_query(2)
+            self.assertFalse(pending.complete)
+            key = pending.unavailable[0].identifier
+            self.assertEqual(key, "models/clip.usda")
+            stage.supply_asset(key, b"damaged")
+            failed = attr.prepare_clip_query(2)
+            self.assertFalse(failed.complete)
+            self.assertTrue(failed.failures[0].message)
+            self.assertEqual(failed.failures[0].anchor, plan.demands[0].anchor)
+            stage.supply_asset(key, b'#usda 1.0\ndef "Clip" {\n double height.timeSamples = {1: 10, 3: 20}\n}')
+            self.assertTrue(attr.prepare_clip_query(2).complete)
+            self.assertEqual(attr.read_scalar(time=2).value.value, 15)
+            self.assertEqual(attr.prepare_clip_query(2).load_attempts, 0)
+
+    def test_clip_openusd_schedules(self):
+        folder = Path(__file__).resolve().parents[2] / "layerstack_conformance/fixtures/clip_schedules"
+        oracle = json.loads((folder / "oracle.json").read_text())
+        with Stage.open(folder / "root.usda") as stage:
+            for row in oracle["get"]:
+                attr = stage.attribute(row["attribute"])
+                for time, expected in zip(oracle["times"], row["values"], strict=True):
+                    with self.subTest(path=row["attribute"], time=time):
+                        plan = attr.prepare_clip_query(time)
+                        if expected == "error":
+                            self.assertTrue(plan.failures)
+                        elif expected is None:
+                            with self.assertRaises(LayerstackError) as error:
+                                attr.read_scalar(time=time)
+                            self.assertEqual(error.exception.code, "value.not_found")
+                        else:
+                            self.assertAlmostEqual(attr.read_scalar(time=time).value.value, expected, places=5)
+
     def test_spline_timing(self):
         with Stage.create("shot.usda", session=True) as stage:
             self.assertFalse(stage.timing().has_range)

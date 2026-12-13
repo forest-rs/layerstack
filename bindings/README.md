@@ -480,6 +480,34 @@ values and derivatives are in stage coordinates. At a jump, use
 segments have no value. The snapshot is read-only. Use time samples for
 new animation. Rebuild the library and adapters together.
 
+### Preparing value clips
+
+Timed attribute reads use resident layers. When a scene uses value clips,
+prepare each attribute at its requested stage time **before** relying on a
+read. Otherwise a weaker default may appear in place of a clip sample.
+C, C# and Python expose `ls_stage_prepare_clip_query`,
+`attr.PrepareClipQuery(time)` and `attr.prepare_clip_query(time)`.
+The query loads only demanded sources within the caller's budgets.
+A default-time query prepares untimed inspection.
+
+```python
+attr = stage.attribute("/Model.height")
+plan = attr.prepare_clip_query(12, max_loads=4, max_demands=64)
+if plan.complete:
+    print(attr.read_scalar(time=12))
+elif plan.unavailable:
+    for source in plan.unavailable:
+        print("Supply", source.identifier)
+else:
+    print(plan.error, plan.failures, plan.issues, plan.budget_exhausted)
+```
+
+For host-backed stages, call `stage.supply_asset(identifier, data)` with
+each answer and repeat preparation. Inspect all failures and issues before
+retrying. Zero loads previews the plan. A completed query can describe a
+gap, in which case a scalar read reports `value.not_found`. Each report
+is a snapshot. Release C reports with `ls_clips_free`.
+
 ## Playing and editing a rig
 
 [AnimateFin](examples/AnimateFin/Program.cs) authors a triangle, a moving

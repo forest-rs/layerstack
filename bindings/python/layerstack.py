@@ -537,6 +537,56 @@ class _LoadReportView(c.Structure):
                 ("diagnostic_count", c.c_size_t), ("has_errors", c.c_uint32)]
 
 
+@dataclass(frozen=True)
+class ClipDemand:
+    """One anchored demand. Pending assets include the identifier to supply."""
+    asset_path: str
+    owner: str
+    set_name: str
+    role: str
+    status: str
+    reason: str | None
+    identifier: str | None
+    anchor: int
+
+
+@dataclass(frozen=True)
+class ClipIssue:
+    """A problem in the clip set's configuration."""
+    owner: str
+    set_name: str
+    code: str
+
+
+@dataclass(frozen=True)
+class ClipPreparation:
+    """Snapshot after bounded clip loading. A complete query may still have a gap."""
+    complete: bool
+    budget_exhausted: bool
+    load_attempts: int
+    error: str | None
+    demands: tuple[ClipDemand, ...]
+    unavailable: tuple[ClipDemand, ...]
+    failures: tuple[AssetFailure, ...]
+    issues: tuple[ClipIssue, ...]
+
+
+class _Clips(c.Structure):
+    _fields_ = [("error", _String)] + [(name, c.c_size_t) for name in (
+        "attempts", "demands", "unavailable", "failures", "issues"
+    )] + [("complete", c.c_uint32), ("exhausted", c.c_uint32)]
+
+
+class _ClipDemand(c.Structure):
+    _fields_ = [(name, _String) for name in (
+        "asset", "owner", "set_name", "role", "status", "reason", "identifier"
+    )] + [("anchor", c.c_uint64)]
+
+
+class _ClipIssue(c.Structure):
+    _fields_ = [("owner", _String), ("set_name", _String), ("code", _String)]
+
+
 class _AssetFailure(c.Structure):
     _fields_ = [("asset_path", _String), ("code", _String), ("message", _String),
                 ("identifier", _String), ("anchor", c.c_uint64), ("has_anchor", c.c_uint32)]
@@ -990,6 +1040,13 @@ def _library(path: str):
         "layer_id": (c.c_uint64, pointer),
         "stage_open_with_options": (status, c.c_uint32, _String, pointer, size, _Options, out, out),
         "stage_session_layer": (status, pointer, out, out),
+        "stage_prepare_clip_query": (status, pointer, _String, _Time, size, size, out, out),
+        "clips_view": (status, pointer, c.POINTER(_Clips)),
+        "clips_demand": (status, pointer, size, c.POINTER(_ClipDemand)),
+        "clips_unavailable": (status, pointer, size, c.POINTER(_ClipDemand)),
+        "clips_issue": (status, pointer, size, c.POINTER(_ClipIssue)),
+        "clips_failure": (status, pointer, size, c.POINTER(_AssetFailure)),
+        "clips_free": (None, pointer),
         "stage_timing": (status, pointer, c.POINTER(_Timing), out),
         "edit_set_timing": (status, pointer, c.c_double, c.c_double, c.c_double, c.c_double, out),
         "stage_spline": (status, pointer, _String, out, out),
@@ -1381,6 +1438,11 @@ class NumericValue(_Owner):
         return result
 
 
+def _asset_failure(item):
+    return AssetFailure(item.asset_path.text(), item.anchor if item.has_anchor else None,
+                        item.code.text(), item.message.text(), item.identifier.text() or None)
+
+
 def _copy_report(lib, report):
     view = _LoadReportView()
     _check(lib, lib.ls_load_report_view(report, c.byref(view)))
@@ -1398,10 +1460,7 @@ def _copy_report(lib, report):
 
     loaded = entries(lib.ls_load_report_loaded, c.c_uint64, view.loaded_count,
                      lambda item: item.value)
-    failures = entries(lib.ls_load_report_failure, _AssetFailure, view.failure_count,
-                       lambda item: AssetFailure(
-                           item.asset_path.text(), item.anchor if item.has_anchor else None,
-                           item.code.text(), item.message.text(), optional(item.identifier)))
+    failures = entries(lib.ls_load_report_failure, _AssetFailure, view.failure_count, _asset_failure)
     reads = entries(lib.ls_load_report_read, _LayerRead, view.read_count,
                     lambda item: LayerRead(
                         item.layer, optional(item.identifier), item.bytes, item.prims,
@@ -1968,6 +2027,38 @@ class Attribute(_PropertyHandle):
     def value_source(self, *, time: float | None = None) -> ValueSource:
         """Explain how the composed value resolves."""
         return self.stage.get_value_source(self.path, time=time)
+
+    def prepare_clip_query(self, time: float | None = None, *, max_loads=16, max_demands=64) -> ClipPreparation:
+        """Load clip sources before a timed read. Supply pending identifiers and retry as needed."""
+        for limit in (max_loads, max_demands):
+            if type(limit) is not int or not 0 <= limit <= c.c_size_t(-1).value:
+                raise ValueError("expected a nonnegative native-size clip budget")
+        inputs, lib = _Inputs(), self.stage._lib
+        with self.stage._owned_result(lib.ls_stage_prepare_clip_query, inputs.string(self.path),
+                                      _Time.from_optional(time), max_loads, max_demands,
+                                      release=lib.ls_clips_free) as report:
+            view = _Clips()
+            _check(lib, lib.ls_clips_view(report, c.byref(view)))
+
+            def rows(get, count, kind, decode):
+                result = []
+                for i in range(count):
+                    row = kind()
+                    _check(lib, get(report, i, c.byref(row)))
+                    result.append(decode(row))
+                return tuple(result)
+
+            def demand(row):
+                return ClipDemand(row.asset.text(), row.owner.text(), row.set_name.text(), row.role.text(),
+                                  row.status.text(), row.reason.text() or None, row.identifier.text() or None, row.anchor)
+
+            return ClipPreparation(
+                bool(view.complete), bool(view.exhausted), view.attempts, view.error.text() or None,
+                rows(lib.ls_clips_demand, view.demands, _ClipDemand, demand),
+                rows(lib.ls_clips_unavailable, view.unavailable, _ClipDemand, demand),
+                rows(lib.ls_clips_failure, view.failures, _AssetFailure, _asset_failure),
+                rows(lib.ls_clips_issue, view.issues, _ClipIssue,
+                     lambda row: ClipIssue(row.owner.text(), row.set_name.text(), row.code.text())))
 
     def spline(self) -> Spline:
         """Copy the winning spline, or raise spline.not_found for other value sources."""

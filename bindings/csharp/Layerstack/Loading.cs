@@ -175,8 +175,7 @@ public sealed partial class Stage
         for (var i = 0; i < failures.Length; i++)
         {
             Native.Check(Native.LoadReportFailure(report, checked((nuint)i), out var failure));
-            failures[i] = new(failure.AssetPath.Decode(), failure.HasAnchor != 0 ? failure.Anchor : null,
-                failure.Code.Decode(), failure.Message.Decode(), OptionalIdentifier(failure.Identifier));
+            failures[i] = CopyFailure(failure);
         }
         var reads = new LayerRead[checked((int)view.ReadCount)];
         for (var i = 0; i < reads.Length; i++)
@@ -203,6 +202,10 @@ public sealed partial class Stage
         }
         return new(loaded, failures, reads, compositions, diagnostics);
     }
+
+    private static AssetFailure CopyFailure(NativeAssetFailure failure) =>
+        new(failure.AssetPath.Decode(), failure.HasAnchor != 0 ? failure.Anchor : null,
+            failure.Code.Decode(), failure.Message.Decode(), OptionalIdentifier(failure.Identifier));
 
     private static string? OptionalIdentifier(NativeString text) => text.Data == 0 ? null : text.Decode();
 }

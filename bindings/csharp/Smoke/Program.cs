@@ -53,6 +53,30 @@ using (var spline = curve.GetAttribute("/Clip.fade")!.ReadSpline())
     Check(spline.Evaluate(3) == 5 && spline.Evaluate(3, derivative: true) == 2, "spline value and slope");
 }
 
+using (var clips = Stage.OpenBytes("models/root.usda", """
+#usda 1.0
+def "Model" (
+    clips = {
+        dictionary default = {
+            asset[] assetPaths = [@./clip.usda@]
+            string primPath = "/Clip"
+            double2[] active = [(0, 0)]
+        }
+    }
+) {
+    double height
+}
+"""u8))
+{
+    var height = clips.GetAttribute("/Model.height")!;
+    Check(height.PrepareClipQuery(2, maxLoads: 0).BudgetExhausted, "budgeted clip planning");
+    var pending = height.PrepareClipQuery(2).Unavailable.Single();
+    Check(pending.Identifier == "models/clip.usda", "clip supply key");
+    clips.SupplyAsset(pending.Identifier!, "#usda 1.0\ndef \"Clip\" {\n double height.timeSamples = {1: 10, 3: 20}\n}"u8.ToArray());
+    Check(height.PrepareClipQuery(2).Complete && height.ReadScalar(2).Value is Scalar.Real(15),
+        "interpolated clip");
+}
+
 // An authoring tool can keep its vector storage across frames.
 {
     var landmarks = Enumerable.Range(0, 32768).Select(i => new Vector3(i, i % 128, i / 128)).ToArray();

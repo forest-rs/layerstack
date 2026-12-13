@@ -240,6 +240,41 @@ static void inspect_bounds_failures(void)
     ls_inspection_free(snapshot);
 }
 
+static void author_shading(void)
+{
+    ls_stage_t *stage = NULL;
+    ls_error_t *error = NULL;
+    ls_layer_t *root = NULL;
+    ls_edit_batch_t *batch = NULL;
+    ls_receipt_t *receipt = NULL;
+    check(ls_stage_create(TEXT("clay.usda"), &stage, &error), &error);
+    check(ls_stage_root_layer(stage, &root, &error), &error);
+    check(ls_edit_batch_create(&batch, &error), &error);
+    check(ls_edit_define_prim(batch, TEXT("/Plate"), TEXT("Mesh"), &error), &error);
+    check(ls_edit_define_prim(batch, TEXT("/Clay"), TEXT("Material"), &error), &error);
+    check(ls_edit_define_prim(batch, TEXT("/Clay/Surface"), TEXT("Shader"), &error), &error);
+    ls_scalar_t roughness = {.kind = LS_REAL, .real_value = 0.25};
+    check(ls_edit_set_shader_input(batch, TEXT("/Clay/Surface.inputs:roughness"),
+        TEXT("float"), (ls_time_t){0}, roughness, &error), &error);
+    assert(ls_edit_connect_to_source(batch, TEXT("/Clay.outputs:surface"),
+        TEXT("/Clay/Surface.outputs:surface"), TEXT("token"), TEXT("typo"), &error) == LS_INVALID_ARGUMENT);
+    ls_error_free(error);
+    error = NULL;
+    check(ls_edit_connect_to_source(batch, TEXT("/Clay.outputs:surface"),
+        TEXT("/Clay/Surface.outputs:surface"), TEXT("token"), TEXT("replace"), &error), &error);
+    check(ls_edit_bind_material(batch, TEXT("/Plate"), TEXT("/Clay"), TEXT(""), TEXT(""), &error), &error);
+    check(ls_stage_apply(stage, root, batch, &receipt, &error), &error);
+    ls_edit_batch_free(batch);
+    ls_receipt_free(receipt);
+    ls_layer_free(root);
+    ls_shading_trace_t *trace = NULL;
+    check(ls_stage_material_terminal(stage, TEXT("/Clay"), TEXT("surface"), NULL, 0, &trace, &error), &error);
+    ls_shading_trace_view_t view;
+    assert(ls_shading_trace_view(trace, &view) == LS_OK && same(view.shader, "/Clay/Surface"));
+    ls_shading_trace_free(trace);
+    ls_stage_free(stage);
+}
+
 static void shading(const char *filename)
 {
     ls_stage_t *stage = NULL;
@@ -441,6 +476,7 @@ static void geometry(const char *filename)
 int main(int argc, char **argv)
 {
     assert(argc == 7);
+    author_shading();
     shading(argv[6]);
     point_instances(argv[5]);
     instances(argv[4]);

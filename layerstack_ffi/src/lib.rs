@@ -24,6 +24,7 @@ mod schema;
 mod schema_abi;
 mod shading;
 mod shading_abi;
+mod shading_edit;
 
 pub use abi::*;
 pub use edit_abi::*;

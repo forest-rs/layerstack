@@ -738,6 +738,31 @@ ls_status_t ls_edit_set_primvar(ls_edit_batch_t *batch, ls_string_t path,
     ls_string_t name, const ls_numeric_t *value, ls_string_t interpolation,
     int32_t element_size, const ls_primvar_indices_t *indices, ls_error_t **error);
 
+/* Direct binding on a prim. Empty purpose means all-purpose. Strength is
+ * empty for fallback, strongerThanDescendants or weakerThanDescendants.
+ * Binding also applies MaterialBindingAPI. Unbinding blocks this direct binding. */
+ls_status_t ls_edit_bind_material(ls_edit_batch_t *batch, ls_string_t path,
+    ls_string_t material, ls_string_t purpose, ls_string_t strength, ls_error_t **error);
+ls_status_t ls_edit_unbind_material(ls_edit_batch_t *batch, ls_string_t path,
+    ls_string_t purpose, ls_error_t **error);
+/* Declare an inputs: or outputs: property or check its existing type. */
+ls_status_t ls_edit_create_port(ls_edit_batch_t *batch, ls_string_t path,
+    ls_string_t type_name, ls_error_t **error);
+/* Full inputs: property path. Declare or validate and write one sample
+ * in a single operation. Numeric values carry their own USD type. */
+ls_status_t ls_edit_set_shader_input(ls_edit_batch_t *batch, ls_string_t path,
+    ls_string_t type_name, ls_time_t time, ls_scalar_t value, ls_error_t **error);
+ls_status_t ls_edit_set_shader_input_numeric(ls_edit_batch_t *batch, ls_string_t path,
+    ls_time_t time, const ls_numeric_t *value, ls_error_t **error);
+/* Full port paths. Supply the destination type to create or validate the
+ * port. An empty type requires an existing port. Missing source ports on
+ * existing prims inherit the destination type. Use replace, prepend or
+ * append. An empty source on disconnect blocks all weaker connections. */
+ls_status_t ls_edit_connect_to_source(ls_edit_batch_t *batch, ls_string_t path,
+    ls_string_t source, ls_string_t type_name, ls_string_t mode, ls_error_t **error);
+ls_status_t ls_edit_disconnect_source(ls_edit_batch_t *batch, ls_string_t path,
+    ls_string_t source, ls_error_t **error);
+
 /* Apply in order in one local-layer transaction. Undo consumes the inverse
  * on commit and returns a new receipt for redo. Only the originating stage
  * may undo. All receipt views remain readable after undo or stage disposal. */

@@ -4,6 +4,8 @@
 //! Owned operation batches and stage-bound, single-use inverses.
 #![allow(unsafe_code, reason = "the C ABI owns opaque edit and receipt handles")]
 
+use crate::shading_edit::Write;
+use layerstack_schemas::{BindingStrength, shading::ConnectionModification};
 use std::sync::Mutex;
 
 use layerstack::{LayerHandle, PropertyType, Transaction};
@@ -256,6 +258,181 @@ pub unsafe extern "C" fn ls_edit_apply_api(
                 schema.text()?.to_owned(),
                 (!name.is_empty()).then(|| name.to_owned()),
             ))
+        })
+    }
+}
+
+fn shading(write: Write) -> Operation {
+    Operation::Shading(Box::new(write))
+}
+
+fn shader_type(name: &str) -> Result<PropertyType, Failure> {
+    PropertyType::parse(name).map_err(|_| Failure::argument("unknown shading property type"))
+}
+
+/// Binds a material for one purpose, applying the binding API if needed.
+///
+/// # Safety
+/// Follow the batch ownership contract in `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_bind_material(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    material: LsString,
+    purpose: LsString,
+    strength: LsString,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            let strength = match strength.text()? {
+                "" => None,
+                "strongerThanDescendants" => Some(BindingStrength::StrongerThanDescendants),
+                "weakerThanDescendants" => Some(BindingStrength::WeakerThanDescendants),
+                _ => return Err(Failure::argument("unknown material binding strength")),
+            };
+            Ok(shading(Write::Bind {
+                material: material.text()?.into(),
+                purpose: purpose.text()?.into(),
+                strength,
+            }))
+        })
+    }
+}
+
+/// Blocks the direct binding for one purpose.
+///
+/// # Safety
+/// Follow the batch ownership contract in `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_unbind_material(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    purpose: LsString,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            Ok(shading(Write::Unbind(purpose.text()?.into())))
+        })
+    }
+}
+
+/// Creates or validates an input and sets a scalar in one operation.
+///
+/// # Safety
+/// Follow the batch ownership contract in `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_set_shader_input(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    ty: LsString,
+    time: LsTime,
+    value: LsScalar,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            Ok(shading(Write::Scalar(
+                shader_type(ty.text()?)?,
+                time.read()?,
+                value.read()?,
+            )))
+        })
+    }
+}
+
+/// Creates or validates an input using the value's numeric type.
+///
+/// # Safety
+/// Follow the batch ownership contract in `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_set_shader_input_numeric(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    time: LsTime,
+    value: *const LsNumeric,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            Ok(shading(Write::Numeric(
+                time.read()?,
+                handle(value)?.0.clone(),
+            )))
+        })
+    }
+}
+
+/// Declares or validates an input or output without setting a value.
+///
+/// # Safety
+/// Follow the batch ownership contract in `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_create_port(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    ty: LsString,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            Ok(shading(Write::Declare(shader_type(ty.text()?)?)))
+        })
+    }
+}
+
+/// Connects two shading properties with the given list operation.
+///
+/// # Safety
+/// Follow the batch ownership contract in `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_connect_to_source(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    source: LsString,
+    ty: LsString,
+    mode: LsString,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            let mode = match mode.text()? {
+                "replace" => ConnectionModification::Replace,
+                "prepend" => ConnectionModification::Prepend,
+                "append" => ConnectionModification::Append,
+                _ => return Err(Failure::argument("unknown connection modification")),
+            };
+            let ty = match ty.text()? {
+                "" => None,
+                name => Some(shader_type(name)?),
+            };
+            Ok(shading(Write::Connect {
+                source: source.text()?.into(),
+                ty,
+                mode,
+            }))
+        })
+    }
+}
+
+/// Disconnects one source or all sources when source is empty.
+///
+/// # Safety
+/// Follow the batch ownership contract in `include/layerstack.h`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ls_edit_disconnect_source(
+    batch: *mut LsEditBatch,
+    path: LsString,
+    source: LsString,
+    error: *mut *mut LsError,
+) -> u32 {
+    unsafe {
+        append(batch, path, error, || {
+            let source = source.text()?;
+            Ok(shading(Write::Disconnect(
+                (!source.is_empty()).then(|| source.to_owned()),
+            )))
         })
     }
 }

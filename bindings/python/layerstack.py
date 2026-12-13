@@ -290,6 +290,21 @@ class Change:
 
 
 @dataclass(frozen=True)
+class ChangeImpact:
+    """Resyncs include ancestors. Info and fields apply to this exact path.
+
+    affected includes a prim's own properties. subtree_affected also includes
+    descendants. Neither follows inherited values or relationship targets.
+    """
+
+    resynced: bool
+    info_only: bool
+    affected: bool
+    subtree_affected: bool
+    fields: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class PrimInfo:
     path: str
     type_name: str
@@ -506,6 +521,14 @@ class _ReceiptView(c.Structure):
     _fields_ = [
         ("target", c.c_uint64), ("written", c.POINTER(c.c_uint64)),
         ("written_count", c.c_size_t), ("change_count", c.c_size_t), ("load", c.c_void_p),
+    ]
+
+
+class _ChangeImpact(c.Structure):
+    _fields_ = [
+        ("resynced", c.c_uint32), ("info_only", c.c_uint32),
+        ("affected", c.c_uint32), ("subtree_affected", c.c_uint32),
+        ("first_field", c.c_size_t), ("field_count", c.c_size_t),
     ]
 
 
@@ -836,6 +859,7 @@ def _library(path: str):
         "stage_apply": (status, pointer, pointer, pointer, out, out),
         "stage_undo": (status, pointer, pointer, out, out),
         "receipt_view": (status, pointer, c.POINTER(_ReceiptView)),
+        "receipt_impact": (status, pointer, _String, c.POINTER(_ChangeImpact), out),
         "receipt_change": (status, pointer, size, c.POINTER(_Change)),
         "stage_read_numeric": (status, pointer, _String, _Time, out, out),
         "numeric_create": (status, _String, status, pointer, size, out, out),
@@ -1080,6 +1104,18 @@ class EditReceipt(_Owner):
         except BaseException:
             self.close()
             raise
+
+    def impact(self, path: str) -> ChangeImpact:
+        """Query one absolute stage path. The first query indexes this receipt."""
+        inputs, view, error = _Inputs(), _ChangeImpact(), c.c_void_p()
+        with self._borrow() as handle:
+            _check(self._lib, self._lib.ls_receipt_impact(
+                handle, inputs.string(path), c.byref(view), c.byref(error),
+            ), error)
+        start = view.first_field
+        fields = tuple(row.field for row in self.changes[start:start + view.field_count])
+        return ChangeImpact(bool(view.resynced), bool(view.info_only), bool(view.affected),
+                            bool(view.subtree_affected), fields)
 
 
 @dataclass(frozen=True)

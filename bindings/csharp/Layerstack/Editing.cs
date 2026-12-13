@@ -70,6 +70,10 @@ public sealed class SetTargetsEdit(string path, params string[] targets) : Stage
 /// <summary>A changed stage path with an optional field name.</summary>
 public sealed record Change(string Kind, string Path, string Field);
 
+/// <summary>Resyncs include ancestors. InfoOnly and Fields apply to the exact path.
+/// Affected includes a prim's own properties. SubtreeAffected includes descendants too.</summary>
+public sealed record ChangeImpact(bool Resynced, bool InfoOnly, bool Affected, bool SubtreeAffected, string[] Fields);
+
 /// <summary>Owned undo handle. The copied change and load records survive disposal.</summary>
 public sealed class EditReceipt : IDisposable
 {
@@ -107,6 +111,17 @@ public sealed class EditReceipt : IDisposable
             Handle.Dispose();
             throw;
         }
+    }
+
+    /// <summary>Query a prim or property path. The first query indexes this receipt.</summary>
+    public ChangeImpact Impact(string path)
+    {
+        using var name = new PinnedUtf8(path);
+        Native.Check(Native.ReceiptImpact(Handle, name.View, out var view, out var error), error);
+        var fields = new string[checked((int)view.FieldCount)];
+        for (var i = 0; i < fields.Length; ++i)
+            fields[i] = Changes[checked((int)view.FirstField) + i].Field;
+        return new(view.Resynced != 0, view.InfoOnly != 0, view.Affected != 0, view.SubtreeAffected != 0, fields);
     }
 
     public void Dispose() => Handle.Dispose();
@@ -216,6 +231,10 @@ internal readonly record struct NativeReceiptView(
     ulong Target, nint Written, nuint WrittenCount, nuint ChangeCount, nint Load);
 
 [StructLayout(LayoutKind.Sequential)]
+internal readonly record struct NativeChangeImpact(
+    uint Resynced, uint InfoOnly, uint Affected, uint SubtreeAffected, nuint FirstField, nuint FieldCount);
+
+[StructLayout(LayoutKind.Sequential)]
 internal readonly record struct NativeChange(NativeString Kind, NativeString Path, NativeString Field);
 
 internal static partial class Native
@@ -282,6 +301,10 @@ internal static partial class Native
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_receipt_change")]
     internal static partial uint ReceiptChange(NativeHandle receipt, nuint index, out NativeChange change);
+
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    [LibraryImport(Library, EntryPoint = "ls_receipt_impact")]
+    internal static partial uint ReceiptImpact(NativeHandle receipt, NativeString path, out NativeChangeImpact impact, out nint error);
 
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_receipt_free")]

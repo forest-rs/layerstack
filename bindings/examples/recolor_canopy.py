@@ -32,7 +32,13 @@ def preview(scene: Path) -> None:
             with target.edit() as edit, colors.with_components(swapped) as replacement:
                 edit.prim(east.path).set("primvars:displayColor", replacement)
                 with edit.commit() as receipt:
+                    # A viewer can use the receipt to update just the
+                    # affected palettes and leave the geometry buffers alone.
                     for stripe in (palette, other):
+                        if not receipt.impact(stripe.attribute.path).affected:
+                            raise SystemExit(f"No palette change reported for {stripe.prim.path}")
+                        if receipt.impact(stripe.prim.path + ".points").affected:
+                            raise SystemExit("Unexpected geometry change")
                         with stripe.attribute.read_numeric() as current:
                             if current.copy() != swapped:
                                 raise SystemExit(f"Palette override on {stripe.prim.path}")

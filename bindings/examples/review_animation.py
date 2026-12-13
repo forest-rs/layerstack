@@ -7,7 +7,7 @@ import argparse
 import json
 from pathlib import Path
 
-from layerstack import Stage
+from layerstack import Stage, ValueSourceKind
 
 
 def review(scene: Path, *, instance_proxies: bool = False) -> dict:
@@ -23,9 +23,14 @@ def review(scene: Path, *, instance_proxies: bool = False) -> dict:
         for prim in stage.traverse(instance_proxies=instance_proxies):
             for attr in prim.attributes(authored_only=True):
                 times = attr.time_samples()
+                count = "samples"
+                if not times and attr.value_source(time=0).kind == ValueSourceKind.SPLINE:
+                    with attr.spline() as curve:
+                        times = [k.time for k in curve.knots()]
+                    count = "knots"
                 if times:
                     tracks.append({
-                        "path": attr.path, "samples": len(times),
+                        "path": attr.path, count: len(times),
                         "start": times[0], "end": times[-1],
                         "specs": [
                             {"layer": site.identifier, "path": site.spec_path,

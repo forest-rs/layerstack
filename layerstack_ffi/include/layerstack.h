@@ -424,6 +424,31 @@ ls_status_t ls_load_report_composition(const ls_load_report_t *report, size_t in
 ls_status_t ls_load_report_diagnostic(const ls_load_report_t *report, size_t index, ls_import_diagnostic_t *out);
 void ls_load_report_free(ls_load_report_t *report);
 
+/* The root timing edit sets both endpoints and rates. Rates must be positive. */
+typedef struct {
+    double start, end, time_codes_per_second, frames_per_second;
+    uint32_t has_range;
+} ls_timing_t;
+ls_status_t ls_stage_timing(const ls_stage_t *stage, ls_timing_t *out, ls_error_t **error);
+ls_status_t ls_edit_set_timing(ls_edit_batch_t *batch, double start, double end,
+    double time_codes_per_second, double frames_per_second, ls_error_t **error);
+
+/* An owned snapshot in stage time. LS_NOT_FOUND if a spline does not win
+ * resolution. The count excludes loop repetitions. Knot values are copies. */
+typedef struct ls_spline ls_spline_t;
+typedef struct {
+    double time, value, pre_value, pre_width, post_width, pre_slope, post_slope;
+    uint32_t interpolation, dual; /* 0 block, 1 held, 2 linear, 3 curve. */
+} ls_knot_t;
+ls_status_t ls_stage_spline(const ls_stage_t *stage, ls_string_t path, ls_spline_t **out, ls_error_t **error);
+size_t ls_spline_count(const ls_spline_t *owner);
+ls_status_t ls_spline_knot(const ls_spline_t *owner, size_t index, ls_knot_t *out);
+/* Flags select the left limit (bit 0) and derivative (bit 1).
+ * On success, present == 0 means no value at this time. */
+ls_status_t ls_spline_evaluate(const ls_spline_t *owner, double time, uint32_t flags,
+    double *out, uint32_t *present, ls_error_t **error);
+void ls_spline_free(ls_spline_t *owner);
+
 /* Reads an attribute into an owned scalar snapshot. */
 ls_status_t ls_stage_read_scalar(
     const ls_stage_t *stage,

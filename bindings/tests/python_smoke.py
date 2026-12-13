@@ -19,6 +19,44 @@ MARKET = Path(sys.argv.pop(1))
 
 
 class NativeSmoke(unittest.TestCase):
+    def test_spline_timing(self):
+        with Stage.create("shot.usda", session=True) as stage:
+            self.assertFalse(stage.timing().has_range)
+            with stage.edit() as edit:
+                with self.assertRaises(LayerstackError):
+                    edit.set_timing(5, 4, time_codes_per_second=24, frames_per_second=30)
+                edit.set_timing(1, 121, time_codes_per_second=24, frames_per_second=30)
+                with edit.commit() as receipt:
+                    timing = stage.timing()
+                    self.assertEqual((timing.start, timing.end, timing.time_codes_per_second,
+                                      timing.frames_per_second, timing.has_range), (1, 121, 24, 30, True))
+                    stage.undo(receipt).close()
+            self.assertFalse(stage.timing().has_range)
+            stage.supply_asset("curve.usda", b"""#usda 1.0
+def "Model" {
+    double fade.spline = { 1: 2; post linear, 5: 10; post held, 6: 3; post held }
+}
+""")
+            with stage.edit() as edit:
+                edit.define_xform("/Panel").add_reference("curve.usda", "/Model", offset=10, scale=2)
+                edit.commit().close()
+            fade = stage.attribute("/Panel.fade")
+            spline = fade.spline()
+            self.addCleanup(spline.close)
+            self.assertEqual([k.time for k in spline.knots()], [12, 20, 22])
+            self.assertEqual(spline.evaluate(16), fade.read_scalar(time=16).value.value)
+            self.assertEqual(spline.evaluate(16, derivative=True), 1)
+            self.assertEqual(spline.evaluate(22, before=True), 10)
+            with stage.session_layer() as layer, stage.edit(layer) as edit:
+                edit.prim("/Panel").set("fade", Scalar(ScalarKind.REAL, 4.0))
+                edit.commit().close()
+                with self.assertRaises(LayerstackError) as error:
+                    fade.spline()
+                self.assertEqual(error.exception.code, "spline.not_found")
+        self.assertEqual(spline.evaluate(22), 3)
+        with self.assertRaises(LayerstackError):
+            spline.evaluate(float("nan"))
+
     def test_skel_openusd_samples(self):
         fixture = Path(__file__).resolve().parents[2] / "layerstack_conformance/fixtures/skel_blend_shapes.usda"
         frames = json.loads(fixture.with_suffix(".json").read_text())["frames"]

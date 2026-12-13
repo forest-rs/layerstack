@@ -25,6 +25,10 @@ ABI 1.0 includes every function in the header. `ls_abi_version()` returns
 check the major version before using the library. When updating a
 development build, rebuild the library and adapters together.
 
+- **Animation and rigs.** Set playback timing, inspect splines, and read
+  deformed geometry, joint transforms, influences and shape weights.
+  [AnimateFin](../bindings/examples/AnimateFin/Program.cs) builds a rig in C#.
+  [Bake fin](../bindings/examples/bake_fin.py) saves each pose as a mesh sample.
 - **Open and inspect.** Open USDA, USDC, or USDZ from a file or supplied
   bytes. Enumerate prims in default USD traversal order. Read scalar
   booleans, integers, float32 and float64 values, time codes, durations,

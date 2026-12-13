@@ -558,6 +558,47 @@ class _ImportDiagnostic(c.Structure):
                 ("message", _String), ("is_error", c.c_uint32)]
 
 
+@dataclass(frozen=True)
+class Timing:
+    """Composed stage playback settings. Times are expressed in time codes."""
+    start: float
+    end: float
+    time_codes_per_second: float
+    frames_per_second: float
+    has_range: bool
+
+
+class _Timing(c.Structure):
+    _fields_ = [("start", c.c_double), ("end", c.c_double), ("tcps", c.c_double),
+                ("fps", c.c_double), ("has_range", c.c_uint32)]
+
+
+class KnotInterpolation(IntEnum):
+    BLOCK = 0
+    HELD = 1
+    LINEAR = 2
+    CURVE = 3
+
+
+@dataclass(frozen=True)
+class Knot:
+    """Stage-time knot. A non-None pre_value indicates a dual-valued knot."""
+    time: float
+    value: float
+    pre_value: float | None
+    pre_width: float
+    post_width: float
+    pre_slope: float
+    post_slope: float
+    interpolation: KnotInterpolation
+
+
+class _Knot(c.Structure):
+    _fields_ = [(name, c.c_double) for name in (
+        "time", "value", "pre_value", "pre_width", "post_width", "pre_slope", "post_slope"
+    )] + [("interpolation", c.c_uint32), ("dual", c.c_uint32)]
+
+
 class _Time(c.Structure):
     _fields_ = [("value", c.c_double), ("kind", c.c_uint32)]
 
@@ -949,6 +990,13 @@ def _library(path: str):
         "layer_id": (c.c_uint64, pointer),
         "stage_open_with_options": (status, c.c_uint32, _String, pointer, size, _Options, out, out),
         "stage_session_layer": (status, pointer, out, out),
+        "stage_timing": (status, pointer, c.POINTER(_Timing), out),
+        "edit_set_timing": (status, pointer, c.c_double, c.c_double, c.c_double, c.c_double, out),
+        "stage_spline": (status, pointer, _String, out, out),
+        "spline_count": (size, pointer),
+        "spline_knot": (status, pointer, size, c.POINTER(_Knot)),
+        "spline_evaluate": (status, pointer, c.c_double, c.c_uint32, c.POINTER(c.c_double), c.POINTER(c.c_uint32), out),
+        "spline_free": (None, pointer),
         "stage_skinning": (status, pointer, _String, out, out),
         "skinning_view": (status, pointer, c.POINTER(_Skinning)),
         "skinning_free": (None, pointer),
@@ -1206,6 +1254,33 @@ class _Owner:
 
     def __exit__(self, *_):
         self.close()
+
+
+class Spline(_Owner):
+    """An independent stage-time spline snapshot. Close it when finished."""
+
+    def __init__(self, lib, pointer):
+        super().__init__(lib, pointer, lib.ls_spline_free)
+
+    def knots(self) -> list[Knot]:
+        """Copy authored knots, excluding loop repetitions."""
+        with self._borrow() as handle:
+            rows = []
+            for i in range(self._lib.ls_spline_count(handle)):
+                k = _Knot()
+                _check(self._lib, self._lib.ls_spline_knot(handle, i, c.byref(k)))
+                rows.append(Knot(k.time, k.value, k.pre_value if k.dual else None, k.pre_width,
+                                 k.post_width, k.pre_slope, k.post_slope, KnotInterpolation(k.interpolation)))
+            return rows
+
+    def evaluate(self, time: float, *, before=False, derivative=False) -> float | None:
+        """Value or slope, optionally from the left. Blocked segments return None."""
+        value, present, error = c.c_double(), c.c_uint32(), c.c_void_p()
+        flags = int(bool(before)) | (2 if derivative else 0)
+        with self._borrow() as handle:
+            _check(self._lib, self._lib.ls_spline_evaluate(handle, time, flags, c.byref(value),
+                                                           c.byref(present), c.byref(error)), error)
+        return value.value if present.value else None
 
 
 class Layer(_Owner):
@@ -1894,6 +1969,12 @@ class Attribute(_PropertyHandle):
         """Explain how the composed value resolves."""
         return self.stage.get_value_source(self.path, time=time)
 
+    def spline(self) -> Spline:
+        """Copy the winning spline, or raise spline.not_found for other value sources."""
+        inputs = _Inputs()
+        with self.stage._owned_result(self.stage._lib.ls_stage_spline, inputs.string(self.path)) as owner:
+            return Spline(self.stage._lib, owner)
+
     def time_samples(self) -> list[float]:
         """Ascending sample times in stage time, empty for an unsampled value."""
         inputs = _Inputs()
@@ -2026,6 +2107,13 @@ class Stage(_Owner):
             self._lib.ls_stage_variant_edit_target, handle, inputs.string(site),
         ) as pointer:
             return EditTarget(self, pointer)
+
+    def timing(self) -> Timing:
+        """Return composed playback settings including defaults."""
+        timing, error = _Timing(), c.c_void_p()
+        with self._borrow() as handle:
+            _check(self._lib, self._lib.ls_stage_timing(handle, c.byref(timing), c.byref(error)), error)
+        return Timing(timing.start, timing.end, timing.tcps, timing.fps, bool(timing.has_range))
 
     def session_layer(self) -> Layer:
         """Select the anonymous layer requested with session=True."""
@@ -2539,6 +2627,10 @@ class EditSession(_Owner):
     def prim(self, path: str) -> PrimEdit:
         """Address an existing or pending prim. The stage checks it at commit."""
         return PrimEdit(self, path)
+
+    def set_timing(self, start: float, end: float, *, time_codes_per_second: float, frames_per_second: float):
+        """Author both endpoints and rates on the root layer."""
+        self._append(self._lib.ls_edit_set_timing, start, end, time_codes_per_second, frames_per_second)
 
     def set_up_axis(self, axis: str):
         """Set the root layer's up axis to Y or Z."""

@@ -13,6 +13,7 @@ if (args.Length != 1)
 using var stage = Stage.Create("fin.usdc");
 using var root = stage.RootLayer();
 using var edit = stage.Edit();
+edit.SetTiming(1, 25, timeCodesPerSecond: 24, framesPerSecond: 24);
 var rig = edit.DefinePrim("/Fish", "SkelRoot");
 rig.MakeDefault();
 rig.ApplyApi("SkelBindingAPI");
@@ -66,6 +67,8 @@ using var receipt = edit.Commit();
 // Read back through USDC. Reuse the same caller-owned buffer for every frame.
 var data = stage.ExportLayer(root, LayerFormat.Usdc);
 using var replay = Stage.OpenBytes("fin.usdc", data);
+if (replay.GetTiming() != new Timing(1, 25, 24, 24, true))
+    throw new InvalidDataException("Lost playback range");
 var mesh = replay.GetPrim("/Fish/Fin");
 var binding = mesh.GetSkinning();
 var skeleton = replay.GetPrim(binding.Skeleton);

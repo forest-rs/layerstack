@@ -8,32 +8,37 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest release notes for `layerstack_schemas` are for [0.1.0](#010-2026-12-10).
+The latest release notes for `layerstack_schemas` are for [0.1.1](#011-2026-12-14).
 
 ## [Unreleased]
 
+## [0.1.1][] (2026-12-14)
+
 ### Added
 
-- `PortError::code()` and `MaterialBindingError::code()` identify authoring failures across the bindings.
-
-- `ShadingIssue::diagnostic()` reports a stable code and the path affected by a failed connection.
-
-- `PointInstancerError::code()` exposes the same diagnostic in native and Wasm queries.
-- `PrimEdit::create_indexed_primvar_shared` retains the original index buffer.
-- `PrimvarError::code()` identifies the same read failure in Rust, native and Wasm.
-- `BoundsError::code()` identifies the same failure across Rust, native and Wasm queries.
-- `XformableEdit::get_or_add_translate_op` preserves the authored stack and precision.
-- Borrow the original composed scene with `SchemaEdit::scene()`. Existing
-  pending-edit queries are unchanged and need no migration.
-- Query the pending attribute type and parse prim or property targets through
-  `SchemaEdit` while building an ordered transaction.
+- Query pending attribute types and parse prim or property targets in
+  `SchemaEdit`. Borrow the original composed scene with `SchemaEdit::scene()`.
+  ([#592][] and [#595][] by [@waywardmonkeys][])
+- Use `XformableEdit::get_or_add_translate_op` to preserve the authored
+  transform stack and precision. ([#595][] by [@waywardmonkeys][])
+- Retain the original index buffer with
+  `PrimEdit::create_indexed_primvar_shared`. ([#602][] by [@waywardmonkeys][])
+- Report consistent bounds, primvar and point instancer failures through
+  `BoundsError::code()`, `PrimvarError::code()` and
+  `PointInstancerError::code()`.
+  ([#599][], [#602][] and [#603][] by [@waywardmonkeys][])
+- Locate failed shader connections with `ShadingIssue::diagnostic()` and
+  identify authoring errors with `PortError::code()` and
+  `MaterialBindingError::code()`. ([#604][] and [#605][] by [@waywardmonkeys][])
+- Register application-defined typed schemas with `TypedSchema` and
+  `openusd_with_schemas`. Identify skeleton evaluation failures with
+  `SkelError::diagnostic_code()`. ([#619][] by [@waywardmonkeys][])
 
 ### Fixed
 
-- Mesh topology findings identify the offending property and, when unique,
-  the opinion that supplied its value. Use the site's prim for the mesh
-  and its property for the array. Related sites identify the other array
-  in a size or index mismatch.
+- Mesh topology findings identify the offending property and, when unique, the
+  opinion that supplied its value. Related sites identify the other array in a
+  size or index mismatch. ([#611][] by [@waywardmonkeys][])
 
 ## [0.1.0][] (2026-12-10)
 
@@ -59,7 +64,19 @@ This is the initial release.
 - Use the MaterialX 1.39.5 NodeDef signatures and generated bindings when
   registering and authoring shading nodes.
 
-[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.0...HEAD
+[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.2...HEAD
+[0.1.1]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.1...layerstack-0.1.2
 [0.1.0]: https://github.com/forest-rs/layerstack/releases/tag/layerstack-0.1.0
 
 [MSRV]: https://github.com/forest-rs/layerstack#release-verification
+
+[#592]: https://github.com/forest-rs/layerstack/pull/592
+[#595]: https://github.com/forest-rs/layerstack/pull/595
+[#599]: https://github.com/forest-rs/layerstack/pull/599
+[#602]: https://github.com/forest-rs/layerstack/pull/602
+[#603]: https://github.com/forest-rs/layerstack/pull/603
+[#604]: https://github.com/forest-rs/layerstack/pull/604
+[#605]: https://github.com/forest-rs/layerstack/pull/605
+[#611]: https://github.com/forest-rs/layerstack/pull/611
+[#619]: https://github.com/forest-rs/layerstack/pull/619
+[@waywardmonkeys]: https://github.com/waywardmonkeys

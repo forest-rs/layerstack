@@ -8,22 +8,28 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest release notes for `layerstack_io` are for [0.1.1](#011-2026-12-11).
+The latest release notes for `layerstack_io` are for [0.1.2](#012-2026-12-14).
 
 ## [Unreleased]
 
+## [0.1.2][] (2026-12-14)
+
 ### Added
 
-- Select scene and package validators by name or keyword with `validation::ValidatorSelection`. Only whole-stage contexts gather package evidence.
-- Check a selection before authoring with `usda::writer::is_variant_selection`.
-  The existing parser and writer rules are unchanged.
-- Expose `HostStorage` for host-supplied bytes and `StageDocument::apply_with_failures`
-  to retain per-asset failures from loads triggered by a transaction.
+- Supply host-owned asset bytes with `HostStorage`. Use
+  `StageDocument::apply_with_failures` to retain per-asset failures when an edit
+  triggers a load. ([#592][] by [@waywardmonkeys][])
+- Check variant selections with `usda::writer::is_variant_selection` before
+  authoring them. ([#595][] by [@waywardmonkeys][])
+- Select scene and package validators by name or keyword with
+  `validation::ValidatorSelection`. Only whole-stage contexts gather package
+  evidence. ([#611][] by [@waywardmonkeys][])
 
 ### Fixed
 
 - Reload host-backed stages without re-anchoring a relative root identifier or
   requesting released bytes just to rebind a missing dependency.
+  ([#592][] by [@waywardmonkeys][])
 
 ## [0.1.1][] (2026-12-11)
 
@@ -59,11 +65,15 @@ This is the initial release.
 - Register application file formats and dynamic payload readers and use
   validation hooks for composed stages and packages.
 
-[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.1...HEAD
+[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.2...HEAD
+[0.1.2]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.1...layerstack-0.1.2
 [0.1.1]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.0...layerstack-0.1.1
 [0.1.0]: https://github.com/forest-rs/layerstack/releases/tag/layerstack-0.1.0
 
 [MSRV]: https://github.com/forest-rs/layerstack#release-verification
 
 [#590]: https://github.com/forest-rs/layerstack/pull/590
+[#592]: https://github.com/forest-rs/layerstack/pull/592
+[#595]: https://github.com/forest-rs/layerstack/pull/595
+[#611]: https://github.com/forest-rs/layerstack/pull/611
 [@waywardmonkeys]: https://github.com/waywardmonkeys

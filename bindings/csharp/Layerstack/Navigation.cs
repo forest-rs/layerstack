@@ -168,6 +168,8 @@ public sealed class PrimAttribute : PrimProperty
     public AttributeValue ReadScalar(double? time = null) => Stage.ReadScalar(Path, time);
     /// <summary>Read an owned numeric snapshot. Dispose it after use.</summary>
     public NumericValue ReadNumeric(double? time = null) => Stage.ReadNumeric(Path, time);
+    /// <summary>Copy a token array, preserving order and duplicate names.</summary>
+    public string[] ReadTokens(double? time = null) => Stage.ReadTokens(Path, time);
     /// <summary>Explain a value at stage time without copying the value payload.</summary>
     public ValueExplanation Explain(double? time = null) => Stage.ExplainAttribute(Path, time);
     /// <summary>Explain how the attribute resolves.</summary>

@@ -873,3 +873,25 @@ fn compose(t: [f32; 3], r: [f32; 4], s: [f32; 3]) -> gf::Matrix4 {
     result[3][..3].copy_from_slice(&t.map(f64::from));
     result
 }
+
+impl SkelError {
+    /// Stable diagnostic code shared by the native and Wasm bindings.
+    #[must_use]
+    pub fn diagnostic_code(&self) -> &'static str {
+        match self {
+            Self::Decode { .. } => "value.decode",
+            Self::InvalidTopology { .. } => "skel.topology",
+            Self::InvalidInput { .. } => "skel.input",
+            Self::ArrayLength { .. } => "skel.array_length",
+            Self::InvalidTarget { .. } => "skel.target",
+            Self::Primvar { .. } => "skel.primvar",
+            Self::DeformationLength { .. } => "skel.deformation_length",
+            Self::DeformationIndex { .. } => "skel.deformation_index",
+            Self::NonFinite { .. } => "skel.non_finite",
+            Self::TransformCacheTime => "skel.transform_cache_time",
+            Self::UnsupportedSkinningMethod { .. } => "skel.method",
+            Self::SingularNormalTransform { .. } | Self::SingularBind { .. } => "skel.singular",
+            Self::Influences { .. } => "skel.influences",
+        }
+    }
+}

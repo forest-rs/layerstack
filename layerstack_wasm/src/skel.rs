@@ -105,40 +105,14 @@ impl SkelState {
     }
 }
 
-/// The code of a skeletal failure: the `skel.*` codes of the
-/// [`Error`] docs, `value.decode` for an array that does not decode, and
-/// `skel.invalid` for a case this module does not know ([`SkelError`] is
-/// non-exhaustive).
-fn skel_code(error: &SkelError) -> &'static str {
-    match error {
-        SkelError::Decode { .. } => "value.decode",
-        SkelError::InvalidTopology { .. } => "skel.topology",
-        SkelError::InvalidInput { .. } => "skel.input",
-        SkelError::ArrayLength { .. } => "skel.array_length",
-        SkelError::InvalidTarget { .. } => "skel.target",
-        SkelError::Primvar { .. } => "skel.primvar",
-        SkelError::DeformationLength { .. } => "skel.deformation_length",
-        SkelError::DeformationIndex { .. } => "skel.deformation_index",
-        SkelError::NonFinite { .. } => "skel.non_finite",
-        SkelError::TransformCacheTime => "skel.transform_cache_time",
-        SkelError::UnsupportedSkinningMethod { .. } => "skel.method",
-        SkelError::SingularNormalTransform { .. } | SkelError::SingularBind { .. } => {
-            "skel.singular"
-        }
-        SkelError::Influences { .. } => "skel.influences",
-        // A failure this build does not name.
-        _ => "skel.invalid",
-    }
-}
-
 /// A skeletal failure as an error, its paths named with `store`.
 fn skel_error(error: &SkelError, store: &InMemoryStore) -> Error {
-    Error::new(skel_code(error), error.display(store).to_string())
+    Error::new(error.diagnostic_code(), error.display(store).to_string())
 }
 
 /// A skeletal failure of the free functions, which name no prim.
 fn free_error(error: &SkelError) -> Error {
-    Error::new(skel_code(error), error.to_string())
+    Error::new(error.diagnostic_code(), error.to_string())
 }
 
 /// The method `name` names.

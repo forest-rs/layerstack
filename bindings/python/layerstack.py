@@ -864,6 +864,21 @@ class _Sublayer(c.Structure):
     _fields_ = [("asset", _String), ("offset", c.c_double), ("scale", c.c_double)]
 
 
+@dataclass(frozen=True)
+class Skinning:
+    """Resolved binding. element_size is the number of joint influences per block."""
+    skeleton: str
+    animation: str | None
+    method: str
+    interpolation: str
+    element_size: int
+
+
+class _Skinning(c.Structure):
+    _fields_ = [("skeleton", _String), ("animation", _String), ("method", _String),
+                ("interpolation", _String), ("element_size", c.c_size_t)]
+
+
 class _ArcEdit(c.Structure):
     _fields_ = [("asset", _String), ("source", _String), ("offset", c.c_double),
                 ("scale", c.c_double), ("payload", c.c_uint32), ("action", c.c_uint32)]
@@ -934,6 +949,14 @@ def _library(path: str):
         "layer_id": (c.c_uint64, pointer),
         "stage_open_with_options": (status, c.c_uint32, _String, pointer, size, _Options, out, out),
         "stage_session_layer": (status, pointer, out, out),
+        "stage_skinning": (status, pointer, _String, out, out),
+        "skinning_view": (status, pointer, c.POINTER(_Skinning)),
+        "skinning_free": (None, pointer),
+        "stage_joints": (status, pointer, _String, out, out),
+        "stage_blend_shapes": (status, pointer, _String, out, out),
+        "stage_read_tokens": (status, pointer, _String, _Time, out, out),
+        "stage_skel_sample": (status, pointer, _String, _Time, c.c_uint32, out, out),
+        "edit_set_tokens": (status, pointer, _String, _Time, c.POINTER(_String), size, out),
         "stage_set_payload_loaded": (status, pointer, _String, c.c_uint32, out, out),
         "edit_arc": (status, pointer, _String, _ArcEdit, out),
         "edit_clear_arcs": (status, pointer, _String, c.c_uint32, out),
@@ -1501,6 +1524,83 @@ class Prim:
         """Return the parent, including the pseudo-root for top-level prims."""
         return None if self.path == "/" else self.stage.prim(self.path.rsplit("/", 1)[0] or "/")
 
+    def skinning(self) -> Skinning:
+        """Resolve inherited skeleton, animation and skinning settings."""
+        lib, inputs = self.stage._lib, _Inputs()
+        with self.stage._owned_result(lib.ls_stage_skinning, inputs.string(self.path),
+                                      release=lib.ls_skinning_free) as owner:
+            row = _Skinning()
+            _check(lib, lib.ls_skinning_view(owner, c.byref(row)))
+            return Skinning(row.skeleton.text(), row.animation.text() or None, row.method.text(),
+                            row.interpolation.text(), row.element_size)
+
+    def joints(self) -> list[tuple[str, str | None]]:
+        """Skeleton joint names with their parents. Root joints have no parent."""
+        inputs = _Inputs()
+        return self.stage._read_list(self.stage._lib.ls_stage_joints, lambda n, p: (n, p or None),
+                                     inputs.string(self.path))
+
+    def blend_shapes(self) -> list[tuple[str, str]]:
+        """Bound shape names and target paths in binding order."""
+        inputs = _Inputs()
+        return self.stage._read_list(self.stage._lib.ls_stage_blend_shapes, lambda n, p: (n, p),
+                                     inputs.string(self.path))
+
+    def _sample(self, field, time):
+        inputs = _Inputs()
+        lib = self.stage._lib
+        with self.stage._owned_result(lib.ls_stage_skel_sample, inputs.string(self.path),
+                                      _Time.from_optional(time), field) as value:
+            return NumericValue(lib, value)
+
+    def deformed_points(self, time: float | None = None) -> NumericValue:
+        """Points after blend shapes and skinning, in skeleton space. Close the returned snapshot."""
+        return self._sample(0, time)
+
+    def deformed_normals(self, time: float | None = None) -> NumericValue:
+        """Normals after blend shapes and skinning. Close the returned snapshot."""
+        return self._sample(1, time)
+
+    def blend_shaped_points(self, time: float | None = None) -> NumericValue:
+        """Geometry-space points before skinning. Close the returned snapshot."""
+        return self._sample(2, time)
+
+    def blend_shaped_normals(self, time: float | None = None) -> NumericValue:
+        """Geometry-space normals before skinning. Close the returned snapshot."""
+        return self._sample(3, time)
+
+    def blend_shape_weights(self, time: float | None = None) -> NumericValue:
+        """Weights in the geometry binding’s shape order. Close the returned snapshot."""
+        return self._sample(4, time)
+
+    def skinning_transforms(self, time: float | None = None) -> NumericValue:
+        """Joint palette in binding order, including any joint remapping. Close the returned snapshot."""
+        return self._sample(5, time)
+
+    def geom_bind_transform(self, time: float | None = None) -> NumericValue:
+        """Geometry bind matrix, one row-major matrix4d. Close the returned snapshot."""
+        return self._sample(6, time)
+
+    def joint_indices(self, time: float | None = None) -> NumericValue:
+        """Flattened joint indices in binding order. Close the returned snapshot."""
+        return self._sample(7, time)
+
+    def joint_weights(self, time: float | None = None) -> NumericValue:
+        """Flattened skinning weights, unnormalized. Close the returned snapshot."""
+        return self._sample(8, time)
+
+    def local_transforms(self, time: float | None = None) -> NumericValue:
+        """Joint transforms relative to parents, on a Skeleton prim. Close the returned snapshot."""
+        return self._sample(9, time)
+
+    def skeleton_transforms(self, time: float | None = None) -> NumericValue:
+        """Joint transforms in skeleton space, on a Skeleton prim. Close the returned snapshot."""
+        return self._sample(10, time)
+
+    def rest_transforms(self, time: float | None = None) -> NumericValue:
+        """Local rest transforms on a Skeleton prim. Close the returned snapshot."""
+        return self._sample(11, time)
+
     def status(self) -> PrimStatus:
         """Read all six composed traversal flags at the same revision."""
         inputs = _Inputs()
@@ -1765,6 +1865,12 @@ class Attribute(_PropertyHandle):
     def read_scalar(self, *, time: float | None = None) -> AttributeValue:
         """Read a scalar together with its USD type."""
         return self.stage.read_scalar(self.path, time=time)
+
+    def read_tokens(self, *, time: float | None = None) -> list[str]:
+        """Copy a token array in authored order."""
+        inputs = _Inputs()
+        return self.stage._read_list(self.stage._lib.ls_stage_read_tokens, lambda name, _: name,
+                                     inputs.string(self.path), _Time.from_optional(time))
 
     def read_numeric(self, *, time: float | None = None) -> NumericValue:
         """Return an owned numeric snapshot. Close it when done."""
@@ -2542,6 +2648,15 @@ class PrimEdit:
     def translate(self, x: float, y: float, z: float, *, time: float | None = None):
         """Set the local translate op, optionally at a stage time code."""
         self._session._scene("translate", (self.path,), _Time.from_optional(time), x, y, z)
+
+    def set_tokens(self, name: str, values, *, time: float | None = None):
+        """Copy an iterable of tokens into a declared token[] attribute."""
+        if isinstance(values, str):
+            raise TypeError("expected a sequence of tokens")
+        inputs = _Inputs()
+        items = [inputs.string(v) for v in values]
+        self._session._append(self._session._lib.ls_edit_set_tokens, inputs.string(f"{self.path}.{name}"),
+                              _Time.from_optional(time), (_String * len(items))(*items), len(items))
 
     def set(self, name: str, value: Scalar | NumericValue, *, time: float | None = None):
         """Set a declared attribute by USD name, retaining its value immediately."""

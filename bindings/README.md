@@ -462,6 +462,42 @@ The local points in `market.usda` contribute the value. The referenced
 the shared points. A schema-only attribute has an empty property stack
 and may still resolve a fallback value.
 
+## Playing and editing a rig
+
+[AnimateFin](examples/AnimateFin/Program.cs) authors a triangle, a moving
+joint and a sparse blend shape from C#. It writes USDC and replays three
+poses through the same caller-owned vector buffer. Run it with
+`python3 bindings/run.py examples` alongside the other examples.
+
+```python
+with Stage.open("fin.usdc") as stage:
+    fin = stage.prim("/Fish/Fin")
+    binding = fin.skinning()
+    print(stage.prim(binding.skeleton).joints())
+    print(fin.blend_shapes())
+    with fin.deformed_points(13) as points:
+        print(tuple(points.copy()[-3:]))  # (1.0, 1.0, 1.0)
+```
+
+For CPU playback use `DeformedPoints` and `DeformedNormals` on bound
+geometry. These arrays follow source geometry order in skeleton space.
+Draw buffers may split vertices at seams. Use their point mapping before
+updating positions. An unbound prim reports `skel.unbound`.
+
+For a GPU skinning pass start with `BlendShapedPoints` in geometry space,
+including sparse offsets and inbetweens. Multiply row vectors by
+`GeomBindTransform` first. `JointIndices` index `SkinningTransforms` in
+the binding's order, which can differ from the skeleton's joint order.
+Use `GetSkinning()` for the method, block size and constant or vertex
+interpolation. Weights are unnormalized. For a skeleton's hierarchy,
+pair `GetJoints()` with `LocalTransforms` or `SkeletonTransforms`.
+For blend shapes without a skeleton use the geometry-space calls.
+
+Each numeric snapshot owns its data and can outlive the stage. Dispose it
+when done. Evaluators are created on first use and track stage edits and
+undo. Each call observes one revision. Serialize editing with a sequence
+of reads when all inputs must describe the same pose.
+
 ## Composing a shot
 
 Open with `load_payloads=False` (C# `new StageOptions(LoadPayloads: false)`)

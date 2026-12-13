@@ -844,6 +844,41 @@ ls_status_t ls_numeric_view(const ls_numeric_t *value, ls_numeric_view_t *out);
 
 void ls_numeric_free(ls_numeric_t *value);
 
+/* Skeletal reads. All outputs are independent owned snapshots. Lists
+ * contain (joint, parent joint or empty), (shape, target path), or
+ * (token, empty) respectively. Binding names borrow from ls_skinning_t.
+ * The palette addresses joint indices in binding order. USD row vectors
+ * multiply geom_bind_transform first. Shape offsets precede skinning. */
+typedef struct ls_skinning ls_skinning_t;
+typedef struct {
+    ls_string_t skeleton, animation, method, interpolation;
+    size_t element_size;
+} ls_skinning_view_t;
+ls_status_t ls_stage_skinning(const ls_stage_t *stage, ls_string_t path, ls_skinning_t **out, ls_error_t **error);
+ls_status_t ls_skinning_view(const ls_skinning_t *owner, ls_skinning_view_t *out);
+void ls_skinning_free(ls_skinning_t *owner);
+ls_status_t ls_stage_joints(const ls_stage_t *stage, ls_string_t path, ls_list_t **out, ls_error_t **error);
+ls_status_t ls_stage_blend_shapes(const ls_stage_t *stage, ls_string_t path, ls_list_t **out, ls_error_t **error);
+ls_status_t ls_stage_read_tokens(const ls_stage_t *stage, ls_string_t path, ls_time_t time, ls_list_t **out, ls_error_t **error);
+ls_status_t ls_edit_set_tokens(ls_edit_batch_t *batch, ls_string_t path, ls_time_t time,
+    const ls_string_t *values, size_t count, ls_error_t **error);
+enum ls_skel_field {
+    LS_SKEL_DEFORMED_POINTS = 0, /* Points after blend shapes and skinning, in skeleton space. */
+    LS_SKEL_DEFORMED_NORMALS = 1, /* Normals after blend shapes and skinning. */
+    LS_SKEL_BLEND_SHAPED_POINTS = 2, /* Geometry-space points before skinning. */
+    LS_SKEL_BLEND_SHAPED_NORMALS = 3, /* Geometry-space normals before skinning. */
+    LS_SKEL_BLEND_SHAPE_WEIGHTS = 4, /* Weights in the geometry binding's shape order. */
+    LS_SKEL_SKINNING_TRANSFORMS = 5, /* Joint palette in binding order, including any joint remapping. */
+    LS_SKEL_GEOM_BIND_TRANSFORM = 6, /* Geometry bind matrix, one row-major matrix4d. */
+    LS_SKEL_JOINT_INDICES = 7, /* Flattened joint indices in binding order. */
+    LS_SKEL_JOINT_WEIGHTS = 8, /* Flattened skinning weights, unnormalized. */
+    LS_SKEL_LOCAL_TRANSFORMS = 9, /* Joint transforms relative to parents, on a Skeleton prim. */
+    LS_SKEL_SKELETON_TRANSFORMS = 10, /* Joint transforms in skeleton space, on a Skeleton prim. */
+    LS_SKEL_REST_TRANSFORMS = 11, /* Local rest transforms on a Skeleton prim. */
+};
+ls_status_t ls_stage_skel_sample(const ls_stage_t *stage, ls_string_t path, ls_time_t time,
+    uint32_t field, ls_numeric_t **out, ls_error_t **error);
+
 /* Primvar declarations. The snapshot survives stage edits and disposal.
  * All four strings borrow from it. prim names the declaring prim, including
  * when a constant primvar was inherited. name omits the "primvars:" prefix. */

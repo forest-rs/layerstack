@@ -19,6 +19,54 @@ MARKET = Path(sys.argv.pop(1))
 
 
 class NativeSmoke(unittest.TestCase):
+    def test_payload_control_and_composition_edits(self):
+        with Stage.create("set.usda", load_payloads=False) as stage, stage.root_layer() as root:
+            stage.supply_asset("tree.usda", b'#usda 1.0\ndef Xform "Tree" {\n def Mesh "Leaves" {}\n}')
+            with stage.edit() as edit:
+                asset = edit.define_xform("/Asset")
+                asset.add_payload("tree.usda", "/Tree", offset=3, scale=2)
+                asset.add_variant("season", "winter")
+                asset.set_variant_selection("season", "winter")
+                asset.create_relationship("owner")
+                asset.apply_api("MaterialBindingAPI")
+                edit.commit().close()
+            paths = lambda: [p.path for p in stage.prims()]
+            self.assertNotIn("/Asset/Leaves", paths())
+            stage.set_payload_loaded("/Asset", True)
+            self.assertIn("/Asset/Leaves", paths())
+            before = stage.export_layer(root)
+            stage.set_payload_loaded("/Asset", False)
+            self.assertNotIn("/Asset/Leaves", paths())
+            self.assertEqual(stage.export_layer(root), before)
+            stage.set_payload_loaded("/Asset", True)
+            with stage.variant_edit_target("/Asset{season=winter}") as target, target.edit() as edit:
+                edit.define_mesh("/Asset/Snow")
+                edit.commit().close()
+            self.assertIn("/Asset/Snow", paths())
+            with stage.edit() as edit:
+                asset = edit.prim("/Asset")
+                asset.remove_api("MaterialBindingAPI")
+                asset.remove_payload("tree.usda", "/Tree", offset=3, scale=2)
+                copy = edit.define_xform("/Copy")
+                copy.add_reference("", "/Asset")
+                copy.set_instanceable(True)
+                edit.commit().close()
+            self.assertTrue(stage.prim("/Copy").status().instance)
+            stage.set_payload_loaded("/Asset", True)
+            self.assertNotIn("/Asset/Leaves", paths())
+            with stage.edit() as edit:
+                edit.prim("/Copy").set_active(False)
+                with edit.commit() as receipt:
+                    self.assertNotIn("/Copy", paths())
+                    stage.undo(receipt).close()
+            self.assertIn("/Copy", paths())
+            with stage.edit() as edit:
+                copy = edit.prim("/Copy")
+                copy.set_instanceable(None)
+                copy.clear_references()
+                edit.commit().close()
+            self.assertFalse(stage.prim("/Copy").status().instance)
+
     def test_session_and_sublayers(self):
         with Stage.create("main.usda", session=True, schemas={"Panel": "Mesh", "Door": "Panel"}) as stage, \
                 stage.root_layer() as root, stage.session_layer() as session:

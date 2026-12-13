@@ -14,7 +14,7 @@ use crate::{
 };
 use layerstack::{ListPosition, PropertyKind};
 
-fn position(code: u32) -> Result<ListPosition, Failure> {
+pub(crate) fn position(code: u32) -> Result<ListPosition, Failure> {
     match code {
         0 => Ok(ListPosition::BackOfPrepend),
         1 => Ok(ListPosition::FrontOfPrepend),

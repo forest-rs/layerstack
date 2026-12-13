@@ -345,11 +345,13 @@ pub(crate) enum PathListEdit {
 pub(crate) enum Operation {
     Sublayers(Vec<(String, LayerOffset)>),
     Define(String),
-    AddArc {
-        payload: bool,
-        asset: String,
-        source: String,
-    },
+    Arc(ArcEdit),
+    ClearArcs(bool),
+    Active(Option<bool>),
+    Instanceable(Option<bool>),
+    AddVariant(String, String),
+    RemoveApi(String),
+    CreateRelationship(bool),
     VariantSelection(String, String),
     Translate(Time, [f64; 3]),
     DefaultPrim,
@@ -438,13 +440,18 @@ pub(crate) fn commit(
 
 // AOUSD Core §10.3.2.1, §12.4. An external target is in the asset's
 // namespace. Resolve it after commit, relative to the actual authoring layer.
-fn add_arc(
-    author: &mut SchemaEdit<'_>,
-    path: &str,
-    payload: bool,
-    asset: &str,
-    source: &str,
-) -> Result<(), Failure> {
+#[derive(Debug)]
+pub(crate) struct ArcEdit {
+    pub payload: bool,
+    pub asset: String,
+    pub source: String,
+    pub offset: LayerOffset,
+    pub add: Option<ListPosition>,
+}
+fn edit_arc(author: &mut SchemaEdit<'_>, path: &str, edit: &ArcEdit) -> Result<(), Failure> {
+    let source = edit.source.as_str();
+    let asset = edit.asset.as_str();
+    let payload = edit.payload;
     let prim = PrimEdit::new(author, path)
         .map_err(|e| Failure::argument(e.to_string()))?
         .ok_or_else(|| Failure::missing("prim.not_found", path))?;
@@ -461,16 +468,29 @@ fn add_arc(
         ),
     };
     let target = author.target();
-    let wanted = Reference::deferred(target.layer(), asset, source, LayerOffset::IDENTITY);
+    let wanted = if asset.is_empty() {
+        let mut internal = Reference::from_source(
+            layerstack::ReferenceSource::Layer {
+                layer: target.layer(),
+                asset_path: None,
+            },
+            source,
+        );
+        internal.layer_offset = edit.offset;
+        internal
+    } else {
+        Reference::deferred(target.layer(), asset, source, edit.offset)
+    };
     let arc = layerstack_bindings::held_arc(store, target, prim.path(), payload, &wanted)
         .unwrap_or(wanted);
     let mut txn = Transaction::new();
     let at = target.prim(prim.path());
-    if payload {
-        txn.add_payload(at, arc, ListPosition::BackOfPrepend);
-    } else {
-        txn.add_reference(at, arc, ListPosition::BackOfPrepend);
-    }
+    match (payload, edit.add) {
+        (true, Some(position)) => txn.add_payload(at, arc, position),
+        (false, Some(position)) => txn.add_reference(at, arc, position),
+        (true, None) => txn.remove_payload(at, arc),
+        (false, None) => txn.remove_reference(at, arc),
+    };
     author.append(txn);
     Ok(())
 }
@@ -662,12 +682,68 @@ fn collect(author: &mut SchemaEdit<'_>, edit: &Edit) -> Result<(), Failure> {
             author.define_prim(path, schema).map_err(cannot_edit)?;
             return Ok(());
         }
-        Operation::AddArc {
-            payload,
-            asset,
-            source,
-        } => {
-            return add_arc(author, path, *payload, asset, source);
+        Operation::Arc(arc) => return edit_arc(author, path, arc),
+        // AOUSD Core §10 (composition arcs and variants), §13 (applied schemas).
+        op @ (Operation::ClearArcs(_)
+        | Operation::Active(_)
+        | Operation::Instanceable(_)
+        | Operation::RemoveApi(_)
+        | Operation::AddVariant(_, _)) => {
+            let prim = PrimEdit::new(author, path)
+                .map_err(cannot_edit)?
+                .ok_or_else(|| Failure::missing("prim.not_found", path))?;
+            let target = author.target();
+            let at = target.prim(prim.path());
+            let mut txn = Transaction::new();
+            match op {
+                Operation::ClearArcs(true) => txn.clear_payloads(at),
+                Operation::ClearArcs(false) => txn.clear_references(at),
+                Operation::Active(Some(value)) => txn.set_active(at, *value),
+                Operation::Active(None) => txn.clear_active(at),
+                Operation::Instanceable(Some(value)) => txn.set_instanceable(at, *value),
+                Operation::Instanceable(None) => txn.clear_instanceable(at),
+                Operation::RemoveApi(name) => {
+                    txn.remove_applied_schema(at, author.tokens().intern(name))
+                }
+                Operation::AddVariant(set, variant) => {
+                    let store = author.scene().store();
+                    let paths = store.paths();
+                    if !layerstack::ident::is_identifier(set)
+                        || variant.is_empty()
+                        || !layerstack_io::usda::writer::is_variant_selection(variant)
+                    {
+                        return Err(Failure::argument("invalid variant set or name"));
+                    }
+                    let mapped = target
+                        .map_to_spec_path(prim.path(), paths)
+                        .ok_or_else(|| Failure::argument("variant outside target"))?;
+                    let site = format!(
+                        "{}{{{set}={variant}}}",
+                        mapped.display(paths, store.tokens())
+                    );
+                    let spec = layerstack::SpecPath::parse(&site, store.tokens(), paths)
+                        .map_err(|e| Failure::argument(e.to_string()))?;
+                    txn.add_variant_set(
+                        at,
+                        store.tokens().intern(set),
+                        ListPosition::BackOfPrepend,
+                    );
+                    if !store
+                        .layer(target.layer())
+                        .is_some_and(|layer| layer.variant_spec_at(&spec, paths).is_some())
+                    {
+                        txn.create_prim(
+                            layerstack::Address::spec(target.layer(), spec),
+                            layerstack::Specifier::Over,
+                            None,
+                        );
+                    }
+                    &mut txn
+                }
+                _ => unreachable!(),
+            };
+            author.append(txn);
+            return Ok(());
         }
         // AOUSD Core §10 (variants). As in UsdVariantSet::SetVariantSelection,
         // an empty name clears the selection and reveals weaker opinions.
@@ -735,6 +811,24 @@ fn collect(author: &mut SchemaEdit<'_>, edit: &Edit) -> Result<(), Failure> {
     }
     let declared = author.attribute_type(prim.path(), name);
     let (time, value) = match &edit.operation {
+        Operation::CreateRelationship(custom) => {
+            if declared.is_some()
+                || author.property_kind(prim.path(), name) == Some(PropertyKind::Attribute)
+            {
+                return Err(Failure::argument("property is an attribute"));
+            }
+            let property = PropertyPath::new(prim.path(), author.tokens().intern(name));
+            author.declare_property(
+                property,
+                &PropertyDeclaration {
+                    kind: PropertyKind::Relationship,
+                    type_name: None,
+                    custom: *custom,
+                    variability: Variability::Uniform,
+                },
+            );
+            return Ok(());
+        }
         Operation::CreateAttribute(ty, uniform, custom) => {
             if let Some(existing) = declared {
                 if &existing != ty {

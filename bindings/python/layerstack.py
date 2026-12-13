@@ -864,6 +864,11 @@ class _Sublayer(c.Structure):
     _fields_ = [("asset", _String), ("offset", c.c_double), ("scale", c.c_double)]
 
 
+class _ArcEdit(c.Structure):
+    _fields_ = [("asset", _String), ("source", _String), ("offset", c.c_double),
+                ("scale", c.c_double), ("payload", c.c_uint32), ("action", c.c_uint32)]
+
+
 class _Options(c.Structure):
     _fields_ = [("schemas", c.POINTER(_String)), ("count", c.c_size_t), ("flags", c.c_uint32)]
 
@@ -929,6 +934,14 @@ def _library(path: str):
         "layer_id": (c.c_uint64, pointer),
         "stage_open_with_options": (status, c.c_uint32, _String, pointer, size, _Options, out, out),
         "stage_session_layer": (status, pointer, out, out),
+        "stage_set_payload_loaded": (status, pointer, _String, c.c_uint32, out, out),
+        "edit_arc": (status, pointer, _String, _ArcEdit, out),
+        "edit_clear_arcs": (status, pointer, _String, c.c_uint32, out),
+        "edit_set_active": (status, pointer, _String, c.c_uint32, out),
+        "edit_set_instanceable": (status, pointer, _String, c.c_uint32, out),
+        "edit_add_variant": (status, pointer, _String, _String, _String, out),
+        "edit_remove_api": (status, pointer, _String, _String, out),
+        "edit_create_relationship": (status, pointer, _String, c.c_uint32, out),
         "stage_set_muted": (status, pointer, _String, c.c_uint32, out, out),
         "stage_muted_layers": (status, pointer, out, out),
         "stage_sublayers": (status, pointer, pointer, out, out),
@@ -1930,6 +1943,12 @@ class Stage(_Owner):
         """Return the current muted identifiers."""
         return self._read_list(self._lib.ls_stage_muted_layers, lambda name, _: name)
 
+    def set_payload_loaded(self, path: str, loaded: bool, *, descendants=True) -> LoadReport:
+        """Load a prim's payloads or unload its subtree without changing the layer."""
+        inputs = _Inputs()
+        mode = (1 if descendants else 2) if loaded else 0
+        return self._load_report(self._lib.ls_stage_set_payload_loaded, inputs.string(path), mode)
+
     def set_muted(self, identifier: str, muted: bool) -> LoadReport:
         """Change stage muting and read any newly requested assets."""
         inputs = _Inputs()
@@ -2465,13 +2484,56 @@ class PrimEdit:
         """Use this top-level prim as the root layer's default prim."""
         self._session._scene("set_default_prim", (self.path,))
 
-    def add_reference(self, asset: str, target: str = ""):
-        """Prepend an external reference, using the asset's default prim if omitted."""
-        self._session._scene("add_reference", (self.path, asset, target))
+    def set_active(self, value: bool | None):
+        """Author activity, or pass None to clear the local opinion."""
+        self._session._scene("set_active", (self.path,), 2 if value is None else int(bool(value)))
 
-    def add_payload(self, asset: str, target: str = ""):
-        """Prepend an external payload, optionally naming its target prim."""
-        self._session._scene("add_payload", (self.path, asset, target))
+    def set_instanceable(self, value: bool | None):
+        """Author instanceability, or pass None to clear the local opinion."""
+        self._session._scene("set_instanceable", (self.path,), 2 if value is None else int(bool(value)))
+
+    def add_variant(self, set_name: str, variant: str):
+        """Add a variant without selecting it."""
+        self._session._scene("add_variant", (self.path, set_name, variant))
+
+    def remove_api(self, name: str):
+        """Remove the full applied name, including any instance suffix."""
+        self._session._scene("remove_api", (self.path, name))
+
+    def create_relationship(self, name: str, *, custom: bool = True):
+        """Declare a relationship and leave its targets untouched."""
+        self._session._scene("create_relationship", (f"{self.path}.{name}",), custom)
+
+    def _arc(self, payload, asset, target, offset, scale, action):
+        inputs = _Inputs()
+        arc = _ArcEdit(inputs.string(asset), inputs.string(target), offset, scale, payload, action)
+        self._session._scene("arc", (self.path,), arc)
+
+    def add_reference(self, asset: str, target: str = "", *, offset=0, scale=1,
+                      position=ListPosition.BACK_OF_PREPEND):
+        """Add a reference. Use an empty asset for an internal arc."""
+        self._arc(0, asset, target, offset, scale, ListPosition(position))
+
+    def remove_reference(self, asset: str, target: str = "", *, offset=0, scale=1):
+        """Remove the matching authored reference."""
+        self._arc(0, asset, target, offset, scale, 4)
+
+    def clear_references(self):
+        """Clear the local reference list, exposing weaker opinions."""
+        self._session._scene("clear_arcs", (self.path,), 0)
+
+    def add_payload(self, asset: str, target: str = "", *, offset=0, scale=1,
+                      position=ListPosition.BACK_OF_PREPEND):
+        """Add a payload. Use an empty asset for an internal arc."""
+        self._arc(1, asset, target, offset, scale, ListPosition(position))
+
+    def remove_payload(self, asset: str, target: str = "", *, offset=0, scale=1):
+        """Remove the matching authored payload."""
+        self._arc(1, asset, target, offset, scale, 4)
+
+    def clear_payloads(self):
+        """Clear the local payload list, exposing weaker opinions."""
+        self._session._scene("clear_arcs", (self.path,), 1)
 
     def set_variant_selection(self, set_name: str, variant: str | None):
         """Select a variant or pass None to clear the local opinion."""

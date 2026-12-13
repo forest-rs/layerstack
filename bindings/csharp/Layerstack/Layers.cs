@@ -1,6 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Layerstack;
@@ -20,22 +21,31 @@ internal readonly record struct NativeSublayer(NativeString Asset, double Offset
 
 internal static partial class Native
 {
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_stage_open_with_options")]
     internal static unsafe partial uint OpenWithOptions(uint source, NativeString name, byte* data, nuint length, NativeOptions options, out nint stage, out nint error);
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_stage_session_layer")]
     internal static partial uint SessionLayer(NativeHandle stage, out nint layer, out nint error);
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_stage_set_muted")]
     internal static partial uint SetMuted(NativeHandle stage, NativeString name, uint muted, out nint report, out nint error);
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_stage_muted_layers")]
     internal static partial uint MutedLayers(NativeHandle stage, out nint list, out nint error);
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_stage_sublayers")]
     internal static partial uint Sublayers(NativeHandle stage, NativeHandle layer, out nint owner, out nint error);
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_sublayers_count")]
     internal static partial nuint SublayersCount(NativeHandle owner);
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_sublayers_get")]
     internal static partial uint SublayersGet(NativeHandle owner, nuint index, out NativeSublayer entry);
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_sublayers_free")]
     internal static partial void SublayersFree(nint owner);
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     [LibraryImport(Library, EntryPoint = "ls_edit_set_sublayers")]
     internal static unsafe partial uint SetSublayers(NativeHandle batch, NativeSublayer* entries, nuint count, out nint error);
 }

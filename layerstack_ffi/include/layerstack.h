@@ -537,6 +537,34 @@ typedef struct {
     uint32_t seeded_by_fallback;
 } ls_value_source_t;
 
+/* Detached, strongest-first snapshots. Each string borrows from the owner.
+ * Repeated visits to a spec retain each occurrence and its composed offset.
+ * stage_time = layer_time * scale + offset. Layer IDs are local to a document. */
+typedef struct ls_opinions ls_opinions_t;
+typedef struct {
+    uint64_t layer;
+    ls_string_t identifier, spec_path, arc; /* Empty identifier or arc if unavailable. */
+    ls_string_t role, detail; /* Empty on raw stacks. See below for explanations. */
+    double offset, scale;
+} ls_opinion_view_t;
+typedef struct {
+    ls_value_source_t source;
+    double lower, upper; /* Stage times for LS_SOURCE_SAMPLES only. */
+} ls_resolution_t;
+/* Prim or property path. A schema-only property has an empty stack. */
+ls_status_t ls_stage_spec_stack(const ls_stage_t *stage, ls_string_t path,
+    ls_opinions_t **out, ls_error_t **error);
+/* Attribute value resolution. Only consulted opinions appear, with role
+ * contributed, block or ignored. Detail names the contribution or cause.
+ * This does not copy the value's payload into the snapshot. */
+ls_status_t ls_stage_explain_attribute(const ls_stage_t *stage, ls_string_t path,
+    ls_time_t time, ls_opinions_t **out, ls_error_t **error);
+size_t ls_opinions_count(const ls_opinions_t *owner);
+ls_status_t ls_opinions_get(const ls_opinions_t *owner, size_t index, ls_opinion_view_t *out);
+/* Returns LS_NOT_FOUND for a raw spec stack. */
+ls_status_t ls_opinions_resolution(const ls_opinions_t *owner, ls_resolution_t *out);
+void ls_opinions_free(ls_opinions_t *owner);
+
 /* Lists registered schemas by name and kind. */
 ls_status_t ls_stage_schemas(const ls_stage_t *stage, ls_list_t **out, ls_error_t **error);
 

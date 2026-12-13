@@ -207,7 +207,23 @@ static void navigation(void)
     check(ls_stage_property_kind(stage, TEXT("/World/Box.size"), &kind, &error), &error);
     assert(kind == LS_PROPERTY_ATTRIBUTE);
     check(ls_stage_time_samples(stage, TEXT("/World/Box.size"), &times, &error), &error);
+    ls_opinions_t *stack = NULL, *why = NULL;
+    check(ls_stage_spec_stack(stage, TEXT("/World/Box.size"), &stack, &error), &error);
+    check(ls_stage_explain_attribute(stage, TEXT("/World/Box.size"), (ls_time_t){0.5, LS_TIME_CODE},
+        &why, &error), &error);
     ls_stage_free(stage);
+    ls_resolution_t resolution;
+    ls_opinion_view_t opinion;
+    assert(ls_opinions_resolution(stack, &resolution) == LS_NOT_FOUND);
+    assert(ls_opinions_count(stack) == 1 && ls_opinions_get(stack, 0, &opinion) == LS_OK);
+    assert(same(opinion.spec_path, "/World/Box.size") && !opinion.role.length);
+    ls_opinions_free(stack);
+    assert(ls_opinions_resolution(why, &resolution) == LS_OK);
+    assert(resolution.source.kind == LS_SOURCE_SAMPLES && resolution.lower == -0.5 && resolution.upper == 1.5);
+    assert(ls_opinions_get(why, 1, &opinion) == LS_NOT_FOUND);
+    assert(ls_opinions_get(why, 0, &opinion) == LS_OK);
+    assert(same(opinion.identifier, "nav.usda") && same(opinion.role, "contributed"));
+    ls_opinions_free(why);
     ls_numeric_view_t view;
     assert(ls_numeric_view(times, &view) == LS_OK && view.scalar_kind == LS_NUMERIC_F64);
     assert(view.element_count == 2 && ((const double *)view.data)[0] == -0.5);

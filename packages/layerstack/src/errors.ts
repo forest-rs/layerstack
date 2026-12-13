@@ -9,7 +9,7 @@ import type { ResolveResult } from "./types.js";
  *
  * Codes from the wrapper:
  * - `module.load`: the Wasm module could not be fetched or instantiated.
- * - `module.abi`: the module speaks another ABI than this package.
+ * - `module.abi`: the module speaks another ABI or lacks an operation this call needs.
  * - `module.trapped`: the module trapped without evidence of allocation failure; the instance is dead
  *   and every later call fails with this code. Load a new instance.
  * - `module.out_of_memory`: the module trapped because an allocation

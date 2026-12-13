@@ -361,6 +361,12 @@ clears the local selection.
   `loadLayerstack()` for a fresh instance. Reopen its stages from bytes.
   The new instance has its own memory and no previously opened stages.
   When you provide a native module, initialize its replacement yourself.
+- **Custom Wasm modules.** The bundled module supports every operation here.
+  Earlier ABI 11 modules can still navigate the default prim, collect ordinary
+  prim paths and children, and read primvar placeholder indices. Instance
+  proxy traversal, attribute connections, detailed bounds reports, creating
+  empty stages and the newer edit operations require their native exports.
+  Missing exports report `module.abi` when you call the affected operation.
 - **Everything native is disposable.** A `Stage` owns native memory: call
   `free()` or declare it with `using`. Afterwards every call fails with
   `stage.disposed`.

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { Layerstack, LayerstackError, loadLayerstack } from "../dist/index.js";
-import type { Changes, ErrorCode, HostErrorCode, Stage } from "../dist/index.js";
+import type { Changes, ErrorCode, Explanation, HostErrorCode, Stage, TerminalSource } from "../dist/index.js";
 import { createBindings } from "../wasm/layerstack.js";
 import type { EditBatch, Stage as GeneratedStage } from "../wasm/layerstack.js";
 import { bytes } from "./fixtures.ts";
@@ -46,6 +46,62 @@ function size(stage: Stage): unknown {
 }
 
 describe("same-module native extensions", () => {
+  it("accepts 0.1.1 records while returning the richer query types", () => {
+    const explanation: Explanation = { value: null, source: "default", samples: null, opinions: [] };
+    const terminal: TerminalSource = { shader: null, context: null, sources: [] };
+    using stage = layerstack.open({
+      identifier: "shading.usda",
+      bytes: readFileSync(new URL("../../../bindings/tests/shading.usda", import.meta.url)),
+    });
+    const seed: boolean | null = stage.attribute("/Glaze/Graph/Surface.inputs:roughness")!.explain()!.seededByFallback;
+    const issues = stage.material("/Glaze")!.surface().issues;
+    assert.equal(typeof seed, "boolean");
+    assert.equal(issues.length, 0);
+    assert.equal(explanation.source, "default");
+    assert.deepEqual(terminal.sources, []);
+  });
+
+  it("navigates an older ABI 11 module and diagnoses missing capabilities", async () => {
+    const legacy = createBindings();
+    const { memory } = await legacy.init({ module_or_path: readFileSync(new URL("../wasm/layerstack_bg.wasm", import.meta.url)) });
+    const prototype = legacy.Stage.prototype;
+    for (const key of ["defaultPrim", "primPaths", "childPrims", "attributeConnections", "inspectWorldBounds"]) {
+      Reflect.deleteProperty(prototype, key);
+    }
+    Reflect.deleteProperty(legacy.EditBatch.prototype, "setPrimvar");
+    const { primvar, primvars } = prototype;
+    prototype.primvar = function (...args) { return primvar.apply(this, args)?.slice(0, 8) ?? null; };
+    prototype.primvars = function (...args) {
+      return primvars.apply(this, args).map((row: unknown[]) => row.slice(0, 8));
+    };
+    const sdk = await loadLayerstack({ ...legacy, memory });
+    using stage = sdk.open({
+      identifier: "navigation.usda",
+      bytes: readFileSync(new URL("../../../bindings/tests/navigation.usda", import.meta.url)),
+    });
+    const set = stage.defaultPrim()!;
+    assert.equal(set.path, "/Set");
+    assert.deepEqual(set.childPrims().map(child => child.name), ["Animated", "Plate"]);
+    assert.deepEqual(stage.primPaths(), ["/Set", "/Set/Animated", "/Set/Plate"]);
+    assert.deepEqual(stage.primPaths({ includeAll: true }), ["/Set", ...set.children()]);
+    assert.deepEqual(stage.primPaths({ isA: "Mesh" }), ["/Set/Plate"]);
+    assert.throws(() => stage.primPaths({ instanceProxies: true }), { code: "module.abi" });
+    assert.throws(() => set.childPrims({ instanceProxies: true }), { code: "module.abi" });
+    assert.throws(() => set.attribute("signal")!.connections(), { code: "module.abi" });
+    assert.throws(() => stage.inspectWorldBounds(["/Set"]), { code: "module.abi" });
+    assert.throws(() => stage.apply([{
+      type: "setPrimvar", path: "/Set/Plate", name: "mass", interpolation: "constant",
+      value: { type: "float", value: 2 },
+    }]), { code: "module.abi", edit: 0 });
+    using mesh = sdk.open({ identifier: "mesh.usda",
+      bytes: readFileSync(new URL("../../../layerstack_conformance/fixtures/primvar_behavior.usda", import.meta.url)),
+    });
+    assert.equal(mesh.defaultPrim(), null);
+    const path = "/Root/Group/Mesh";
+    assert.equal(mesh.primvar(path, "packed")!.unauthoredValuesIndex, 1);
+    assert.equal(mesh.primvars(path).find(p => p.name === "scalar")!.unauthoredValuesIndex, -1);
+  });
+
   it("reads earlier ABI 11 terminal and explanation records", async () => {
     const legacy = createBindings();
     const { memory } = await legacy.init({ module_or_path: readFileSync(new URL("../wasm/layerstack_bg.wasm", import.meta.url)) });

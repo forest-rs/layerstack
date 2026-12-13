@@ -128,7 +128,14 @@ export class Primvar {
     this.indexed = indexed as boolean;
     this.idTarget = idTarget as boolean;
     this.mightBeTimeVarying = varying as boolean;
-    this.unauthoredValuesIndex = placeholder as number;
+    // Earlier ABI 11 records omit the index. Read the declaring attribute,
+    // which may be on an ancestor for an inherited primvar.
+    if (typeof placeholder === "number") {
+      this.unauthoredValuesIndex = placeholder;
+    } else {
+      const index = stage.attribute(this.path)?.metadata("unauthoredValuesIndex");
+      this.unauthoredValuesIndex = index?.kind === "scalar" && typeof index.value === "number" ? index.value : -1;
+    }
     Object.freeze(this);
   }
 

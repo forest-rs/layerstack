@@ -142,10 +142,16 @@ async function instantiate(source: ModuleSource | undefined): Promise<Layerstack
     }
     const exports = await bindings.init({ module_or_path: input });
     memory = exports.memory;
-    // TODO(next ABI break): The corresponding glue method exists even when
-    // an earlier ABI 11 binary does not export this optional entry point.
-    if (!Reflect.has(exports, "stage_anchorPackageAssetPath")) {
-      Reflect.deleteProperty(bindings.Stage.prototype, "anchorPackageAssetPath");
+    // TODO(next ABI break): The generated glue has methods even when the
+    // supplied ABI 11 binary predates their exports. Match the capability
+    // checks used for an externally supplied NativeModule.
+    for (const name of ["anchorPackageAssetPath", "primPaths", "childPrims", "defaultPrim",
+      "attributeConnections", "inspectWorldBounds"]) {
+      if (!Reflect.has(exports, "stage_" + name)) Reflect.deleteProperty(bindings.Stage.prototype, name);
+    }
+    if (!Reflect.has(exports, "stage_create")) Reflect.deleteProperty(bindings.Stage, "create");
+    for (const name of ["setDefaultPrim", "setPrimvar", "setTranslateOp"]) {
+      if (!Reflect.has(exports, "editbatch_" + name)) Reflect.deleteProperty(bindings.EditBatch.prototype, name);
     }
   } catch (error) {
     throw new LayerstackError("module.load", "loadLayerstack", `could not instantiate the module: ${String(error)}`, {

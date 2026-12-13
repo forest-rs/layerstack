@@ -163,22 +163,22 @@ export class Material {
    * in order and then the universal one: OpenUSD's
    * `UsdShadeMaterial::ComputeSurfaceSource`.
    */
-  surface(contexts: readonly string[] = []): TerminalSource {
+  surface(contexts: readonly string[] = []): Required<TerminalSource> {
     return this.terminal("surface", contexts);
   }
 
   /** The source of its `displacement` output, as {@link Material.surface} finds it. */
-  displacement(contexts: readonly string[] = []): TerminalSource {
+  displacement(contexts: readonly string[] = []): Required<TerminalSource> {
     return this.terminal("displacement", contexts);
   }
 
   /** The source of its `volume` output, as {@link Material.surface} finds it. */
-  volume(contexts: readonly string[] = []): TerminalSource {
+  volume(contexts: readonly string[] = []): Required<TerminalSource> {
     return this.terminal("volume", contexts);
   }
 
   /** The source of its terminal output `terminal`. Throws `prim.not_found` when it is no longer a material. */
-  terminal(terminal: MaterialTerminal, contexts: readonly string[] = []): TerminalSource {
+  terminal(terminal: MaterialTerminal, contexts: readonly string[] = []): Required<TerminalSource> {
     // TODO(next ABI break): Require diagnostics. Earlier ABI 11 modules return three fields.
     const [shader, context, sources, issues = []] = this.stage.native("materialTerminal", (native) =>
       native.materialTerminal(this.path, terminal, [...contexts]),

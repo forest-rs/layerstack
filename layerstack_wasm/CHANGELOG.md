@@ -35,6 +35,8 @@ The latest release notes for `layerstack_wasm` are for [0.1.1](#011-2026-12-11).
 
 ### Fixed
 
+- Keep newer navigation and bounds methods optional for TypeScript consumers
+  linking an earlier ABI 11 module.
 - Reject invalid variant selections during editing before they can prevent USDA export.
 
 ## [0.1.1][] (2026-12-11)

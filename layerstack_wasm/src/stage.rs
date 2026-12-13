@@ -3430,7 +3430,10 @@ impl Stage {
     }
 
     /// Composed paths in default traversal order, optionally restricted to a schema.
-    #[wasm_bindgen(js_name = primPaths)]
+    // TODO(next ABI break): Keep additions to ABI 11 optional on NativeStage.
+    // As with anchorPackageAssetPath, requiring these methods on the generated
+    // Stage would prevent withNative callers passing it to linked extensions.
+    #[wasm_bindgen(js_name = primPaths, skip_typescript)]
     pub fn js_prim_paths(
         &self,
         schema: Option<String>,
@@ -3441,13 +3444,13 @@ impl Stage {
     }
 
     /// The path of the resolved default prim.
-    #[wasm_bindgen(js_name = defaultPrim)]
+    #[wasm_bindgen(js_name = defaultPrim, skip_typescript)]
     pub fn js_default_prim(&self) -> Option<String> {
         self.default_prim()
     }
 
     /// Composed child paths and prim records.
-    #[wasm_bindgen(js_name = childPrims)]
+    #[wasm_bindgen(js_name = childPrims, skip_typescript)]
     pub fn js_child_prims(
         &self,
         path: &str,
@@ -3460,7 +3463,7 @@ impl Stage {
     }
 
     /// Attribute connection paths.
-    #[wasm_bindgen(js_name = attributeConnections)]
+    #[wasm_bindgen(js_name = attributeConnections, skip_typescript)]
     pub fn js_attribute_connections(&self, path: &str) -> Result<Vec<String>, JsValue> {
         Ok(self.attribute_connections(path)?)
     }
@@ -4045,7 +4048,7 @@ impl Stage {
     }
 
     /// World bounds plus the failed input positions, codes and messages.
-    #[wasm_bindgen(js_name = inspectWorldBounds)]
+    #[wasm_bindgen(js_name = inspectWorldBounds, skip_typescript)]
     pub fn js_inspect_world_bounds(
         &mut self,
         paths: Vec<String>,

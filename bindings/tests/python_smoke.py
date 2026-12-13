@@ -19,6 +19,57 @@ MARKET = Path(sys.argv.pop(1))
 
 
 class NativeSmoke(unittest.TestCase):
+    def test_validation_reports_the_authored_mesh_and_sample(self):
+        source = Path(FIXTURE).with_name("bad_mesh.usda")
+        with Stage.open_bytes("assembly.usda", b'#usda 1.0\ndef "World" {\n def "Placed" '
+                              b'(references = @./bad_mesh.usda@</Plate>) {}\n}\n') as stage:
+            self.assertIn("layerstack:MeshTopology", stage.validators())
+            stage.supply_asset("bad_mesh.usda", source.read_bytes())
+            stage.load_supplied()
+            report = stage.validate(validators=["MeshTopology", "layerstack:MeshTopology"],
+                                    prim="/World", subtree=True, times=[3, 1, 3])
+            with self.assertRaises(LayerstackError) as error:
+                stage.validate(validators=["unknown"])
+            self.assertEqual(error.exception.code, "validation.unknown_validator")
+            with self.assertRaises(LayerstackError):
+                stage.validate(times=[float("inf")])
+            with self.assertRaises(ValueError):
+                stage.validate(times=[])
+        self.assertFalse(report.valid)
+        self.assertEqual(report.failures, ())
+        self.assertEqual(report.rules, ("layerstack:MeshTopology",))
+        self.assertEqual(report.work.mesh_time_evaluations, 2)
+        self.assertEqual([p.time for p in report.problems], [1, 3])
+        problem = report.problems[0]
+        self.assertEqual(problem.code, "InvalidMeshTopology")
+        self.assertEqual(problem.site.path, "/World/Placed.faceVertexIndices")
+        self.assertEqual(problem.site.spec, "/Plate.faceVertexIndices")
+        self.assertEqual(problem.related[0].spec, "/Plate.points")
+        self.assertEqual(problem.site.layer.identifier, "bad_mesh.usda")
+        self.assertIn("index 9", problem.message)
+
+    def test_validation_disambiguates_unavailable_from_absent(self):
+        scene = b'#usda 1.0\ndef "Root" (references=@./missing.usda@) {}\n'
+        with Stage.open_bytes("root.usda", scene) as stage:
+            scoped = stage.validate(prim="/Root", keywords=["UsdUtilsValidators"])
+            self.assertTrue(scoped.valid)
+            self.assertEqual(scoped.rules, ())
+            names = ["MissingReferenceValidator"]
+            waiting = stage.validate(validators=names)
+            self.assertFalse(waiting.valid)
+            self.assertEqual(waiting.problems, ())
+            self.assertEqual(waiting.failures[0].code, "DependencyUnavailable")
+            stage.supply_asset("missing.usda", None)
+            absent = stage.validate(validators=names)
+            self.assertEqual(absent.failures, ())
+            self.assertEqual(absent.problems[0].code, "UnresolvableDependency")
+
+    def test_validation_lists_applicable_fixes(self):
+        data = b'#usda 1.0\ndef Material "M" {}\ndef Mesh "A" {\n rel material:binding = </M>\n}\n'
+        with Stage.open_bytes("looks.usda", data) as stage:
+            problem, = stage.validate(validators=["MaterialBindingApi"]).problems
+        self.assertIn("ApplyMaterialBindingAPI", problem.fixers)
+
     def test_material_edits_connect_disconnect_and_undo(self):
         with Stage.create("clay.usda") as stage:
             with stage.edit() as edit:

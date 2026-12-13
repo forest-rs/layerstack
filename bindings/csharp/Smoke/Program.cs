@@ -9,6 +9,15 @@ static void Check(bool condition, string message)
         throw new InvalidOperationException(message);
 }
 
+using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "bad_mesh.usda")))
+{
+    Check(stage.GetValidators().ContainsKey("layerstack:MeshTopology"), "validator catalog");
+    var report = stage.Validate(["MeshTopology"], prim: "/Plate", times: [2, 1, 2]);
+    Check(!report.Valid && report.Failures.Length == 0 && report.Work.MeshTimeEvaluations == 2, "validation work");
+    Check(report.Problems.Select(p => p.Time).SequenceEqual([1.0, 2.0]), "ordered findings");
+    Check(report.Problems[0].Site is { Path: "/Plate.faceVertexIndices", Spec: "/Plate.faceVertexIndices", Layer.Identifier: not null }, "authored source");
+}
+
 using (var stage = Stage.Create("clay.usda"))
 {
     using var edit = stage.Edit();

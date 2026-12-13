@@ -439,3 +439,39 @@ such as a parent's transform or a bound material separately.
 Keep the native receipt open while querying it. Returned managed
 results can outlive the receipt. In TypeScript, build one index per
 notice and reuse it across paths.
+
+## Checking a scene
+
+[repair_triangle.py](examples/repair_triangle.py) places a supplier's
+mesh under a new path. It follows an invalid index back to its authored
+spec, previews a local correction, validates again and undoes the edit.
+Run it with `python3 bindings/run.py examples`.
+
+```python
+report = stage.validate(validators=["MeshTopology"], prim="/World",
+                        subtree=True, times=[None, 12, 24])
+for failure in report.failures:
+    print("Incomplete", failure.rule, failure.message)
+for problem in report.problems:
+    print(problem.severity, problem.site.path, problem.message)
+print("Mesh evaluations", report.work.mesh_time_evaluations)
+```
+
+C# accepts `stage.Validate(["MeshTopology"], prim: "/World", subtree: true,
+times: [null, 12, 24])`. Use `stage.GetValidators()` or `stage.validators()`
+to discover rule IDs and descriptions. A short name or full identifier
+selects a rule. Keywords add matching rules. With neither filter a run
+selects every rule. Only stage runs gather package evidence. An unanswered
+host request can leave a check incomplete. Confirming a missing reference
+absent lets the validator report a scene problem instead.
+
+The native APIs use the stock OpenUSD shader registry. They report
+applicable fixer names and descriptions. Validation itself never edits
+the stage. The TypeScript package also supports a custom shader registry
+and the `fixValidationProblem` edit.
+
+In C, zero-initialize `ls_validation_options_t` for a whole-stage run at
+default time. On success inspect `ls_validation_view` for validity,
+problem and failure counts, and work performed. All sites and lists in
+the report remain valid until `ls_validation_free`. The separate list
+from `ls_stage_validators` belongs to the caller.

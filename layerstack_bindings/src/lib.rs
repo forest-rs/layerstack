@@ -16,22 +16,18 @@ use layerstack::{
     SpecPath, TokenId, TypedArray, Value, ValueType,
 };
 
-/// Children for OpenUSD-style prim navigation (AOUSD Core §11).
-///
-/// `include_all` admits inactive, undefined and abstract children. Both
-/// predicates stop at native instances, as `UsdPrim::GetAllChildren` and
-/// `UsdPrim::GetChildren` do. The raw namespace remains available through
-/// [`layerstack::Prim::all_children`].
-pub fn child_prims<'a>(
-    prim: layerstack::Prim<'a>,
-    include_all: bool,
-) -> impl Iterator<Item = layerstack::Prim<'a>> {
-    let predicate = if include_all {
+/// Shared predicate for stage traversal and child navigation (AOUSD Core
+/// §11.3.3 and §11.5). Both the default and all-prims predicates stop at
+/// native instance roots unless the caller opts into instance proxies.
+#[must_use]
+pub fn prim_predicate(include_all: bool, instance_proxies: bool) -> layerstack::PrimPredicate {
+    let mut predicate = if include_all {
         layerstack::PrimPredicate::ALL
     } else {
         layerstack::PrimPredicate::DEFAULT
     };
-    prim.filtered_children(predicate)
+    predicate.traverse_instance_proxies = instance_proxies;
+    predicate
 }
 
 /// Composed property paths connected to an attribute, in list order.

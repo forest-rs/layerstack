@@ -1372,18 +1372,26 @@ impl Stage {
     }
 
     /// Typed children in composed order, without revisiting every path in JS.
-    pub(crate) fn child_prims(&self, path: &str, include_all: bool) -> Result<Wire, Error> {
+    pub(crate) fn child_prims(
+        &self,
+        path: &str,
+        include_all: bool,
+        instance_proxies: bool,
+    ) -> Result<Wire, Error> {
         let prim = self.existing_prim(path)?;
         let store = self.document.store();
         Ok(Wire::List(
-            layerstack_bindings::child_prims(prim, include_all)
-                .map(|child| {
-                    Wire::List(vec![
-                        Wire::Text(store.paths().display(child.path(), store.tokens())),
-                        Self::composed_prim_record(child),
-                    ])
-                })
-                .collect(),
+            prim.filtered_children(layerstack_bindings::prim_predicate(
+                include_all,
+                instance_proxies,
+            ))
+            .map(|child| {
+                Wire::List(vec![
+                    Wire::Text(store.paths().display(child.path(), store.tokens())),
+                    Self::composed_prim_record(child),
+                ])
+            })
+            .collect(),
         ))
     }
 
@@ -1424,12 +1432,20 @@ impl Stage {
 
     /// OpenUSD `UsdStage::Traverse`, optionally filtered by `UsdPrim::IsA`
     /// (AOUSD Core §13.3.1). A nonmatching parent does not prune its children.
-    pub(crate) fn prim_paths(&self, schema: Option<&str>) -> Vec<String> {
+    pub(crate) fn prim_paths(
+        &self,
+        schema: Option<&str>,
+        include_all: bool,
+        instance_proxies: bool,
+    ) -> Vec<String> {
         let store = self.document.store();
         let scene = layerstack_schemas::Scene::new(self.document.stage().stage(), store);
         self.document
             .view()
-            .traverse()
+            .traverse_with(layerstack_bindings::prim_predicate(
+                include_all,
+                instance_proxies,
+            ))
             .filter(|prim| schema.is_none_or(|name| scene.is_a(prim.path(), name)))
             .map(|prim| store.paths().display(prim.path(), store.tokens()))
             .collect()
@@ -3511,8 +3527,13 @@ impl Stage {
 
     /// Composed paths in default traversal order, optionally restricted to a schema.
     #[wasm_bindgen(js_name = primPaths)]
-    pub fn js_prim_paths(&self, schema: Option<String>) -> Vec<String> {
-        self.prim_paths(schema.as_deref())
+    pub fn js_prim_paths(
+        &self,
+        schema: Option<String>,
+        include_all: bool,
+        instance_proxies: bool,
+    ) -> Vec<String> {
+        self.prim_paths(schema.as_deref(), include_all, instance_proxies)
     }
 
     /// The path of the resolved default prim.
@@ -3523,8 +3544,15 @@ impl Stage {
 
     /// Composed child paths and prim records.
     #[wasm_bindgen(js_name = childPrims)]
-    pub fn js_child_prims(&self, path: &str, include_all: bool) -> Result<JsValue, JsValue> {
-        Ok(self.child_prims(path, include_all)?.into())
+    pub fn js_child_prims(
+        &self,
+        path: &str,
+        include_all: bool,
+        instance_proxies: bool,
+    ) -> Result<JsValue, JsValue> {
+        Ok(self
+            .child_prims(path, include_all, instance_proxies)?
+            .into())
     }
 
     /// Attribute connection paths.
@@ -4821,7 +4849,10 @@ def "Ball" {
             assert!(stage.is_a(path, "Gprim").unwrap(), "{path}");
             assert!(!stage.is_a(path, "Sphere").unwrap(), "{path}");
         }
-        assert_eq!(stage.prim_paths(Some("Mesh")), ["/Rock", "/Boulder"]);
+        assert_eq!(
+            stage.prim_paths(Some("Mesh"), false, false),
+            ["/Rock", "/Boulder"]
+        );
         assert!(stage.is_a("/Boulder", "RockMesh").unwrap());
         assert!(!stage.is_a("/Rock", "Boulder").unwrap());
         // The base's properties, with their fallbacks.

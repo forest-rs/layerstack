@@ -74,8 +74,9 @@ use layerstack::variable_expression::{ExpressionVariables, VariableExpression, i
 use layerstack::{InMemoryStore, LayerId, StoreIdentity, Time};
 use layerstack_schemas::Scene;
 use layerstack_schemas::validation::{
-    CustomValidationProblem, Severity, ValidationSite, Validator, ValidatorDomain,
-    ValidatorFailure, ValidatorMetadata, ValidatorTarget,
+    BuiltinRule, CustomValidationProblem, Severity, ValidationContext, ValidationScope,
+    ValidationSite, Validator, ValidatorDomain, ValidatorFailure, ValidatorMetadata,
+    ValidatorTarget,
 };
 
 /// One of OpenUSD's `usdUtilsValidators`, run on the stage.
@@ -204,6 +205,70 @@ impl PackageRule {
                 ValidatorDomain::Stage,
             )
         }
+    }
+}
+
+/// A selection of scene and package validators. Resolving names and
+/// keywords never reads files. Reuse this selection across runs, and
+/// gather fresh package evidence with [`Self::context`] for each run.
+#[derive(Clone, Debug)]
+pub struct ValidatorSelection {
+    rules: Vec<BuiltinRule>,
+    packages: Vec<PackageRule>,
+}
+
+impl ValidatorSelection {
+    /// Select the union of the named validators and those with any given
+    /// keyword. Names can be identifiers or short names. Two empty lists
+    /// select everything. An unknown keyword matches nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first unrecognized validator name.
+    pub fn new<'a>(names: &'a [String], keywords: &[String]) -> Result<Self, &'a str> {
+        let mut rules = Vec::new();
+        let mut packages = Vec::new();
+        for name in names {
+            if let Some(rule) = PackageRule::named(name) {
+                packages.push(rule);
+            } else {
+                rules.push(ValidationContext::builtin(name).ok_or(name.as_str())?);
+            }
+        }
+        let all = names.is_empty() && keywords.is_empty();
+        packages.extend(PackageRule::ALL.into_iter().filter(|rule| {
+            all || keywords
+                .iter()
+                .any(|keyword| rule.keywords().contains(&keyword.as_str()))
+        }));
+        rules.extend(
+            ValidationContext::builtins()
+                .iter()
+                .copied()
+                .filter(|rule| all || keywords.iter().any(|keyword| rule.has_keyword(keyword))),
+        );
+        Ok(Self { rules, packages })
+    }
+
+    /// Build a validation context for this run. A stage run with package
+    /// rules reads the document's files through [`StageDocument::package_checks`].
+    /// Prim and subtree runs omit the package rules and perform no I/O here.
+    /// Callers supply any shader node registry separately.
+    #[must_use]
+    pub fn context<B: Storage>(
+        &self,
+        document: &StageDocument<B>,
+        scope: ValidationScope,
+    ) -> ValidationContext {
+        let mut context = ValidationContext::new(self.rules.iter().copied());
+        if scope == ValidationScope::Stage && !self.packages.is_empty() {
+            for validator in document.package_checks(&self.packages).validators() {
+                context
+                    .add_validator(validator)
+                    .expect("package validators have distinct non-builtin identifiers");
+            }
+        }
+        context
     }
 }
 
@@ -956,6 +1021,33 @@ impl<B: Storage> StageDocument<B> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn select_by_short_name_keyword_and_identifier_without_reading_files() {
+        let names = [
+            String::from("MissingReferenceValidator"),
+            String::from("usdUtilsValidators:RootPackageValidator"),
+        ];
+        let selection =
+            ValidatorSelection::new(&names, &[String::from("UsdUtilsValidators")]).unwrap();
+        assert!(
+            PackageRule::ALL
+                .iter()
+                .all(|rule| selection.packages.contains(rule))
+        );
+        assert!(selection.rules.is_empty());
+        assert!(
+            ValidatorSelection::new(&[], &[]).unwrap().rules.len()
+                == ValidationContext::builtins().len()
+        );
+        let unknown = [String::from("unknown")];
+        assert_eq!(
+            ValidatorSelection::new(&unknown, &[]).unwrap_err(),
+            "unknown"
+        );
+        let empty = ValidatorSelection::new(&[], &unknown).unwrap();
+        assert!(empty.rules.is_empty() && empty.packages.is_empty());
+    }
 
     #[test]
     fn extensions_are_read_as_tf_get_extension_reads_them() {

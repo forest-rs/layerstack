@@ -260,6 +260,20 @@ equivalent uses an empty variant name.
 Use `edit.Add(operation)` or `edit.add(operation)` to mix the operations
 below into the same session.
 
+## Relationship targets and attribute connections
+
+Use `ls_edit_set_targets` or `ls_edit_set_connections` for an explicit list.
+Use `ls_edit_add_target`, `ls_edit_remove_target`, `ls_edit_add_connection`
+or `ls_edit_remove_connection` to edit paths individually. A zero count
+in a set call authors an empty list. To reveal weaker opinions, use
+`ls_edit_clear_targets` or `ls_edit_clear_connections` instead.
+
+All paths are in stage coordinates. A target edit can create a custom
+relationship. A connection edit requires an attribute declared in the
+stage, its schemas or an earlier operation in the batch. Clearing a missing
+list is a no-op. The existing set-targets call is unchanged. See the
+[managed examples](../bindings/#editing-relationship-targets-and-attribute-connections).
+
 ## Clearing and blocking values
 
 `ls_edit_clear_value` takes a full attribute path and a time selector.

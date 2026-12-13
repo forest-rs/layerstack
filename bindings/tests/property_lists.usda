@@ -1,0 +1,20 @@
+#usda 1.0
+
+def Xform "Rig" {
+    def Xform "A" {
+        custom float out = 1
+    }
+    def Xform "B" {
+        custom float out = 2
+    }
+    def Xform "C" {
+        custom float out = 3
+    }
+    custom rel subjects = [</Rig/A>, </Rig/B>]
+    custom float drive = 7
+    float drive.connect = [</Rig/A.out>, </Rig/B.out>]
+}
+
+def "Placed" (
+    references = </Rig>
+) {}

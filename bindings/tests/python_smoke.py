@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 from layerstack import (
     ApplySchemaEdit, CreateAttributeEdit, SetTargetsEdit, DefaultEdit, DefinePrimEdit, LayerstackError, NumericKind, NumericValue,
-    AttributeValue, LayerFormat, MetadataEdit, PropertyFlags, Scalar, ScalarKind, SchemaKind, Stage, ValueEdit, ValueSourceKind,
+    AttributeValue, LayerFormat, ListPosition, MetadataEdit, PropertyFlags, Scalar, ScalarKind, SchemaKind, Stage, ValueEdit, ValueSourceKind,
 )
 
 FIXTURE = sys.argv.pop(1)
@@ -544,6 +544,68 @@ def Cube "Box" {
             for t, x in [(1, 0), (3, 4), (2, 2), (1, 0)]:
                 self.assertEqual(box.world_transform(time=t)[12], x)
                 self.assertEqual(box.world_bounds(time=t).minimum[0], x - 1)
+
+    def test_composed_lists_replace_clear_and_undo(self):
+        with Stage.open(Path(FIXTURE).with_name("property_lists.usda")) as stage, stage.root_layer() as root:
+            def check(scene, subjects, sources):
+                placed = scene.prim("/Placed")
+                self.assertEqual(placed.relationship("subjects").targets(), [f"/Placed/{n}" for n in subjects])
+                drive = placed.attribute("drive")
+                self.assertEqual(drive.connections(), [f"/Placed/{n}.out" for n in sources])
+                self.assertEqual(drive.read_scalar().value.value, 7)
+
+            check(stage, "AB", "AB")
+            with stage.edit() as edit:
+                placed = edit.prim("/Placed")
+                placed.remove_target("subjects", "/Placed/A")
+                placed.add_target("subjects", "/Placed/C", ListPosition.BACK_OF_APPEND)
+                placed.remove_connection("drive", "/Placed/A.out")
+                placed.add_connection("drive", "/Placed/C.out")
+                with edit.commit():
+                    check(stage, "BC", "CB")
+                    for fmt in LayerFormat:
+                        with Stage.open_bytes("round.usd", stage.export_layer(root, fmt)) as saved:
+                            check(saved, "BC", "CB")
+
+            with stage.edit() as edit:
+                placed = edit.prim("/Placed")
+                placed.set_targets("subjects")
+                placed.set_connections("drive")
+                with edit.commit():
+                    check(stage, "", "")
+
+            with stage.edit() as edit:
+                placed = edit.prim("/Placed")
+                placed.clear_targets("subjects")
+                placed.clear_connections("drive")
+                with edit.commit() as receipt:
+                    check(stage, "AB", "AB")
+                    stage.undo(receipt).close()
+                check(stage, "", "")
+
+    def test_mapped_lists_and_invalid_property_kinds(self):
+        with Stage.open(Path(FIXTURE).with_name("property_lists.usda")) as stage:
+            placed = stage.prim("/Placed")
+            with placed.arc_edit_target(placed.composition_arcs()[1]) as target, target.edit() as edit:
+                prim = edit.prim("/Placed")
+                prim.add_target("subjects", "/Placed/C", ListPosition.FRONT_OF_PREPEND)
+                prim.set_connections("drive", "/Placed/C.out", "/Placed/A.out")
+                with edit.commit():
+                    rig = stage.prim("/Rig")
+                    self.assertEqual(rig.relationship("subjects").targets(), ["/Rig/C", "/Rig/A", "/Rig/B"])
+                    self.assertEqual(rig.attribute("drive").connections(), ["/Rig/C.out", "/Rig/A.out"])
+                    self.assertEqual(placed.attribute("drive").connections(), ["/Placed/C.out", "/Placed/A.out"])
+
+            for method, name in [("clear_targets", "drive"), ("clear_connections", "subjects"),
+                                 ("set_connections", "missing")]:
+                with self.subTest(method=method), stage.edit() as edit:
+                    prim = edit.prim("/Placed")
+                    prim.set_targets("subjects")
+                    getattr(prim, method)(name)
+                    with self.assertRaises(LayerstackError) as failure:
+                        edit.commit()
+                    self.assertEqual(failure.exception.edit_index, 1)
+                    self.assertEqual(len(placed.relationship("subjects").targets()), 3)
 
     def test_clear_and_block_attribute_values(self):
         source = b"""#usda 1.0

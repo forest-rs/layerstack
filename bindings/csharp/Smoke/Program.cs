@@ -134,6 +134,32 @@ using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "com
     Check(placed.GetVariantSets()["style"].Selection == "plain", "undo variant selection");
 }
 
+using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "property_lists.usda")))
+{
+    var prim = stage.GetPrim("/Placed");
+    var subjects = prim.GetRelationship("subjects")!;
+    var drive = prim.GetAttribute("drive")!;
+    using var edit = stage.Edit();
+    var placed = edit.Prim(prim.Path);
+    placed.AddTarget("subjects", "/Placed/C", ListPosition.BackOfAppend);
+    placed.RemoveTarget("subjects", "/Placed/A");
+    placed.AddConnection("drive", "/Placed/C.out");
+    placed.RemoveConnection("drive", "/Placed/B.out");
+    using var changed = edit.Commit();
+    Check(subjects.GetTargets().SequenceEqual(["/Placed/B", "/Placed/C"]), "append a target");
+    Check(drive.GetConnections().SequenceEqual(["/Placed/C.out", "/Placed/A.out"]), "prepend a source");
+    using var mask = stage.Edit();
+    mask.Prim(prim.Path).SetConnections("drive");
+    using var masked = mask.Commit();
+    Check(drive.GetConnections().Length == 0, "explicit empty list");
+    using var clear = stage.Edit();
+    clear.Prim(prim.Path).ClearTargets("subjects");
+    clear.Prim(prim.Path).ClearConnections("drive");
+    using var restored = clear.Commit();
+    Check(subjects.GetTargets().SequenceEqual(["/Placed/A", "/Placed/B"]), "restore weaker targets");
+    Check(drive.GetConnections().SequenceEqual(["/Placed/A.out", "/Placed/B.out"]), "restore weaker connections");
+}
+
 ValueExplanation delayed;
 using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "opinions.usda")))
 {

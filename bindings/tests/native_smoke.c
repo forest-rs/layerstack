@@ -291,6 +291,38 @@ static void author_shading(void)
     ls_stage_free(stage);
 }
 
+static void composition(const char *filename)
+{
+    ls_stage_t *stage = NULL;
+    ls_error_t *error = NULL;
+    ls_string_t file = {(const uint8_t *)filename, strlen(filename)};
+    check(ls_stage_open_file(file, &stage, &error), &error);
+    ls_arcs_t *arcs = NULL;
+    ls_variants_t *variants = NULL;
+    check(ls_stage_composition_arcs(stage, TEXT("/Placed"), &arcs, &error), &error);
+    check(ls_stage_variant_sets(stage, TEXT("/Placed"), &variants, &error), &error);
+    ls_stage_free(stage);
+
+    ls_arc_view_t arc;
+    ls_arc_layer_t occurrence;
+    assert(ls_arcs_count(arcs) == 3 && ls_arcs_get(arcs, 3, &arc) == LS_NOT_FOUND);
+    assert(ls_arcs_get(arcs, 0, &arc) == LS_OK && arc.parent == SIZE_MAX);
+    assert(ls_arcs_get(arcs, 1, &arc) == LS_OK && !arc.has_asset && arc.has_author);
+    assert(ls_arcs_get(arcs, 2, &arc) == LS_OK && arc.parent == 1 && same(arc.kind, "variants"));
+    assert(ls_arcs_layer(arcs, 2, 1, &occurrence) == LS_NOT_FOUND);
+    assert(ls_arcs_layer(arcs, 2, 0, &occurrence) == LS_OK);
+    assert(occurrence.offset == 10 && occurrence.scale == 2 && occurrence.layer.id == arc.stack.id);
+    ls_arcs_free(arcs);
+
+    ls_variant_set_view_t set;
+    ls_list_entry_t choice;
+    assert(ls_variants_count(variants) == 2 && ls_variants_get(variants, 0, &set) == LS_OK);
+    assert(same(set.name, "style") && set.selected && same(set.selection, "plain"));
+    assert(ls_list_get(set.choices, 1, &choice) == LS_OK && same(choice.name, "round"));
+    assert(ls_variants_get(variants, 1, &set) == LS_OK && !set.selected);
+    ls_variants_free(variants);
+}
+
 static void shading(const char *filename)
 {
     ls_stage_t *stage = NULL;
@@ -491,7 +523,8 @@ static void geometry(const char *filename)
 
 int main(int argc, char **argv)
 {
-    assert(argc == 7);
+    assert(argc == 8);
+    composition(argv[7]);
     author_shading();
     shading(argv[6]);
     point_instances(argv[5]);

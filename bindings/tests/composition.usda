@@ -1,0 +1,23 @@
+#usda 1.0
+def Xform "Asset" (
+    prepend variantSets = ["style", "finish"]
+    variants = {
+        string style = "plain"
+    }
+) {
+    variantSet "style" = {
+        "plain" {
+            def Cube "Shape" {}
+        }
+        "round" {
+            def Sphere "Shape" {}
+        }
+    }
+    variantSet "finish" = {
+        "gloss" {}
+        "matte" {}
+    }
+}
+def "Placed" (
+    prepend references = </Asset> (offset = 10; scale = 2)
+) {}

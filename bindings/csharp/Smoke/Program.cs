@@ -37,6 +37,24 @@ using (var stage = Stage.Create("clay.usda"))
     Check(stage.Traverse().Length == 0, "undo material");
 }
 
+using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "composition.usda")))
+{
+    var placed = stage.GetPrim("/Placed");
+    var sets = placed.GetVariantSets();
+    Check(sets["style"].Choices.SequenceEqual(["plain", "round"]) && sets["finish"].Selection == null, "variants");
+    var arcs = placed.GetCompositionArcs();
+    Check(arcs[0].Parent == null && arcs[1].AuthoringLayer == arcs[0].Stack, "reference author");
+    Check(arcs[2] is { Kind: "variants", Parent: 1 } && arcs[2].Layers.Single() is { Offset: 10, Scale: 2 },
+        "variant inside retimed reference");
+    using var edit = stage.Edit();
+    edit.Prim(placed.Path).SetVariantSelection("style", "round");
+    using var changed = edit.Commit();
+    Check(sets["style"].Selection == "plain" && placed.GetVariantSets()["style"].Selection == "round",
+        "selection snapshot");
+    using var restored = stage.Undo(changed);
+    Check(placed.GetVariantSets()["style"].Selection == "plain", "undo variant selection");
+}
+
 ValueExplanation delayed;
 using (var stage = Stage.Open(Path.Combine(Path.GetDirectoryName(args[0])!, "opinions.usda")))
 {

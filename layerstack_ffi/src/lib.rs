@@ -5,6 +5,8 @@
 //! public declarations and ownership contract.
 
 mod abi;
+mod composition;
+mod composition_abi;
 mod document;
 mod edit_abi;
 mod inspection;
@@ -29,6 +31,7 @@ mod shading_abi;
 mod shading_edit;
 
 pub use abi::*;
+pub use composition_abi::*;
 pub use edit_abi::*;
 pub use inspection_abi::*;
 pub use instances_abi::*;

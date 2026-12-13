@@ -537,6 +537,45 @@ typedef struct {
     uint32_t seeded_by_fallback;
 } ls_value_source_t;
 
+/* Composition arcs and variants. Strings and choice lists borrow from their
+ * snapshot, which can outlive the stage. Never free the choice lists separately. */
+typedef struct ls_arcs ls_arcs_t;
+typedef struct ls_variants ls_variants_t;
+typedef struct {
+    uint64_t id; /* Local to the source document. */
+    ls_string_t identifier; /* Empty if unknown. */
+} ls_layer_identity_t;
+typedef struct {
+    ls_string_t kind, site;
+    ls_layer_identity_t stack, author; /* Stack root and optional author. */
+    ls_string_t asset_path;
+    size_t parent, layers; /* Parent row or SIZE_MAX, then layer count. */
+    uint32_t implied, has_asset, has_author;
+} ls_arc_view_t;
+typedef struct {
+    ls_layer_identity_t layer;
+    double offset, scale; /* stage_time = layer_time * scale + offset */
+} ls_arc_layer_t;
+/* Strongest first. The authored asset and author identify a surviving
+ * reference or payload. Internal arcs have no asset path. */
+ls_status_t ls_stage_composition_arcs(const ls_stage_t *stage, ls_string_t path,
+    ls_arcs_t **out, ls_error_t **error);
+size_t ls_arcs_count(const ls_arcs_t *owner);
+ls_status_t ls_arcs_get(const ls_arcs_t *owner, size_t index, ls_arc_view_t *out);
+ls_status_t ls_arcs_layer(const ls_arcs_t *owner, size_t index, size_t layer, ls_arc_layer_t *out);
+void ls_arcs_free(ls_arcs_t *owner);
+
+typedef struct {
+    ls_string_t name, selection;
+    const ls_list_t *choices; /* Each entry name is one variant. */
+    uint32_t selected;
+} ls_variant_set_view_t;
+ls_status_t ls_stage_variant_sets(const ls_stage_t *stage, ls_string_t path,
+    ls_variants_t **out, ls_error_t **error);
+size_t ls_variants_count(const ls_variants_t *owner);
+ls_status_t ls_variants_get(const ls_variants_t *owner, size_t index, ls_variant_set_view_t *out);
+void ls_variants_free(ls_variants_t *owner);
+
 /* Detached, strongest-first snapshots. Each string borrows from the owner.
  * Repeated visits to a spec retain each occurrence and its composed offset.
  * stage_time = layer_time * scale + offset. Layer IDs are local to a document. */

@@ -86,7 +86,8 @@ def main():
             primvars = ROOT / "layerstack_conformance" / "fixtures" / "primvar_behavior.usda"
             if sys.platform != "win32":
                 c_program(TESTS / "native_smoke.c", fixture, TESTS / "geometry.usda", primvars,
-                          TESTS / "instances.usda", TESTS / "point_instances.usda", TESTS / "shading.usda")
+                          TESTS / "instances.usda", TESTS / "point_instances.usda", TESTS / "shading.usda",
+                          TESTS / "composition.usda")
             with (market / "materials.json").open("wb") as output:
                 run(sys.executable, EXAMPLES / "audit_materials.py", TESTS / "shading.usda",
                     "--context", "preview", env=env, stdout=output)

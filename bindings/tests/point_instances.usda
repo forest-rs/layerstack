@@ -1,0 +1,21 @@
+#usda 1.0
+def PointInstancer "Rocks" {
+    rel prototypes = [</Rocks/Pebble>, </Rocks/Boulder>]
+    int[] protoIndices = [0, 1, 0]
+    point3f[] positions = [(0, 0, 0), (2, 0, 0), (4, 0, 0)]
+    int64[] ids = [10, 11, 9007199254740993]
+    int64[] invisibleIds = [11]
+    def Cube "Pebble" {
+    }
+    def Cube "Boulder" {
+        double3 xformOp:translate = (0, 5, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+}
+def "Loose" {
+}
+def PointInstancer "Bad" {
+    rel prototypes = [</Rocks/Pebble>]
+    int[] protoIndices = [2]
+    point3f[] positions = [(0, 0, 0)]
+}

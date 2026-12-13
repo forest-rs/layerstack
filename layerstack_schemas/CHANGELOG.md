@@ -14,6 +14,7 @@ The latest release notes for `layerstack_schemas` are for [0.1.0](#010-2026-12-1
 
 ### Added
 
+- `PointInstancerError::code()` exposes the same diagnostic in native and Wasm queries.
 - `PrimEdit::create_indexed_primvar_shared` retains the original index buffer.
 - `PrimvarError::code()` identifies the same read failure in Rust, native and Wasm.
 - `BoundsError::code()` identifies the same failure across Rust, native and Wasm queries.

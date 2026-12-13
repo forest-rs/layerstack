@@ -613,33 +613,23 @@ describe("point instancers", () => {
   });
 
   it("report prototypes, indices, ids and the mask", () => {
-    const stage = layerstack.open({
+    using stage = layerstack.open({
       identifier: "rocks.usda",
-      bytes: new TextEncoder().encode(`#usda 1.0
-def PointInstancer "Rocks" {
-    rel prototypes = [</Rocks/Pebble>, </Rocks/Boulder>]
-    int[] protoIndices = [0, 1, 0]
-    point3f[] positions = [(0, 0, 0), (2, 0, 0), (4, 0, 0)]
-    int64[] ids = [10, 11, 12]
-    int64[] invisibleIds = [11]
-    def Cube "Pebble" {
-    }
-    def Cube "Boulder" {
-    }
-}
-def "Loose" {
-}
-`),
+      bytes: readFileSync(new URL("../../../bindings/tests/point_instances.usda", import.meta.url)),
     });
     const visible = stage.pointInstances("/Rocks");
     assert.deepEqual(visible.prototypes, ["/Rocks/Pebble", "/Rocks/Boulder"]);
     assert.equal(visible.count, 2);
     assert.deepEqual([...visible.prototypeIndices], [0, 0]);
-    assert.deepEqual([...visible.ids], [10n, 12n]);
+    assert.deepEqual([...visible.ids], [10n, 9007199254740993n]);
     assert.deepEqual([...visible.indices], [0, 2]);
     assert.deepEqual([...visible.matrices.subarray(28, 31)], [4, 0, 0]);
     const all = stage.pointInstances("/Rocks", { applyMask: false });
     assert.deepEqual([...all.prototypeIndices], [0, 1, 0]);
+    assert.deepEqual([...all.matrices.subarray(28, 31)], [2, 5, 0]);
+    const local = stage.pointInstances("/Rocks", { applyMask: false, includePrototypeTransform: false });
+    assert.deepEqual([...local.matrices.subarray(28, 31)], [2, 0, 0]);
+    assert.equal(failure(() => stage.pointInstances("/Bad")).code, "instancer.prototype_index");
     assert.deepEqual([...stage.instanceMask("/Rocks")], [1, 0, 1]);
     assert.equal(failure(() => stage.pointInstances("/Loose")).code, "instancer.not_instancer");
   });

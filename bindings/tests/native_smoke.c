@@ -139,6 +139,43 @@ static void load_report(void)
     ls_error_free(error);
 }
 
+static void property_lists(void)
+{
+    ls_error_t *error = NULL;
+    ls_stage_t *stage = NULL;
+    ls_layer_t *root = NULL;
+    ls_edit_batch_t *batch = NULL;
+    ls_receipt_t *receipt = NULL;
+    check(ls_stage_create(TEXT("camera.usda"), &stage, &error), &error);
+    check(ls_stage_root_layer(stage, &root, &error), &error);
+    check(ls_edit_batch_create(&batch, &error), &error);
+    check(ls_edit_define_prim(batch, TEXT("/Lens"), TEXT("Camera"), &error), &error);
+    ls_string_t rel = TEXT("/Lens.subjects");
+    assert(ls_edit_add_target(batch, rel, TEXT("/Lens"), 99, &error) == LS_INVALID_ARGUMENT);
+    assert(ls_error_edit_index(error) == 1);
+    ls_error_free(error);
+    error = NULL;
+    check(ls_edit_add_target(batch, rel, TEXT("/Lens"), LS_BACK_OF_PREPEND, &error), &error);
+    ls_string_t attr = TEXT("/Lens.focalLength");
+    check(ls_edit_add_connection(batch, attr, TEXT("/Driver.out"), LS_FRONT_OF_APPEND, &error), &error);
+    check(ls_stage_apply(stage, root, batch, &receipt, &error), &error);
+    ls_edit_batch_free(batch);
+
+    ls_list_t *list = NULL;
+    ls_list_entry_t entry;
+    check(ls_stage_relationship_targets(stage, rel, &list, &error), &error);
+    assert(ls_list_count(list) == 1 && ls_list_get(list, 0, &entry) == LS_OK);
+    assert(same(entry.name, "/Lens"));
+    ls_list_free(list);
+    check(ls_stage_attribute_connections(stage, attr, &list, &error), &error);
+    assert(ls_list_count(list) == 1 && ls_list_get(list, 0, &entry) == LS_OK);
+    assert(same(entry.name, "/Driver.out"));
+    ls_list_free(list);
+    ls_receipt_free(receipt);
+    ls_layer_free(root);
+    ls_stage_free(stage);
+}
+
 static void typed_metadata(void)
 {
     ls_error_t *error = NULL;
@@ -649,6 +686,7 @@ int main(int argc, char **argv)
     assert(ls_abi_version() == LS_ABI_VERSION);
     navigation();
     inspect_bounds_failures();
+    property_lists();
     typed_metadata();
     scene_authoring();
     load_report();

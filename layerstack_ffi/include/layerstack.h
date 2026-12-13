@@ -886,8 +886,32 @@ ls_status_t ls_edit_apply_api(ls_edit_batch_t *batch, ls_string_t path,
     ls_string_t schema, ls_string_t instance, ls_error_t **error);
 ls_status_t ls_edit_create_attribute(ls_edit_batch_t *batch, ls_string_t path,
     ls_string_t type_name, uint32_t uniform, uint32_t custom, ls_error_t **error);
+/* List positions match UsdListPosition. Zero is the default for AddTarget
+ * and AddConnection. A source or target is a stage path, even when editing
+ * through a reference. Use a relationship for targets and a declared
+ * attribute for connections. Empty explicit lists hide weaker opinions.
+ * Clearing a list erases the local opinion and keeps the property spec. */
+enum {
+    LS_BACK_OF_PREPEND = 0, LS_FRONT_OF_PREPEND = 1,
+    LS_FRONT_OF_APPEND = 2, LS_BACK_OF_APPEND = 3
+};
 ls_status_t ls_edit_set_targets(ls_edit_batch_t *batch, ls_string_t path,
-    const ls_string_t *targets, size_t count, ls_error_t **error);
+    const ls_string_t *items, size_t count, ls_error_t **error);
+ls_status_t ls_edit_add_target(ls_edit_batch_t *batch, ls_string_t path,
+    ls_string_t item, uint32_t position, ls_error_t **error);
+ls_status_t ls_edit_remove_target(ls_edit_batch_t *batch, ls_string_t path,
+    ls_string_t item, ls_error_t **error);
+ls_status_t ls_edit_clear_targets(ls_edit_batch_t *batch, ls_string_t path,
+    ls_error_t **error);
+ls_status_t ls_edit_set_connections(ls_edit_batch_t *batch, ls_string_t path,
+    const ls_string_t *items, size_t count, ls_error_t **error);
+ls_status_t ls_edit_add_connection(ls_edit_batch_t *batch, ls_string_t path,
+    ls_string_t item, uint32_t position, ls_error_t **error);
+ls_status_t ls_edit_remove_connection(ls_edit_batch_t *batch, ls_string_t path,
+    ls_string_t item, ls_error_t **error);
+ls_status_t ls_edit_clear_connections(ls_edit_batch_t *batch, ls_string_t path,
+    ls_error_t **error);
+
 /* Remove the local default or one sample at stage time. */
 ls_status_t ls_edit_clear_value(ls_edit_batch_t *batch, ls_string_t path, ls_time_t time, ls_error_t **error);
 /* Remove the local default, time samples and spline, revealing weaker opinions. */

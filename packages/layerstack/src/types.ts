@@ -838,8 +838,8 @@ export interface Explanation {
   readonly source: ValueSource;
   /** The bracketing sample times, for `timeSamples`. */
   readonly samples: { readonly lower: number; readonly upper: number } | null;
-  /** True for a sparse array or dictionary composed over a schema fallback. */
-  readonly seededByFallback: boolean;
+  /** True for a sparse array or dictionary composed over a schema fallback. Null if an older module omits it. */
+  readonly seededByFallback: boolean | null;
   /** Every opinion consulted, strongest first. */
   readonly opinions: readonly Opinion[];
 }
@@ -2917,7 +2917,8 @@ export type MaterialTerminal = "surface" | "displacement" | "volume";
 export interface TerminalSource {
   /** The first source's prim when it is a `Shader`, else `null`. */
   readonly shader: string | null;
-  /** Problems encountered while tracing, including contexts skipped before a successful fallback. */
+  /** Problems encountered while tracing, including contexts skipped before a successful fallback.
+   * Older ABI 11 modules do not report these problems and return an empty list. */
   readonly issues: ValueSources["issues"];
   /** The render context that supplied the sources (`""` universal); `null` when none did. */
   readonly context: string | null;

@@ -179,9 +179,10 @@ export class Material {
 
   /** The source of its terminal output `terminal`. Throws `prim.not_found` when it is no longer a material. */
   terminal(terminal: MaterialTerminal, contexts: readonly string[] = []): TerminalSource {
-    const [shader, context, sources, issues] = this.stage.native("materialTerminal", (native) =>
+    // TODO(next ABI break): Require diagnostics. Earlier ABI 11 modules return three fields.
+    const [shader, context, sources, issues = []] = this.stage.native("materialTerminal", (native) =>
       native.materialTerminal(this.path, terminal, [...contexts]),
-    ) as [string | null, string | null, [string, string[]][], Row[]];
+    ) as [string | null, string | null, [string, string[]][], Row[]?];
     return { shader, context, sources: sources.map(([output, chain]) => ({ output, chain })), issues: shadingIssues(issues) };
   }
 

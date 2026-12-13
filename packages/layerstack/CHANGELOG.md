@@ -15,9 +15,7 @@ The latest release notes for `@forest-rs/layerstack` are for [0.1.1](#011-2026-1
 ### Added
 
 - `Explanation.seededByFallback` identifies sparse array and dictionary values composed over schema defaults. Supply `false` when constructing explanations for ordinary values.
-
 - `TerminalSource.issues` includes failed connections even when a later render context succeeds. Code constructing its own terminal results should supply an empty array when there are no issues.
-
 - Select all populated prims and traverse native instance proxies independently in `primPaths` and `childPrims`.
 - `setPrimvar` writes a default and its interpolation, element size and optional indices in one edit.
 - `Primvar.unauthoredValuesIndex` exposes the placeholder index, or −1 when absent.
@@ -33,6 +31,7 @@ The latest release notes for `@forest-rs/layerstack` are for [0.1.1](#011-2026-1
 
 ### Fixed
 
+- Material terminals and attribute explanations accept earlier ABI 11 modules that omit diagnostics or fallback seed information.
 - Reject invalid variant selections during editing before they can prevent USDA export.
 
 ## [0.1.1][] (2026-12-11)

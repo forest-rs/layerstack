@@ -46,6 +46,30 @@ function size(stage: Stage): unknown {
 }
 
 describe("same-module native extensions", () => {
+  it("reads earlier ABI 11 terminal and explanation records", async () => {
+    const legacy = createBindings();
+    const { memory } = await legacy.init({ module_or_path: readFileSync(new URL("../wasm/layerstack_bg.wasm", import.meta.url)) });
+    const prototype = legacy.Stage.prototype;
+    const { materialTerminal, explain } = prototype;
+    prototype.materialTerminal = function (...args) {
+      return materialTerminal.apply(this, args).slice(0, 3);
+    };
+    prototype.explain = function (...args) {
+      return explain.apply(this, args)?.slice(0, 5) ?? null;
+    };
+    const sdk = await loadLayerstack({ ...legacy, memory });
+    using stage = sdk.open({
+      identifier: "legacy.usda",
+      bytes: readFileSync(new URL("../../../bindings/tests/shading.usda", import.meta.url)),
+    });
+    const surface = stage.material("/Glaze")!.surface();
+    assert.equal(surface.shader, "/Glaze/Graph/Surface");
+    assert.deepEqual(surface.issues, []);
+    const why = stage.attribute("/Glaze/Graph/Surface.inputs:roughness")!.explain()!;
+    assert.equal(why.source, "default");
+    assert.equal(why.seededByFallback, null);
+  });
+
   it("opens with explicit native provenance and validates JavaScript callers", () => {
     const forwarded: boolean[] = [];
     const module = new Layerstack({

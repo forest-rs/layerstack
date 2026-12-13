@@ -35,6 +35,8 @@ export { EditSession, PrimEdit } from "./authoring.js";
 export { ArrayCopy, ArrayHandle } from "./arrays.js";
 export { LayerstackError } from "./errors.js";
 export { decodeHalf, formatValue } from "./display-value.js";
+export { ChangeIndex } from "./changes.js";
+export type { ChangeImpact } from "./changes.js";
 export { UndoHistory } from "./history.js";
 export type { HistoryMark, HistoryStep, Recorded, UndoHistoryOptions } from "./history.js";
 export { Material, Shader, ShaderPort } from "./schemas.js";

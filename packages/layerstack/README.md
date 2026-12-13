@@ -501,6 +501,12 @@ clears the local selection.
   created or removed is resynced alone: its parent is not reported, as
   OpenUSD does not report it. A listener that throws
   is reported as `listener.failed` and the others still run.
+- **Query a change notice.** Build `const index = new ChangeIndex(changes)`
+  inside the listener or use `new ChangeIndex(receipt.changes)`. Check
+  `index.impact("/Market").subtreeAffected` before visiting the stalls.
+  At a mesh, `index.impact(mesh.path + ".points").affected` includes both
+  an edit to the points and a resync of an enclosing prim. The index keeps
+  no stage handles. Follow material or transform dependencies separately.
 - **Saving hands you the bytes.** The module writes nothing anywhere.
   `stage.save()` (or `save(layer)`) writes each dirty layer the stage uses
   in its own format and returns `written: { layer, identifier, bytes }[]`

@@ -18,9 +18,22 @@ const body = source.replace(tail, "").replace(/^export (class|function) (\w+)/gm
 if (!tail.test(source) || /^(?:import|export)\s/m.test(body) || !classes.includes("Stage")) {
   throw new Error("unexpected wasm-bindgen web glue");
 }
+// wasm-bindgen hashes the crate version into performance.now's import.
+// Keep the published ABI 11 names linkable before nativeVersion can run.
+// TODO(next ABI break): Drop the old clock imports.
+const clock = /^        (__wbg_now_[0-9a-f]+): function\(\) \{/m.exec(body);
+if (!clock) throw new Error("unexpected wasm-bindgen clock import");
+const clocks = [
+  "__wbg_now_14184127c75610f1", // 0.1.0
+  "__wbg_now_cbffcb85309a0312", // 0.1.1
+  "__wbg_now_879efc111eb5d039", // 0.1.2
+];
+const aliases = clocks.filter(name => name !== clock[1])
+  .map(name => `        ${name}: () => performance.now(),\n`).join("");
 // Copying arguments calls the bindgen allocator directly. Its allocation
 // failure executes unreachable without entering Rust's panic handler.
-const scoped = body.replaceAll("wasm.__wbindgen_malloc", "argumentMalloc")
+const scoped = body.replace(clock[0], aliases + clock[0])
+  .replaceAll("wasm.__wbindgen_malloc", "argumentMalloc")
   .replaceAll("wasm.__wbindgen_realloc", "argumentRealloc");
 const allocation = `
 let allocationTrapped = false;

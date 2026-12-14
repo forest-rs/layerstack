@@ -1,7 +1,7 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-import { trapCause } from "../wasm/layerstack_stagehand.js";
+import { createBindings } from "../wasm/layerstack_stagehand.js";
 
 /** A failure with a stable `code`. Its message names the operation. */
 export class StagehandError extends Error {
@@ -25,46 +25,49 @@ export class StagehandError extends Error {
 
 type TrapCause = "outOfMemory" | "panic" | "unknown";
 type Trap = { error: WebAssembly.RuntimeError; cause: TrapCause };
-let trap: Trap | null = null;
-
-export function stagehandTrapCause(): TrapCause {
-  return trap?.cause ?? "unknown";
-}
-
 function trapError(operation: string, failure: Trap): StagehandError {
   const outOfMemory = failure.cause === "outOfMemory";
   const code = outOfMemory ? "module.out_of_memory" : "module.trapped";
   const reason = outOfMemory ? "ran out of memory" : failure.cause === "panic" ? "panicked" : "trapped";
-  return new StagehandError(code, operation, `the Stagehand module ${reason}. Use a new JavaScript realm`, {
+  return new StagehandError(code, operation, `the Stagehand module ${reason}. Call loadStagehand() for a fresh instance`, {
     cause: failure.error,
   });
 }
 
-/** Each later call reports the original trap without entering the module. */
-export function trappedError(operation: string): StagehandError | null {
-  return trap === null ? null : trapError(operation, trap);
-}
+/** A module and its handles share one failure state for their entire lifetime. */
+export class Runtime {
+  readonly bindings = createBindings();
+  #trap: Trap | null = null;
 
-/** Runs an operation against the module and translates native failures. */
-export function call<T>(code: "argument.invalid" | "plan.mismatch", operation: string, body: () => T): T {
-  if (trap !== null) throw trapError(operation, trap);
-  try {
-    return body();
-  } catch (error) {
-    if (error instanceof WebAssembly.RuntimeError) {
-      const cause = trapCause();
-      trap = { error, cause: cause === 2 ? "outOfMemory" : cause === 1 ? "panic" : "unknown" };
-      throw trapError(operation, trap);
-    }
-    if (typeof error === "string") {
-      const text = error.startsWith(`${operation}: `) ? error.slice(operation.length + 2) : error;
-      throw new StagehandError(code, operation, text);
-    }
-    throw error;
+  trapped(): boolean {
+    return this.#trap !== null;
   }
-}
 
-/** Drops the native resource while its module can still run. */
-export function freeNative(native: { free(): void } | null): void {
-  if (native !== null && trap === null) call("argument.invalid", "dispose", () => native.free());
+  trapCause(): TrapCause {
+    return this.#trap?.cause ?? "unknown";
+  }
+
+  /** Runs an operation against the module and translates native failures. */
+  call<T>(code: "argument.invalid" | "plan.mismatch", operation: string, body: () => T): T {
+    if (this.#trap !== null) throw trapError(operation, this.#trap);
+    try {
+      return body();
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) {
+        const cause = this.bindings.trapCause();
+        this.#trap = { error, cause: cause === 2 ? "outOfMemory" : cause === 1 ? "panic" : "unknown" };
+        throw trapError(operation, this.#trap);
+      }
+      if (typeof error === "string") {
+        const text = error.startsWith(`${operation}: `) ? error.slice(operation.length + 2) : error;
+        throw new StagehandError(code, operation, text);
+      }
+      throw error;
+    }
+  }
+
+  /** Drops the native resource while its module can still run. */
+  free(native: { free(): void } | null): void {
+    if (native !== null && this.#trap === null) this.call("argument.invalid", "dispose", () => native.free());
+  }
 }

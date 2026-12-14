@@ -7,7 +7,7 @@
 import type { ArrayData, Stage, Value } from "@forest-rs/layerstack";
 import type { CurvesBuilder, StagehandCurves as NativeCurves } from "../wasm/layerstack_stagehand.js";
 import type { StagehandMesh } from "./index.js";
-import { StagehandError, call, freeNative } from "./native.js";
+import { StagehandError, type Runtime } from "./native.js";
 import type {
   ChannelState,
   CurveForm,
@@ -403,15 +403,16 @@ export function curvesExtent(points: Float32Array, widths: Float32Array | null):
 }
 
 /** Copies `input` into a new curves builder of the module. */
-export function gatherCurves(Builder: typeof CurvesBuilder, operation: string, input: CurvesInput): CurvesBuilder {
+export function gatherCurves(runtime: Runtime, operation: string, input: CurvesInput): CurvesBuilder {
   const form = input.form;
-  const builder = call("argument.invalid", operation, () =>
+  const Builder = runtime.bindings.CurvesBuilder;
+  const builder = runtime.call("argument.invalid", operation, () =>
     form.kind === "basis"
       ? new Builder("basis", form.type, form.basis, form.wrap, input.curveVertexCounts, input.points)
       : new Builder(form.kind, "", "", "", input.curveVertexCounts, input.points),
   );
   try {
-    return call("argument.invalid", operation, () => {
+    return runtime.call("argument.invalid", operation, () => {
       if (form.kind === "nurbs") builder.nurbs(form.order, form.knots, form.ranges, form.weights);
       if (form.kind === "hermite") builder.tangents(form.tangents);
       const set = (primvar: PrimvarInput | null | undefined, apply: (p: PrimvarInput) => void) => {
@@ -424,7 +425,7 @@ export function gatherCurves(Builder: typeof CurvesBuilder, operation: string, i
       return builder;
     });
   } catch (error) {
-    freeNative(builder);
+    runtime.free(builder);
     throw error;
   }
 }
@@ -458,7 +459,11 @@ export class StagehandCurves implements Disposable {
   readonly #mesh: (native: NativeCurves) => StagehandMesh;
 
   /** @internal */
-  constructor(native: NativeCurves, mesh: (native: NativeCurves) => StagehandMesh) {
+  readonly runtime: Runtime;
+
+  /** @internal */
+  constructor(runtime: Runtime, native: NativeCurves, mesh: (native: NativeCurves) => StagehandMesh) {
+    this.runtime = runtime;
     this.#native = native;
     this.#mesh = mesh;
     this.positions = native.positions();
@@ -500,7 +505,7 @@ export class StagehandCurves implements Disposable {
   dispose(): void {
     const native = this.#native;
     this.#native = null;
-    freeNative(native);
+    this.runtime.free(native);
   }
 
   /** Frees the plan, for `using`. */

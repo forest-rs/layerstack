@@ -33,19 +33,11 @@
  *
  * @module
  */
-import init, {
-  CurvesBuilder,
-  MeshBuilder,
-  drawModeStandin,
-  pointShape,
-  type StagehandMesh as NativeMesh,
-  stagehandAbi,
-  tessellateShape,
-} from "../wasm/layerstack_stagehand.js";
+import type { MeshBuilder, StagehandMesh as NativeMesh } from "../wasm/layerstack_stagehand.js";
 import type { Stage } from "@forest-rs/layerstack";
 import { StagehandCurves, gatherCurves } from "./curves.js";
 import { DrawList } from "./draw.js";
-import { StagehandError, call, freeNative, stagehandTrapCause, trappedError } from "./native.js";
+import { Runtime, StagehandError } from "./native.js";
 import { decodeStandin } from "./standin.js";
 import type { Standin, StandinInput } from "./standin.js";
 import type { DrawOptions } from "./draw.js";
@@ -132,12 +124,12 @@ function resolution(operation: string, options: Tessellation): [number, number] 
 }
 
 /** Copies `input` into a new {@link MeshBuilder} of the module, for `operation`. */
-function gather(operation: string, input: MeshInput): MeshBuilder {
-  const builder = call(
+function gather(runtime: Runtime, operation: string, input: MeshInput): MeshBuilder {
+  const builder = runtime.call(
     "argument.invalid",
     operation,
     () =>
-      new MeshBuilder(
+      new runtime.bindings.MeshBuilder(
         input.faceVertexCounts,
         input.faceVertexIndices,
         input.holeIndices ?? new Int32Array(),
@@ -148,7 +140,7 @@ function gather(operation: string, input: MeshInput): MeshBuilder {
   );
   try {
     const primvar = (set: (p: PrimvarInput) => void, primvar: PrimvarInput | null | undefined) => {
-      if (primvar != null) call("argument.invalid", operation, () => set(primvar));
+      if (primvar != null) runtime.call("argument.invalid", operation, () => set(primvar));
     };
     primvar(
       (p) => builder.normals(p.values, p.indices ?? undefined, p.interpolation, p.elementSize ?? 1),
@@ -161,7 +153,7 @@ function gather(operation: string, input: MeshInput): MeshBuilder {
     );
     for (const set of input.uvSets ?? []) {
       const p = set.primvar;
-      call("argument.invalid", operation, () =>
+      runtime.call("argument.invalid", operation, () =>
         builder.uvSet(set.name, p.values, p.indices ?? undefined, p.interpolation, p.elementSize ?? 1),
       );
     }
@@ -179,10 +171,10 @@ function gather(operation: string, input: MeshInput): MeshBuilder {
         faces.set(subset.faces, at);
         at += subset.faces.length;
       }
-      call("argument.invalid", operation, () => builder.subsets(faces, ends));
+      runtime.call("argument.invalid", operation, () => builder.subsets(faces, ends));
     }
   } catch (error) {
-    freeNative(builder);
+    runtime.free(builder);
     throw error;
   }
   return builder;
@@ -222,11 +214,13 @@ export class StagehandMesh implements Disposable {
   readonly ranges: readonly DrawRange[];
   /** What the plan made of the mesh; `null` for a shape. */
   readonly report: MeshReport | null;
+  readonly #runtime: Runtime;
   #native: NativeMesh | null;
   #released = false;
 
   /** @internal */
-  constructor(native: NativeMesh) {
+  constructor(runtime: Runtime, native: NativeMesh) {
+    this.#runtime = runtime;
     this.#native = native;
     this.positions = native.positions();
     this.normals = native.normals();
@@ -260,7 +254,7 @@ export class StagehandMesh implements Disposable {
   refill(points: Float32Array, normals: PrimvarInput | null = null): void {
     if (this.report === null) throw new StagehandError("argument.invalid", "refill", "a shape has no plan");
     const native = this.#live("refill");
-    call("plan.mismatch", "refill", () => {
+    this.#runtime.call("plan.mismatch", "refill", () => {
       native.refill(points, normals?.values, normals?.indices ?? undefined, normals?.interpolation);
       this.#refilled(native);
       this.positions = native.positions();
@@ -281,8 +275,8 @@ export class StagehandMesh implements Disposable {
   refillFrom(input: MeshInput): void {
     if (this.report === null) throw new StagehandError("argument.invalid", "refillFrom", "a shape has no plan");
     const native = this.#live("refillFrom");
-    const builder = gather("refillFrom", input);
-    call("plan.mismatch", "refillFrom", () => {
+    const builder = gather(this.#runtime, "refillFrom", input);
+    this.#runtime.call("plan.mismatch", "refillFrom", () => {
       native.refillFrom(builder);
       this.#refilled(native);
       this.positions = native.positions();
@@ -326,7 +320,7 @@ export class StagehandMesh implements Disposable {
   dispose(): void {
     const native = this.#native;
     this.#native = null;
-    freeNative(native);
+    this.#runtime.free(native);
   }
 
   /** Frees the plan, for `using`. */
@@ -359,16 +353,25 @@ function uvSetsOf(native: NativeMesh): { readonly name: string; readonly values:
 /** The loaded module: builds mesh buffers and tessellates implicit shapes. */
 export class Stagehand {
   /** @internal */
-  constructor() {}
+  readonly runtime: Runtime;
+
+  /** @internal */
+  constructor(runtime: Runtime) {
+    this.runtime = runtime;
+  }
+
+  /** Whether this instance trapped. Call {@link loadStagehand} to start a fresh one. */
+  trapped(): boolean {
+    return this.runtime.trapped();
+  }
 
   /**
    * Why the module trapped, read after a `module.trapped` or
    * `module.out_of_memory` error. Returns `"unknown"` before a trap or when
-   * the module has no evidence of its cause. Start a new JavaScript realm
-   * (a reload or worker) to load a fresh instance.
+   * the module has no evidence of its cause.
    */
   trapCause(): "outOfMemory" | "panic" | "unknown" {
-    return stagehandTrapCause();
+    return this.runtime.trapCause();
   }
 
   /**
@@ -384,9 +387,9 @@ export class Stagehand {
    * whole elements, or an unknown interpolation.
    */
   buildMesh(input: MeshInput, options: MeshOptions = {}): StagehandMesh {
-    const builder = gather("buildMesh", input);
-    return call("argument.invalid", "buildMesh", () =>
-      new StagehandMesh(builder.build(options.triangulation === "hydraFan", options.normals === "faceOriented")),
+    const builder = gather(this.runtime, "buildMesh", input);
+    return this.runtime.call("argument.invalid", "buildMesh", () =>
+      new StagehandMesh(this.runtime, builder.build(options.triangulation === "hydraFan", options.normals === "faceOriented")),
     );
   }
 
@@ -404,11 +407,11 @@ export class Stagehand {
   buildCurves(input: CurvesInput, options: CurveOptions = {}): StagehandCurves {
     const samples = count("buildCurves", "samples", options.samples ?? 8);
     const sides = count("buildCurves", "sides", options.sides ?? 8);
-    const builder = gatherCurves(CurvesBuilder, "buildCurves", input);
-    return call("argument.invalid", "buildCurves", () => {
+    const builder = gatherCurves(this.runtime, "buildCurves", input);
+    return this.runtime.call("argument.invalid", "buildCurves", () => {
       const native = builder.build(options.style === "swept", samples, sides);
-      return new StagehandCurves(native, (curves) => {
-        const mesh = new StagehandMesh(curves.swept());
+      return new StagehandCurves(this.runtime, native, (curves) => {
+        const mesh = new StagehandMesh(this.runtime, curves.swept());
         mesh.dispose();
         return mesh;
       });
@@ -423,15 +426,16 @@ export class Stagehand {
    * or `ranges`): then {@link buildCurves} lays them out again.
    */
   refillCurves(curves: StagehandCurves, input: CurvesInput): boolean {
-    const builder = gatherCurves(CurvesBuilder, "refillCurves", input);
+    if (curves.runtime !== this.runtime) throw new StagehandError("argument.invalid", "refillCurves", "curves belong to another instance");
+    const builder = gatherCurves(this.runtime, "refillCurves", input);
     try {
-      return call("plan.mismatch", "refillCurves", () => {
+      return this.runtime.call("plan.mismatch", "refillCurves", () => {
         if (!curves.sameTopology(builder)) return false;
         curves.refillWith(builder);
         return true;
       });
     } finally {
-      freeNative(builder);
+      this.runtime.free(builder);
     }
   }
 
@@ -442,8 +446,8 @@ export class Stagehand {
    * an empty mesh for `sprites`.
    */
   pointShape(shape: "spheres" | "discs" | "sprites", tessellation: Tessellation = {}): StagehandMesh {
-    return call("argument.invalid", "pointShape", () => {
-      const mesh = new StagehandMesh(pointShape(shape, ...resolution("pointShape", tessellation)));
+    return this.runtime.call("argument.invalid", "pointShape", () => {
+      const mesh = new StagehandMesh(this.runtime, this.runtime.bindings.pointShape(shape, ...resolution("pointShape", tessellation)));
       mesh.dispose();
       return mesh;
     });
@@ -461,8 +465,8 @@ export class Stagehand {
    */
   drawModeStandin(input: StandinInput): Standin {
     const mask = input.textures.reduce((bits, textured, i) => (textured ? bits | (1 << i) : bits), 0);
-    const flat = call("argument.invalid", "drawModeStandin", () =>
-      drawModeStandin(input.mode, input.extent ?? undefined, input.cardGeometry, mask, input.hiddenAxis ?? ""),
+    const flat = this.runtime.call("argument.invalid", "drawModeStandin", () =>
+      this.runtime.bindings.drawModeStandin(input.mode, input.extent ?? undefined, input.cardGeometry, mask, input.hiddenAxis ?? ""),
     );
     return decodeStandin(input.mode, flat);
   }
@@ -493,34 +497,44 @@ export class Stagehand {
             : shape.kind === "Cylinder_1" || shape.kind === "Capsule_1"
               ? [shape.radiusTop, shape.height, shape.radiusBottom, shape.axis]
               : [shape.radius, shape.height, 0, shape.axis];
-    return call("argument.invalid", "tessellate", () => {
-      const native = tessellateShape(shape.kind, a, b, c, axis, ...resolution("tessellate", tessellation));
-      const mesh = new StagehandMesh(native);
+    return this.runtime.call("argument.invalid", "tessellate", () => {
+      const native = this.runtime.bindings.tessellateShape(shape.kind, a, b, c, axis, ...resolution("tessellate", tessellation));
+      const mesh = new StagehandMesh(this.runtime, native);
       mesh.dispose();
       return mesh;
     });
   }
 }
 
-let own: Promise<Stagehand> | undefined;
+type ModuleSource = URL | string | BufferSource | WebAssembly.Module;
+let own: { source: ModuleSource | undefined; pending: Promise<Stagehand> } | undefined;
 
 /**
- * Loads this package's module (`wasm/layerstack_stagehand_bg.wasm` beside
- * it: fetched in a browser, read from disk in Node) or the one `source`
- * names, once per JavaScript realm.
- *
- * Throws `module.load` when it cannot be instantiated, `module.abi` when
- * it speaks another ABI, or the recorded module error after a trap.
+ * Loads the bundled module or the supplied source. Calls share the live
+ * instance. After a trap the next call uses fresh memory and bindings,
+ * reusing the previous source by default. Rebuild meshes and draw lists.
  */
-export function loadStagehand(source?: URL | string | BufferSource | WebAssembly.Module): Promise<Stagehand> {
-  const error = trappedError("loadStagehand");
-  if (error !== null) return Promise.reject(error);
-  own ??= instantiate(source);
-  return own;
+export async function loadStagehand(source?: ModuleSource): Promise<Stagehand> {
+  const cached = own;
+  if (cached !== undefined) {
+    const instance = await cached.pending;
+    if (!instance.trapped()) return instance;
+    if (own === cached) own = undefined;
+    return loadStagehand(source ?? cached.source);
+  }
+  const next = { source, pending: instantiate(source) };
+  own = next;
+  try {
+    return await next.pending;
+  } catch (error) {
+    if (own === next) own = undefined;
+    throw error;
+  }
 }
 
-async function instantiate(source: URL | string | BufferSource | WebAssembly.Module | undefined): Promise<Stagehand> {
-  let input: URL | string | BufferSource | WebAssembly.Module =
+async function instantiate(source: ModuleSource | undefined): Promise<Stagehand> {
+  const runtime = new Runtime();
+  let input: ModuleSource =
     source ?? new URL("../wasm/layerstack_stagehand_bg.wasm", import.meta.url);
   try {
     if (input instanceof URL && input.protocol === "file:") {
@@ -528,17 +542,15 @@ async function instantiate(source: URL | string | BufferSource | WebAssembly.Mod
       if (fs === undefined) throw new Error(`cannot read ${input.href}: no filesystem in this runtime`);
       input = await fs.readFile(input);
     }
-    await init({ module_or_path: input });
+    await runtime.bindings.init({ module_or_path: input });
   } catch (error) {
-    own = undefined;
     throw new StagehandError("module.load", "loadStagehand", `could not instantiate the module: ${String(error)}`, {
       cause: error,
     });
   }
-  const abi = stagehandAbi();
+  const abi = runtime.bindings.stagehandAbi();
   if (abi !== ABI) {
-    own = undefined;
     throw new StagehandError("module.abi", "loadStagehand", `the module speaks ABI ${abi}, this wrapper ${ABI}`);
   }
-  return new Stagehand();
+  return new Stagehand(runtime);
 }

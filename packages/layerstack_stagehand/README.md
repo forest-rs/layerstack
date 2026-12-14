@@ -379,11 +379,12 @@ cameras inside a point instancer's prototypes.
 Errors are `StagehandError`s with a stable `code` (`argument.invalid`,
 `plan.mismatch`, `mesh.disposed`, `module.load`, `module.abi`,
 `module.trapped`, `module.out_of_memory`) and a message that names the
-operation. After a Wasm trap, `stagehand.trapCause()` reports `"panic"`,
-`"outOfMemory"` or `"unknown"`. Calls into the trapped instance and
-`loadStagehand()` report the module error with the original trap as its
-`cause`. Start a fresh instance in a new JavaScript realm, such as a reload
-or a replacement worker. Data already copied out of the module remains usable.
+operation. After a Wasm trap, `stagehand.trapped()` returns true and
+`stagehand.trapCause()` reports `"panic"`,
+`"outOfMemory"` or `"unknown"`. Call `await loadStagehand()` again to get a
+fresh instance and rebuild its draw lists, meshes and curves. Old handles
+retain the original failure and can be disposed safely. Data already copied
+out of the module remains usable.
 
 ## Building
 

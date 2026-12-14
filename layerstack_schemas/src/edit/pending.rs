@@ -83,6 +83,7 @@ pub(super) struct PendingEdits<'a> {
 #[derive(Default)]
 pub(super) struct LocalEdits {
     prims: HashMap<PathId, PrimEdits>,
+    last_defined: Option<PathId>,
     // Child queries preserve the authored order of each kind across groups.
     #[cfg(feature = "usd-geom")]
     defined: Vec<PathId>,
@@ -115,6 +116,16 @@ impl<'a> PendingEdits<'a> {
 
     pub(super) fn mark_defining(&mut self, path: PathId, specifier: Specifier) {
         self.prim_mut(path).specifier = Some(specifier);
+        // Definitions often start a run of setters on a fresh prim.
+        // Keep ordinary reads and interleaved writes on the same map.
+        if let Some(previous) = self.local.last_defined.replace(path)
+            && previous != path
+            && let [Some(from), Some(to)] = self.local.prims.get_disjoint_mut([&previous, &path])
+        {
+            reuse(&mut from.applied, &mut to.applied);
+            reuse(&mut from.created, &mut to.created);
+            reuse(&mut from.defaults, &mut to.defaults);
+        }
         #[cfg(feature = "usd-geom")]
         self.local.defined.push(path);
     }
@@ -146,5 +157,18 @@ impl<'a> PendingEdits<'a> {
             parent.for_each_ordered(f, paths);
         }
         paths(&self.local).iter().copied().for_each(f);
+    }
+}
+
+// Keep the grown buffer and move its contents into exact-sized storage.
+// Skip the first allocation (four elements for these lists) and bound
+// retained scratch space so one unusually wide prim cannot double its
+// working set. A child group may already have opinions from its parent.
+fn reuse<T>(from: &mut Vec<T>, to: &mut Vec<T>) {
+    const MAX_BUFFER_BYTES: usize = 4096;
+    if to.is_empty() && from.capacity() > 4 && from.capacity() * size_of::<T>() <= MAX_BUFFER_BYTES
+    {
+        *to = from.split_off(0);
+        core::mem::swap(from, to);
     }
 }

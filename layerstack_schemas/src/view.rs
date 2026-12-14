@@ -1067,11 +1067,11 @@ pub struct InstanceEdit(InstanceData);
 
 // Keeping the path in both variants lets the short name use the space
 // that would otherwise hold the shared string and its alignment padding.
-// On 32-bit targets the tag and length use two bytes of the string slot.
+// On 32-bit targets only one word remains for the length and bytes.
 const INLINE_BYTES: usize = if cfg!(target_pointer_width = "64") {
     16
 } else {
-    6
+    3
 };
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -1352,7 +1352,7 @@ mod handle_tests {
         let prim = PrimEdit::from_path_unchecked(store.path("/Scope"));
         let mut scratch = String::new();
         for length in [INLINE_BYTES - 1, INLINE_BYTES, INLINE_BYTES + 1, 64] {
-            let name = "a".repeat(length - "左".len()) + "左";
+            let name = "a".repeat(length - "é".len()) + "é";
             scratch.push_str(&name);
             let handle = InstanceEdit::new(prim, &scratch);
             scratch.clear();

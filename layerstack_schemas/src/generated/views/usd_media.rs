@@ -259,6 +259,15 @@ impl<'a> AuthorshipApi<'a> {
         )
     }
 
+    /// Writes [`Self::contact`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_contact(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: &[&str],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_string_array(value, batch.tokens());
+        batch.set(Self::CONTACT, value)
+    }
+
     /// The USD property name template of [`Self::copyright_owner`].
     pub const COPYRIGHT_OWNER: &'static str = "authorship:__INSTANCE_NAME__:copyrightOwner";
 
@@ -289,6 +298,15 @@ impl<'a> AuthorshipApi<'a> {
         )
     }
 
+    /// Writes [`Self::copyright_owner`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_copyright_owner(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: &[&str],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_string_array(value, batch.tokens());
+        batch.set(Self::COPYRIGHT_OWNER, value)
+    }
+
     /// The USD property name template of [`Self::created`].
     pub const CREATED: &'static str = "authorship:__INSTANCE_NAME__:created";
 
@@ -304,6 +322,15 @@ impl<'a> AuthorshipApi<'a> {
             "authorship:__INSTANCE_NAME__:created",
             crate::value::read_string,
         )
+    }
+
+    /// Writes [`Self::created`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_created(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_string(value, batch.tokens());
+        batch.set(Self::CREATED, value)
     }
 
     /// The USD property name template of [`Self::creator`].
@@ -336,6 +363,15 @@ impl<'a> AuthorshipApi<'a> {
         )
     }
 
+    /// Writes [`Self::creator`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_creator(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: &[&str],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_string_array(value, batch.tokens());
+        batch.set(Self::CREATOR, value)
+    }
+
     /// The USD property name template of [`Self::description`].
     pub const DESCRIPTION: &'static str = "authorship:__INSTANCE_NAME__:description";
 
@@ -353,6 +389,15 @@ impl<'a> AuthorshipApi<'a> {
         )
     }
 
+    /// Writes [`Self::description`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_description(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_string(value, batch.tokens());
+        batch.set(Self::DESCRIPTION, value)
+    }
+
     /// The USD property name template of [`Self::digital_source_type`].
     pub const DIGITAL_SOURCE_TYPE: &'static str = "authorship:__INSTANCE_NAME__:digitalSourceType";
 
@@ -368,6 +413,15 @@ impl<'a> AuthorshipApi<'a> {
             "authorship:__INSTANCE_NAME__:digitalSourceType",
             crate::value::read_string,
         )
+    }
+
+    /// Writes [`Self::digital_source_type`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_digital_source_type(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_string(value, batch.tokens());
+        batch.set(Self::DIGITAL_SOURCE_TYPE, value)
     }
 
     /// The USD property name template of [`Self::inputs`].
@@ -400,6 +454,15 @@ impl<'a> AuthorshipApi<'a> {
         )
     }
 
+    /// Writes [`Self::inputs`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_inputs(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: &[&str],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_string_array(value, batch.tokens());
+        batch.set(Self::INPUTS, value)
+    }
+
     /// The USD property name template of [`Self::instance_id`].
     pub const INSTANCE_ID: &'static str = "authorship:__INSTANCE_NAME__:instanceID";
 
@@ -412,6 +475,15 @@ impl<'a> AuthorshipApi<'a> {
             "authorship:__INSTANCE_NAME__:instanceID",
             crate::value::read_string,
         )
+    }
+
+    /// Writes [`Self::instance_id`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_instance_id(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_string(value, batch.tokens());
+        batch.set(Self::INSTANCE_ID, value)
     }
 
     /// The USD property name template of [`Self::software_package`].
@@ -431,6 +503,15 @@ impl<'a> AuthorshipApi<'a> {
         )
     }
 
+    /// Writes [`Self::software_package`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_software_package(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_string(value, batch.tokens());
+        batch.set(Self::SOFTWARE_PACKAGE, value)
+    }
+
     /// The USD property name template of [`Self::software_version`].
     pub const SOFTWARE_VERSION: &'static str = "authorship:__INSTANCE_NAME__:softwareVersion";
 
@@ -448,6 +529,15 @@ impl<'a> AuthorshipApi<'a> {
         )
     }
 
+    /// Writes [`Self::software_version`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_software_version(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_string(value, batch.tokens());
+        batch.set(Self::SOFTWARE_VERSION, value)
+    }
+
     /// The USD property name template of [`Self::usage_terms`].
     pub const USAGE_TERMS: &'static str = "authorship:__INSTANCE_NAME__:usageTerms";
 
@@ -463,6 +553,15 @@ impl<'a> AuthorshipApi<'a> {
             "authorship:__INSTANCE_NAME__:usageTerms",
             crate::value::read_string,
         )
+    }
+
+    /// Writes [`Self::usage_terms`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_usage_terms(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_string(value, batch.tokens());
+        batch.set(Self::USAGE_TERMS, value)
     }
 }
 
@@ -838,6 +937,15 @@ impl<'a> SpatialAudio<'a> {
         self.read_value("auralMode", SpatialAudioAuralMode::read)
     }
 
+    /// Writes [`Self::aural_mode`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_aural_mode(
+        batch: &mut crate::BatchPrim<'_>,
+        value: SpatialAudioAuralMode,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::AURAL_MODE, value)
+    }
+
     /// The USD name of [`Self::end_time`].
     pub const END_TIME: &'static str = "endTime";
 
@@ -852,6 +960,15 @@ impl<'a> SpatialAudio<'a> {
         self.read_value("endTime", crate::value::read_timecode)
     }
 
+    /// Writes [`Self::end_time`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_end_time(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f64,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_timecode(value, batch.tokens());
+        batch.set(Self::END_TIME, value)
+    }
+
     /// The USD name of [`Self::file_path`].
     pub const FILE_PATH: &'static str = "filePath";
 
@@ -864,6 +981,15 @@ impl<'a> SpatialAudio<'a> {
     #[must_use]
     pub fn file_path(&self) -> Option<::alloc::sync::Arc<str>> {
         self.read_value("filePath", crate::value::read_asset)
+    }
+
+    /// Writes [`Self::file_path`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_file_path(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_asset(value, batch.tokens());
+        batch.set(Self::FILE_PATH, value)
     }
 
     /// The USD name of [`Self::gain`].
@@ -886,6 +1012,12 @@ impl<'a> SpatialAudio<'a> {
         self.read_value_at("gain", time, crate::value::read_double)
     }
 
+    /// Writes [`Self::gain`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_gain(batch: &mut crate::BatchPrim<'_>, value: f64) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_double(value, batch.tokens());
+        batch.set(Self::GAIN, value)
+    }
+
     /// The USD name of [`Self::media_offset`].
     pub const MEDIA_OFFSET: &'static str = "mediaOffset";
 
@@ -898,6 +1030,15 @@ impl<'a> SpatialAudio<'a> {
     #[must_use]
     pub fn media_offset(&self) -> Option<f64> {
         self.read_value("mediaOffset", crate::value::read_double)
+    }
+
+    /// Writes [`Self::media_offset`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_media_offset(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f64,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_double(value, batch.tokens());
+        batch.set(Self::MEDIA_OFFSET, value)
     }
 
     /// The USD name of [`Self::playback_mode`].
@@ -914,6 +1055,15 @@ impl<'a> SpatialAudio<'a> {
         self.read_value("playbackMode", SpatialAudioPlaybackMode::read)
     }
 
+    /// Writes [`Self::playback_mode`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_playback_mode(
+        batch: &mut crate::BatchPrim<'_>,
+        value: SpatialAudioPlaybackMode,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::PLAYBACK_MODE, value)
+    }
+
     /// The USD name of [`Self::start_time`].
     pub const START_TIME: &'static str = "startTime";
 
@@ -926,6 +1076,15 @@ impl<'a> SpatialAudio<'a> {
     #[must_use]
     pub fn start_time(&self) -> Option<f64> {
         self.read_value("startTime", crate::value::read_timecode)
+    }
+
+    /// Writes [`Self::start_time`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_start_time(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f64,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_timecode(value, batch.tokens());
+        batch.set(Self::START_TIME, value)
     }
 }
 

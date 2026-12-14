@@ -159,6 +159,15 @@ impl<'a> SemanticsLabelsApi<'a> {
             crate::value::read_array(v, t, crate::value::read_token)
         })
     }
+
+    /// Writes [`Self::labels`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_labels(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: &[&str],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_array(value, batch.tokens(), crate::value::write_token);
+        batch.set(Self::LABELS, value)
+    }
 }
 
 #[doc = "Authors the properties of OpenUSD's `SemanticsLabelsAPI` through a [`SchemaEdit`]."]

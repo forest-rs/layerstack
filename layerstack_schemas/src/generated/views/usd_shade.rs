@@ -129,6 +129,14 @@ impl<'a> CoordSysApi<'a> {
     /// The USD property name template of [`Self::binding`].
     pub const BINDING: &'static str = "coordSys:__INSTANCE_NAME__:binding";
 
+    /// Writes [`Self::binding`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_binding(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::BINDING, value)
+    }
+
     #[doc = "Prim binding expressing the appropriate coordinate systems."]
     #[doc = ""]
     #[doc = "USD relationship `coordSys:<instance>:binding` (`rel`)."]
@@ -306,6 +314,15 @@ impl<'a> Material<'a> {
         self.read_value_at("outputs:displacement", time, crate::value::read_token)
     }
 
+    /// Writes [`Self::displacement`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_displacement(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::DISPLACEMENT, value)
+    }
+
     /// The USD name of [`Self::surface`].
     pub const SURFACE: &'static str = "outputs:surface";
 
@@ -326,6 +343,15 @@ impl<'a> Material<'a> {
         self.read_value_at("outputs:surface", time, crate::value::read_token)
     }
 
+    /// Writes [`Self::surface`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_surface(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::SURFACE, value)
+    }
+
     /// The USD name of [`Self::volume`].
     pub const VOLUME: &'static str = "outputs:volume";
 
@@ -344,6 +370,15 @@ impl<'a> Material<'a> {
     #[must_use]
     pub fn volume_at(&self, time: ::layerstack::Time) -> Option<&'a str> {
         self.read_value_at("outputs:volume", time, crate::value::read_token)
+    }
+
+    /// Writes [`Self::volume`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_volume(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::VOLUME, value)
     }
 }
 
@@ -679,6 +714,12 @@ impl<'a> NodeDefApi<'a> {
         self.read_value("info:id", crate::value::read_token)
     }
 
+    /// Writes [`Self::id`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_id(batch: &mut crate::BatchPrim<'_>, value: &str) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::ID, value)
+    }
+
     /// The USD name of [`Self::implementation_source`].
     pub const IMPLEMENTATION_SOURCE: &'static str = "info:implementationSource";
 
@@ -694,6 +735,15 @@ impl<'a> NodeDefApi<'a> {
             "info:implementationSource",
             NodeDefApiImplementationSource::read,
         )
+    }
+
+    /// Writes [`Self::implementation_source`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_implementation_source(
+        batch: &mut crate::BatchPrim<'_>,
+        value: NodeDefApiImplementationSource,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::IMPLEMENTATION_SOURCE, value)
     }
 }
 

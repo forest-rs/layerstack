@@ -103,6 +103,15 @@ impl<'a> RiMaterialApi<'a> {
         self.read_value_at("outputs:ri:displacement", time, crate::value::read_token)
     }
 
+    /// Writes [`Self::displacement`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_displacement(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::DISPLACEMENT, value)
+    }
+
     /// The USD name of [`Self::surface`].
     pub const SURFACE: &'static str = "outputs:ri:surface";
 
@@ -121,6 +130,15 @@ impl<'a> RiMaterialApi<'a> {
         self.read_value_at("outputs:ri:surface", time, crate::value::read_token)
     }
 
+    /// Writes [`Self::surface`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_surface(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::SURFACE, value)
+    }
+
     /// The USD name of [`Self::volume`].
     pub const VOLUME: &'static str = "outputs:ri:volume";
 
@@ -137,6 +155,15 @@ impl<'a> RiMaterialApi<'a> {
     #[must_use]
     pub fn volume_at(&self, time: ::layerstack::Time) -> Option<&'a str> {
         self.read_value_at("outputs:ri:volume", time, crate::value::read_token)
+    }
+
+    /// Writes [`Self::volume`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_volume(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::VOLUME, value)
     }
 }
 

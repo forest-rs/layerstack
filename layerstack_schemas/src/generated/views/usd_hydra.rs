@@ -109,6 +109,15 @@ impl<'a> HydraGenerativeProceduralApi<'a> {
         )
     }
 
+    /// Writes [`Self::procedural_type`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_procedural_type(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::PROCEDURAL_TYPE, value)
+    }
+
     /// The USD name of [`Self::procedural_system`].
     pub const PROCEDURAL_SYSTEM: &'static str = "proceduralSystem";
 
@@ -127,6 +136,15 @@ impl<'a> HydraGenerativeProceduralApi<'a> {
     #[must_use]
     pub fn procedural_system_at(&self, time: ::layerstack::Time) -> Option<&'a str> {
         self.read_value_at("proceduralSystem", time, crate::value::read_token)
+    }
+
+    /// Writes [`Self::procedural_system`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_procedural_system(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::PROCEDURAL_SYSTEM, value)
     }
 }
 
@@ -293,6 +311,15 @@ impl<'a> HydraPrimApi<'a> {
     pub fn hydra_expand_instances(&self) -> Option<bool> {
         self.read_value("hydra:expandInstances", crate::value::read_bool)
     }
+
+    /// Writes [`Self::hydra_expand_instances`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_hydra_expand_instances(
+        batch: &mut crate::BatchPrim<'_>,
+        value: bool,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_bool(value, batch.tokens());
+        batch.set(Self::HYDRA_EXPAND_INSTANCES, value)
+    }
 }
 
 #[doc = "Authors the properties of OpenUSD's `HydraPrimAPI` through a [`SchemaEdit`]."]
@@ -421,6 +448,15 @@ impl<'a> HydraRenderPassApi<'a> {
     #[must_use]
     pub fn hydra_renderer_name(&self) -> Option<&'a str> {
         self.read_value("hydra:rendererName", crate::value::read_token)
+    }
+
+    /// Writes [`Self::hydra_renderer_name`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_hydra_renderer_name(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::HYDRA_RENDERER_NAME, value)
     }
 }
 

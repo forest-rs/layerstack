@@ -107,6 +107,15 @@ impl<'a> MaterialXConfigApi<'a> {
     ) -> Option<::alloc::sync::Arc<str>> {
         self.read_value_at("config:mtlx:version", time, crate::value::read_string)
     }
+
+    /// Writes [`Self::config_mtlx_version`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_config_mtlx_version(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_string(value, batch.tokens());
+        batch.set(Self::CONFIG_MTLX_VERSION, value)
+    }
 }
 
 #[doc = "Authors the properties of OpenUSD's `MaterialXConfigAPI` through a [`SchemaEdit`]."]

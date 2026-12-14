@@ -427,3 +427,65 @@ def Xform "Site" (kind = "lab_station")
     let plain = Scene::new(live.stage(), &store);
     assert!(!plain.is_model(site) && !plain.is_model(bench));
 }
+
+#[test]
+fn batch_setters_reject_invalid_applications_and_allow_retry() {
+    use layerstack_schemas::{BatchError, LayerBatch};
+
+    let mut store = InMemoryStore::default();
+    let schemas = Arc::new(registry(store.tokens()));
+    let id = LayerId(1);
+    let path = store.path("/Instrument");
+    let mut batch = LayerBatch::new(id, &store, &schemas).unwrap();
+    let rejected = batch.define(path, Spectrometer::SCHEMA, |prim| {
+        Instrument::set_instrument_serial_number(prim, "discarded")?;
+        prim.apply(ChannelApi::SCHEMA, Some("red"))?;
+        Ok(())
+    });
+    assert!(matches!(
+        rejected,
+        Err(BatchError::CannotApply {
+            reason: CannotApply::NotATarget { .. },
+            ..
+        })
+    ));
+    batch
+        .define(path, Spectrometer::SCHEMA, |prim| {
+            CalibrationApi::set_calibration_method(
+                prim,
+                CalibrationApiCalibrationMethod::SelfTest,
+            )?;
+            let mut green = prim.apply(ChannelApi::SCHEMA, Some("green"))?;
+            ChannelApi::set_gain(&mut green, 2.5)?;
+            ChannelApi::set_mode(&mut green, ChannelApiMode::Other("custom".into()))
+        })
+        .unwrap();
+    let layer = batch.finish();
+    assert!(
+        layer
+            .prim(path)
+            .unwrap()
+            .property(store.tokens().intern(Instrument::INSTRUMENT_SERIAL_NUMBER))
+            .is_none()
+    );
+    store.insert_layer(layer);
+    let stage = layerstack::Stage::compose(
+        &mut store,
+        id,
+        StageOptions {
+            schemas: Some(schemas),
+            ..StageOptions::default()
+        },
+    );
+    let scene = Scene::new(&stage, &store);
+    let green = ChannelApi::get(&scene, path, "green").unwrap();
+    assert_eq!(green.gain(), Some(2.5));
+    assert_eq!(green.mode(), Some(ChannelApiMode::Other("custom".into())));
+    assert_eq!(
+        Spectrometer::get(&scene, path)
+            .unwrap()
+            .calibration_api()
+            .calibration_method(),
+        Some(CalibrationApiCalibrationMethod::SelfTest)
+    );
+}

@@ -240,6 +240,14 @@ impl<'a> CollectionApi<'a> {
     /// The USD property name template of [`Self::excludes`].
     pub const EXCLUDES: &'static str = "collection:__INSTANCE_NAME__:excludes";
 
+    /// Writes [`Self::excludes`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_excludes(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::EXCLUDES, value)
+    }
+
     #[doc = "Specifies a list of targets that are excluded below the included paths in this collection."]
     #[doc = ""]
     #[doc = "USD relationship `collection:<instance>:excludes` (`rel`)."]
@@ -268,6 +276,15 @@ impl<'a> CollectionApi<'a> {
         )
     }
 
+    /// Writes [`Self::expansion_rule`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_expansion_rule(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: CollectionApiExpansionRule,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::EXPANSION_RULE, value)
+    }
+
     /// The USD property name template of [`Self::include_root`].
     pub const INCLUDE_ROOT: &'static str = "collection:__INSTANCE_NAME__:includeRoot";
 
@@ -285,8 +302,25 @@ impl<'a> CollectionApi<'a> {
         )
     }
 
+    /// Writes [`Self::include_root`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_include_root(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: bool,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_bool(value, batch.tokens());
+        batch.set(Self::INCLUDE_ROOT, value)
+    }
+
     /// The USD property name template of [`Self::includes`].
     pub const INCLUDES: &'static str = "collection:__INSTANCE_NAME__:includes";
+
+    /// Writes [`Self::includes`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_includes(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::INCLUDES, value)
+    }
 
     #[doc = "Specifies a list of targets that are included in the collection."]
     #[doc = ""]
@@ -317,6 +351,15 @@ impl<'a> CollectionApi<'a> {
         )
     }
 
+    /// Writes [`Self::membership_expression`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_membership_expression(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_path_expression(value, batch.tokens());
+        batch.set(Self::MEMBERSHIP_EXPRESSION, value)
+    }
+
     /// The USD property name template of [`Self::mode`].
     pub const MODE: &'static str = "collection:__INSTANCE_NAME__:mode";
 
@@ -329,6 +372,15 @@ impl<'a> CollectionApi<'a> {
     #[must_use]
     pub fn mode(&self) -> Option<CollectionApiMode> {
         self.read_value("collection:__INSTANCE_NAME__:mode", CollectionApiMode::read)
+    }
+
+    /// Writes [`Self::mode`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_mode(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: CollectionApiMode,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::MODE, value)
     }
 }
 
@@ -596,6 +648,15 @@ impl<'a> ColorSpaceApi<'a> {
     pub fn color_space_name(&self) -> Option<&'a str> {
         self.read_value("colorSpace:name", crate::value::read_token)
     }
+
+    /// Writes [`Self::color_space_name`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_color_space_name(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::COLOR_SPACE_NAME, value)
+    }
 }
 
 #[doc = "Authors the properties of OpenUSD's `ColorSpaceAPI` through a [`SchemaEdit`]."]
@@ -778,6 +839,15 @@ impl<'a> ColorSpaceDefinitionApi<'a> {
         )
     }
 
+    /// Writes [`Self::blue_chroma`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_blue_chroma(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: [f32; 2],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float2(value, batch.tokens());
+        batch.set(Self::BLUE_CHROMA, value)
+    }
+
     /// The USD property name template of [`Self::gamma`].
     pub const GAMMA: &'static str = "colorSpaceDefinition:__INSTANCE_NAME__:gamma";
 
@@ -803,6 +873,15 @@ impl<'a> ColorSpaceDefinitionApi<'a> {
             time,
             crate::value::read_float,
         )
+    }
+
+    /// Writes [`Self::gamma`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_gamma(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::GAMMA, value)
     }
 
     /// The USD property name template of [`Self::green_chroma`].
@@ -832,6 +911,15 @@ impl<'a> ColorSpaceDefinitionApi<'a> {
         )
     }
 
+    /// Writes [`Self::green_chroma`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_green_chroma(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: [f32; 2],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float2(value, batch.tokens());
+        batch.set(Self::GREEN_CHROMA, value)
+    }
+
     /// The USD property name template of [`Self::linear_bias`].
     pub const LINEAR_BIAS: &'static str = "colorSpaceDefinition:__INSTANCE_NAME__:linearBias";
 
@@ -859,6 +947,15 @@ impl<'a> ColorSpaceDefinitionApi<'a> {
         )
     }
 
+    /// Writes [`Self::linear_bias`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_linear_bias(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::LINEAR_BIAS, value)
+    }
+
     /// The USD property name template of [`Self::name`].
     pub const NAME: &'static str = "colorSpaceDefinition:__INSTANCE_NAME__:name";
 
@@ -874,6 +971,15 @@ impl<'a> ColorSpaceDefinitionApi<'a> {
             "colorSpaceDefinition:__INSTANCE_NAME__:name",
             crate::value::read_token,
         )
+    }
+
+    /// Writes [`Self::name`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_name(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::NAME, value)
     }
 
     /// The USD property name template of [`Self::red_chroma`].
@@ -903,6 +1009,15 @@ impl<'a> ColorSpaceDefinitionApi<'a> {
         )
     }
 
+    /// Writes [`Self::red_chroma`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_red_chroma(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: [f32; 2],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float2(value, batch.tokens());
+        batch.set(Self::RED_CHROMA, value)
+    }
+
     /// The USD property name template of [`Self::white_point`].
     pub const WHITE_POINT: &'static str = "colorSpaceDefinition:__INSTANCE_NAME__:whitePoint";
 
@@ -928,6 +1043,15 @@ impl<'a> ColorSpaceDefinitionApi<'a> {
             time,
             crate::value::read_float2,
         )
+    }
+
+    /// Writes [`Self::white_point`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_white_point(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: [f32; 2],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float2(value, batch.tokens());
+        batch.set(Self::WHITE_POINT, value)
     }
 }
 

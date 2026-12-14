@@ -104,6 +104,15 @@ impl<'a> GenerativeProcedural<'a> {
     pub fn procedural_system_at(&self, time: ::layerstack::Time) -> Option<&'a str> {
         self.read_value_at("proceduralSystem", time, crate::value::read_token)
     }
+
+    /// Writes [`Self::procedural_system`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_procedural_system(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::PROCEDURAL_SYSTEM, value)
+    }
 }
 
 #[doc = "Authors the properties of OpenUSD's `GenerativeProcedural` through a [`SchemaEdit`]; it derefs to the handle of the schema it inherits from."]

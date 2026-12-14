@@ -414,7 +414,7 @@ thread count writes the same layer.
 ## Authoring a new layer
 
 `layer_authoring` compares hand-written prim and property specs, a
-`LayerBatch`, and generated `SchemaEdit` calls whose transaction is applied
+`LayerBatch` with generated setters, and generated `SchemaEdit` calls whose transaction is applied
 to the layer. Each of 64 or 1,024 scopes has two named collections, each
 with a uniform boolean and an explicit relationship to another scope.
 The benchmark checks that all three produce byte-identical USDA. Timings

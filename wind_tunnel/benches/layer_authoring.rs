@@ -120,8 +120,8 @@ impl Fixture {
                 .define(path, Scope::SCHEMA, |prim| {
                     for (name, target) in COLLECTIONS.into_iter().zip(neighbors(&self.paths, i)) {
                         let mut collection = prim.apply(CollectionApi::SCHEMA, Some(name))?;
-                        collection.set(CollectionApi::INCLUDE_ROOT, Value::Bool(false))?;
-                        collection.set_targets(CollectionApi::INCLUDES, vec![target])?;
+                        CollectionApi::set_include_root(&mut collection, false)?;
+                        CollectionApi::set_includes(&mut collection, vec![target])?;
                     }
                     Ok(())
                 })
@@ -321,11 +321,8 @@ impl WideFixture {
                 for collection in &self.collections {
                     let mut api = prim.apply(CollectionApi::SCHEMA, Some(&collection.instance))?;
                     if matches!(writes, Writes::Contiguous) {
-                        api.set(
-                            CollectionApi::INCLUDE_ROOT,
-                            Value::Bool(collection.include_root),
-                        )?;
-                        api.set_targets(CollectionApi::INCLUDES, vec![self.target])?;
+                        CollectionApi::set_include_root(&mut api, collection.include_root)?;
+                        CollectionApi::set_includes(&mut api, vec![self.target])?;
                     }
                 }
                 if matches!(writes, Writes::Grouped) {

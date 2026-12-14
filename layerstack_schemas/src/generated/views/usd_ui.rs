@@ -208,6 +208,15 @@ impl<'a> AccessibilityApi<'a> {
         )
     }
 
+    /// Writes [`Self::description`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_description(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_string(value, batch.tokens());
+        batch.set(Self::DESCRIPTION, value)
+    }
+
     /// The USD property name template of [`Self::label`].
     pub const LABEL: &'static str = "accessibility:__INSTANCE_NAME__:label";
 
@@ -235,6 +244,15 @@ impl<'a> AccessibilityApi<'a> {
         )
     }
 
+    /// Writes [`Self::label`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_label(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_string(value, batch.tokens());
+        batch.set(Self::LABEL, value)
+    }
+
     /// The USD property name template of [`Self::priority`].
     pub const PRIORITY: &'static str = "accessibility:__INSTANCE_NAME__:priority";
 
@@ -260,6 +278,15 @@ impl<'a> AccessibilityApi<'a> {
             time,
             AccessibilityApiPriority::read,
         )
+    }
+
+    /// Writes [`Self::priority`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_priority(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: AccessibilityApiPriority,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::PRIORITY, value)
     }
 }
 
@@ -457,6 +484,15 @@ impl<'a> Backdrop<'a> {
     pub fn description(&self) -> Option<&'a str> {
         self.read_value("ui:description", crate::value::read_token)
     }
+
+    /// Writes [`Self::description`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_description(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::DESCRIPTION, value)
+    }
 }
 
 #[doc = "Authors the properties of OpenUSD's `Backdrop` through a [`SchemaEdit`]; it derefs to the handle of the schema it inherits from."]
@@ -643,6 +679,15 @@ impl<'a> NodeGraphNodeApi<'a> {
         self.read_value("ui:nodegraph:node:displayColor", crate::value::read_float3)
     }
 
+    /// Writes [`Self::display_color`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_display_color(
+        batch: &mut crate::BatchPrim<'_>,
+        value: [f32; 3],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3(value, batch.tokens());
+        batch.set(Self::DISPLAY_COLOR, value)
+    }
+
     /// The USD name of [`Self::doc_uri`].
     pub const DOC_URI: &'static str = "ui:nodegraph:node:docURI";
 
@@ -652,6 +697,15 @@ impl<'a> NodeGraphNodeApi<'a> {
     #[must_use]
     pub fn doc_uri(&self) -> Option<::alloc::sync::Arc<str>> {
         self.read_value("ui:nodegraph:node:docURI", crate::value::read_string)
+    }
+
+    /// Writes [`Self::doc_uri`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_doc_uri(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_string(value, batch.tokens());
+        batch.set(Self::DOC_URI, value)
     }
 
     /// The USD name of [`Self::expansion_state`].
@@ -671,6 +725,15 @@ impl<'a> NodeGraphNodeApi<'a> {
         )
     }
 
+    /// Writes [`Self::expansion_state`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_expansion_state(
+        batch: &mut crate::BatchPrim<'_>,
+        value: NodeGraphNodeApiExpansionState,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::EXPANSION_STATE, value)
+    }
+
     /// The USD name of [`Self::icon`].
     pub const ICON: &'static str = "ui:nodegraph:node:icon";
 
@@ -683,6 +746,15 @@ impl<'a> NodeGraphNodeApi<'a> {
     #[must_use]
     pub fn icon(&self) -> Option<::alloc::sync::Arc<str>> {
         self.read_value("ui:nodegraph:node:icon", crate::value::read_asset)
+    }
+
+    /// Writes [`Self::icon`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_icon(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_asset(value, batch.tokens());
+        batch.set(Self::ICON, value)
     }
 
     /// The USD name of [`Self::pos`].
@@ -699,6 +771,15 @@ impl<'a> NodeGraphNodeApi<'a> {
         self.read_value("ui:nodegraph:node:pos", crate::value::read_float2)
     }
 
+    /// Writes [`Self::pos`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_pos(
+        batch: &mut crate::BatchPrim<'_>,
+        value: [f32; 2],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float2(value, batch.tokens());
+        batch.set(Self::POS, value)
+    }
+
     /// The USD name of [`Self::size`].
     pub const SIZE: &'static str = "ui:nodegraph:node:size";
 
@@ -713,6 +794,15 @@ impl<'a> NodeGraphNodeApi<'a> {
         self.read_value("ui:nodegraph:node:size", crate::value::read_float2)
     }
 
+    /// Writes [`Self::size`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_size(
+        batch: &mut crate::BatchPrim<'_>,
+        value: [f32; 2],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float2(value, batch.tokens());
+        batch.set(Self::SIZE, value)
+    }
+
     /// The USD name of [`Self::stacking_order`].
     pub const STACKING_ORDER: &'static str = "ui:nodegraph:node:stackingOrder";
 
@@ -725,6 +815,15 @@ impl<'a> NodeGraphNodeApi<'a> {
     #[must_use]
     pub fn stacking_order(&self) -> Option<i32> {
         self.read_value("ui:nodegraph:node:stackingOrder", crate::value::read_int)
+    }
+
+    /// Writes [`Self::stacking_order`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_stacking_order(
+        batch: &mut crate::BatchPrim<'_>,
+        value: i32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_int(value, batch.tokens());
+        batch.set(Self::STACKING_ORDER, value)
     }
 }
 
@@ -929,6 +1028,15 @@ impl<'a> SceneGraphPrimApi<'a> {
         self.read_value("ui:displayGroup", crate::value::read_token)
     }
 
+    /// Writes [`Self::display_group`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_display_group(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::DISPLAY_GROUP, value)
+    }
+
     /// The USD name of [`Self::display_name`].
     pub const DISPLAY_NAME: &'static str = "ui:displayName";
 
@@ -941,6 +1049,15 @@ impl<'a> SceneGraphPrimApi<'a> {
     #[must_use]
     pub fn display_name(&self) -> Option<&'a str> {
         self.read_value("ui:displayName", crate::value::read_token)
+    }
+
+    /// Writes [`Self::display_name`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_display_name(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::DISPLAY_NAME, value)
     }
 }
 

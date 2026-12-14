@@ -5,7 +5,7 @@ use super::{BatchError, LayerBatch};
 use crate::{
     Scene, SchemaEdit, openusd,
     usd::CollectionApi,
-    usd_geom::{Mesh, MeshSubdivisionScheme, Xform},
+    usd_geom::{Mesh, MeshSubdivisionScheme, PointBased, Xform},
 };
 use alloc::{sync::Arc, vec};
 use layerstack::{
@@ -73,7 +73,6 @@ fn authored_fields_match_generated_edits_and_compose_through_schema_views() {
         schemas: Some(schemas.clone()),
         ..StageOptions::default()
     };
-    let none = store.tokens().intern("none");
     let points = Arc::new(vec![[0., 1., 2.], [3., 4., 5.]]);
     let generated_id = LayerId(1);
     store.insert_layer(Layer::new(generated_id));
@@ -97,13 +96,10 @@ fn authored_fields_match_generated_edits_and_compose_through_schema_views() {
     let mut batch = LayerBatch::new(id, &store, &schemas).unwrap();
     batch
         .define(path, Mesh::SCHEMA, |prim| {
-            prim.set(
-                "points",
-                Value::TypedArray(TypedArray::Vec3f(points.clone())),
-            )?;
-            prim.set(Mesh::SUBDIVISION_SCHEME, Value::Token(none))?;
-            prim.apply(CollectionApi::SCHEMA, Some("parts"))?
-                .set_targets(CollectionApi::INCLUDES, vec![TargetPath::Prim(target)])?;
+            PointBased::set_points_shared(prim, points.clone())?;
+            Mesh::set_subdivision_scheme(prim, MeshSubdivisionScheme::None)?;
+            let mut parts = prim.apply(CollectionApi::SCHEMA, Some("parts"))?;
+            CollectionApi::set_includes(&mut parts, vec![TargetPath::Prim(target)])?;
             Ok(())
         })
         .unwrap();

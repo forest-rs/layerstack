@@ -2,10 +2,16 @@
 
 Generated views retain native schema identifiers and searchable C++ class and
 accessor names. Native aliases are verified against registered types and matching
-source headers. Getters return values (`Get*Attr().Get()`), while setters queue
+source headers. Getters return values (`Get*Attr().Get()`), while edit handles queue
 authoring until transaction application (`Create*Attr().Set()`). Codeless schemas
 get their native schema spelling without invented C++ declarations. Regeneration
 preserves the aliases and their semantic notes.
+
+For fresh layers, use the declaring schema's associated setters inside
+`LayerBatch::define`. Pass a `BatchPrim` for typed and single-apply schemas
+or the `BatchApi` from `prim.apply(...)` for a multiple-apply schema.
+Regenerated modules need `BatchPrim::tokens` and `BatchApi::tokens`
+from the corresponding schema runtime.
 
 Install the command with `cargo install layerstack_schemagen --version '0.1'`.
 The generator and `layerstack_schemas` release independently. For example,

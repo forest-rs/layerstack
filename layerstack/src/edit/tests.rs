@@ -3475,11 +3475,13 @@ fn a_prim_copied_to_another_layer_anchors_its_internal_arcs_there() {
 fn created_children_are_listed_once_in_creation_order() {
     let mut store = InMemoryStore::default();
     let world = store.path("/World");
-    let [a, b, c, d, e, f] = ["A", "B", "C", "D", "E", "F"].map(|name| store.tokens.intern(name));
+    let [a, b, c, d, e, f, g] =
+        ["A", "B", "C", "D", "E", "F", "G"].map(|name| store.tokens.intern(name));
     let mut layer = Layer::new(SCENE);
     let mut spec = PrimSpec::def();
-    // `D` and `E` are listed without specs.
-    spec.authored_children = vec![a, d, e];
+    // D and E have no specs. The highest token is not the last child:
+    // a second lookup must find E even after appending C.
+    spec.authored_children = vec![a, e, d];
     layer.insert_prim(world, spec);
     layer.insert_prim(store.path("/World/A"), PrimSpec::def());
     store.insert_layer(layer);
@@ -3494,20 +3496,18 @@ fn created_children_are_listed_once_in_creation_order() {
         txn.apply(store).expect("applies")
     };
 
-    let undo_one = create(&mut store, &["/World/D"]);
-    assert_eq!(listed(&store), [a, d, e]);
-    let undo_two = create(&mut store, &["/World/B"]);
-    assert_eq!(listed(&store), [a, d, e, b]);
-    let undo_many = create(
-        &mut store,
-        &["/World/C", "/World/E", "/World/B/Leaf", "/World/F"],
-    );
-    assert_eq!(listed(&store), [a, d, e, b, c, f]);
+    let undo_one = create(&mut store, &["/World/B"]);
+    assert_eq!(listed(&store), [a, e, d, b]);
+    let undo_two = create(&mut store, &["/World/C", "/World/E", "/World/B/Leaf"]);
+    assert_eq!(listed(&store), [a, e, d, b, c]);
+    // An older token after two increasing ones must still find prelisted D.
+    let undo_many = create(&mut store, &["/World/F", "/World/G", "/World/D"]);
+    assert_eq!(listed(&store), [a, e, d, b, c, f, g]);
 
     for undo in [undo_many, undo_two, undo_one] {
         undo.apply(&mut store).expect("undoes");
     }
-    assert_eq!(listed(&store), [a, d, e]);
+    assert_eq!(listed(&store), [a, e, d]);
 }
 
 #[test]

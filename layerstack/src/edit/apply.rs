@@ -1311,6 +1311,48 @@ pub(crate) trait SourceNamespace {
     fn subtree(&self, layer: LayerId, root: PathId) -> Option<Vec<PathId>>;
 }
 
+/// A new child name often has a higher token ID than every previous
+/// sibling. A bound rules out those duplicates without indexing the
+/// list. Older tokens need exact membership, independent of list order.
+enum ChildNames {
+    /// The first lookup scanned the slice. Only repeated edits need a cache.
+    Scanned,
+    Bound(TokenId),
+    Indexed(hashbrown::HashSet<TokenId>),
+}
+
+impl ChildNames {
+    fn contains(&mut self, children: &[TokenId], name: TokenId) -> bool {
+        match self {
+            Self::Scanned if children.iter().all(|&child| child < name) => {
+                *self = Self::Bound(name);
+                false
+            }
+            Self::Bound(high) if name > *high => false,
+            Self::Scanned | Self::Bound(_) => {
+                let names: hashbrown::HashSet<_> = children.iter().copied().collect();
+                let listed = names.contains(&name);
+                *self = Self::Indexed(names);
+                listed
+            }
+            Self::Indexed(names) => names.contains(&name),
+        }
+    }
+
+    fn update(&mut self, name: TokenId, inserted: bool) {
+        match self {
+            Self::Scanned => {}
+            Self::Bound(high) => *high = (*high).max(name),
+            Self::Indexed(names) if inserted => {
+                names.insert(name);
+            }
+            Self::Indexed(names) => {
+                names.remove(&name);
+            }
+        }
+    }
+}
+
 /// The inverse steps recorded so far and their effects.
 #[derive(Default)]
 pub(super) struct Journal<'a> {
@@ -1326,13 +1368,9 @@ pub(super) struct Journal<'a> {
     /// composes nothing ([`composes_nothing`]): structural unless the
     /// layer is one of the stage's own layer stack.
     layer_info: Vec<LayerId>,
-    /// The prim specs outside variant branches that [`add_child`] has
-    /// looked at: `None` once it scanned the spec's child names, then, from
-    /// the second child added, the names as a set, kept current by the
-    /// `Child` steps run since. A step replacing the spec drops its entry.
-    /// Creating many children of one prim does not scan its growing list
-    /// each time, and creating one does not index the list at all.
-    children: HashMap<(LayerId, PathId), Option<hashbrown::HashSet<TokenId>>>,
+    /// Child names outside variant branches. A slot replacement drops
+    /// the entry. Individual child edits keep the bound or set current.
+    children: HashMap<(LayerId, PathId), ChildNames>,
     /// The prim paths, by layer, of the prim and variant specs whose
     /// fields the steps run so far may have changed, the type name and
     /// `apiSchemas` among them: a later edit plans against the prim
@@ -1361,12 +1399,8 @@ impl Journal<'_> {
                 name,
                 index,
             } if sites.is_empty() => {
-                if let Some(Some(names)) = self.children.get_mut(&(*layer, *path)) {
-                    if index.is_some() {
-                        names.insert(*name);
-                    } else {
-                        names.remove(name);
-                    }
+                if let Some(names) = self.children.get_mut(&(*layer, *path)) {
+                    names.update(*name, index.is_some());
                 }
             }
             Raw::PrimSlots { layer, path, .. } => {
@@ -3132,16 +3166,12 @@ pub(super) fn add_child(
     let children = spec.children();
     let listed = match parent {
         Loc::Prim { path, sites } if sites.is_empty() => {
-            match journal.children.get_mut(&(id, *path)) {
-                Some(Some(names)) => names.contains(&name),
-                Some(scanned) => {
-                    let names: hashbrown::HashSet<TokenId> = children.iter().copied().collect();
-                    let listed = names.contains(&name);
-                    *scanned = Some(names);
-                    listed
+            match journal.children.entry((id, *path)) {
+                hashbrown::hash_map::Entry::Occupied(mut entry) => {
+                    entry.get_mut().contains(children, name)
                 }
-                None => {
-                    journal.children.insert((id, *path), None);
+                hashbrown::hash_map::Entry::Vacant(entry) => {
+                    entry.insert(ChildNames::Scanned);
                     children.contains(&name)
                 }
             }

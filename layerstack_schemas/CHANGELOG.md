@@ -16,6 +16,9 @@ The latest release notes for `layerstack_schemas` are for [0.1.1](#011-2026-12-1
 
 - Use `handle.as_prim()` to pass a generated edit handle to another
   schema's `from_prim` without spelling out the base types.
+- `ValidationProblem::composed_property()` identifies each affected
+  property in a stage-wide `AttributeTypes` run. The original OpenUSD
+  site still identifies the exact authored spec through `site.source`.
 
 ## [0.1.1][] (2026-12-14)
 

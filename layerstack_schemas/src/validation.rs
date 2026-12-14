@@ -130,7 +130,9 @@ pub enum BuiltinRule {
     /// strongest declaration. Without a schema, a stronger layer that
     /// redeclares an attribute sets that type, so the weaker specs are the
     /// ones reported; [`ValidationProblemKind::AttributeTypeMismatch`] names
-    /// both types so a consumer can tell which side disagrees.
+    /// both types so a consumer can tell which side disagrees. Read the
+    /// authored spec from `problem.site.source` and the affected attribute
+    /// from [`ValidationProblem::composed_property`].
     AttributeTypes,
     /// A token attribute's composed value, and each element of a token
     /// array's, must be one of the attribute's composed `allowedTokens`
@@ -434,8 +436,8 @@ pub struct ValidationSource {
 /// The composed location and, where known, the authored source.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ValidationSite {
-    /// The prim; `None` for the stage, or for a layer or one of its specs
-    /// when `source` names one.
+    /// The composed prim, absent for stage or layer findings and for
+    /// spec-only findings without a composed location.
     pub prim: Option<PathId>,
     /// Property token for a property-specific violation.
     pub property: Option<TokenId>,
@@ -679,6 +681,8 @@ pub struct ValidationProblem {
     /// Exact location, including authored source when known: OpenUSD's
     /// first error site.
     pub site: ValidationSite,
+    // Context for a spec-only OpenUSD site, even behind a reference.
+    spec_context: Option<layerstack::PropertyPath>,
     /// Further sites the finding involves, in OpenUSD's order after the
     /// first (a texture that feeds the shader at `site`); usually none.
     pub related: Vec<ValidationSite>,
@@ -688,6 +692,22 @@ pub struct ValidationProblem {
     pub kind: ValidationProblemKind,
 }
 impl ValidationProblem {
+    /// The affected property in the composed namespace, if known.
+    ///
+    /// For [`BuiltinRule::AttributeTypes`], [`Self::site`] names the exact
+    /// offending layer spec, as in OpenUSD. A stage-wide run can report
+    /// that same spec through several references. This path distinguishes
+    /// each use without a separate validation pass per prim.
+    #[must_use]
+    pub fn composed_property(&self) -> Option<layerstack::PropertyPath> {
+        self.spec_context.or_else(|| {
+            Some(layerstack::PropertyPath::new(
+                self.site.prim?,
+                self.site.property?,
+            ))
+        })
+    }
+
     /// The problem's stable code within its validator
     /// ([`ValidationProblemKind::code`]): OpenUSD's error name.
     #[must_use]
@@ -757,6 +777,16 @@ impl ValidationProblem {
                     )?,
                     None => write!(f, " (in {})", Names(Some(store)).layer(source.layer))?,
                 }
+            }
+            if let Some(property) = self.spec_context
+                && self
+                    .site
+                    .source
+                    .as_ref()
+                    .and_then(|s| s.spec.as_ref())
+                    .is_some_and(|spec| spec.prim_path() != property.prim_path())
+            {
+                write!(f, " (composed at {})", property.display(paths, tokens))?;
             }
             match self.time {
                 Some(Time::At { code, .. }) => write!(f, " at time {code}")?,

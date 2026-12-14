@@ -132,6 +132,7 @@ impl Findings<'_> {
             severity,
             site,
             related: Vec::new(),
+            spec_context: None,
             time,
             kind,
         });

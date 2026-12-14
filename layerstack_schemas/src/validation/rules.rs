@@ -517,9 +517,10 @@ fn attribute_types(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'_>)
                 findings.work().property_specs += 1;
                 let authored = spec.type_name.as_ref();
                 if authored.map(PropertyType::type_name) != expected.map(PropertyType::type_name) {
-                    // OpenUSD names the spec, `UsdValidationErrorSite(layer,
-                    // specPath)`, not the composed property.
-                    findings.push(
+                    // Keep OpenUSD's exact offending spec, even when a
+                    // stronger opinion masks it. A single spec can appear
+                    // at several composed paths through references.
+                    let problem = findings.push(
                         Severity::Error,
                         ValidationSite::spec(op.layer(), op.spec_path()),
                         None,
@@ -530,6 +531,7 @@ fn attribute_types(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'_>)
                             authored: type_name(authored),
                         },
                     );
+                    problem.spec_context = Some(handle.path());
                 }
             }
         }

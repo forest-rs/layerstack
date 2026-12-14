@@ -383,6 +383,7 @@ pub(super) fn run(
             rule: rule.clone(),
             severity: finding.severity,
             site: finding.site,
+            spec_context: None,
             related: finding.related,
             time: finding.time,
             kind: ValidationProblemKind::Finding {

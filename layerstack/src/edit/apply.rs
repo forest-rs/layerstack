@@ -1528,6 +1528,7 @@ fn apply_steps<'a>(
         ..Default::default()
     };
     let mut pairs = txn.guarded.iter();
+    let mut schemas_through = 0;
     for (index, op) in txn.ops.iter().enumerate() {
         let applied = match op {
             Op::Raw(_) => journal.run_guarded(
@@ -1535,6 +1536,15 @@ fn apply_steps<'a>(
                 pairs.next().expect("one pair per raw operation"),
                 index,
             ),
+            Op::AddAppliedSchema { at, .. } => {
+                if index < schemas_through {
+                    continue;
+                }
+                let (run, count) = schema_run(at, &txn.ops[index..]);
+                schemas_through = index + run.len();
+                add_applied_schemas(store, at, run, count, &mut journal)
+                    .map_err(|reason| EditError::Rejected { op: index, reason })
+            }
             _ => apply_op(store, op, stage, &mut journal)
                 .map_err(|reason| EditError::Rejected { op: index, reason }),
         };
@@ -2362,7 +2372,9 @@ fn apply_op(
             target,
             position,
         } => edit_target_list(store, at, *target, *position, stage, journal),
-        Op::AddAppliedSchema { at, name } => add_applied_schema(store, at, *name, journal),
+        Op::AddAppliedSchema { .. } => {
+            unreachable!("schema applications are grouped by apply_steps")
+        }
         Op::RemoveAppliedSchema { at, name } => {
             prim_fields::remove_applied_schema(store, at, *name, journal)
         }
@@ -2835,14 +2847,34 @@ fn set_value(
     )
 }
 
-/// Adds `name` to the `apiSchemas` list op of the prim spec `at` (see
-/// [`Transaction::add_applied_schema`]).
+/// Applications to the same address can share a field write across
+/// `CreateProperty` edits. Those carry complete specs and never ask the
+/// registry for a declaration. Every other operation ends the run so a
+/// setter that plans against the current schemas cannot see future ones.
+fn schema_run<'a>(at: &Address, ops: &'a [Op]) -> (&'a [Op], usize) {
+    let mut count = 1;
+    let mut end = 1;
+    for (index, op) in ops.iter().enumerate().skip(1) {
+        match op {
+            Op::CreateProperty { .. } => continue,
+            Op::AddAppliedSchema { at: next, .. } if next == at => {
+                end = index + 1;
+                count += 1;
+            }
+            _ => break,
+        }
+    }
+    (&ops[..end], count)
+}
+
+/// Adds a run of names to the prim's `apiSchemas` list in authored order.
 ///
 /// OpenUSD: `UsdPrim::AddAppliedSchema`.
-fn add_applied_schema(
+fn add_applied_schemas(
     store: &mut dyn LayerStore,
     at: &Address,
-    name: TokenId,
+    run: &[Op],
+    count: usize,
     journal: &mut Journal<'_>,
 ) -> Result<(), Rejection> {
     let key = store.tokens().intern("apiSchemas");
@@ -2851,11 +2883,38 @@ fn add_applied_schema(
     let edit = ensure_and_read(store, id, &loc, journal, |spec| {
         let fields = spec.fields();
         let index = field_index(fields, key);
+        let empty = ListOp::new();
         let list = match fields.get(index).map(|entry| &entry.value) {
-            Some(FieldValue::TokenListOp(list)) => adding_schema(list, name)?,
-            _ => ListOp::prepended(alloc::vec![name]),
+            Some(FieldValue::TokenListOp(list)) => list.as_ref(),
+            _ => &empty,
         };
-        Some((list, index))
+        let mut edited = None;
+        for op in run {
+            let Op::AddAppliedSchema { name, .. } = op else {
+                continue;
+            };
+            let current = edited.as_ref().unwrap_or(list);
+            let present = match &current.explicit {
+                Some(names) => names.contains(name),
+                None => current.prepend.contains(name) || current.append.contains(name),
+            };
+            if !present {
+                let next = edited.get_or_insert_with(|| copy_for_schemas(list, count));
+                next.explicit
+                    .as_mut()
+                    .unwrap_or(&mut next.prepend)
+                    .push(*name);
+            }
+        }
+        let mut result = edited?;
+        if count > 1 {
+            result
+                .explicit
+                .as_mut()
+                .unwrap_or(&mut result.prepend)
+                .shrink_to_fit();
+        }
+        Some((result, index))
     })?;
     let Some((list, index)) = edit else {
         return Ok(());
@@ -2873,35 +2932,20 @@ fn add_applied_schema(
     )
 }
 
-/// The previous list stays in the undo journal. Check membership before
-/// copying it and allocate the common prepend-only result at its final size.
-fn adding_schema(list: &ListOp<TokenId>, name: TokenId) -> Option<ListOp<TokenId>> {
-    if let Some(explicit) = &list.explicit {
-        if explicit.contains(&name) {
-            return None;
-        }
-    } else {
-        if list.prepend.contains(&name) || list.append.contains(&name) {
-            return None;
-        }
-        if list.append.is_empty()
-            && list.add.is_empty()
-            && list.delete.is_empty()
-            && list.reorder.is_empty()
-        {
-            let mut names = Vec::with_capacity(list.prepend.len() + 1);
-            names.extend_from_slice(&list.prepend);
-            names.push(name);
-            return Some(ListOp::prepended(names));
-        }
+/// The previous list stays in the undo journal. Reserve space for the
+/// whole run when extending the common prepend-only list.
+fn copy_for_schemas(list: &ListOp<TokenId>, count: usize) -> ListOp<TokenId> {
+    if list.explicit.is_none()
+        && list.append.is_empty()
+        && list.add.is_empty()
+        && list.delete.is_empty()
+        && list.reorder.is_empty()
+    {
+        let mut names = Vec::with_capacity(list.prepend.len() + count);
+        names.extend_from_slice(&list.prepend);
+        return ListOp::prepended(names);
     }
-    let mut edited = list.clone();
-    edited
-        .explicit
-        .as_mut()
-        .unwrap_or(&mut edited.prepend)
-        .push(name);
-    Some(edited)
+    list.clone()
 }
 
 /// Sets (`Some`) or clears (`None`) the targets or connections of the

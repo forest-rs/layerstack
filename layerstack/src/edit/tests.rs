@@ -2141,6 +2141,120 @@ fn applied_schemas_are_prepended_once_and_undo_exactly() {
     }
 }
 
+#[test]
+fn schema_applications_across_property_edits_guard_the_final_list() {
+    let mut store = rocks();
+    let before = layers(&store);
+    let path = spec(&mut store, "/Rock");
+    let at = Address::spec(ROCK, path.clone());
+    let height = Address::spec(ROCK, spec(&mut store, "/Rock.height"));
+    let [key, first, second, third] =
+        ["apiSchemas", "A", "B", "C"].map(|name| store.tokens.intern(name));
+    let mut edit = Transaction::new();
+    edit.add_applied_schema(at.clone(), first)
+        .create_property(height.clone(), attr(2.0))
+        .add_applied_schema(at.clone(), second);
+
+    let mut invalid = edit.clone();
+    invalid.create_property(height, attr(3.0));
+    assert!(matches!(
+        invalid.apply(&mut store),
+        Err(EditError::Rejected {
+            op: 3,
+            reason: Rejection::SpecExists(_)
+        })
+    ));
+    assert_eq!(layers(&store), before);
+
+    let undo = edit.apply(&mut store).unwrap();
+    assert_eq!(undo.len(), 2, "one schema list and one property");
+    let after = layers(&store);
+    let mut later = Transaction::new();
+    later.add_applied_schema(at, third);
+    let restore = later.apply(&mut store).unwrap();
+    let changed = layers(&store);
+    assert_eq!(
+        undo.apply(&mut store).unwrap_err(),
+        EditError::StaleValue {
+            layer: ROCK,
+            path,
+            slot: Slot::Metadata(key)
+        }
+    );
+    assert_eq!(layers(&store), changed);
+    restore.apply(&mut store).unwrap();
+    let redo = undo.apply(&mut store).unwrap();
+    assert_eq!(layers(&store), before);
+    redo.apply(&mut store).unwrap();
+    assert_eq!(layers(&store), after);
+}
+
+#[test]
+fn a_setter_cannot_use_a_schema_applied_later_in_the_transaction() {
+    use crate::{LiveStage, PropertyDefinition, SchemaDefinition, SchemaRegistry};
+
+    let mut store = rocks();
+    let [a, b, width] = ["A", "B", "width"].map(|name| store.tokens.intern(name));
+    let mut schemas = SchemaRegistry::builder();
+    schemas.register(SchemaDefinition::api(a));
+    schemas.register(
+        SchemaDefinition::api(b)
+            .with_property(PropertyDefinition::attribute(width).with_type(double())),
+    );
+    let options = StageOptions {
+        schemas: Some(schemas.build(&store.tokens).into()),
+        ..StageOptions::default()
+    };
+    let mut live = LiveStage::compose(&mut store, ROCK, options);
+    let before = layers(&store);
+    let target = EditTarget::for_layer(ROCK);
+    let at = target.prim(store.path("/Rock"));
+    let property = target.property(store.property_path("/Rock.width"));
+    let mut edit = Transaction::new();
+    edit.add_applied_schema(at.clone(), a)
+        .set_default(property.clone(), Value::Double(2.0))
+        .add_applied_schema(at.clone(), b);
+    assert!(matches!(
+        live.apply(&mut store, &edit),
+        Err(EditError::Rejected {
+            op: 1,
+            reason: Rejection::UndeclaredType(_)
+        })
+    ));
+    assert_eq!(layers(&store), before);
+    let mut ordered = Transaction::new();
+    ordered
+        .add_applied_schema(at.clone(), a)
+        .add_applied_schema(at, b)
+        .set_default(property, Value::Double(2.0));
+    let undo = live.apply(&mut store, &ordered).unwrap().inverse;
+    live.apply(&mut store, &undo).unwrap();
+    assert_eq!(layers(&store), before);
+}
+
+#[test]
+fn a_schema_list_replacement_separates_application_runs() {
+    use crate::ListOp;
+
+    let mut store = rocks();
+    let original = layers(&store);
+    let path = spec(&mut store, "/Rock");
+    let at = Address::spec(ROCK, path.clone());
+    let [key, a, b, c] = ["apiSchemas", "A", "B", "C"].map(|name| store.tokens.intern(name));
+    let mut txn = Transaction::new();
+    txn.add_applied_schema(at.clone(), a)
+        .set_metadata(at.clone(), key, FieldValue::from(ListOp::explicit(vec![b])))
+        .add_applied_schema(at.clone(), c)
+        .add_applied_schema(at, a);
+    let undo = txn.apply(&mut store).unwrap();
+    assert_eq!(
+        store.layers[&ROCK].metadata_at(&path, key),
+        Some(&FieldValue::from(ListOp::explicit(vec![b, c, a])))
+    );
+    undo.apply(&mut store).unwrap();
+    assert_eq!(layers(&store), original);
+}
+
 /// Targets are added at each list position and removed one at a time:
 /// an addition moves a target already in the chosen list, leaves it in
 /// the other list and in the deleted targets, and goes to an explicit

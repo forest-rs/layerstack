@@ -112,6 +112,25 @@ export type {
 /** The exports' version this wrapper speaks (`layerstack_stagehand_wasm::ABI`). */
 const ABI = 7;
 
+// wasm-bindgen coerces numbers to u32. Reject invalid counts before a
+// negative or fractional value can become a completely different request.
+function count(operation: string, name: string, value: number): number {
+  if (!Number.isInteger(value) || value < 0 || value > 0xffff_ffff) {
+    throw new StagehandError("argument.invalid", operation, `${name} must be an unsigned 32-bit integer`);
+  }
+  return value;
+}
+
+function resolution(operation: string, options: Tessellation): [number, number] {
+  const segments = count(operation, "segments", options.segments ?? 32);
+  const rings = count(operation, "rings", options.rings ?? 16);
+  // Even one float3 ring must fit in a Wasm32 Rust allocation.
+  if (Math.max(segments, rings) > 0x7fff_ffff / 12) {
+    throw new StagehandError("argument.invalid", operation, "tessellation exceeds Wasm buffer capacity");
+  }
+  return [segments, rings];
+}
+
 /** Copies `input` into a new {@link MeshBuilder} of the module, for `operation`. */
 function gather(operation: string, input: MeshInput): MeshBuilder {
   const builder = call(
@@ -383,9 +402,11 @@ export class Stagehand {
    * unknown interpolation.
    */
   buildCurves(input: CurvesInput, options: CurveOptions = {}): StagehandCurves {
+    const samples = count("buildCurves", "samples", options.samples ?? 8);
+    const sides = count("buildCurves", "sides", options.sides ?? 8);
     const builder = gatherCurves(CurvesBuilder, "buildCurves", input);
     return call("argument.invalid", "buildCurves", () => {
-      const native = builder.build(options.style === "swept", options.samples ?? 8, options.sides ?? 8);
+      const native = builder.build(options.style === "swept", samples, sides);
       return new StagehandCurves(native, (curves) => {
         const mesh = new StagehandMesh(curves.swept());
         mesh.dispose();
@@ -422,7 +443,7 @@ export class Stagehand {
    */
   pointShape(shape: "spheres" | "discs" | "sprites", tessellation: Tessellation = {}): StagehandMesh {
     return call("argument.invalid", "pointShape", () => {
-      const mesh = new StagehandMesh(pointShape(shape, tessellation.segments ?? 32, tessellation.rings ?? 16));
+      const mesh = new StagehandMesh(pointShape(shape, ...resolution("pointShape", tessellation)));
       mesh.dispose();
       return mesh;
     });
@@ -473,7 +494,7 @@ export class Stagehand {
               ? [shape.radiusTop, shape.height, shape.radiusBottom, shape.axis]
               : [shape.radius, shape.height, 0, shape.axis];
     return call("argument.invalid", "tessellate", () => {
-      const native = tessellateShape(shape.kind, a, b, c, axis, tessellation.segments ?? 32, tessellation.rings ?? 16);
+      const native = tessellateShape(shape.kind, a, b, c, axis, ...resolution("tessellate", tessellation));
       const mesh = new StagehandMesh(native);
       mesh.dispose();
       return mesh;

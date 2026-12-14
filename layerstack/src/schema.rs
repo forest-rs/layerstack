@@ -958,10 +958,12 @@ impl SchemaRegistry {
             return false;
         }
         self.definitions.get(&schema).is_none_or(|template| {
-            template
-                .properties()
-                .iter()
-                .all(|property| template_base_name(tokens.resolve(property.name)) != base)
+            template.properties().iter().all(|property| {
+                let name = tokens.resolve(property.name);
+                // A base name is always a suffix. Only a possible collision
+                // needs the full namespace and placeholder scan.
+                !name.ends_with(base) || template_base_name(name) != base
+            })
         })
     }
 

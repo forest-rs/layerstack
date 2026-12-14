@@ -1048,6 +1048,7 @@ fn can_apply_checks_instance_names_and_prim_types() {
     for (instance, allowed) in [
         ("free", true),
         ("a:b", true),
+        ("set", true), // A suffix of "offset" is not the whole base name.
         ("offset", false),
         ("x:offset", false),
         ("offset:x", true),

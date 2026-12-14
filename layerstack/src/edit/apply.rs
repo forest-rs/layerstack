@@ -118,12 +118,13 @@ pub(crate) enum Raw {
         index: usize,
     },
     /// Stores (`Some`) or removes (`None`) the property `name` of the spec
-    /// at `loc`; a new property is inserted at `index`.
+    /// at `loc`; a new property is inserted at `index`. The transaction,
+    /// layer and undo guard share the snapshot until a field edit detaches it.
     Property {
         layer: LayerId,
         loc: Loc,
         name: TokenId,
-        spec: Option<PropertySpec>,
+        spec: Option<Arc<PropertySpec>>,
         index: usize,
     },
     /// Sets or clears the default of the attribute `name` at `loc`.
@@ -2304,7 +2305,7 @@ fn apply_op(
                     layer: id,
                     loc,
                     name,
-                    spec: Some((**spec).clone()),
+                    spec: Some(spec.clone()),
                     index,
                 },
             )
@@ -2841,7 +2842,7 @@ fn set_value(
             layer: id,
             loc,
             name,
-            spec: Some(spec),
+            spec: Some(Arc::new(spec)),
             index,
         },
     )
@@ -3099,7 +3100,7 @@ fn write_targets(
                     layer: id,
                     loc,
                     name,
-                    spec: Some(spec),
+                    spec: Some(Arc::new(spec)),
                     index,
                 },
             )
@@ -3602,7 +3603,7 @@ fn apply_raw(store: &mut dyn LayerStore, step: &Raw) -> Result<Raw, Rejection> {
                 (Some(spec), Some(position)) => (
                     Some(core::mem::replace(
                         &mut properties[position].spec,
-                        Arc::new(spec.clone()),
+                        spec.clone(),
                     )),
                     position,
                 ),
@@ -3612,7 +3613,7 @@ fn apply_raw(store: &mut dyn LayerStore, step: &Raw) -> Result<Raw, Rejection> {
                         index,
                         PropertyEntry {
                             name: *name,
-                            spec: Arc::new(spec.clone()),
+                            spec: spec.clone(),
                         },
                     );
                     (None, index)
@@ -3624,7 +3625,7 @@ fn apply_raw(store: &mut dyn LayerStore, step: &Raw) -> Result<Raw, Rejection> {
                 layer: id,
                 loc: loc.clone(),
                 name: *name,
-                spec: old.map(Arc::unwrap_or_clone),
+                spec: old,
                 index: old_index,
             })
         }

@@ -16,7 +16,7 @@
 //! preserve their bits, so a signed zero or a NaN payload is authored
 //! state an edit can change.
 
-use alloc::{boxed::Box, vec::Vec};
+use alloc::{boxed::Box, sync::Arc, vec::Vec};
 
 use hashbrown::HashMap;
 
@@ -70,6 +70,12 @@ impl<T: Same> Same for Vec<T> {
 impl<T: Same + ?Sized> Same for Box<T> {
     fn same(&self, other: &Self) -> bool {
         (**self).same(other)
+    }
+}
+
+impl<T: Same + ?Sized> Same for Arc<T> {
+    fn same(&self, other: &Self) -> bool {
+        Self::ptr_eq(self, other) || (**self).same(other)
     }
 }
 

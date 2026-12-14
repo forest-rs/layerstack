@@ -133,7 +133,7 @@ pub(crate) enum Op {
     },
     CreateProperty {
         at: Address,
-        spec: Box<PropertySpec>,
+        spec: Arc<PropertySpec>,
     },
     RemoveSpec {
         at: Address,
@@ -527,7 +527,7 @@ impl Transaction {
     pub fn create_property(&mut self, at: Address, spec: PropertySpec) -> &mut Self {
         self.push(Op::CreateProperty {
             at,
-            spec: Box::new(spec),
+            spec: Arc::new(spec),
         })
     }
 

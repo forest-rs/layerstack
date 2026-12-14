@@ -241,8 +241,10 @@ fn copy_property(
     );
     remap(store, &mut carrier, to.prim_path(), from_layer, &mapping)?;
     let property = carrier
-        .remove_property(to.property())
-        .expect("the carrier holds the copy");
+        .properties
+        .pop()
+        .expect("the carrier holds only the copy")
+        .spec;
     let loc = Loc::Prim {
         path: to.prim_path(),
         sites: Vec::new(),

@@ -104,7 +104,10 @@ use crate::{
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Transaction {
     pub(crate) preconditions: Vec<Precondition>,
-    pub(crate) ops: Vec<Op>,
+    pub(super) ops: Vec<Op>,
+    /// One entry per `Op::Raw`, in operation order. Keeping them together
+    /// lets an inverse take the journal without allocating per slot.
+    pub(super) guarded: Vec<Guarded>,
 }
 
 /// How a whole-attribute value edit leaves the default after removing local animation.
@@ -217,7 +220,7 @@ pub(crate) enum Op {
         name: TokenId,
     },
     /// A storage-level step of an inverse, guarded by the step it undoes.
-    Raw(Box<Guarded>),
+    Raw(LayerId),
     /// Reports the layer's content as read again from its source.
     Reloaded {
         layer: LayerId,
@@ -483,6 +486,7 @@ impl Transaction {
     pub fn append(&mut self, mut other: Self) -> &mut Self {
         self.preconditions.append(&mut other.preconditions);
         self.ops.append(&mut other.ops);
+        self.guarded.append(&mut other.guarded);
         self
     }
 
@@ -1449,6 +1453,24 @@ impl Transaction {
         self.ops.len() + extra + usize::from(extra != 0)
     }
 
+    pub(super) fn inverse(mut steps: Vec<Guarded>, store_layer: Option<&LayerHandle>) -> Self {
+        steps.reverse();
+        Self {
+            preconditions: store_layer
+                .cloned()
+                .map(Precondition::StoreOfLayer)
+                .into_iter()
+                .collect(),
+            ops: steps.iter().map(|g| Op::Raw(g.step.layer())).collect(),
+            guarded: steps,
+        }
+    }
+
+    pub(super) fn push_guarded(&mut self, pair: Guarded) {
+        self.ops.push(Op::Raw(pair.step.layer()));
+        self.guarded.push(pair);
+    }
+
     fn push(&mut self, op: Op) -> &mut Self {
         self.ops.push(op);
         self
@@ -1468,7 +1490,7 @@ impl Op {
     /// The layer this edit writes.
     fn layer(&self) -> LayerId {
         match self {
-            Self::Raw(guarded) => guarded.step.layer(),
+            Self::Raw(layer) => *layer,
             Self::LayerMetadata { layer, .. }
             | Self::EditSublayers { layer, .. }
             | Self::SetRelocates { layer, .. }

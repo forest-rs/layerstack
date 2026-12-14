@@ -2682,6 +2682,51 @@ fn appended_transactions_preserve_generation_and_value_guards() {
 }
 
 #[test]
+fn appended_inverses_keep_their_place_among_ordinary_edits() {
+    let mut store = rocks();
+    let size = Address::spec(ROCK, spec(&mut store, "/Rock.size"));
+    let mut create = Transaction::new();
+    create.create_prim(
+        Address::spec(SCENE_SUB, spec(&mut store, "/New/Child")),
+        Specifier::Def,
+        None,
+    );
+    let remove = create.apply(&mut store).unwrap();
+    assert!(remove.len() > 1);
+    let mut set = Transaction::new();
+    set.set_default(size.clone(), Value::Double(2.));
+    let restore = set.apply(&mut store).unwrap();
+    let mut later = Transaction::new();
+    later.set_default(size.clone(), Value::Double(3.));
+    later.apply(&mut store).unwrap();
+    let before = layers(&store);
+
+    let mut mixed = Transaction::new();
+    let count = remove.len() + restore.len() + 1;
+    mixed.append(remove);
+    // The second inverse expects 2, so this edit must run before it.
+    mixed.set_default(size.clone(), Value::Double(2.));
+    mixed.append(restore);
+    assert_eq!(mixed.len(), count);
+    assert_eq!(mixed.layers(), [ROCK, SCENE_SUB]);
+    let undo = mixed.apply(&mut store).unwrap();
+    assert_eq!(
+        authored_default(&mut store, ROCK, "/Rock.size"),
+        Some(Value::Double(1.))
+    );
+    undo.apply(&mut store).unwrap();
+    for layer in &before {
+        assert_eq!(store.layers[&layer.id].prims, layer.prims);
+    }
+
+    // A rejection after the inverse steps must roll back both layers.
+    let restored = layers(&store);
+    mixed.set_default(size, Value::Bool(true));
+    assert!(matches!(mixed.apply(&mut store), Err(EditError::Rejected { op, .. }) if op == count));
+    assert_eq!(layers(&store), restored);
+}
+
+#[test]
 fn appended_inverses_keep_their_written_value_guards() {
     let mut store = rocks();
     let size = Address::spec(ROCK, spec(&mut store, "/Rock.size"));

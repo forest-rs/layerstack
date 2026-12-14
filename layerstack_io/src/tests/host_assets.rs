@@ -1001,3 +1001,75 @@ def "Model" (prepend references = [@../a.usda@</Source>, @a.usda@</Source>]) {}
     assert_eq!(int(&doc, "/Model.b"), Some(2));
     assert_eq!(int(&doc, "/Model.a"), None);
 }
+
+fn package_document(asset: &str) -> Result<StageDocument<HostStorage>, IoError> {
+    let source =
+        format!("#usda 1.0\ndef \"Test\" (prepend references = @{asset}@</Source>) {{}}\n");
+    let package = usdz::write_usdz(&[
+        PackageFile::new("scene.usda", source.as_bytes()),
+        PackageFile::new(
+            "in.usda",
+            b"#usda 1.0\ndef \"Source\" {\n int value = 42\n}\n",
+        ),
+    ])
+    .unwrap();
+    let mut host = HostStorage::new();
+    host.supply("root.usdz", package);
+    host.supply(
+        "out.usda",
+        b"#usda 1.0\ndef \"Source\" {\n int value = 7\n}\n".to_vec(),
+    );
+    StageDocument::open(host, "root.usdz", StageOptions::default())
+}
+
+#[test]
+fn package_normalizes_before_member_lookup() {
+    let doc = package_document("sub/../in.usda").unwrap();
+    assert_eq!(int(&doc, "/Test.value"), Some(42));
+    assert!(doc.asset_status().is_complete());
+}
+
+#[test]
+fn package_escapes_are_local_to_the_failing_reference() {
+    for asset in ["../up.usda", "sub/../../up.usda"] {
+        let doc = package_document(asset).unwrap();
+        let status = doc.asset_status();
+        assert!(status.unavailable.is_empty(), "{status:?}");
+        assert_eq!(status.unresolved.len(), 1, "{status:?}");
+        assert_eq!(status.unresolved[0].asset_path, asset);
+        assert_eq!(
+            status.unresolved[0].reason,
+            Some(IoErrorKind::PackageEscape)
+        );
+        assert!(
+            status.unresolved[0]
+                .message
+                .as_ref()
+                .unwrap()
+                .contains("escapes")
+        );
+    }
+}
+
+#[test]
+fn package_missing_relative_member_stays_in_the_package() {
+    let mut doc = package_document("sub/../out.usda").unwrap();
+    assert_eq!(int(&doc, "/Test.value"), None);
+    let root = doc.root_layer_id();
+    assert_eq!(
+        doc.anchor_package_asset_path("sub/../out.usda", root)
+            .as_deref(),
+        Some("root.usdz[out.usda]")
+    );
+    assert_eq!(
+        doc.read_asset_bytes("sub/../out.usda", Some(root))
+            .unwrap_err()
+            .kind,
+        IoErrorKind::NotFound
+    );
+    let status = doc.asset_status();
+    assert_eq!(
+        status.unresolved[0].identifier.as_deref(),
+        Some("root.usdz[out.usda]")
+    );
+}

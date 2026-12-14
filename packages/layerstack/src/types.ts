@@ -78,8 +78,10 @@ export interface UnresolvedAsset {
   readonly usedBy: AssetUse;
   /** The identifier addressed, or the attempted package path for a rejected escape. */
   readonly identifier: string | null;
-  /** The failure code, such as `io.not_found` or `io.rejected` for a package escape. */
+  /** The failure code, such as `io.not_found` or `io.package_escape` for a package escape. */
   readonly reason: string | null;
+  /** Human-readable detail from storage or package resolution, when available. */
+  readonly message: string | null;
 }
 
 /** An asset a load could not read. */

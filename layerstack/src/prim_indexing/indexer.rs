@@ -1581,7 +1581,15 @@ impl Indexer<'_, '_, '_> {
                     self.record_error(CompositionError::UnresolvedAsset(UnresolvedAsset {
                         prim,
                         arc: kind,
-                        asset_path: reference.asset.clone().unwrap_or_default(),
+                        // List edits compare normalized identities, but the
+                        // resolver records failures by authored spelling.
+                        // Expressions instead name the evaluated asset.
+                        asset_path: arc
+                            .asset_path
+                            .map(|path| self.ctx.store.tokens().resolve(path))
+                            .filter(|path| !crate::variable_expression::is_expression(path))
+                            .unwrap_or(asset)
+                            .into(),
                         introducing_layer: arc.source_layer,
                         introducing_spec: path_at_intro.clone(),
                     }));

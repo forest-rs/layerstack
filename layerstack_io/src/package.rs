@@ -756,8 +756,7 @@ pub(crate) fn external_package_dependency(
         let member = catalog
             .package_member(archive, asset, layer, package)?
             .or_else(|| {
-                asset
-                    .starts_with('.')
+                asset_bytes::package_relative(asset)
                     .then(|| PackagePath::anchor_member(asset, &authoring))
                     .flatten()
             });

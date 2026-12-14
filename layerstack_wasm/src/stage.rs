@@ -1187,13 +1187,13 @@ impl Stage {
         Ok(())
     }
 
-    /// The stage's state now: `[prims, compositionErrors, unresolved]`,
+    /// The stage's state now: `[prims, compositionErrors, unresolved, confirmedAbsent]`,
     /// the number of prims its default traversal visits, each composition
     /// error as `[code, message, prim]` ([`layerstack::CompositionError`],
     /// `prim` `null` for an error in a layer stack) and each unresolved
-    /// asset as `[anchor, assetPath, usedBy, identifier, reason, prims]`
-    /// ([`StageDocument::asset_status`]; `identifier` and `reason`, the
-    /// read failure's code, `null` when no read of it failed).
+    /// asset as `[anchor, assetPath, usedBy, identifier, reason, prims, message]`
+    /// ([`StageDocument::asset_status`]). The identifier, failure code and
+    /// explanatory message are each `null` when unavailable.
     ///
     /// Spec: AOUSD Core §10.6 (composition errors).
     #[must_use]
@@ -1237,6 +1237,7 @@ impl Stage {
                             .map(|prim| Wire::Text(store.paths().display(prim, store.tokens())))
                             .collect(),
                     ),
+                    asset.message.map_or(Wire::Null, Wire::Text),
                 ])
             })
             .collect();

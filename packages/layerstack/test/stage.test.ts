@@ -923,12 +923,19 @@ def "B" (prepend references = @./b.usda@</Part>) {}
 it("names rejected paths that escape an archive without asking the host for them", () => {
   const pack = usdz([["root.usda", `#usda 1.0
 def "Main" (prepend references = @../outside.usda@</Part>) {}
+def "Other" (prepend references = @sub/../../up.usda@</Part>) {}
+def "Missing" (prepend references = @sub/../in.usda@</Part>) {}
 `]]);
   using stage = layerstack.open({ identifier: "set/model.usdz", bytes: pack });
   assert.deepEqual(stage.unavailable(), []);
   assert.deepEqual(stage.status().unresolved.map(({ identifier, reason }) => [identifier, reason]).sort(), [
-    ["set/model.usdz[../outside.usda]", "io.rejected"],
+    ["set/model.usdz[../outside.usda]", "io.package_escape"],
+    ["set/model.usdz[in.usda]", "io.not_found"],
+    ["set/model.usdz[sub/../../up.usda]", "io.package_escape"],
   ]);
+  for (const failure of stage.status().unresolved) {
+    assert.match(failure.message ?? "", failure.reason === "io.package_escape" ? /escapes/ : /member/);
+  }
 });
 
 it("keeps import failures on a rejected resolve", async () => {

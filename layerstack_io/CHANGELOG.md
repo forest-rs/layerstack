@@ -16,6 +16,9 @@ The latest release notes for `layerstack_io` are for [0.1.2](#012-2026-12-14).
 
 - Honor stronger reference deletes when the host supplies a sublayer and
   its targets after opening the stage.
+- Keep paths containing directory navigation inside the authoring package.
+  Check `UnresolvedAsset::message` for the failure detail and match
+  `IoErrorKind::PackageEscape` for a path above the package root.
 
 ## [0.1.2][] (2026-12-14)
 

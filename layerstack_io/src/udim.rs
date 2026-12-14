@@ -506,7 +506,7 @@ impl<'a, B: Storage> Discovery<'a, B> {
                     member,
                 }));
             }
-            if asset.starts_with('.') {
+            if asset_bytes::package_relative(asset) {
                 return Ok(None);
             }
         }

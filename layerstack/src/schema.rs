@@ -825,20 +825,32 @@ struct RegisteredSchema {
     prim: Arc<PrimDefinition>,
     // Last bytes of property names, including properties from built-in APIs.
     endings: u64,
+    // When every property expands its instance at the same byte offset,
+    // a mismatch there rules out the whole application.
+    instance_offset: Option<usize>,
 }
 
 impl RegisteredSchema {
     fn new(schema: SchemaDefinition, prim: Arc<PrimDefinition>, tokens: &TokenInterner) -> Self {
         let mut endings = 0;
+        let mut instance_offset = None;
         if schema.kind == SchemaKind::MultipleApplyApi {
-            for property in prim.properties() {
-                endings |= ending_bit(tokens.resolve(property.name));
+            for (slot, property) in prim.properties().iter().enumerate() {
+                let name = tokens.resolve(property.name);
+                endings |= ending_bit(name);
+                if slot == 0 {
+                    instance_offset = placeholder_offset(name);
+                } else {
+                    instance_offset =
+                        instance_offset.filter(|&offset| placeholder_offset(name) == Some(offset));
+                }
             }
         }
         Self {
             schema,
             prim,
             endings,
+            instance_offset,
         }
     }
 
@@ -1342,7 +1354,12 @@ impl SchemaRegistry {
                     }
                 }
                 Some(instance) => {
-                    for candidate in schema.prim.instance_properties(property, instance, tokens) {
+                    for candidate in schema.prim.instance_properties(
+                        property,
+                        instance,
+                        schema.instance_offset,
+                        tokens,
+                    ) {
                         visit(candidate)?;
                     }
                 }

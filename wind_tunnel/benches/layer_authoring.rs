@@ -502,6 +502,40 @@ fn bench_pending(c: &mut Criterion) {
     group.finish();
 }
 
+/// A sequence of writes to one existing attribute isolates the cost of
+/// recording and replaying undo without prim creation or recomposition.
+fn bench_undo(c: &mut Criterion) {
+    let mut group = c.benchmark_group("transaction_undo");
+    for n in [1, 32, 1024] {
+        let mut store = InMemoryStore::default();
+        let path = store.path("/Item");
+        let name = store.tokens().intern("size");
+        let attr = PropertySpec::typed_attribute(PropertyType::parse("double").unwrap())
+            .with_default(Value::Double(0.0));
+        let mut layer = Layer::new(ROOT);
+        layer.insert_prim(path, PrimSpec::def().with_property(name, attr));
+        store.insert_layer(layer);
+        let at = EditTarget::for_layer(ROOT).property(store.property_path("/Item.size"));
+        let mut edit = Transaction::new();
+        for i in 1..=n {
+            edit.set_default(at.clone(), Value::Double(f64::from(i)));
+        }
+        let mut undo = edit.apply(&mut store).unwrap();
+        assert_eq!(
+            undo.len(),
+            edit.len(),
+            "each distinct write needs an undo step"
+        );
+        group.bench_function(BenchmarkId::from_parameter(n), |b| {
+            b.iter(|| {
+                let redo = undo.apply(&mut store).unwrap();
+                undo = redo.apply(&mut store).unwrap();
+            });
+        });
+    }
+    group.finish();
+}
+
 /// Measure applying an already built transaction, including its undo
 /// journal. Each application extends the same prim's authored API list.
 fn bench_schema_applications(c: &mut Criterion) {
@@ -610,6 +644,7 @@ criterion_group!(
     bench_wide,
     bench_typed_properties,
     bench_pending,
+    bench_undo,
     bench_schema_applications,
     bench_instance_lookup,
     bench_template_width

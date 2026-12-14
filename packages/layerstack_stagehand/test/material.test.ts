@@ -431,3 +431,32 @@ def Material "Material" {
     assert.equal(anchorAssetPath("", "scene.usda"), null);
   });
 });
+
+it("updates a binding when its target gains or loses the Material type", () => {
+  const scene = `#usda 1.0
+def Scope "Look" {}
+def Cube "Bound" (prepend apiSchemas = ["MaterialBindingAPI"]) {
+    rel material:binding = </Look>
+}
+def Cube "Other" {}
+`;
+  using stage = layerstack.open({ identifier: "scene.usda", bytes: new TextEncoder().encode(scene) });
+  using list = stagehand.drawList(stage, { scope: { roots: ["/Bound", "/Other"] } });
+  list.refresh();
+  const bound = list.items().find((item) => item.prim === "/Bound")!;
+  assert.equal(bound.material, null);
+  const changes: Changes[] = [];
+  const off = stage.onChange((change) => changes.push(change));
+  try {
+    for (const typeName of ["Material", "Scope"]) {
+      using edit = stage.apply([{ type: "setTypeName", path: "/Look", typeName }], stage.root);
+      const diff = list.applyChanges(changes.shift()!);
+      assert.equal(list.item(bound.id)!.material, typeName === "Material" ? "/Look" : null);
+      assert.deepEqual(diff.materials, [bound.id]);
+      assert.equal(diff.work.itemsRead, 1);
+      assert.equal(diff.work.matricesComputed, 0);
+    }
+  } finally {
+    off();
+  }
+});

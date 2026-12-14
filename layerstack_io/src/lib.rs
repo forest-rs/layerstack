@@ -222,8 +222,6 @@ pub enum IoErrorKind {
     /// writer found content no format can hold (an attribute without a
     /// type, a name that is not an identifier).
     Rejected,
-    /// A relative path would climb above the root of its containing package.
-    PackageEscape,
     /// A format, version or feature this crate does not read or write: a
     /// newer USDC version, content valid USD that the target format has no
     /// spelling for, a storage that does not implement an operation.
@@ -249,6 +247,8 @@ pub enum IoErrorKind {
     /// ([`layerstack::SchemaRegistry::belongs_to`]), so its ids would name
     /// other strings there and no prim would match its schemas.
     ForeignSchemaRegistry,
+    /// A relative path would climb above the root of its containing package.
+    PackageEscape,
 }
 impl IoErrorKind {
     /// The stable code naming this kind, for hosts and bindings that branch

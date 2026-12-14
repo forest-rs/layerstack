@@ -32,6 +32,8 @@ pub struct BatchPrim<'a> {
     tokens: &'a TokenInterner,
     typed: &'a PrimDefinition,
     applied: Vec<TokenId>,
+    // All applications so far use one family with disjoint instances.
+    disjoint_family: Option<TokenId>,
     name_buffer: String,
     applied_index: Option<Box<AppliedIndex<'a>>>,
     memberships: Option<Box<ApiMemberships>>,
@@ -52,6 +54,7 @@ impl<'a> BatchPrim<'a> {
                 .schema_definition(type_name)
                 .expect("registered concrete schema"),
             applied: Vec::new(),
+            disjoint_family: None,
             name_buffer: String::new(),
             applied_index: None,
             memberships: None,
@@ -78,7 +81,7 @@ impl<'a> BatchPrim<'a> {
     /// attribute with a registered type that accepts `value`.
     pub fn set(&mut self, name: &str, value: impl Into<Value>) -> Result<(), BatchError> {
         let name = self.property_name(name)?;
-        self.set_value(name, value.into())
+        self.set_value(name, value.into(), None)
     }
 
     /// Defines and sets a default for a typed attribute, including names that
@@ -107,11 +110,7 @@ impl<'a> BatchPrim<'a> {
         if present {
             return Err(BatchError::DuplicateProperty(name.into()));
         }
-        let variability = match self
-            .typed
-            .property(id)
-            .or_else(|| self.applied_property(id))
-        {
+        let variability = match self.property_definition(id) {
             Some(declaration) if declaration.type_name.as_ref() != Some(&type_name) => {
                 return Err(BatchError::AttributeDeclarationConflict(name.into()));
             }
@@ -194,7 +193,7 @@ impl<'a> BatchPrim<'a> {
     /// repeated target (AOUSD Core §6.6.3.2, §7.6.5).
     pub fn set_targets(&mut self, name: &str, targets: Vec<TargetPath>) -> Result<(), BatchError> {
         let name = self.property_name(name)?;
-        self.set_relationship(name, targets)
+        self.set_relationship(name, targets, None)
     }
 
     /// Applies a registered API and returns a handle to its declared
@@ -238,6 +237,24 @@ impl<'a> BatchPrim<'a> {
                 self.tokens.intern(&self.name_buffer)
             }
         };
+        // Two single-segment instances of one family cannot contribute
+        // to the same property if all its templates put the instance
+        // under the same prefix. Check the family once per prim. Mixed
+        // families and nested names still need full strength resolution.
+        if instance.is_none_or(|name| name.contains(':')) {
+            self.disjoint_family = None;
+        } else if self.applied.is_empty() {
+            let mut prefixes = definition.properties().iter().map(|property| {
+                template_parts(self.tokens.resolve(property.name)).map(|(prefix, _)| prefix)
+            });
+            if let Some(Some(prefix)) = prefixes.next()
+                && prefixes.all(|other| other == Some(prefix))
+            {
+                self.disjoint_family = Some(schema_id);
+            }
+        } else if self.disjoint_family != Some(schema_id) {
+            self.disjoint_family = None;
+        }
         let instance = instance.map(|name| self.tokens.intern(name));
         self.record_api(entry);
         Ok(BatchApi {
@@ -303,9 +320,15 @@ impl<'a> BatchPrim<'a> {
         &mut self,
         name: TokenId,
         expected: PropertyKind,
+        known: Option<&'a PropertyDefinition>,
     ) -> Result<&'a PropertyDefinition, BatchError> {
+        // Typed and built-in declarations are always stronger than
+        // explicitly applied APIs (AOUSD Core §13.3.2.3).
         let definition = self
-            .property_definition(name)
+            .typed
+            .property(name)
+            .or(known)
+            .or_else(|| self.applied_property(name))
             .ok_or_else(|| BatchError::UnknownProperty(self.tokens.resolve(name).into()))?;
         if definition.kind != expected {
             return Err(BatchError::WrongPropertyKind {
@@ -337,8 +360,13 @@ impl<'a> BatchPrim<'a> {
         index.property(name, &self.applied, self.schemas, self.tokens)
     }
 
-    fn set_value(&mut self, name: TokenId, value: Value) -> Result<(), BatchError> {
-        let def = self.declaration(name, PropertyKind::Attribute)?;
+    fn set_value(
+        &mut self,
+        name: TokenId,
+        value: Value,
+        known: Option<&'a PropertyDefinition>,
+    ) -> Result<(), BatchError> {
+        let def = self.declaration(name, PropertyKind::Attribute, known)?;
         let ty = def
             .type_name
             .as_ref()
@@ -372,8 +400,9 @@ impl<'a> BatchPrim<'a> {
         &mut self,
         name: TokenId,
         targets: Vec<TargetPath>,
+        known: Option<&'a PropertyDefinition>,
     ) -> Result<(), BatchError> {
-        let def = self.declaration(name, PropertyKind::Relationship)?;
+        let def = self.declaration(name, PropertyKind::Relationship, known)?;
         if targets.len() > 1 {
             let mut seen = HashSet::with_capacity(targets.len());
             if let Some(target) = targets.iter().copied().find(|&target| !seen.insert(target)) {
@@ -428,7 +457,7 @@ pub struct BatchApi<'p, 'a> {
     instance: Option<TokenId>,
 }
 
-impl BatchApi<'_, '_> {
+impl<'a> BatchApi<'_, 'a> {
     /// Authors a default for `template`, expanding this API's instance name.
     ///
     /// # Errors
@@ -437,8 +466,8 @@ impl BatchApi<'_, '_> {
     /// does not declare it, or [`BatchPrim::set`] rejects the attribute or
     /// value.
     pub fn set(&mut self, template: &str, value: impl Into<Value>) -> Result<(), BatchError> {
-        let name = self.property_name(template)?;
-        self.prim.set_value(name, value.into())
+        let (name, known) = self.property(template)?;
+        self.prim.set_value(name, value.into(), known)
     }
 
     /// Authors the explicit targets of `template`, expanding this API's
@@ -454,11 +483,14 @@ impl BatchApi<'_, '_> {
         template: &str,
         targets: Vec<TargetPath>,
     ) -> Result<(), BatchError> {
-        let name = self.property_name(template)?;
-        self.prim.set_relationship(name, targets)
+        let (name, known) = self.property(template)?;
+        self.prim.set_relationship(name, targets, known)
     }
 
-    fn property_name(&mut self, template: &str) -> Result<TokenId, BatchError> {
+    fn property(
+        &mut self,
+        template: &str,
+    ) -> Result<(TokenId, Option<&'a PropertyDefinition>), BatchError> {
         let tokens = self.prim.tokens;
         check_property_name(template)?;
         let property = tokens
@@ -477,9 +509,11 @@ impl BatchApi<'_, '_> {
             buffer.push_str(prefix);
             buffer.push_str(tokens.resolve(instance));
             buffer.push_str(suffix);
-            return Ok(tokens.intern(buffer));
+            let name = tokens.intern(buffer);
+            let known = (self.prim.disjoint_family == Some(self.schema)).then_some(property);
+            return Ok((name, known));
         }
-        Ok(property.name)
+        Ok((property.name, None))
     }
 }
 

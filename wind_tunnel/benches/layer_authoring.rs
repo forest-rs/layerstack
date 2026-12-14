@@ -573,6 +573,37 @@ fn bench_instance_lookup(c: &mut Criterion) {
     group.finish();
 }
 
+/// Hold the application count fixed while crossing from a small template
+/// scan to an indexed lookup. Resolve the last declared field each time.
+fn bench_template_width(c: &mut Criterion) {
+    let mut group = c.benchmark_group("instance_template_width");
+    for width in [8, 16, 32, 128] {
+        group.bench_function(BenchmarkId::from_parameter(width), |b| {
+            let store = InMemoryStore::default();
+            let tokens = store.tokens();
+            let mut api = SchemaDefinition::new(
+                tokens.intern("SlotAPI"),
+                layerstack::SchemaKind::MultipleApplyApi,
+            );
+            for i in 0..width {
+                let template = tokens.intern(format!("slot:__INSTANCE_NAME__:field{i}"));
+                api = api.with_property(PropertyDefinition::attribute(template));
+            }
+            let mut builder = SchemaRegistry::builder();
+            builder.register(api);
+            let schemas = builder.build(tokens);
+            let applied = [tokens.intern("SlotAPI:one")];
+            let property = tokens.intern(format!("slot:one:field{}", width - 1));
+            b.iter(|| {
+                schemas
+                    .strongest_property_definition(None, &applied, property, tokens)
+                    .unwrap()
+            });
+        });
+    }
+    group.finish();
+}
+
 criterion_group!(
     benches,
     bench,
@@ -580,6 +611,7 @@ criterion_group!(
     bench_typed_properties,
     bench_pending,
     bench_schema_applications,
-    bench_instance_lookup
+    bench_instance_lookup,
+    bench_template_width
 );
 criterion_main!(benches);

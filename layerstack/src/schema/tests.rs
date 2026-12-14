@@ -508,10 +508,26 @@ fn common_placeholder_position_handles_nested_names_in_wide_schemas() {
     for n in 0..32 {
         schema = schema.with_property(attr(&t, &format!("slot:__INSTANCE_NAME__:field{n}"), n));
     }
+    let long_field = "左".repeat(32);
+    schema = schema.with_property(attr(
+        &t,
+        &format!("slot:__INSTANCE_NAME__:{long_field}"),
+        42,
+    ));
     let mut builder = SchemaRegistry::builder();
     builder.register(schema);
     let registry = builder.build(&t);
     let applied = [t.intern("SlotAPI:左"), t.intern("SlotAPI:左:top")];
+    assert_eq!(
+        fallback(
+            &registry,
+            None,
+            &applied,
+            &format!("slot:左:top:{long_field}"),
+            &t
+        ),
+        Some(Value::Int(42))
+    );
     assert_eq!(
         fallback(&registry, None, &applied, "slot:左:top:field31", &t),
         Some(Value::Int(31))

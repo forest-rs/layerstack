@@ -6,7 +6,7 @@
 use crate::entries;
 #[cfg(feature = "std")]
 use crate::sync::Memo;
-use alloc::{borrow::Cow, boxed::Box, format, sync::Arc, vec::Vec};
+use alloc::{borrow::Cow, boxed::Box, sync::Arc, vec::Vec};
 use core::fmt;
 
 use hashbrown::{HashMap, HashSet};
@@ -403,8 +403,14 @@ impl PrimDefinition {
         suffix: &str,
         tokens: &TokenInterner,
     ) -> Option<&PropertyDefinition> {
-        let template = format!("{prefix}{INSTANCE_NAME_PLACEHOLDER}{suffix}");
-        self.property(tokens.lookup(&template)?)
+        let len = prefix.len() + INSTANCE_NAME_PLACEHOLDER.len() + suffix.len();
+        // Most templates fit inline. Reserve once for longer names.
+        let mut bytes = smallvec::SmallVec::<[u8; 64]>::with_capacity(len);
+        bytes.extend_from_slice(prefix.as_bytes());
+        bytes.extend_from_slice(INSTANCE_NAME_PLACEHOLDER.as_bytes());
+        bytes.extend_from_slice(suffix.as_bytes());
+        let template = core::str::from_utf8(&bytes).expect("concatenated strings");
+        self.property(tokens.lookup(template)?)
     }
 
     /// A literal and several templates can contribute to the same

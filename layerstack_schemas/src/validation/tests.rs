@@ -74,6 +74,54 @@ fn attribute_findings_keep_name_order_across_contributing_layers() {
 }
 
 #[test]
+fn one_bad_spec_reports_both_referenced_properties_in_a_stage_pass() {
+    let mut store = setup();
+    let asset = store.path("/Asset");
+    let paths = [store.path("/A"), store.path("/B")];
+    let weight = store.tokens().intern("weight");
+    let mut model = Layer::new(LayerId(2));
+    model.insert_prim(
+        asset,
+        PrimSpec::def().with_property(weight, attr("double", Value::Double(1.))),
+    );
+    store.insert_layer(model);
+    let mut root = Layer::new(LayerId(1));
+    for path in paths {
+        root.insert_prim(
+            path,
+            PrimSpec::def()
+                .with_reference(layerstack::Reference::new(LayerId(2), asset))
+                .with_property(weight, attr("float", Value::Float(1.))),
+        );
+    }
+    store.insert_layer(root);
+    let composed = stage(&mut store);
+    let report = ValidationContext::new([BuiltinRule::AttributeTypes])
+        .validate(
+            &Scene::new(&composed, &store),
+            ValidationScope::Stage,
+            &[Time::Default],
+        )
+        .unwrap();
+    assert_eq!(report.problems.len(), 2);
+    for (problem, path) in report.problems.iter().zip(paths) {
+        assert_eq!(
+            problem.composed_property(),
+            Some(layerstack::PropertyPath::new(path, weight))
+        );
+        assert_eq!(problem.site.prim, None);
+        let text = alloc::format!("{}", problem.display(&store));
+        assert!(text.contains("/Asset.weight"));
+        assert!(text.contains(&store.paths().display(path, store.tokens())));
+        let source = problem.site.source.as_ref().unwrap();
+        assert_eq!(source.layer, LayerId(2));
+        let spec = source.spec.as_ref().unwrap();
+        assert_eq!(spec.prim_path(), asset);
+        assert_eq!(spec.property(), Some(weight));
+    }
+}
+
+#[test]
 fn core_type_conflicts_include_weaker_source_and_requests_are_deterministic() {
     let mut store = setup();
     let p = store.path("/Model");
@@ -109,7 +157,10 @@ fn core_type_conflicts_include_weaker_source_and_requests_are_deterministic() {
     assert_eq!(report.times, vec![Time::Default, Time::at(2.)]);
     assert_eq!(report.problems.len(), 1);
     let error = &report.problems[0];
-    // OpenUSD's site is the spec, not the composed property.
+    assert_eq!(
+        error.composed_property(),
+        Some(layerstack::PropertyPath::new(p, a))
+    );
     assert_eq!(error.site.prim, None);
     assert_eq!(error.site.property, None);
     assert_eq!(error.site.source.as_ref().unwrap().layer, LayerId(2));

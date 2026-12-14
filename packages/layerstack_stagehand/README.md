@@ -169,9 +169,11 @@ from counts and types, so released buffers still count), and its
 instances (64 bytes each on the GPU); totals count each shared buffer
 once. `estimate(scope)`
 answers in the same units before anything is built: it discovers the
-items as a refresh would and reads only array lengths (a mesh's
-triangles are `faceVertexIndices` less twice its faces), so a viewer can
-decide what to draw before paying for it.
+items as a refresh would and uses mesh array lengths. For meshes with
+additional texture coordinates it checks which sets the materials read.
+Estimates can differ from uploads, for example when compact UVs require
+full precision or triangulation merges equal corners. Check `cost()` after
+refresh for the encoded sizes.
 
 ```ts
 const planned = list.estimate({ roots: ["/"] }).total; // { trianglesDrawn, gpuBytes, cpuBytes, instances, ... }

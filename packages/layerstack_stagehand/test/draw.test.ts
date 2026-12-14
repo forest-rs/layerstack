@@ -782,6 +782,21 @@ def Scope "Looks" {
 }
 `;
 
+  it("estimates additional texture coordinates and their vertex splits before refresh", () => {
+    using stage = layerstack.open({ identifier: "scene.usda", bytes: new TextEncoder().encode(SCENE) });
+    using list = stagehand.drawList(stage, { vertexFormat: "float32" });
+    const estimated = list.estimate().total;
+    assert.equal(list.items().length, 0);
+    const first = list.refresh();
+    assert.equal(first.work.materialsRead, 1);
+    assert.deepEqual(estimated, list.cost().total);
+    using edit = stage.apply([{ type: "setValue", path: "/Looks/Tiled.inputs:coordinates", value: { type: "token", value: "st" } }]);
+    const next = list.estimate().total;
+    list.refresh();
+    assert.equal(next.vertices, 4);
+    assert.deepEqual(next, list.cost().total);
+  });
+
   it("give a mesh the sets its materials read, planned once", () => {
     const stage = layerstack.open({ identifier: "scene.usda", bytes: new TextEncoder().encode(SCENE) });
     const heard: Changes[] = [];

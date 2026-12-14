@@ -256,6 +256,23 @@ fn dynamic_writes_use_typed_and_instance_schemas_in_the_edit() {
             name: "collection:front:missing".into(),
         })
     );
+    // Expanding another instance in a discarded group must leave the
+    // original handle usable and the diagnostic name intact.
+    let failed = edit.group(|group| {
+        let nested = InstanceEdit::new(prim, "left:top");
+        nested.write_value(
+            group,
+            "collection:__INSTANCE_NAME__:__INSTANCE_NAME__",
+            Value::Bool(false),
+        )
+    });
+    assert_eq!(
+        failed,
+        Err(AttributeWriteError::Undeclared {
+            prim: path,
+            name: "collection:left:top:__INSTANCE_NAME__".into(),
+        })
+    );
     let relationship = edit.tokens().intern("collection:front:includes");
     assert_eq!(
         instance.write_value(

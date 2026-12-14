@@ -24,6 +24,7 @@ use layerstack::sort;
 
 use alloc::{string::String, vec::Vec};
 
+use layerstack::schema::INSTANCE_NAME_PLACEHOLDER;
 use layerstack::{
     FieldValue, LayerStore, ListPosition, PathId, PrimPathArg, PropertyPath, Stage, StageView,
     TargetPath, Time, TokenId, TokenInterner, Value,
@@ -1089,6 +1090,25 @@ impl InstanceEdit {
         &self.instance
     }
 
+    fn with_name<R>(
+        &self,
+        edit: &mut SchemaEdit<'_>,
+        template: &str,
+        write: impl FnOnce(&mut SchemaEdit<'_>, &str) -> R,
+    ) -> R {
+        let Some((prefix, suffix)) = template_parts(template) else {
+            return write(edit, template);
+        };
+        let mut name = core::mem::take(&mut edit.name_buffer);
+        name.clear();
+        name.push_str(prefix);
+        name.push_str(&self.instance);
+        name.push_str(suffix);
+        let result = write(edit, &name);
+        edit.name_buffer = name;
+        result
+    }
+
     /// [`PrimEdit::write_value`] of the instance's attribute `template`:
     /// a multiple-apply schema's property name, whose `__INSTANCE_NAME__`
     /// segment is the instance name (see [`InstanceView::read_value`]).
@@ -1103,8 +1123,9 @@ impl InstanceEdit {
         template: &str,
         value: Value,
     ) -> Result<(), AttributeWriteError> {
-        self.prim
-            .write_value(edit, &instance_name(template, &self.instance), value)
+        self.with_name(edit, template, |edit, name| {
+            self.prim.write_value(edit, name, value)
+        })
     }
 
     /// [`PrimEdit::write_value_at`] of the instance's attribute `template`
@@ -1120,15 +1141,17 @@ impl InstanceEdit {
         time: f64,
         value: Value,
     ) -> Result<(), AttributeWriteError> {
-        self.prim
-            .write_value_at(edit, &instance_name(template, &self.instance), time, value)
+        self.with_name(edit, template, |edit, name| {
+            self.prim.write_value_at(edit, name, time, value)
+        })
     }
 
     /// Generated setter for a property declared by this instance's schema.
     #[doc(hidden)]
     pub fn write_schema_value(&self, edit: &mut SchemaEdit<'_>, template: &str, value: Value) {
-        self.prim
-            .write_schema_value(edit, &instance_name(template, &self.instance), value);
+        self.with_name(edit, template, |edit, name| {
+            self.prim.write_schema_value(edit, name, value);
+        });
     }
 
     /// Generated time-sampled setter for a property declared by this instance's schema.
@@ -1140,19 +1163,17 @@ impl InstanceEdit {
         time: f64,
         value: Value,
     ) {
-        self.prim.write_schema_value_at(
-            edit,
-            &instance_name(template, &self.instance),
-            time,
-            value,
-        );
+        self.with_name(edit, template, |edit, name| {
+            self.prim.write_schema_value_at(edit, name, time, value);
+        });
     }
 
     /// [`PrimEdit::write_targets`] of the instance's relationship
     /// `template` (see [`Self::write_value`]).
     pub fn write_targets(&self, edit: &mut SchemaEdit<'_>, template: &str, targets: &[TargetPath]) {
-        self.prim
-            .write_targets(edit, &instance_name(template, &self.instance), targets);
+        self.with_name(edit, template, |edit, name| {
+            self.prim.write_targets(edit, name, targets);
+        });
     }
 
     /// [`PrimEdit::add_target`] of the instance's relationship `template`
@@ -1164,40 +1185,40 @@ impl InstanceEdit {
         target: TargetPath,
         position: ListPosition,
     ) {
-        self.prim.add_target(
-            edit,
-            &instance_name(template, &self.instance),
-            target,
-            position,
-        );
+        self.with_name(edit, template, |edit, name| {
+            self.prim.add_target(edit, name, target, position);
+        });
     }
 
     /// [`PrimEdit::remove_target`] of the instance's relationship
     /// `template` (see [`Self::write_value`]).
     pub fn remove_target(&self, edit: &mut SchemaEdit<'_>, template: &str, target: TargetPath) {
-        self.prim
-            .remove_target(edit, &instance_name(template, &self.instance), target);
+        self.with_name(edit, template, |edit, name| {
+            self.prim.remove_target(edit, name, target);
+        });
     }
 }
 
 /// The name a multiple-apply schema's property `template` has for
 /// `instance`.
 pub(crate) fn instance_name(template: &str, instance: &str) -> String {
-    let placeholder = layerstack::schema::INSTANCE_NAME_PLACEHOLDER;
-    let mut out = String::new();
-    let mut replaced = false;
-    for (i, segment) in template.split(':').enumerate() {
-        if i > 0 {
-            out.push(':');
-        }
-        if !replaced && segment == placeholder {
-            out.push_str(instance);
-            replaced = true;
-        } else {
-            out.push_str(segment);
-        }
+    match template_parts(template) {
+        Some((prefix, suffix)) => [prefix, instance, suffix].concat(),
+        None => template.into(),
     }
-    out
+}
+
+/// Split at the first complete placeholder segment, preserving namespace
+/// separators on both sides.
+pub(crate) fn template_parts(template: &str) -> Option<(&str, &str)> {
+    let mut offset = 0;
+    for segment in template.split(':') {
+        if segment == INSTANCE_NAME_PLACEHOLDER {
+            return Some((&template[..offset], &template[offset + segment.len()..]));
+        }
+        offset += segment.len() + 1;
+    }
+    None
 }
 
 /// Whether an authored declaration or schema defines a relationship on an existing prim.

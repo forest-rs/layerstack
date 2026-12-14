@@ -1,11 +1,11 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use crate::view::template_parts;
 use alloc::{boxed::Box, vec::Vec};
 use hashbrown::{HashMap, HashSet};
 use layerstack::{
     AppliedSchema, PrimDefinition, PropertyDefinition, SchemaRegistry, TokenId, TokenInterner,
-    schema::INSTANCE_NAME_PLACEHOLDER,
 };
 
 /// The names of the APIs already applied, with a property index built on demand.
@@ -160,17 +160,6 @@ impl<'a> Declarations<'a> {
         }
         found.map(|candidate| candidate.property)
     }
-}
-
-pub(super) fn template_parts(template: &str) -> Option<(&str, &str)> {
-    let mut offset = 0;
-    for segment in template.split(':') {
-        if segment == INSTANCE_NAME_PLACEHOLDER {
-            return Some((&template[..offset], &template[offset + segment.len()..]));
-        }
-        offset += segment.len() + 1;
-    }
-    None
 }
 
 /// The effective applied APIs needed to check restricted authoring, separate

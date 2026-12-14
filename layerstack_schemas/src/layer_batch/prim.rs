@@ -11,8 +11,9 @@ use layerstack::{
 
 use super::{
     BatchError,
-    index::{ApiMemberships, AppliedIndex, template_parts},
+    index::{ApiMemberships, AppliedIndex},
 };
+use crate::view::template_parts;
 
 // Comparing a property against applied templates costs more than checking a
 // list of applied names or authored property slots for duplicates.

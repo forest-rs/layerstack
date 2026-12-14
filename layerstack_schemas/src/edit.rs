@@ -334,6 +334,8 @@ pub struct SchemaEdit<'s> {
     target: EditTarget,
     transaction: Transaction,
     pending: PendingEdits<'s>,
+    // Shared by API application and the instance handle's property writes.
+    pub(crate) name_buffer: String,
 }
 
 /// One time sample an edit authors, in stage time.
@@ -388,6 +390,7 @@ impl<'s> SchemaEdit<'s> {
             target,
             transaction,
             pending: PendingEdits::default(),
+            name_buffer: String::new(),
         })
     }
 
@@ -839,8 +842,11 @@ impl<'s> SchemaEdit<'s> {
             target: self.target.clone(),
             transaction,
             pending: self.pending.child(),
+            name_buffer: core::mem::take(&mut self.name_buffer),
         };
-        let result = collect(&mut child)?;
+        let result = collect(&mut child);
+        self.name_buffer = child.name_buffer;
+        let result = result?;
         self.transaction.append(child.transaction);
         let local = child.pending.local;
         self.pending.absorb(local);
@@ -2497,12 +2503,13 @@ impl<'s> SchemaEdit<'s> {
             tokens,
         )?;
         let applied = match instance {
-            None => tokens.intern(schema),
+            None => schema_token,
             Some(instance) => {
-                let mut name = String::from(schema);
-                name.push(':');
-                name.push_str(instance);
-                tokens.intern(name)
+                self.name_buffer.clear();
+                self.name_buffer.push_str(schema);
+                self.name_buffer.push(':');
+                self.name_buffer.push_str(instance);
+                tokens.intern(&self.name_buffer)
             }
         };
         let at = self.target.prim(path);

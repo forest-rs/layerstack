@@ -92,6 +92,12 @@
 //!   with `Other` for any other token (`ChannelApiMode`); the edit handle's
 //!   setters (`set_max_rpm`, `set_max_rpm_at`) author through a
 //!   `SchemaEdit`;
+//! - for a fresh layer, pass the `BatchPrim` to the declaring schema's
+//!   associated setter (`Centrifuge::set_max_rpm(prim, 9000.0)?`). Pass a
+//!   `BatchApi` to multiple-apply setters (`ChannelApi::set_gain(&mut green,
+//!   2.5)?`). Propagating the `BatchError` from the `LayerBatch::define`
+//!   closure discards that prim. Batch setters write attribute defaults
+//!   and explicit relationship targets. Time samples use edit handles;
 //! - accessors are named for each property's `apiName`, snake-cased, which
 //!   `schema.usda` keeps and `generatedSchema.usda` does not, else for its
 //!   USD name without a multiple-apply schema's prefix: `centrifuge:maxSpeed`

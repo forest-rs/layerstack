@@ -101,6 +101,9 @@
 //! a [`SchemaEdit`], which collects a `Transaction` for one explicit edit
 //! target. For importing into a fresh layer, [`LayerBatch`] writes the
 //! registered declarations and supplied values directly into layer records.
+//! Call the setter on the schema declaring the property, for example
+//! `Cube::set_size(prim, 2.0)?` inside [`LayerBatch::define`]. A multiple-apply
+//! setter takes a [`BatchApi`] from [`BatchPrim::apply`] instead of the prim.
 //! [`SchemaEdit::apply_api`] applies registered API schemas by name,
 //! including runtime codeless schemas without generated Rust types.
 //! A handle is had only for a prim that exists, on the stage or

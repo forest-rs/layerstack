@@ -210,8 +210,25 @@ impl<'a> PhysicsCollisionApi<'a> {
         self.read_value_at("physics:collisionEnabled", time, crate::value::read_bool)
     }
 
+    /// Writes [`Self::collision_enabled`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_collision_enabled(
+        batch: &mut crate::BatchPrim<'_>,
+        value: bool,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_bool(value, batch.tokens());
+        batch.set(Self::COLLISION_ENABLED, value)
+    }
+
     /// The USD name of [`Self::simulation_owner`].
     pub const SIMULATION_OWNER: &'static str = "physics:simulationOwner";
+
+    /// Writes [`Self::simulation_owner`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_simulation_owner(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::SIMULATION_OWNER, value)
+    }
 
     #[doc = "Single PhysicsScene that will simulate this collider."]
     #[doc = ""]
@@ -394,6 +411,14 @@ impl<'a> PhysicsCollisionGroup<'a> {
     /// The USD name of [`Self::filtered_groups`].
     pub const FILTERED_GROUPS: &'static str = "physics:filteredGroups";
 
+    /// Writes [`Self::filtered_groups`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_filtered_groups(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::FILTERED_GROUPS, value)
+    }
+
     #[doc = "References a list of PhysicsCollisionGroups with which collisions should be ignored."]
     #[doc = ""]
     #[doc = "USD relationship `physics:filteredGroups` (`rel`)."]
@@ -429,6 +454,15 @@ impl<'a> PhysicsCollisionGroup<'a> {
         )
     }
 
+    /// Writes [`Self::invert_filtered_groups`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_invert_filtered_groups(
+        batch: &mut crate::BatchPrim<'_>,
+        value: bool,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_bool(value, batch.tokens());
+        batch.set(Self::INVERT_FILTERED_GROUPS, value)
+    }
+
     /// The USD name of [`Self::merge_group_name`].
     pub const MERGE_GROUP_NAME: &'static str = "physics:mergeGroup";
 
@@ -447,6 +481,15 @@ impl<'a> PhysicsCollisionGroup<'a> {
     #[must_use]
     pub fn merge_group_name_at(&self, time: ::layerstack::Time) -> Option<::alloc::sync::Arc<str>> {
         self.read_value_at("physics:mergeGroup", time, crate::value::read_string)
+    }
+
+    /// Writes [`Self::merge_group_name`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_merge_group_name(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_string(value, batch.tokens());
+        batch.set(Self::MERGE_GROUP_NAME, value)
     }
 }
 
@@ -661,6 +704,15 @@ impl<'a> PhysicsDistanceJoint<'a> {
         self.read_value_at("physics:maxDistance", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::max_distance`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_max_distance(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::MAX_DISTANCE, value)
+    }
+
     /// The USD name of [`Self::min_distance`].
     pub const MIN_DISTANCE: &'static str = "physics:minDistance";
 
@@ -679,6 +731,15 @@ impl<'a> PhysicsDistanceJoint<'a> {
     #[must_use]
     pub fn min_distance_at(&self, time: ::layerstack::Time) -> Option<f32> {
         self.read_value_at("physics:minDistance", time, crate::value::read_float)
+    }
+
+    /// Writes [`Self::min_distance`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_min_distance(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::MIN_DISTANCE, value)
     }
 }
 
@@ -938,6 +999,15 @@ impl<'a> PhysicsDriveApi<'a> {
         )
     }
 
+    /// Writes [`Self::damping`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_damping(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::DAMPING, value)
+    }
+
     /// The USD property name template of [`Self::max_force`].
     pub const MAX_FORCE: &'static str = "drive:__INSTANCE_NAME__:physics:maxForce";
 
@@ -961,6 +1031,15 @@ impl<'a> PhysicsDriveApi<'a> {
             time,
             crate::value::read_float,
         )
+    }
+
+    /// Writes [`Self::max_force`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_max_force(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::MAX_FORCE, value)
     }
 
     /// The USD property name template of [`Self::stiffness`].
@@ -988,6 +1067,15 @@ impl<'a> PhysicsDriveApi<'a> {
         )
     }
 
+    /// Writes [`Self::stiffness`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_stiffness(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::STIFFNESS, value)
+    }
+
     /// The USD property name template of [`Self::target_position`].
     pub const TARGET_POSITION: &'static str = "drive:__INSTANCE_NAME__:physics:targetPosition";
 
@@ -1011,6 +1099,15 @@ impl<'a> PhysicsDriveApi<'a> {
             time,
             crate::value::read_float,
         )
+    }
+
+    /// Writes [`Self::target_position`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_target_position(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::TARGET_POSITION, value)
     }
 
     /// The USD property name template of [`Self::target_velocity`].
@@ -1038,6 +1135,15 @@ impl<'a> PhysicsDriveApi<'a> {
         )
     }
 
+    /// Writes [`Self::target_velocity`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_target_velocity(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::TARGET_VELOCITY, value)
+    }
+
     /// The USD property name template of [`Self::drive_type`].
     pub const DRIVE_TYPE: &'static str = "drive:__INSTANCE_NAME__:physics:type";
 
@@ -1051,6 +1157,15 @@ impl<'a> PhysicsDriveApi<'a> {
             "drive:__INSTANCE_NAME__:physics:type",
             PhysicsDriveApiDriveType::read,
         )
+    }
+
+    /// Writes [`Self::drive_type`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_drive_type(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: PhysicsDriveApiDriveType,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::DRIVE_TYPE, value)
     }
 }
 
@@ -1298,6 +1413,14 @@ impl<'a> PhysicsFilteredPairsApi<'a> {
 
     /// The USD name of [`Self::filtered_pairs`].
     pub const FILTERED_PAIRS: &'static str = "physics:filteredPairs";
+
+    /// Writes [`Self::filtered_pairs`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_filtered_pairs(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::FILTERED_PAIRS, value)
+    }
 
     #[doc = "Relationship to objects that should be filtered."]
     #[doc = ""]
@@ -1560,6 +1683,14 @@ impl<'a> PhysicsJoint<'a> {
     /// The USD name of [`Self::body0`].
     pub const BODY0: &'static str = "physics:body0";
 
+    /// Writes [`Self::body0`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_body0(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::BODY0, value)
+    }
+
     #[doc = "Relationship to any UsdGeomXformable."]
     #[doc = ""]
     #[doc = "USD relationship `physics:body0` (`rel`)."]
@@ -1573,6 +1704,14 @@ impl<'a> PhysicsJoint<'a> {
 
     /// The USD name of [`Self::body1`].
     pub const BODY1: &'static str = "physics:body1";
+
+    /// Writes [`Self::body1`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_body1(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::BODY1, value)
+    }
 
     #[doc = "Relationship to any UsdGeomXformable."]
     #[doc = ""]
@@ -1605,6 +1744,15 @@ impl<'a> PhysicsJoint<'a> {
         self.read_value_at("physics:breakForce", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::break_force`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_break_force(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::BREAK_FORCE, value)
+    }
+
     /// The USD name of [`Self::break_torque`].
     pub const BREAK_TORQUE: &'static str = "physics:breakTorque";
 
@@ -1623,6 +1771,15 @@ impl<'a> PhysicsJoint<'a> {
     #[must_use]
     pub fn break_torque_at(&self, time: ::layerstack::Time) -> Option<f32> {
         self.read_value_at("physics:breakTorque", time, crate::value::read_float)
+    }
+
+    /// Writes [`Self::break_torque`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_break_torque(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::BREAK_TORQUE, value)
     }
 
     /// The USD name of [`Self::collision_enabled`].
@@ -1645,6 +1802,15 @@ impl<'a> PhysicsJoint<'a> {
         self.read_value_at("physics:collisionEnabled", time, crate::value::read_bool)
     }
 
+    /// Writes [`Self::collision_enabled`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_collision_enabled(
+        batch: &mut crate::BatchPrim<'_>,
+        value: bool,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_bool(value, batch.tokens());
+        batch.set(Self::COLLISION_ENABLED, value)
+    }
+
     /// The USD name of [`Self::exclude_from_articulation`].
     pub const EXCLUDE_FROM_ARTICULATION: &'static str = "physics:excludeFromArticulation";
 
@@ -1657,6 +1823,15 @@ impl<'a> PhysicsJoint<'a> {
     #[must_use]
     pub fn exclude_from_articulation(&self) -> Option<bool> {
         self.read_value("physics:excludeFromArticulation", crate::value::read_bool)
+    }
+
+    /// Writes [`Self::exclude_from_articulation`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_exclude_from_articulation(
+        batch: &mut crate::BatchPrim<'_>,
+        value: bool,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_bool(value, batch.tokens());
+        batch.set(Self::EXCLUDE_FROM_ARTICULATION, value)
     }
 
     /// The USD name of [`Self::joint_enabled`].
@@ -1679,6 +1854,15 @@ impl<'a> PhysicsJoint<'a> {
         self.read_value_at("physics:jointEnabled", time, crate::value::read_bool)
     }
 
+    /// Writes [`Self::joint_enabled`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_joint_enabled(
+        batch: &mut crate::BatchPrim<'_>,
+        value: bool,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_bool(value, batch.tokens());
+        batch.set(Self::JOINT_ENABLED, value)
+    }
+
     /// The USD name of [`Self::local_pos0`].
     pub const LOCAL_POS0: &'static str = "physics:localPos0";
 
@@ -1697,6 +1881,15 @@ impl<'a> PhysicsJoint<'a> {
     #[must_use]
     pub fn local_pos0_at(&self, time: ::layerstack::Time) -> Option<[f32; 3]> {
         self.read_value_at("physics:localPos0", time, crate::value::read_float3)
+    }
+
+    /// Writes [`Self::local_pos0`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_local_pos0(
+        batch: &mut crate::BatchPrim<'_>,
+        value: [f32; 3],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3(value, batch.tokens());
+        batch.set(Self::LOCAL_POS0, value)
     }
 
     /// The USD name of [`Self::local_pos1`].
@@ -1719,6 +1912,15 @@ impl<'a> PhysicsJoint<'a> {
         self.read_value_at("physics:localPos1", time, crate::value::read_float3)
     }
 
+    /// Writes [`Self::local_pos1`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_local_pos1(
+        batch: &mut crate::BatchPrim<'_>,
+        value: [f32; 3],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3(value, batch.tokens());
+        batch.set(Self::LOCAL_POS1, value)
+    }
+
     /// The USD name of [`Self::local_rot0`].
     pub const LOCAL_ROT0: &'static str = "physics:localRot0";
 
@@ -1739,6 +1941,15 @@ impl<'a> PhysicsJoint<'a> {
         self.read_value_at("physics:localRot0", time, crate::value::read_quatf)
     }
 
+    /// Writes [`Self::local_rot0`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_local_rot0(
+        batch: &mut crate::BatchPrim<'_>,
+        value: [f32; 4],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_quatf(value, batch.tokens());
+        batch.set(Self::LOCAL_ROT0, value)
+    }
+
     /// The USD name of [`Self::local_rot1`].
     pub const LOCAL_ROT1: &'static str = "physics:localRot1";
 
@@ -1757,6 +1968,15 @@ impl<'a> PhysicsJoint<'a> {
     #[must_use]
     pub fn local_rot1_at(&self, time: ::layerstack::Time) -> Option<[f32; 4]> {
         self.read_value_at("physics:localRot1", time, crate::value::read_quatf)
+    }
+
+    /// Writes [`Self::local_rot1`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_local_rot1(
+        batch: &mut crate::BatchPrim<'_>,
+        value: [f32; 4],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_quatf(value, batch.tokens());
+        batch.set(Self::LOCAL_ROT1, value)
     }
 }
 
@@ -2196,6 +2416,15 @@ impl<'a> PhysicsLimitApi<'a> {
         )
     }
 
+    /// Writes [`Self::high`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_high(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::HIGH, value)
+    }
+
     /// The USD property name template of [`Self::low`].
     pub const LOW: &'static str = "limit:__INSTANCE_NAME__:physics:low";
 
@@ -2219,6 +2448,15 @@ impl<'a> PhysicsLimitApi<'a> {
             time,
             crate::value::read_float,
         )
+    }
+
+    /// Writes [`Self::low`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_low(
+        batch: &mut crate::BatchApi<'_, '_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::LOW, value)
     }
 }
 
@@ -2381,6 +2619,15 @@ impl<'a> PhysicsMassApi<'a> {
         self.read_value_at("physics:centerOfMass", time, crate::value::read_float3)
     }
 
+    /// Writes [`Self::center_of_mass`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_center_of_mass(
+        batch: &mut crate::BatchPrim<'_>,
+        value: [f32; 3],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3(value, batch.tokens());
+        batch.set(Self::CENTER_OF_MASS, value)
+    }
+
     /// The USD name of [`Self::density`].
     pub const DENSITY: &'static str = "physics:density";
 
@@ -2399,6 +2646,15 @@ impl<'a> PhysicsMassApi<'a> {
     #[must_use]
     pub fn density_at(&self, time: ::layerstack::Time) -> Option<f32> {
         self.read_value_at("physics:density", time, crate::value::read_float)
+    }
+
+    /// Writes [`Self::density`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_density(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::DENSITY, value)
     }
 
     /// The USD name of [`Self::diagonal_inertia`].
@@ -2421,6 +2677,15 @@ impl<'a> PhysicsMassApi<'a> {
         self.read_value_at("physics:diagonalInertia", time, crate::value::read_float3)
     }
 
+    /// Writes [`Self::diagonal_inertia`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_diagonal_inertia(
+        batch: &mut crate::BatchPrim<'_>,
+        value: [f32; 3],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3(value, batch.tokens());
+        batch.set(Self::DIAGONAL_INERTIA, value)
+    }
+
     /// The USD name of [`Self::mass`].
     pub const MASS: &'static str = "physics:mass";
 
@@ -2441,6 +2706,12 @@ impl<'a> PhysicsMassApi<'a> {
         self.read_value_at("physics:mass", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::mass`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_mass(batch: &mut crate::BatchPrim<'_>, value: f32) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::MASS, value)
+    }
+
     /// The USD name of [`Self::principal_axes`].
     pub const PRINCIPAL_AXES: &'static str = "physics:principalAxes";
 
@@ -2459,6 +2730,15 @@ impl<'a> PhysicsMassApi<'a> {
     #[must_use]
     pub fn principal_axes_at(&self, time: ::layerstack::Time) -> Option<[f32; 4]> {
         self.read_value_at("physics:principalAxes", time, crate::value::read_quatf)
+    }
+
+    /// Writes [`Self::principal_axes`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_principal_axes(
+        batch: &mut crate::BatchPrim<'_>,
+        value: [f32; 4],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_quatf(value, batch.tokens());
+        batch.set(Self::PRINCIPAL_AXES, value)
     }
 }
 
@@ -2694,6 +2974,15 @@ impl<'a> PhysicsMaterialApi<'a> {
         self.read_value_at("physics:density", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::density`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_density(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::DENSITY, value)
+    }
+
     /// The USD name of [`Self::dynamic_friction`].
     pub const DYNAMIC_FRICTION: &'static str = "physics:dynamicFriction";
 
@@ -2712,6 +3001,15 @@ impl<'a> PhysicsMaterialApi<'a> {
     #[must_use]
     pub fn dynamic_friction_at(&self, time: ::layerstack::Time) -> Option<f32> {
         self.read_value_at("physics:dynamicFriction", time, crate::value::read_float)
+    }
+
+    /// Writes [`Self::dynamic_friction`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_dynamic_friction(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::DYNAMIC_FRICTION, value)
     }
 
     /// The USD name of [`Self::restitution`].
@@ -2734,6 +3032,15 @@ impl<'a> PhysicsMaterialApi<'a> {
         self.read_value_at("physics:restitution", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::restitution`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_restitution(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::RESTITUTION, value)
+    }
+
     /// The USD name of [`Self::static_friction`].
     pub const STATIC_FRICTION: &'static str = "physics:staticFriction";
 
@@ -2752,6 +3059,15 @@ impl<'a> PhysicsMaterialApi<'a> {
     #[must_use]
     pub fn static_friction_at(&self, time: ::layerstack::Time) -> Option<f32> {
         self.read_value_at("physics:staticFriction", time, crate::value::read_float)
+    }
+
+    /// Writes [`Self::static_friction`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_static_friction(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::STATIC_FRICTION, value)
     }
 }
 
@@ -3033,6 +3349,15 @@ impl<'a> PhysicsMeshCollisionApi<'a> {
             PhysicsMeshCollisionApiApproximation::read,
         )
     }
+
+    /// Writes [`Self::approximation`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_approximation(
+        batch: &mut crate::BatchPrim<'_>,
+        value: PhysicsMeshCollisionApiApproximation,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::APPROXIMATION, value)
+    }
 }
 
 #[doc = "Authors the properties of OpenUSD's `PhysicsMeshCollisionAPI` through a [`SchemaEdit`]."]
@@ -3222,6 +3547,15 @@ impl<'a> PhysicsPrismaticJoint<'a> {
         self.read_value("physics:axis", PhysicsPrismaticJointAxis::read)
     }
 
+    /// Writes [`Self::axis`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_axis(
+        batch: &mut crate::BatchPrim<'_>,
+        value: PhysicsPrismaticJointAxis,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::AXIS, value)
+    }
+
     /// The USD name of [`Self::lower_limit`].
     pub const LOWER_LIMIT: &'static str = "physics:lowerLimit";
 
@@ -3242,6 +3576,15 @@ impl<'a> PhysicsPrismaticJoint<'a> {
         self.read_value_at("physics:lowerLimit", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::lower_limit`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_lower_limit(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::LOWER_LIMIT, value)
+    }
+
     /// The USD name of [`Self::upper_limit`].
     pub const UPPER_LIMIT: &'static str = "physics:upperLimit";
 
@@ -3260,6 +3603,15 @@ impl<'a> PhysicsPrismaticJoint<'a> {
     #[must_use]
     pub fn upper_limit_at(&self, time: ::layerstack::Time) -> Option<f32> {
         self.read_value_at("physics:upperLimit", time, crate::value::read_float)
+    }
+
+    /// Writes [`Self::upper_limit`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_upper_limit(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::UPPER_LIMIT, value)
     }
 }
 
@@ -3485,6 +3837,15 @@ impl<'a> PhysicsRevoluteJoint<'a> {
         self.read_value("physics:axis", PhysicsRevoluteJointAxis::read)
     }
 
+    /// Writes [`Self::axis`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_axis(
+        batch: &mut crate::BatchPrim<'_>,
+        value: PhysicsRevoluteJointAxis,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::AXIS, value)
+    }
+
     /// The USD name of [`Self::lower_limit`].
     pub const LOWER_LIMIT: &'static str = "physics:lowerLimit";
 
@@ -3505,6 +3866,15 @@ impl<'a> PhysicsRevoluteJoint<'a> {
         self.read_value_at("physics:lowerLimit", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::lower_limit`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_lower_limit(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::LOWER_LIMIT, value)
+    }
+
     /// The USD name of [`Self::upper_limit`].
     pub const UPPER_LIMIT: &'static str = "physics:upperLimit";
 
@@ -3523,6 +3893,15 @@ impl<'a> PhysicsRevoluteJoint<'a> {
     #[must_use]
     pub fn upper_limit_at(&self, time: ::layerstack::Time) -> Option<f32> {
         self.read_value_at("physics:upperLimit", time, crate::value::read_float)
+    }
+
+    /// Writes [`Self::upper_limit`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_upper_limit(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::UPPER_LIMIT, value)
     }
 }
 
@@ -3699,6 +4078,15 @@ impl<'a> PhysicsRigidBodyApi<'a> {
         self.read_value_at("physics:angularVelocity", time, crate::value::read_float3)
     }
 
+    /// Writes [`Self::angular_velocity`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_angular_velocity(
+        batch: &mut crate::BatchPrim<'_>,
+        value: [f32; 3],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3(value, batch.tokens());
+        batch.set(Self::ANGULAR_VELOCITY, value)
+    }
+
     /// The USD name of [`Self::kinematic_enabled`].
     pub const KINEMATIC_ENABLED: &'static str = "physics:kinematicEnabled";
 
@@ -3717,6 +4105,15 @@ impl<'a> PhysicsRigidBodyApi<'a> {
     #[must_use]
     pub fn kinematic_enabled_at(&self, time: ::layerstack::Time) -> Option<bool> {
         self.read_value_at("physics:kinematicEnabled", time, crate::value::read_bool)
+    }
+
+    /// Writes [`Self::kinematic_enabled`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_kinematic_enabled(
+        batch: &mut crate::BatchPrim<'_>,
+        value: bool,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_bool(value, batch.tokens());
+        batch.set(Self::KINEMATIC_ENABLED, value)
     }
 
     /// The USD name of [`Self::rigid_body_enabled`].
@@ -3739,8 +4136,25 @@ impl<'a> PhysicsRigidBodyApi<'a> {
         self.read_value_at("physics:rigidBodyEnabled", time, crate::value::read_bool)
     }
 
+    /// Writes [`Self::rigid_body_enabled`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_rigid_body_enabled(
+        batch: &mut crate::BatchPrim<'_>,
+        value: bool,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_bool(value, batch.tokens());
+        batch.set(Self::RIGID_BODY_ENABLED, value)
+    }
+
     /// The USD name of [`Self::simulation_owner`].
     pub const SIMULATION_OWNER: &'static str = "physics:simulationOwner";
+
+    /// Writes [`Self::simulation_owner`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_simulation_owner(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::SIMULATION_OWNER, value)
+    }
 
     #[doc = "Single PhysicsScene that will simulate this body."]
     #[doc = ""]
@@ -3767,6 +4181,15 @@ impl<'a> PhysicsRigidBodyApi<'a> {
         self.read_value("physics:startsAsleep", crate::value::read_bool)
     }
 
+    /// Writes [`Self::starts_asleep`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_starts_asleep(
+        batch: &mut crate::BatchPrim<'_>,
+        value: bool,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_bool(value, batch.tokens());
+        batch.set(Self::STARTS_ASLEEP, value)
+    }
+
     /// The USD name of [`Self::velocity`].
     pub const VELOCITY: &'static str = "physics:velocity";
 
@@ -3785,6 +4208,15 @@ impl<'a> PhysicsRigidBodyApi<'a> {
     #[must_use]
     pub fn velocity_at(&self, time: ::layerstack::Time) -> Option<[f32; 3]> {
         self.read_value_at("physics:velocity", time, crate::value::read_float3)
+    }
+
+    /// Writes [`Self::velocity`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_velocity(
+        batch: &mut crate::BatchPrim<'_>,
+        value: [f32; 3],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3(value, batch.tokens());
+        batch.set(Self::VELOCITY, value)
     }
 }
 
@@ -4053,6 +4485,15 @@ impl<'a> PhysicsScene<'a> {
         self.read_value_at("physics:gravityDirection", time, crate::value::read_float3)
     }
 
+    /// Writes [`Self::gravity_direction`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_gravity_direction(
+        batch: &mut crate::BatchPrim<'_>,
+        value: [f32; 3],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3(value, batch.tokens());
+        batch.set(Self::GRAVITY_DIRECTION, value)
+    }
+
     /// The USD name of [`Self::gravity_magnitude`].
     pub const GRAVITY_MAGNITUDE: &'static str = "physics:gravityMagnitude";
 
@@ -4071,6 +4512,15 @@ impl<'a> PhysicsScene<'a> {
     #[must_use]
     pub fn gravity_magnitude_at(&self, time: ::layerstack::Time) -> Option<f32> {
         self.read_value_at("physics:gravityMagnitude", time, crate::value::read_float)
+    }
+
+    /// Writes [`Self::gravity_magnitude`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_gravity_magnitude(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::GRAVITY_MAGNITUDE, value)
     }
 }
 
@@ -4294,6 +4744,15 @@ impl<'a> PhysicsSphericalJoint<'a> {
         self.read_value("physics:axis", PhysicsSphericalJointAxis::read)
     }
 
+    /// Writes [`Self::axis`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_axis(
+        batch: &mut crate::BatchPrim<'_>,
+        value: PhysicsSphericalJointAxis,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::AXIS, value)
+    }
+
     /// The USD name of [`Self::cone_angle0_limit`].
     pub const CONE_ANGLE0_LIMIT: &'static str = "physics:coneAngle0Limit";
 
@@ -4314,6 +4773,15 @@ impl<'a> PhysicsSphericalJoint<'a> {
         self.read_value_at("physics:coneAngle0Limit", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::cone_angle0_limit`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_cone_angle0_limit(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::CONE_ANGLE0_LIMIT, value)
+    }
+
     /// The USD name of [`Self::cone_angle1_limit`].
     pub const CONE_ANGLE1_LIMIT: &'static str = "physics:coneAngle1Limit";
 
@@ -4332,6 +4800,15 @@ impl<'a> PhysicsSphericalJoint<'a> {
     #[must_use]
     pub fn cone_angle1_limit_at(&self, time: ::layerstack::Time) -> Option<f32> {
         self.read_value_at("physics:coneAngle1Limit", time, crate::value::read_float)
+    }
+
+    /// Writes [`Self::cone_angle1_limit`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_cone_angle1_limit(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::CONE_ANGLE1_LIMIT, value)
     }
 }
 

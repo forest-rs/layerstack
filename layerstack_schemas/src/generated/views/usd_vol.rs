@@ -104,6 +104,15 @@ impl<'a> Field3DAsset<'a> {
     pub fn field_purpose_at(&self, time: ::layerstack::Time) -> Option<&'a str> {
         self.read_value_at("fieldPurpose", time, crate::value::read_token)
     }
+
+    /// Writes [`Self::field_purpose`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_field_purpose(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::FIELD_PURPOSE, value)
+    }
 }
 
 #[doc = "Authors the properties of OpenUSD's `Field3DAsset` through a [`SchemaEdit`]; it derefs to the handle of the schema it inherits from."]
@@ -474,6 +483,15 @@ impl<'a> OpenVDBAsset<'a> {
     pub fn field_class_at(&self, time: ::layerstack::Time) -> Option<OpenVDBAssetFieldClass> {
         self.read_value_at("fieldClass", time, OpenVDBAssetFieldClass::read)
     }
+
+    /// Writes [`Self::field_class`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_field_class(
+        batch: &mut crate::BatchPrim<'_>,
+        value: OpenVDBAssetFieldClass,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::FIELD_CLASS, value)
+    }
 }
 
 #[doc = "Authors the properties of OpenUSD's `OpenVDBAsset` through a [`SchemaEdit`]; it derefs to the handle of the schema it inherits from."]
@@ -834,6 +852,15 @@ impl<'a> ParticleField3DGaussianSplat<'a> {
         )
     }
 
+    /// Writes [`Self::projection_mode_hint`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_projection_mode_hint(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ParticleField3DGaussianSplatProjectionModeHint,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::PROJECTION_MODE_HINT, value)
+    }
+
     /// The USD name of [`Self::sorting_mode_hint`].
     pub const SORTING_MODE_HINT: &'static str = "sortingModeHint";
 
@@ -849,6 +876,15 @@ impl<'a> ParticleField3DGaussianSplat<'a> {
             "sortingModeHint",
             ParticleField3DGaussianSplatSortingModeHint::read,
         )
+    }
+
+    /// Writes [`Self::sorting_mode_hint`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_sorting_mode_hint(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ParticleField3DGaussianSplatSortingModeHint,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::SORTING_MODE_HINT, value)
     }
 
     #[doc = "The prim's built-in `ParticleFieldPositionAttributeAPI`, which every `ParticleField3DGaussianSplat` has."]
@@ -1541,6 +1577,33 @@ impl<'a> ParticleFieldOpacityAttributeApi<'a> {
         self.try_read_value("opacities", time, crate::value::read_float_array_shared)
     }
 
+    /// Writes [`Self::opacities`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_opacities(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[f32],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float_array(value, batch.tokens());
+        batch.set(Self::OPACITIES, value)
+    }
+
+    /// Writes [`Self::opacities`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_opacities_owned(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<f32>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float_array_owned(value, batch.tokens());
+        batch.set(Self::OPACITIES, value)
+    }
+
+    /// Writes [`Self::opacities`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_opacities_shared(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::sync::Arc<::alloc::vec::Vec<f32>>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float_array_shared(value, batch.tokens());
+        batch.set(Self::OPACITIES, value)
+    }
+
     /// The USD name of [`Self::opacitiesh`].
     pub const OPACITIESH: &'static str = "opacitiesh";
 
@@ -1567,6 +1630,15 @@ impl<'a> ParticleFieldOpacityAttributeApi<'a> {
         time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<f32>>, ::layerstack::ArrayReadError> {
         self.try_read_value("opacitiesh", time, crate::value::read_half_array)
+    }
+
+    /// Writes [`Self::opacitiesh`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_opacitiesh(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[f32],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_half_array(value, batch.tokens());
+        batch.set(Self::OPACITIESH, value)
     }
 }
 
@@ -1792,6 +1864,33 @@ impl<'a> ParticleFieldOrientationAttributeApi<'a> {
         self.try_read_value("orientations", time, crate::value::read_quatf_array_shared)
     }
 
+    /// Writes [`Self::orientations`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_orientations(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[[f32; 4]],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_quatf_array(value, batch.tokens());
+        batch.set(Self::ORIENTATIONS, value)
+    }
+
+    /// Writes [`Self::orientations`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_orientations_owned(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<[f32; 4]>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_quatf_array_owned(value, batch.tokens());
+        batch.set(Self::ORIENTATIONS, value)
+    }
+
+    /// Writes [`Self::orientations`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_orientations_shared(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::sync::Arc<::alloc::vec::Vec<[f32; 4]>>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_quatf_array_shared(value, batch.tokens());
+        batch.set(Self::ORIENTATIONS, value)
+    }
+
     /// The USD name of [`Self::orientationsh`].
     pub const ORIENTATIONSH: &'static str = "orientationsh";
 
@@ -1821,6 +1920,15 @@ impl<'a> ParticleFieldOrientationAttributeApi<'a> {
         time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<[f32; 4]>>, ::layerstack::ArrayReadError> {
         self.try_read_value("orientationsh", time, crate::value::read_quath_array)
+    }
+
+    /// Writes [`Self::orientationsh`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_orientationsh(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[[f32; 4]],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_quath_array(value, batch.tokens());
+        batch.set(Self::ORIENTATIONSH, value)
     }
 }
 
@@ -2056,6 +2164,33 @@ impl<'a> ParticleFieldPositionAttributeApi<'a> {
         self.try_read_value("positions", time, crate::value::read_float3_array_shared)
     }
 
+    /// Writes [`Self::positions`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_positions(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[[f32; 3]],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3_array(value, batch.tokens());
+        batch.set(Self::POSITIONS, value)
+    }
+
+    /// Writes [`Self::positions`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_positions_owned(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<[f32; 3]>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3_array_owned(value, batch.tokens());
+        batch.set(Self::POSITIONS, value)
+    }
+
+    /// Writes [`Self::positions`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_positions_shared(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3_array_shared(value, batch.tokens());
+        batch.set(Self::POSITIONS, value)
+    }
+
     /// The USD name of [`Self::positionsh`].
     pub const POSITIONSH: &'static str = "positionsh";
 
@@ -2082,6 +2217,15 @@ impl<'a> ParticleFieldPositionAttributeApi<'a> {
         time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<[f32; 3]>>, ::layerstack::ArrayReadError> {
         self.try_read_value("positionsh", time, crate::value::read_half3_array)
+    }
+
+    /// Writes [`Self::positionsh`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_positionsh(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[[f32; 3]],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_half3_array(value, batch.tokens());
+        batch.set(Self::POSITIONSH, value)
     }
 }
 
@@ -2523,6 +2667,33 @@ impl<'a> ParticleFieldScaleAttributeApi<'a> {
         self.try_read_value("scales", time, crate::value::read_float3_array_shared)
     }
 
+    /// Writes [`Self::scales`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_scales(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[[f32; 3]],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3_array(value, batch.tokens());
+        batch.set(Self::SCALES, value)
+    }
+
+    /// Writes [`Self::scales`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_scales_owned(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<[f32; 3]>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3_array_owned(value, batch.tokens());
+        batch.set(Self::SCALES, value)
+    }
+
+    /// Writes [`Self::scales`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_scales_shared(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3_array_shared(value, batch.tokens());
+        batch.set(Self::SCALES, value)
+    }
+
     /// The USD name of [`Self::scalesh`].
     pub const SCALESH: &'static str = "scalesh";
 
@@ -2549,6 +2720,15 @@ impl<'a> ParticleFieldScaleAttributeApi<'a> {
         time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<[f32; 3]>>, ::layerstack::ArrayReadError> {
         self.try_read_value("scalesh", time, crate::value::read_half3_array)
+    }
+
+    /// Writes [`Self::scalesh`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_scalesh(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[[f32; 3]],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_half3_array(value, batch.tokens());
+        batch.set(Self::SCALESH, value)
     }
 }
 
@@ -2795,6 +2975,33 @@ impl<'a> ParticleFieldSphericalHarmonicsAttributeApi<'a> {
         )
     }
 
+    /// Writes [`Self::radiance_spherical_harmonics_coefficients`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_radiance_spherical_harmonics_coefficients(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[[f32; 3]],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3_array(value, batch.tokens());
+        batch.set(Self::RADIANCE_SPHERICAL_HARMONICS_COEFFICIENTS, value)
+    }
+
+    /// Writes [`Self::radiance_spherical_harmonics_coefficients`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_radiance_spherical_harmonics_coefficients_owned(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<[f32; 3]>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3_array_owned(value, batch.tokens());
+        batch.set(Self::RADIANCE_SPHERICAL_HARMONICS_COEFFICIENTS, value)
+    }
+
+    /// Writes [`Self::radiance_spherical_harmonics_coefficients`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_radiance_spherical_harmonics_coefficients_shared(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3_array_shared(value, batch.tokens());
+        batch.set(Self::RADIANCE_SPHERICAL_HARMONICS_COEFFICIENTS, value)
+    }
+
     /// The USD name of [`Self::radiance_spherical_harmonics_coefficientsh`].
     pub const RADIANCE_SPHERICAL_HARMONICS_COEFFICIENTSH: &'static str =
         "radiance:sphericalHarmonicsCoefficientsh";
@@ -2842,6 +3049,15 @@ impl<'a> ParticleFieldSphericalHarmonicsAttributeApi<'a> {
         )
     }
 
+    /// Writes [`Self::radiance_spherical_harmonics_coefficientsh`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_radiance_spherical_harmonics_coefficientsh(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[[f32; 3]],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_half3_array(value, batch.tokens());
+        batch.set(Self::RADIANCE_SPHERICAL_HARMONICS_COEFFICIENTSH, value)
+    }
+
     /// The USD name of [`Self::radiance_spherical_harmonics_degree`].
     pub const RADIANCE_SPHERICAL_HARMONICS_DEGREE: &'static str =
         "radiance:sphericalHarmonicsDegree";
@@ -2857,6 +3073,15 @@ impl<'a> ParticleFieldSphericalHarmonicsAttributeApi<'a> {
     #[must_use]
     pub fn radiance_spherical_harmonics_degree(&self) -> Option<i32> {
         self.read_value("radiance:sphericalHarmonicsDegree", crate::value::read_int)
+    }
+
+    /// Writes [`Self::radiance_spherical_harmonics_degree`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_radiance_spherical_harmonics_degree(
+        batch: &mut crate::BatchPrim<'_>,
+        value: i32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_int(value, batch.tokens());
+        batch.set(Self::RADIANCE_SPHERICAL_HARMONICS_DEGREE, value)
     }
 }
 
@@ -3260,6 +3485,15 @@ impl<'a> VolumeFieldAsset<'a> {
         self.read_value_at("fieldDataType", time, crate::value::read_token)
     }
 
+    /// Writes [`Self::field_data_type`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_field_data_type(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::FIELD_DATA_TYPE, value)
+    }
+
     /// The USD name of [`Self::field_index`].
     pub const FIELD_INDEX: &'static str = "fieldIndex";
 
@@ -3278,6 +3512,15 @@ impl<'a> VolumeFieldAsset<'a> {
     #[must_use]
     pub fn field_index_at(&self, time: ::layerstack::Time) -> Option<i32> {
         self.read_value_at("fieldIndex", time, crate::value::read_int)
+    }
+
+    /// Writes [`Self::field_index`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_field_index(
+        batch: &mut crate::BatchPrim<'_>,
+        value: i32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_int(value, batch.tokens());
+        batch.set(Self::FIELD_INDEX, value)
     }
 
     /// The USD name of [`Self::field_name`].
@@ -3300,6 +3543,15 @@ impl<'a> VolumeFieldAsset<'a> {
         self.read_value_at("fieldName", time, crate::value::read_token)
     }
 
+    /// Writes [`Self::field_name`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_field_name(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::FIELD_NAME, value)
+    }
+
     /// The USD name of [`Self::file_path`].
     pub const FILE_PATH: &'static str = "filePath";
 
@@ -3318,6 +3570,15 @@ impl<'a> VolumeFieldAsset<'a> {
     #[must_use]
     pub fn file_path_at(&self, time: ::layerstack::Time) -> Option<::alloc::sync::Arc<str>> {
         self.read_value_at("filePath", time, crate::value::read_asset)
+    }
+
+    /// Writes [`Self::file_path`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_file_path(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_asset(value, batch.tokens());
+        batch.set(Self::FILE_PATH, value)
     }
 
     /// The USD name of [`Self::vector_data_role_hint`].
@@ -3348,6 +3609,15 @@ impl<'a> VolumeFieldAsset<'a> {
             time,
             VolumeFieldAssetVectorDataRoleHint::read,
         )
+    }
+
+    /// Writes [`Self::vector_data_role_hint`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_vector_data_role_hint(
+        batch: &mut crate::BatchPrim<'_>,
+        value: VolumeFieldAssetVectorDataRoleHint,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::VECTOR_DATA_ROLE_HINT, value)
     }
 }
 

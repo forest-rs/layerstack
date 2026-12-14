@@ -12,6 +12,12 @@ The latest release notes for `layerstack_schemagen` are for [0.1.0](#010-2026-12
 
 ## [Unreleased]
 
+### Added
+
+- Generate typed `LayerBatch` setters alongside edit handles. When
+  regenerating modules, use a schema runtime with `BatchPrim::tokens`
+  and `BatchApi::tokens`. The table format is unchanged.
+
 ## [0.1.0][] (2026-12-10)
 
 This release has an [MSRV][] of 1.89.

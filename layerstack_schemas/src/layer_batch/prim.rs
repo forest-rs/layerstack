@@ -41,6 +41,12 @@ pub struct BatchPrim<'a> {
 }
 
 impl<'a> BatchPrim<'a> {
+    /// The batch's token interner, for encoding schema values in this store.
+    #[must_use]
+    pub fn tokens(&self) -> &TokenInterner {
+        self.tokens
+    }
+
     pub(super) fn new(
         type_name: TokenId,
         schemas: &'a SchemaRegistry,
@@ -458,6 +464,12 @@ pub struct BatchApi<'p, 'a> {
 }
 
 impl<'a> BatchApi<'_, 'a> {
+    /// The batch's token interner, for encoding schema values in this store.
+    #[must_use]
+    pub fn tokens(&self) -> &TokenInterner {
+        self.prim.tokens
+    }
+
     /// Authors a default for `template`, expanding this API's instance name.
     ///
     /// # Errors

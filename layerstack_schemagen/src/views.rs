@@ -993,12 +993,33 @@ fn accessors(
         property.name
     );
     let usd = &property.name;
+    // The view owns the property names. Its associated setters use the
+    // same value conversions as edit handles, but return batch errors.
+    let schemas = cx.target.schemas();
+    let writer = if schema.kind == SchemaKind::MultipleApplyApi {
+        "BatchApi<'_, '_>"
+    } else {
+        "BatchPrim<'_>"
+    };
+    let batch_setter = |suffix: &str, input: &str, body: &str| {
+        format!(
+            "    /// Writes [`Self::{name}`] in a fresh layer. Returns the batch's declaration or value error.\n    \
+             pub fn set_{name}{suffix}(batch: &mut {schemas}::{writer}, value: {input}) -> Result<(), {schemas}::BatchError> {{\n        \
+             {body}\n    }}\n\n"
+        )
+    };
+    let key = name.to_ascii_uppercase();
     let mut enums = String::new();
     if property.kind == PropertyKind::Relationship {
         table.getter(&name, property, Getter::Targets);
+        let batch = batch_setter(
+            "",
+            &format!("{}<::layerstack::TargetPath>", cx.target.vec()),
+            &format!("batch.set_targets(Self::{key}, value)"),
+        );
         return Ok(Accessors {
             getters: format!(
-                "{constant}{docs}    #[must_use]\n    \
+                "{constant}{batch}{docs}    #[must_use]\n    \
                  pub fn {name}(&self) -> {}<::layerstack::TargetPath> {{\n        \
                  self.read_targets({usd:?})\n    }}\n\n",
                 cx.target.vec()
@@ -1087,6 +1108,15 @@ fn accessors(
             ty.read, ty.read_fn
         );
     }
+    let batch_attribute = |suffix: &str, input: &str, value: String| {
+        let body = format!("let value = {value};\n        batch.set(Self::{key}, value)");
+        batch_setter(suffix, input, &body)
+    };
+    getters.push_str(&batch_attribute(
+        "",
+        &ty.write,
+        ty.write("value", "batch.tokens()"),
+    ));
     let mut setters = setter(
         &setter_docs,
         &format!("set_{name}"),
@@ -1113,6 +1143,11 @@ fn accessors(
                 "    ",
                 &[format!("{note} Slice callers can use `set_{name}`.")],
             );
+            getters.push_str(&batch_attribute(
+                &format!("_{suffix}"),
+                &input,
+                format!("{}_{suffix}(value, batch.tokens())", ty.write_fn),
+            ));
             setters.push_str(&setter(
                 &docs,
                 &format!("set_{name}_{suffix}"),

@@ -87,6 +87,14 @@ impl<'a> MountedOnApi<'a> {
     /// The USD name of [`Self::mount_telescope`].
     pub const MOUNT_TELESCOPE: &'static str = "mount:telescope";
 
+    /// Writes [`Self::mount_telescope`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_mount_telescope(
+        batch: &mut ::layerstack_schemas::BatchPrim<'_>,
+        value: Vec<::layerstack::TargetPath>,
+    ) -> Result<(), ::layerstack_schemas::BatchError> {
+        batch.set_targets(Self::MOUNT_TELESCOPE, value)
+    }
+
     #[doc = "The telescope."]
     #[doc = ""]
     #[doc = "USD relationship `mount:telescope` (`rel`)."]
@@ -323,6 +331,15 @@ impl<'a> Telescope<'a> {
         )
     }
 
+    /// Writes [`Self::telescope_aperture`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_telescope_aperture(
+        batch: &mut ::layerstack_schemas::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), ::layerstack_schemas::BatchError> {
+        let value = ::layerstack_schemas::value::write_float(value, batch.tokens());
+        batch.set(Self::TELESCOPE_APERTURE, value)
+    }
+
     /// The USD name of [`Self::telescope_mount`].
     pub const TELESCOPE_MOUNT: &'static str = "telescope:mount";
 
@@ -330,6 +347,15 @@ impl<'a> Telescope<'a> {
     #[must_use]
     pub fn telescope_mount(&self) -> Option<TelescopeTelescopeMount> {
         self.read_value("telescope:mount", TelescopeTelescopeMount::read)
+    }
+
+    /// Writes [`Self::telescope_mount`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_telescope_mount(
+        batch: &mut ::layerstack_schemas::BatchPrim<'_>,
+        value: TelescopeTelescopeMount,
+    ) -> Result<(), ::layerstack_schemas::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::TELESCOPE_MOUNT, value)
     }
 
     #[doc = "The prim's built-in `VisibilityAPI`, which every `Telescope` has."]

@@ -20,9 +20,13 @@ mod tests;
 /// Builds a new layer from attribute defaults, relationships and API applications.
 ///
 /// Each [`define`](Self::define) writes one complete prim. The registry supplies
-/// property names, types and variability. Dynamic attributes such as named
-/// primvars use [`BatchPrim::define_attribute`]. Only the opinions supplied by
-/// the caller are authored. A caller can drop the batch to discard its records, or take its
+/// property names, types and variability. Pass the prim to a generated
+/// setter on the schema declaring the property, including for inherited
+/// and built-in properties. For a multiple-apply schema, pass the
+/// [API instance](BatchApi) returned by [`BatchPrim::apply`]. Propagate
+/// errors with `?` to discard all writes to this prim and retry its path.
+/// Dynamic attributes such as named primvars use [`BatchPrim::define_attribute`].
+/// Only supplied opinions are authored. Drop the batch to discard it or take its
 /// layer with [`finish`](Self::finish) and insert it into the store. Composition,
 /// application-specific validation and saving can then run on the finished layer.
 /// Use [`crate::SchemaEdit`] for mapped edits to a composed stage with undo.
@@ -36,7 +40,7 @@ mod tests;
 /// let schemas = layerstack_schemas::openusd(store.tokens());
 /// let mut batch = LayerBatch::new(LayerId(1), &store, &schemas)?;
 /// batch.define(store.try_path("/World/Box")?, Cube::SCHEMA, |cube| {
-///     cube.set(Cube::SIZE, 3.0)
+///     Cube::set_size(cube, 3.0)
 /// })?;
 /// let layer = batch.finish();
 /// store.insert_layer(layer);

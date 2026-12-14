@@ -10,7 +10,11 @@ getter per property (its fallback applied), enums for `allowedTokens`, and
 edit handles whose setters author through a `SchemaEdit` transaction.
 
 For importers building a fresh layer, `LayerBatch` writes records directly.
-Use the same registered schemas and generated property names. Each `define`
+Use the generated setter on the schema that declares each property, such
+as `Cube::set_size(prim, 2.0)`. Single-apply schemas use the prim after
+application or when built in. Multiple-apply setters take a `BatchApi`.
+Setters validate against the strongest declaration on the prim. Use
+`BatchPrim::set` for names known only at run time. Each `define`
 closure writes one prim. If it returns an error, that prim and its missing
 ancestors are discarded. The finished layer can be saved or composed for
 application-specific validation.
@@ -24,8 +28,9 @@ let schemas = layerstack_schemas::openusd(store.tokens());
 let mesh = store.try_path("/World/Body")?;
 let mut batch = LayerBatch::new(LayerId(1), &store, &schemas)?;
 batch.define(store.try_path("/Groups")?, Scope::SCHEMA, |prim| {
-    prim.apply(CollectionApi::SCHEMA, Some("visible"))?
-        .set_targets(CollectionApi::INCLUDES, vec![TargetPath::Prim(mesh)])
+    let mut visible = prim.apply(CollectionApi::SCHEMA, Some("visible"))?;
+    CollectionApi::set_include_root(&mut visible, false)?;
+    CollectionApi::set_includes(&mut visible, vec![TargetPath::Prim(mesh)])
 })?;
 let layer = batch.finish();
 ```

@@ -201,6 +201,15 @@ impl<'a> CylinderLight<'a> {
         self.read_value_at("inputs:length", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::length`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_length(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::LENGTH, value)
+    }
+
     /// The USD name of [`Self::radius`].
     pub const RADIUS: &'static str = "inputs:radius";
 
@@ -221,6 +230,15 @@ impl<'a> CylinderLight<'a> {
         self.read_value_at("inputs:radius", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::radius`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_radius(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::RADIUS, value)
+    }
+
     /// The USD name of [`Self::treat_as_line`].
     pub const TREAT_AS_LINE: &'static str = "treatAsLine";
 
@@ -239,6 +257,15 @@ impl<'a> CylinderLight<'a> {
     #[must_use]
     pub fn treat_as_line_at(&self, time: ::layerstack::Time) -> Option<bool> {
         self.read_value_at("treatAsLine", time, crate::value::read_bool)
+    }
+
+    /// Writes [`Self::treat_as_line`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_treat_as_line(
+        batch: &mut crate::BatchPrim<'_>,
+        value: bool,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_bool(value, batch.tokens());
+        batch.set(Self::TREAT_AS_LINE, value)
     }
 }
 
@@ -421,6 +448,15 @@ impl<'a> DiskLight<'a> {
     pub fn radius_at(&self, time: ::layerstack::Time) -> Option<f32> {
         self.read_value_at("inputs:radius", time, crate::value::read_float)
     }
+
+    /// Writes [`Self::radius`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_radius(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::RADIUS, value)
+    }
 }
 
 #[doc = "Authors the properties of OpenUSD's `DiskLight` through a [`SchemaEdit`]; it derefs to the handle of the schema it inherits from."]
@@ -563,6 +599,15 @@ impl<'a> DistantLight<'a> {
     #[must_use]
     pub fn angle_at(&self, time: ::layerstack::Time) -> Option<f32> {
         self.read_value_at("inputs:angle", time, crate::value::read_float)
+    }
+
+    /// Writes [`Self::angle`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_angle(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::ANGLE, value)
     }
 }
 
@@ -777,6 +822,15 @@ impl<'a> DomeLight<'a> {
         self.read_value_at("guideRadius", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::guide_radius`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_guide_radius(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::GUIDE_RADIUS, value)
+    }
+
     /// The USD name of [`Self::texture_file`].
     pub const TEXTURE_FILE: &'static str = "inputs:texture:file";
 
@@ -795,6 +849,15 @@ impl<'a> DomeLight<'a> {
     #[must_use]
     pub fn texture_file_at(&self, time: ::layerstack::Time) -> Option<::alloc::sync::Arc<str>> {
         self.read_value_at("inputs:texture:file", time, crate::value::read_asset)
+    }
+
+    /// Writes [`Self::texture_file`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_texture_file(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_asset(value, batch.tokens());
+        batch.set(Self::TEXTURE_FILE, value)
     }
 
     /// The USD name of [`Self::texture_format`].
@@ -817,8 +880,25 @@ impl<'a> DomeLight<'a> {
         self.read_value_at("inputs:texture:format", time, DomeLightTextureFormat::read)
     }
 
+    /// Writes [`Self::texture_format`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_texture_format(
+        batch: &mut crate::BatchPrim<'_>,
+        value: DomeLightTextureFormat,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::TEXTURE_FORMAT, value)
+    }
+
     /// The USD name of [`Self::portals`].
     pub const PORTALS: &'static str = "portals";
+
+    /// Writes [`Self::portals`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_portals(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::PORTALS, value)
+    }
 
     #[doc = "Optional portals to guide light sampling."]
     #[doc = ""]
@@ -1186,6 +1266,15 @@ impl<'a> DomeLight1<'a> {
         self.read_value_at("guideRadius", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::guide_radius`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_guide_radius(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::GUIDE_RADIUS, value)
+    }
+
     /// The USD name of [`Self::texture_file`].
     pub const TEXTURE_FILE: &'static str = "inputs:texture:file";
 
@@ -1204,6 +1293,15 @@ impl<'a> DomeLight1<'a> {
     #[must_use]
     pub fn texture_file_at(&self, time: ::layerstack::Time) -> Option<::alloc::sync::Arc<str>> {
         self.read_value_at("inputs:texture:file", time, crate::value::read_asset)
+    }
+
+    /// Writes [`Self::texture_file`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_texture_file(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_asset(value, batch.tokens());
+        batch.set(Self::TEXTURE_FILE, value)
     }
 
     /// The USD name of [`Self::texture_format`].
@@ -1226,6 +1324,15 @@ impl<'a> DomeLight1<'a> {
         self.read_value_at("inputs:texture:format", time, DomeLight1TextureFormat::read)
     }
 
+    /// Writes [`Self::texture_format`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_texture_format(
+        batch: &mut crate::BatchPrim<'_>,
+        value: DomeLight1TextureFormat,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::TEXTURE_FORMAT, value)
+    }
+
     /// The USD name of [`Self::pole_axis`].
     pub const POLE_AXIS: &'static str = "poleAxis";
 
@@ -1240,8 +1347,25 @@ impl<'a> DomeLight1<'a> {
         self.read_value("poleAxis", DomeLight1PoleAxis::read)
     }
 
+    /// Writes [`Self::pole_axis`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_pole_axis(
+        batch: &mut crate::BatchPrim<'_>,
+        value: DomeLight1PoleAxis,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::POLE_AXIS, value)
+    }
+
     /// The USD name of [`Self::portals`].
     pub const PORTALS: &'static str = "portals";
+
+    /// Writes [`Self::portals`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_portals(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::PORTALS, value)
+    }
 
     #[doc = "Optional portals to guide light sampling."]
     #[doc = ""]
@@ -1479,6 +1603,14 @@ impl<'a> GeometryLight<'a> {
     /// The USD name of [`Self::geometry`].
     pub const GEOMETRY: &'static str = "geometry";
 
+    /// Writes [`Self::geometry`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_geometry(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::GEOMETRY, value)
+    }
+
     #[doc = "Relationship to the geometry to use as the light source."]
     #[doc = ""]
     #[doc = "USD relationship `geometry` (`rel`)."]
@@ -1713,6 +1845,15 @@ impl<'a> LightApi<'a> {
         self.read_value_at("inputs:color", time, crate::value::read_float3)
     }
 
+    /// Writes [`Self::color`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_color(
+        batch: &mut crate::BatchPrim<'_>,
+        value: [f32; 3],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3(value, batch.tokens());
+        batch.set(Self::COLOR, value)
+    }
+
     /// The USD name of [`Self::color_temperature`].
     pub const COLOR_TEMPERATURE: &'static str = "inputs:colorTemperature";
 
@@ -1733,6 +1874,15 @@ impl<'a> LightApi<'a> {
         self.read_value_at("inputs:colorTemperature", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::color_temperature`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_color_temperature(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::COLOR_TEMPERATURE, value)
+    }
+
     /// The USD name of [`Self::diffuse`].
     pub const DIFFUSE: &'static str = "inputs:diffuse";
 
@@ -1751,6 +1901,15 @@ impl<'a> LightApi<'a> {
     #[must_use]
     pub fn diffuse_at(&self, time: ::layerstack::Time) -> Option<f32> {
         self.read_value_at("inputs:diffuse", time, crate::value::read_float)
+    }
+
+    /// Writes [`Self::diffuse`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_diffuse(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::DIFFUSE, value)
     }
 
     /// The USD name of [`Self::enable_color_temperature`].
@@ -1777,6 +1936,15 @@ impl<'a> LightApi<'a> {
         )
     }
 
+    /// Writes [`Self::enable_color_temperature`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_enable_color_temperature(
+        batch: &mut crate::BatchPrim<'_>,
+        value: bool,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_bool(value, batch.tokens());
+        batch.set(Self::ENABLE_COLOR_TEMPERATURE, value)
+    }
+
     /// The USD name of [`Self::exposure`].
     pub const EXPOSURE: &'static str = "inputs:exposure";
 
@@ -1795,6 +1963,15 @@ impl<'a> LightApi<'a> {
     #[must_use]
     pub fn exposure_at(&self, time: ::layerstack::Time) -> Option<f32> {
         self.read_value_at("inputs:exposure", time, crate::value::read_float)
+    }
+
+    /// Writes [`Self::exposure`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_exposure(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::EXPOSURE, value)
     }
 
     /// The USD name of [`Self::intensity`].
@@ -1817,6 +1994,15 @@ impl<'a> LightApi<'a> {
         self.read_value_at("inputs:intensity", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::intensity`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_intensity(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::INTENSITY, value)
+    }
+
     /// The USD name of [`Self::normalize`].
     pub const NORMALIZE: &'static str = "inputs:normalize";
 
@@ -1835,6 +2021,15 @@ impl<'a> LightApi<'a> {
     #[must_use]
     pub fn normalize_at(&self, time: ::layerstack::Time) -> Option<bool> {
         self.read_value_at("inputs:normalize", time, crate::value::read_bool)
+    }
+
+    /// Writes [`Self::normalize`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_normalize(
+        batch: &mut crate::BatchPrim<'_>,
+        value: bool,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_bool(value, batch.tokens());
+        batch.set(Self::NORMALIZE, value)
     }
 
     /// The USD name of [`Self::specular`].
@@ -1857,8 +2052,25 @@ impl<'a> LightApi<'a> {
         self.read_value_at("inputs:specular", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::specular`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_specular(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::SPECULAR, value)
+    }
+
     /// The USD name of [`Self::filters`].
     pub const FILTERS: &'static str = "light:filters";
+
+    /// Writes [`Self::filters`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_filters(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::FILTERS, value)
+    }
 
     #[doc = "The set of light filters, if any, that apply to this light."]
     #[doc = ""]
@@ -1885,6 +2097,15 @@ impl<'a> LightApi<'a> {
         self.read_value("light:materialSyncMode", LightApiMaterialSyncMode::read)
     }
 
+    /// Writes [`Self::material_sync_mode`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_material_sync_mode(
+        batch: &mut crate::BatchPrim<'_>,
+        value: LightApiMaterialSyncMode,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::MATERIAL_SYNC_MODE, value)
+    }
+
     /// The USD name of [`Self::shader_id`].
     pub const SHADER_ID: &'static str = "light:shaderId";
 
@@ -1897,6 +2118,15 @@ impl<'a> LightApi<'a> {
     #[must_use]
     pub fn shader_id(&self) -> Option<&'a str> {
         self.read_value("light:shaderId", crate::value::read_token)
+    }
+
+    /// Writes [`Self::shader_id`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_shader_id(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::SHADER_ID, value)
     }
 }
 
@@ -2245,6 +2475,15 @@ impl<'a> LightFilter<'a> {
     pub fn shader_id(&self) -> Option<&'a str> {
         self.read_value("lightFilter:shaderId", crate::value::read_token)
     }
+
+    /// Writes [`Self::shader_id`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_shader_id(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::SHADER_ID, value)
+    }
 }
 
 #[doc = "Authors the properties of OpenUSD's `LightFilter` through a [`SchemaEdit`]; it derefs to the handle of the schema it inherits from."]
@@ -2420,6 +2659,14 @@ impl<'a> LightListApi<'a> {
     /// The USD name of [`Self::light_list`].
     pub const LIGHT_LIST: &'static str = "lightList";
 
+    /// Writes [`Self::light_list`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_light_list(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::LIGHT_LIST, value)
+    }
+
     #[doc = "A list of relationships to lights, that describe the light list for a model hierarchy prim with this schema applied. If empty and used as a cached list, this indicates no lights are present."]
     #[doc = ""]
     #[doc = "USD relationship `lightList` (`rel`)."]
@@ -2459,6 +2706,15 @@ impl<'a> LightListApi<'a> {
             time,
             LightListApiLightListCacheBehavior::read,
         )
+    }
+
+    /// Writes [`Self::light_list_cache_behavior`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_light_list_cache_behavior(
+        batch: &mut crate::BatchPrim<'_>,
+        value: LightListApiLightListCacheBehavior,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::LIGHT_LIST_CACHE_BEHAVIOR, value)
     }
 }
 
@@ -2690,6 +2946,14 @@ impl<'a> ListApi<'a> {
     /// The USD name of [`Self::light_list`].
     pub const LIGHT_LIST: &'static str = "lightList";
 
+    /// Writes [`Self::light_list`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_light_list(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::LIGHT_LIST, value)
+    }
+
     #[doc = "A list of relationships to lights, that describe the light list for a model hierarchy prim with this schema applied. If empty and used as a cached list, this indicates no lights are present."]
     #[doc = ""]
     #[doc = "USD relationship `lightList` (`rel`)."]
@@ -2729,6 +2993,15 @@ impl<'a> ListApi<'a> {
             time,
             ListApiLightListCacheBehavior::read,
         )
+    }
+
+    /// Writes [`Self::light_list_cache_behavior`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_light_list_cache_behavior(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ListApiLightListCacheBehavior,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::LIGHT_LIST_CACHE_BEHAVIOR, value)
     }
 }
 
@@ -3365,6 +3638,15 @@ impl<'a> PortalLight<'a> {
         self.read_value_at("inputs:height", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::height`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_height(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::HEIGHT, value)
+    }
+
     /// The USD name of [`Self::width`].
     pub const WIDTH: &'static str = "inputs:width";
 
@@ -3383,6 +3665,15 @@ impl<'a> PortalLight<'a> {
     #[must_use]
     pub fn width_at(&self, time: ::layerstack::Time) -> Option<f32> {
         self.read_value_at("inputs:width", time, crate::value::read_float)
+    }
+
+    /// Writes [`Self::width`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_width(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::WIDTH, value)
     }
 }
 
@@ -3547,6 +3838,15 @@ impl<'a> RectLight<'a> {
         self.read_value_at("inputs:height", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::height`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_height(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::HEIGHT, value)
+    }
+
     /// The USD name of [`Self::texture_file`].
     pub const TEXTURE_FILE: &'static str = "inputs:texture:file";
 
@@ -3567,6 +3867,15 @@ impl<'a> RectLight<'a> {
         self.read_value_at("inputs:texture:file", time, crate::value::read_asset)
     }
 
+    /// Writes [`Self::texture_file`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_texture_file(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_asset(value, batch.tokens());
+        batch.set(Self::TEXTURE_FILE, value)
+    }
+
     /// The USD name of [`Self::width`].
     pub const WIDTH: &'static str = "inputs:width";
 
@@ -3585,6 +3894,15 @@ impl<'a> RectLight<'a> {
     #[must_use]
     pub fn width_at(&self, time: ::layerstack::Time) -> Option<f32> {
         self.read_value_at("inputs:width", time, crate::value::read_float)
+    }
+
+    /// Writes [`Self::width`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_width(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::WIDTH, value)
     }
 }
 
@@ -3768,6 +4086,15 @@ impl<'a> ShadowApi<'a> {
         self.read_value_at("inputs:shadow:color", time, crate::value::read_float3)
     }
 
+    /// Writes [`Self::shadow_color`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_shadow_color(
+        batch: &mut crate::BatchPrim<'_>,
+        value: [f32; 3],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3(value, batch.tokens());
+        batch.set(Self::SHADOW_COLOR, value)
+    }
+
     /// The USD name of [`Self::shadow_distance`].
     pub const SHADOW_DISTANCE: &'static str = "inputs:shadow:distance";
 
@@ -3786,6 +4113,15 @@ impl<'a> ShadowApi<'a> {
     #[must_use]
     pub fn shadow_distance_at(&self, time: ::layerstack::Time) -> Option<f32> {
         self.read_value_at("inputs:shadow:distance", time, crate::value::read_float)
+    }
+
+    /// Writes [`Self::shadow_distance`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_shadow_distance(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::SHADOW_DISTANCE, value)
     }
 
     /// The USD name of [`Self::shadow_enable`].
@@ -3808,6 +4144,15 @@ impl<'a> ShadowApi<'a> {
         self.read_value_at("inputs:shadow:enable", time, crate::value::read_bool)
     }
 
+    /// Writes [`Self::shadow_enable`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_shadow_enable(
+        batch: &mut crate::BatchPrim<'_>,
+        value: bool,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_bool(value, batch.tokens());
+        batch.set(Self::SHADOW_ENABLE, value)
+    }
+
     /// The USD name of [`Self::shadow_falloff`].
     pub const SHADOW_FALLOFF: &'static str = "inputs:shadow:falloff";
 
@@ -3828,6 +4173,15 @@ impl<'a> ShadowApi<'a> {
         self.read_value_at("inputs:shadow:falloff", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::shadow_falloff`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_shadow_falloff(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::SHADOW_FALLOFF, value)
+    }
+
     /// The USD name of [`Self::shadow_falloff_gamma`].
     pub const SHADOW_FALLOFF_GAMMA: &'static str = "inputs:shadow:falloffGamma";
 
@@ -3846,6 +4200,15 @@ impl<'a> ShadowApi<'a> {
     #[must_use]
     pub fn shadow_falloff_gamma_at(&self, time: ::layerstack::Time) -> Option<f32> {
         self.read_value_at("inputs:shadow:falloffGamma", time, crate::value::read_float)
+    }
+
+    /// Writes [`Self::shadow_falloff_gamma`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_shadow_falloff_gamma(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::SHADOW_FALLOFF_GAMMA, value)
     }
 }
 
@@ -4081,6 +4444,15 @@ impl<'a> ShapingApi<'a> {
         self.read_value_at("inputs:shaping:cone:angle", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::shaping_cone_angle`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_shaping_cone_angle(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::SHAPING_CONE_ANGLE, value)
+    }
+
     /// The USD name of [`Self::shaping_cone_softness`].
     pub const SHAPING_CONE_SOFTNESS: &'static str = "inputs:shaping:cone:softness";
 
@@ -4105,6 +4477,15 @@ impl<'a> ShapingApi<'a> {
         )
     }
 
+    /// Writes [`Self::shaping_cone_softness`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_shaping_cone_softness(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::SHAPING_CONE_SOFTNESS, value)
+    }
+
     /// The USD name of [`Self::shaping_focus`].
     pub const SHAPING_FOCUS: &'static str = "inputs:shaping:focus";
 
@@ -4125,6 +4506,15 @@ impl<'a> ShapingApi<'a> {
         self.read_value_at("inputs:shaping:focus", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::shaping_focus`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_shaping_focus(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::SHAPING_FOCUS, value)
+    }
+
     /// The USD name of [`Self::shaping_focus_tint`].
     pub const SHAPING_FOCUS_TINT: &'static str = "inputs:shaping:focusTint";
 
@@ -4143,6 +4533,15 @@ impl<'a> ShapingApi<'a> {
     #[must_use]
     pub fn shaping_focus_tint_at(&self, time: ::layerstack::Time) -> Option<[f32; 3]> {
         self.read_value_at("inputs:shaping:focusTint", time, crate::value::read_float3)
+    }
+
+    /// Writes [`Self::shaping_focus_tint`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_shaping_focus_tint(
+        batch: &mut crate::BatchPrim<'_>,
+        value: [f32; 3],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3(value, batch.tokens());
+        batch.set(Self::SHAPING_FOCUS_TINT, value)
     }
 
     /// The USD name of [`Self::shaping_ies_angle_scale`].
@@ -4169,6 +4568,15 @@ impl<'a> ShapingApi<'a> {
         )
     }
 
+    /// Writes [`Self::shaping_ies_angle_scale`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_shaping_ies_angle_scale(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::SHAPING_IES_ANGLE_SCALE, value)
+    }
+
     /// The USD name of [`Self::shaping_ies_file`].
     pub const SHAPING_IES_FILE: &'static str = "inputs:shaping:ies:file";
 
@@ -4187,6 +4595,15 @@ impl<'a> ShapingApi<'a> {
     #[must_use]
     pub fn shaping_ies_file_at(&self, time: ::layerstack::Time) -> Option<::alloc::sync::Arc<str>> {
         self.read_value_at("inputs:shaping:ies:file", time, crate::value::read_asset)
+    }
+
+    /// Writes [`Self::shaping_ies_file`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_shaping_ies_file(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_asset(value, batch.tokens());
+        batch.set(Self::SHAPING_IES_FILE, value)
     }
 
     /// The USD name of [`Self::shaping_ies_normalize`].
@@ -4211,6 +4628,15 @@ impl<'a> ShapingApi<'a> {
             time,
             crate::value::read_bool,
         )
+    }
+
+    /// Writes [`Self::shaping_ies_normalize`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_shaping_ies_normalize(
+        batch: &mut crate::BatchPrim<'_>,
+        value: bool,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_bool(value, batch.tokens());
+        batch.set(Self::SHAPING_IES_NORMALIZE, value)
     }
 }
 
@@ -4499,6 +4925,15 @@ impl<'a> SphereLight<'a> {
         self.read_value_at("inputs:radius", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::radius`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_radius(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::RADIUS, value)
+    }
+
     /// The USD name of [`Self::treat_as_point`].
     pub const TREAT_AS_POINT: &'static str = "treatAsPoint";
 
@@ -4517,6 +4952,15 @@ impl<'a> SphereLight<'a> {
     #[must_use]
     pub fn treat_as_point_at(&self, time: ::layerstack::Time) -> Option<bool> {
         self.read_value_at("treatAsPoint", time, crate::value::read_bool)
+    }
+
+    /// Writes [`Self::treat_as_point`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_treat_as_point(
+        batch: &mut crate::BatchPrim<'_>,
+        value: bool,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_bool(value, batch.tokens());
+        batch.set(Self::TREAT_AS_POINT, value)
     }
 }
 

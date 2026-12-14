@@ -114,6 +114,33 @@ impl<'a> BlendShape<'a> {
         )
     }
 
+    /// Writes [`Self::normal_offsets`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_normal_offsets(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[[f32; 3]],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3_array(value, batch.tokens());
+        batch.set(Self::NORMAL_OFFSETS, value)
+    }
+
+    /// Writes [`Self::normal_offsets`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_normal_offsets_owned(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<[f32; 3]>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3_array_owned(value, batch.tokens());
+        batch.set(Self::NORMAL_OFFSETS, value)
+    }
+
+    /// Writes [`Self::normal_offsets`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_normal_offsets_shared(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3_array_shared(value, batch.tokens());
+        batch.set(Self::NORMAL_OFFSETS, value)
+    }
+
     /// The USD name of [`Self::offsets`].
     pub const OFFSETS: &'static str = "offsets";
 
@@ -139,6 +166,33 @@ impl<'a> BlendShape<'a> {
         self.try_read_value("offsets", time, crate::value::read_float3_array_shared)
     }
 
+    /// Writes [`Self::offsets`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_offsets(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[[f32; 3]],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3_array(value, batch.tokens());
+        batch.set(Self::OFFSETS, value)
+    }
+
+    /// Writes [`Self::offsets`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_offsets_owned(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<[f32; 3]>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3_array_owned(value, batch.tokens());
+        batch.set(Self::OFFSETS, value)
+    }
+
+    /// Writes [`Self::offsets`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_offsets_shared(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3_array_shared(value, batch.tokens());
+        batch.set(Self::OFFSETS, value)
+    }
+
     /// The USD name of [`Self::point_indices`].
     pub const POINT_INDICES: &'static str = "pointIndices";
 
@@ -162,6 +216,33 @@ impl<'a> BlendShape<'a> {
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<i32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("pointIndices", time, crate::value::read_int_array_shared)
+    }
+
+    /// Writes [`Self::point_indices`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_point_indices(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[i32],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_int_array(value, batch.tokens());
+        batch.set(Self::POINT_INDICES, value)
+    }
+
+    /// Writes [`Self::point_indices`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_point_indices_owned(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<i32>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_int_array_owned(value, batch.tokens());
+        batch.set(Self::POINT_INDICES, value)
+    }
+
+    /// Writes [`Self::point_indices`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_point_indices_shared(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::sync::Arc<::alloc::vec::Vec<i32>>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_int_array_shared(value, batch.tokens());
+        batch.set(Self::POINT_INDICES, value)
     }
 }
 
@@ -402,6 +483,15 @@ impl<'a> SkelAnimation<'a> {
         })
     }
 
+    /// Writes [`Self::blend_shapes`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_blend_shapes(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[&str],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_array(value, batch.tokens(), crate::value::write_token);
+        batch.set(Self::BLEND_SHAPES, value)
+    }
+
     /// The USD name of [`Self::blend_shape_weights`].
     pub const BLEND_SHAPE_WEIGHTS: &'static str = "blendShapeWeights";
 
@@ -444,6 +534,33 @@ impl<'a> SkelAnimation<'a> {
         )
     }
 
+    /// Writes [`Self::blend_shape_weights`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_blend_shape_weights(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[f32],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float_array(value, batch.tokens());
+        batch.set(Self::BLEND_SHAPE_WEIGHTS, value)
+    }
+
+    /// Writes [`Self::blend_shape_weights`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_blend_shape_weights_owned(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<f32>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float_array_owned(value, batch.tokens());
+        batch.set(Self::BLEND_SHAPE_WEIGHTS, value)
+    }
+
+    /// Writes [`Self::blend_shape_weights`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_blend_shape_weights_shared(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::sync::Arc<::alloc::vec::Vec<f32>>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float_array_shared(value, batch.tokens());
+        batch.set(Self::BLEND_SHAPE_WEIGHTS, value)
+    }
+
     /// The USD name of [`Self::joints`].
     pub const JOINTS: &'static str = "joints";
 
@@ -468,6 +585,15 @@ impl<'a> SkelAnimation<'a> {
         self.try_read_value("joints", time, |v, t| {
             crate::value::read_array(v, t, crate::value::read_token)
         })
+    }
+
+    /// Writes [`Self::joints`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_joints(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[&str],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_array(value, batch.tokens(), crate::value::write_token);
+        batch.set(Self::JOINTS, value)
     }
 
     /// The USD name of [`Self::rotations`].
@@ -504,6 +630,33 @@ impl<'a> SkelAnimation<'a> {
         self.try_read_value("rotations", time, crate::value::read_quatf_array_shared)
     }
 
+    /// Writes [`Self::rotations`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_rotations(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[[f32; 4]],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_quatf_array(value, batch.tokens());
+        batch.set(Self::ROTATIONS, value)
+    }
+
+    /// Writes [`Self::rotations`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_rotations_owned(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<[f32; 4]>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_quatf_array_owned(value, batch.tokens());
+        batch.set(Self::ROTATIONS, value)
+    }
+
+    /// Writes [`Self::rotations`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_rotations_shared(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::sync::Arc<::alloc::vec::Vec<[f32; 4]>>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_quatf_array_shared(value, batch.tokens());
+        batch.set(Self::ROTATIONS, value)
+    }
+
     /// The USD name of [`Self::scales`].
     pub const SCALES: &'static str = "scales";
 
@@ -530,6 +683,15 @@ impl<'a> SkelAnimation<'a> {
         time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<[f32; 3]>>, ::layerstack::ArrayReadError> {
         self.try_read_value("scales", time, crate::value::read_half3_array)
+    }
+
+    /// Writes [`Self::scales`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_scales(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[[f32; 3]],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_half3_array(value, batch.tokens());
+        batch.set(Self::SCALES, value)
     }
 
     /// The USD name of [`Self::translations`].
@@ -564,6 +726,33 @@ impl<'a> SkelAnimation<'a> {
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("translations", time, crate::value::read_float3_array_shared)
+    }
+
+    /// Writes [`Self::translations`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_translations(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[[f32; 3]],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3_array(value, batch.tokens());
+        batch.set(Self::TRANSLATIONS, value)
+    }
+
+    /// Writes [`Self::translations`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_translations_owned(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<[f32; 3]>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3_array_owned(value, batch.tokens());
+        batch.set(Self::TRANSLATIONS, value)
+    }
+
+    /// Writes [`Self::translations`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_translations_shared(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3_array_shared(value, batch.tokens());
+        batch.set(Self::TRANSLATIONS, value)
     }
 }
 
@@ -1007,6 +1196,15 @@ impl<'a> SkelBindingApi<'a> {
         )
     }
 
+    /// Writes [`Self::geom_bind_transform`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_geom_bind_transform(
+        batch: &mut crate::BatchPrim<'_>,
+        value: [[f64; 4]; 4],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_matrix4d(value, batch.tokens());
+        batch.set(Self::GEOM_BIND_TRANSFORM, value)
+    }
+
     /// The USD name of [`Self::joint_indices`].
     pub const JOINT_INDICES: &'static str = "primvars:skel:jointIndices";
 
@@ -1050,6 +1248,33 @@ impl<'a> SkelBindingApi<'a> {
             time,
             crate::value::read_int_array_shared,
         )
+    }
+
+    /// Writes [`Self::joint_indices`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_joint_indices(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[i32],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_int_array(value, batch.tokens());
+        batch.set(Self::JOINT_INDICES, value)
+    }
+
+    /// Writes [`Self::joint_indices`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_joint_indices_owned(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<i32>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_int_array_owned(value, batch.tokens());
+        batch.set(Self::JOINT_INDICES, value)
+    }
+
+    /// Writes [`Self::joint_indices`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_joint_indices_shared(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::sync::Arc<::alloc::vec::Vec<i32>>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_int_array_shared(value, batch.tokens());
+        batch.set(Self::JOINT_INDICES, value)
     }
 
     /// The USD name of [`Self::joint_weights`].
@@ -1097,6 +1322,33 @@ impl<'a> SkelBindingApi<'a> {
         )
     }
 
+    /// Writes [`Self::joint_weights`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_joint_weights(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[f32],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float_array(value, batch.tokens());
+        batch.set(Self::JOINT_WEIGHTS, value)
+    }
+
+    /// Writes [`Self::joint_weights`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_joint_weights_owned(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<f32>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float_array_owned(value, batch.tokens());
+        batch.set(Self::JOINT_WEIGHTS, value)
+    }
+
+    /// Writes [`Self::joint_weights`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_joint_weights_shared(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::sync::Arc<::alloc::vec::Vec<f32>>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float_array_shared(value, batch.tokens());
+        batch.set(Self::JOINT_WEIGHTS, value)
+    }
+
     /// The USD name of [`Self::skinning_method`].
     pub const SKINNING_METHOD: &'static str = "primvars:skel:skinningMethod";
 
@@ -1114,8 +1366,25 @@ impl<'a> SkelBindingApi<'a> {
         )
     }
 
+    /// Writes [`Self::skinning_method`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_skinning_method(
+        batch: &mut crate::BatchPrim<'_>,
+        value: SkelBindingApiSkinningMethod,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::SKINNING_METHOD, value)
+    }
+
     /// The USD name of [`Self::animation_source`].
     pub const ANIMATION_SOURCE: &'static str = "skel:animationSource";
+
+    /// Writes [`Self::animation_source`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_animation_source(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::ANIMATION_SOURCE, value)
+    }
 
     #[doc = "Animation source to be bound to Skeleton primitives at or beneath the location at which this property is defined."]
     #[doc = ""]
@@ -1154,8 +1423,25 @@ impl<'a> SkelBindingApi<'a> {
         })
     }
 
+    /// Writes [`Self::blend_shapes`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_blend_shapes(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[&str],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_array(value, batch.tokens(), crate::value::write_token);
+        batch.set(Self::BLEND_SHAPES, value)
+    }
+
     /// The USD name of [`Self::blend_shape_targets`].
     pub const BLEND_SHAPE_TARGETS: &'static str = "skel:blendShapeTargets";
+
+    /// Writes [`Self::blend_shape_targets`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_blend_shape_targets(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::BLEND_SHAPE_TARGETS, value)
+    }
 
     #[doc = "Ordered list of all target blend shapes."]
     #[doc = ""]
@@ -1194,8 +1480,25 @@ impl<'a> SkelBindingApi<'a> {
         })
     }
 
+    /// Writes [`Self::joints`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_joints(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[&str],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_array(value, batch.tokens(), crate::value::write_token);
+        batch.set(Self::JOINTS, value)
+    }
+
     /// The USD name of [`Self::skeleton`].
     pub const SKELETON: &'static str = "skel:skeleton";
+
+    /// Writes [`Self::skeleton`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_skeleton(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::SKELETON, value)
+    }
 
     #[doc = "Skeleton to be bound to this prim and its descendents that possess a mapping and weighting to the joints of the identified Skeleton."]
     #[doc = ""]
@@ -1769,6 +2072,15 @@ impl<'a> Skeleton<'a> {
         self.try_read_value("bindTransforms", time, crate::value::read_matrix4d_array)
     }
 
+    /// Writes [`Self::bind_transforms`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_bind_transforms(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[[[f64; 4]; 4]],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_matrix4d_array(value, batch.tokens());
+        batch.set(Self::BIND_TRANSFORMS, value)
+    }
+
     /// The USD name of [`Self::joint_names`].
     pub const JOINT_NAMES: &'static str = "jointNames";
 
@@ -1793,6 +2105,15 @@ impl<'a> Skeleton<'a> {
         self.try_read_value("jointNames", time, |v, t| {
             crate::value::read_array(v, t, crate::value::read_token)
         })
+    }
+
+    /// Writes [`Self::joint_names`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_joint_names(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[&str],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_array(value, batch.tokens(), crate::value::write_token);
+        batch.set(Self::JOINT_NAMES, value)
     }
 
     /// The USD name of [`Self::joints`].
@@ -1821,6 +2142,15 @@ impl<'a> Skeleton<'a> {
         })
     }
 
+    /// Writes [`Self::joints`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_joints(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[&str],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_array(value, batch.tokens(), crate::value::write_token);
+        batch.set(Self::JOINTS, value)
+    }
+
     /// The USD name of [`Self::rest_transforms`].
     pub const REST_TRANSFORMS: &'static str = "restTransforms";
 
@@ -1841,6 +2171,15 @@ impl<'a> Skeleton<'a> {
         time: ::layerstack::Time,
     ) -> Result<Option<::alloc::vec::Vec<[[f64; 4]; 4]>>, ::layerstack::ArrayReadError> {
         self.try_read_value("restTransforms", time, crate::value::read_matrix4d_array)
+    }
+
+    /// Writes [`Self::rest_transforms`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_rest_transforms(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[[[f64; 4]; 4]],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_matrix4d_array(value, batch.tokens());
+        batch.set(Self::REST_TRANSFORMS, value)
     }
 }
 

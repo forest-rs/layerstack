@@ -108,6 +108,15 @@ impl<'a> RenderPass<'a> {
         self.try_read_value("command", time, crate::value::read_string_array_shared)
     }
 
+    /// Writes [`Self::command`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_command(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[&str],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_string_array(value, batch.tokens());
+        batch.set(Self::COMMAND, value)
+    }
+
     /// The USD name of [`Self::file_name`].
     pub const FILE_NAME: &'static str = "fileName";
 
@@ -122,8 +131,25 @@ impl<'a> RenderPass<'a> {
         self.read_value("fileName", crate::value::read_asset)
     }
 
+    /// Writes [`Self::file_name`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_file_name(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_asset(value, batch.tokens());
+        batch.set(Self::FILE_NAME, value)
+    }
+
     /// The USD name of [`Self::input_passes`].
     pub const INPUT_PASSES: &'static str = "inputPasses";
+
+    /// Writes [`Self::input_passes`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_input_passes(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::INPUT_PASSES, value)
+    }
 
     #[doc = "The RenderPasses that this pass depends on. For example, this pass might depend on the output from a 'Render Texture' pass, which gets used as input for this pass."]
     #[doc = ""]
@@ -150,8 +176,25 @@ impl<'a> RenderPass<'a> {
         self.read_value("passType", crate::value::read_token)
     }
 
+    /// Writes [`Self::pass_type`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_pass_type(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::PASS_TYPE, value)
+    }
+
     /// The USD name of [`Self::render_source`].
     pub const RENDER_SOURCE: &'static str = "renderSource";
+
+    /// Writes [`Self::render_source`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_render_source(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::RENDER_SOURCE, value)
+    }
 
     #[doc = "Points to render configuration for this pass. Targets a relationship to a RenderSettings, or if fileName is set, points to configuration within that file."]
     #[doc = ""]
@@ -438,6 +481,14 @@ impl<'a> RenderProduct<'a> {
     /// The USD name of [`Self::ordered_vars`].
     pub const ORDERED_VARS: &'static str = "orderedVars";
 
+    /// Writes [`Self::ordered_vars`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_ordered_vars(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::ORDERED_VARS, value)
+    }
+
     #[doc = "Specifies the RenderVars that should be used and combined into the final output product. The order is provided to the render executable and pipeline tools."]
     #[doc = ""]
     #[doc = "USD relationship `orderedVars` (`rel`)."]
@@ -469,6 +520,15 @@ impl<'a> RenderProduct<'a> {
         self.read_value_at("productName", time, crate::value::read_token)
     }
 
+    /// Writes [`Self::product_name`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_product_name(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::PRODUCT_NAME, value)
+    }
+
     /// The USD name of [`Self::product_type`].
     pub const PRODUCT_TYPE: &'static str = "productType";
 
@@ -481,6 +541,15 @@ impl<'a> RenderProduct<'a> {
     #[must_use]
     pub fn product_type(&self) -> Option<RenderProductProductType> {
         self.read_value("productType", RenderProductProductType::read)
+    }
+
+    /// Writes [`Self::product_type`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_product_type(
+        batch: &mut crate::BatchPrim<'_>,
+        value: RenderProductProductType,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::PRODUCT_TYPE, value)
     }
 }
 
@@ -688,6 +757,15 @@ impl<'a> RenderSettings<'a> {
         })
     }
 
+    /// Writes [`Self::included_purposes`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_included_purposes(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[&str],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_array(value, batch.tokens(), crate::value::write_token);
+        batch.set(Self::INCLUDED_PURPOSES, value)
+    }
+
     /// The USD name of [`Self::material_binding_purposes`].
     pub const MATERIAL_BINDING_PURPOSES: &'static str = "materialBindingPurposes";
 
@@ -714,8 +792,25 @@ impl<'a> RenderSettings<'a> {
         })
     }
 
+    /// Writes [`Self::material_binding_purposes`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_material_binding_purposes(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[&str],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_array(value, batch.tokens(), crate::value::write_token);
+        batch.set(Self::MATERIAL_BINDING_PURPOSES, value)
+    }
+
     /// The USD name of [`Self::products`].
     pub const PRODUCTS: &'static str = "products";
+
+    /// Writes [`Self::products`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_products(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::PRODUCTS, value)
+    }
 
     #[doc = "Specifies the RenderProducts that a render of this scene should produce. If no products are specified, renderers are expected to produce a default RGB image."]
     #[doc = ""]
@@ -740,6 +835,15 @@ impl<'a> RenderSettings<'a> {
     #[must_use]
     pub fn rendering_color_space(&self) -> Option<&'a str> {
         self.read_value("renderingColorSpace", crate::value::read_token)
+    }
+
+    /// Writes [`Self::rendering_color_space`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_rendering_color_space(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::RENDERING_COLOR_SPACE, value)
     }
 }
 
@@ -994,8 +1098,25 @@ impl<'a> RenderSettingsBase<'a> {
         )
     }
 
+    /// Writes [`Self::aspect_ratio_conform_policy`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_aspect_ratio_conform_policy(
+        batch: &mut crate::BatchPrim<'_>,
+        value: RenderSettingsBaseAspectRatioConformPolicy,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::ASPECT_RATIO_CONFORM_POLICY, value)
+    }
+
     /// The USD name of [`Self::camera`].
     pub const CAMERA: &'static str = "camera";
+
+    /// Writes [`Self::camera`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_camera(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::CAMERA, value)
+    }
 
     #[doc = "A relationship that specifies the primary camera to use for a render. Must target a Camera prim."]
     #[doc = ""]
@@ -1019,6 +1140,15 @@ impl<'a> RenderSettingsBase<'a> {
         self.read_value("dataWindowNDC", crate::value::read_float4)
     }
 
+    /// Writes [`Self::data_window_ndc`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_data_window_ndc(
+        batch: &mut crate::BatchPrim<'_>,
+        value: [f32; 4],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float4(value, batch.tokens());
+        batch.set(Self::DATA_WINDOW_NDC, value)
+    }
+
     /// The USD name of [`Self::disable_depth_of_field`].
     pub const DISABLE_DEPTH_OF_FIELD: &'static str = "disableDepthOfField";
 
@@ -1031,6 +1161,15 @@ impl<'a> RenderSettingsBase<'a> {
     #[must_use]
     pub fn disable_depth_of_field(&self) -> Option<bool> {
         self.read_value("disableDepthOfField", crate::value::read_bool)
+    }
+
+    /// Writes [`Self::disable_depth_of_field`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_disable_depth_of_field(
+        batch: &mut crate::BatchPrim<'_>,
+        value: bool,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_bool(value, batch.tokens());
+        batch.set(Self::DISABLE_DEPTH_OF_FIELD, value)
     }
 
     /// The USD name of [`Self::disable_motion_blur`].
@@ -1047,6 +1186,15 @@ impl<'a> RenderSettingsBase<'a> {
         self.read_value("disableMotionBlur", crate::value::read_bool)
     }
 
+    /// Writes [`Self::disable_motion_blur`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_disable_motion_blur(
+        batch: &mut crate::BatchPrim<'_>,
+        value: bool,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_bool(value, batch.tokens());
+        batch.set(Self::DISABLE_MOTION_BLUR, value)
+    }
+
     /// The USD name of [`Self::instantaneous_shutter`].
     pub const INSTANTANEOUS_SHUTTER: &'static str = "instantaneousShutter";
 
@@ -1059,6 +1207,15 @@ impl<'a> RenderSettingsBase<'a> {
     #[must_use]
     pub fn instantaneous_shutter(&self) -> Option<bool> {
         self.read_value("instantaneousShutter", crate::value::read_bool)
+    }
+
+    /// Writes [`Self::instantaneous_shutter`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_instantaneous_shutter(
+        batch: &mut crate::BatchPrim<'_>,
+        value: bool,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_bool(value, batch.tokens());
+        batch.set(Self::INSTANTANEOUS_SHUTTER, value)
     }
 
     /// The USD name of [`Self::pixel_aspect_ratio`].
@@ -1075,6 +1232,15 @@ impl<'a> RenderSettingsBase<'a> {
         self.read_value("pixelAspectRatio", crate::value::read_float)
     }
 
+    /// Writes [`Self::pixel_aspect_ratio`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_pixel_aspect_ratio(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::PIXEL_ASPECT_RATIO, value)
+    }
+
     /// The USD name of [`Self::resolution`].
     pub const RESOLUTION: &'static str = "resolution";
 
@@ -1087,6 +1253,15 @@ impl<'a> RenderSettingsBase<'a> {
     #[must_use]
     pub fn resolution(&self) -> Option<[i32; 2]> {
         self.read_value("resolution", crate::value::read_int2)
+    }
+
+    /// Writes [`Self::resolution`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_resolution(
+        batch: &mut crate::BatchPrim<'_>,
+        value: [i32; 2],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_int2(value, batch.tokens());
+        batch.set(Self::RESOLUTION, value)
     }
 }
 
@@ -1391,6 +1566,15 @@ impl<'a> RenderVar<'a> {
         self.read_value("dataType", crate::value::read_token)
     }
 
+    /// Writes [`Self::data_type`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_data_type(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::DATA_TYPE, value)
+    }
+
     /// The USD name of [`Self::source_name`].
     pub const SOURCE_NAME: &'static str = "sourceName";
 
@@ -1405,6 +1589,15 @@ impl<'a> RenderVar<'a> {
         self.read_value("sourceName", crate::value::read_string)
     }
 
+    /// Writes [`Self::source_name`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_source_name(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_string(value, batch.tokens());
+        batch.set(Self::SOURCE_NAME, value)
+    }
+
     /// The USD name of [`Self::source_type`].
     pub const SOURCE_TYPE: &'static str = "sourceType";
 
@@ -1417,6 +1610,15 @@ impl<'a> RenderVar<'a> {
     #[must_use]
     pub fn source_type(&self) -> Option<RenderVarSourceType> {
         self.read_value("sourceType", RenderVarSourceType::read)
+    }
+
+    /// Writes [`Self::source_type`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_source_type(
+        batch: &mut crate::BatchPrim<'_>,
+        value: RenderVarSourceType,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::SOURCE_TYPE, value)
     }
 }
 

@@ -114,8 +114,43 @@ impl<'a> LODDistanceHeuristic<'a> {
         )
     }
 
+    /// Writes [`Self::blend_thresholds`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_blend_thresholds(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[f32],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float_array(value, batch.tokens());
+        batch.set(Self::BLEND_THRESHOLDS, value)
+    }
+
+    /// Writes [`Self::blend_thresholds`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_blend_thresholds_owned(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<f32>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float_array_owned(value, batch.tokens());
+        batch.set(Self::BLEND_THRESHOLDS, value)
+    }
+
+    /// Writes [`Self::blend_thresholds`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_blend_thresholds_shared(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::sync::Arc<::alloc::vec::Vec<f32>>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float_array_shared(value, batch.tokens());
+        batch.set(Self::BLEND_THRESHOLDS, value)
+    }
+
     /// The USD name of [`Self::bounding_volume`].
     pub const BOUNDING_VOLUME: &'static str = "boundingVolume";
+
+    /// Writes [`Self::bounding_volume`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_bounding_volume(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::BOUNDING_VOLUME, value)
+    }
 
     #[doc = "Optional relationship to a Boundable prim that defines the bounding volume for this LOD Root, the prim's extent will be used for distance calculation if it is valid (not empty)."]
     #[doc = ""]
@@ -148,6 +183,15 @@ impl<'a> LODDistanceHeuristic<'a> {
         self.read_value_at("center", time, crate::value::read_float3)
     }
 
+    /// Writes [`Self::center`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_center(
+        batch: &mut crate::BatchPrim<'_>,
+        value: [f32; 3],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3(value, batch.tokens());
+        batch.set(Self::CENTER, value)
+    }
+
     /// The USD name of [`Self::thresholds`].
     pub const THRESHOLDS: &'static str = "thresholds";
 
@@ -171,6 +215,33 @@ impl<'a> LODDistanceHeuristic<'a> {
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<f32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("thresholds", time, crate::value::read_float_array_shared)
+    }
+
+    /// Writes [`Self::thresholds`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_thresholds(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[f32],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float_array(value, batch.tokens());
+        batch.set(Self::THRESHOLDS, value)
+    }
+
+    /// Writes [`Self::thresholds`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_thresholds_owned(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<f32>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float_array_owned(value, batch.tokens());
+        batch.set(Self::THRESHOLDS, value)
+    }
+
+    /// Writes [`Self::thresholds`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_thresholds_shared(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::sync::Arc<::alloc::vec::Vec<f32>>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float_array_shared(value, batch.tokens());
+        batch.set(Self::THRESHOLDS, value)
     }
 }
 
@@ -401,6 +472,15 @@ impl<'a> LODHeuristic<'a> {
     pub fn lod_domain(&self) -> Option<&'a str> {
         self.read_value("lod:domain", crate::value::read_token)
     }
+
+    /// Writes [`Self::lod_domain`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_lod_domain(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &str,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_token(value, batch.tokens());
+        batch.set(Self::LOD_DOMAIN, value)
+    }
 }
 
 #[doc = "Authors the properties of OpenUSD's `LODHeuristic` through a [`SchemaEdit`]; it derefs to the handle of the schema it inherits from."]
@@ -602,6 +682,15 @@ impl<'a> LODOverrideApi<'a> {
         self.read_value_at("lod:override:index", time, crate::value::read_float)
     }
 
+    /// Writes [`Self::lod_override_index`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_lod_override_index(
+        batch: &mut crate::BatchPrim<'_>,
+        value: f32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float(value, batch.tokens());
+        batch.set(Self::LOD_OVERRIDE_INDEX, value)
+    }
+
     /// The USD name of [`Self::lod_override_mode`].
     pub const LOD_OVERRIDE_MODE: &'static str = "lod:override:mode";
 
@@ -627,6 +716,15 @@ impl<'a> LODOverrideApi<'a> {
             time,
             LODOverrideApiLodOverrideMode::read,
         )
+    }
+
+    /// Writes [`Self::lod_override_mode`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_lod_override_mode(
+        batch: &mut crate::BatchPrim<'_>,
+        value: LODOverrideApiLodOverrideMode,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::LOD_OVERRIDE_MODE, value)
     }
 }
 
@@ -804,8 +902,25 @@ impl<'a> LODRootApi<'a> {
         self.read_value_at("lod:default:index", time, crate::value::read_int)
     }
 
+    /// Writes [`Self::lod_default_index`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_lod_default_index(
+        batch: &mut crate::BatchPrim<'_>,
+        value: i32,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_int(value, batch.tokens());
+        batch.set(Self::LOD_DEFAULT_INDEX, value)
+    }
+
     /// The USD name of [`Self::lod_heuristics`].
     pub const LOD_HEURISTICS: &'static str = "lod:heuristics";
+
+    /// Writes [`Self::lod_heuristics`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_lod_heuristics(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::LOD_HEURISTICS, value)
+    }
 
     #[doc = "Relationship targeting all the heuristic prims that could be used for this particular LOD root."]
     #[doc = ""]
@@ -1065,8 +1180,43 @@ impl<'a> LODScreenSizeHeuristic<'a> {
         )
     }
 
+    /// Writes [`Self::blend_thresholds`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_blend_thresholds(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[f32],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float_array(value, batch.tokens());
+        batch.set(Self::BLEND_THRESHOLDS, value)
+    }
+
+    /// Writes [`Self::blend_thresholds`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_blend_thresholds_owned(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<f32>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float_array_owned(value, batch.tokens());
+        batch.set(Self::BLEND_THRESHOLDS, value)
+    }
+
+    /// Writes [`Self::blend_thresholds`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_blend_thresholds_shared(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::sync::Arc<::alloc::vec::Vec<f32>>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float_array_shared(value, batch.tokens());
+        batch.set(Self::BLEND_THRESHOLDS, value)
+    }
+
     /// The USD name of [`Self::bounding_volume`].
     pub const BOUNDING_VOLUME: &'static str = "boundingVolume";
+
+    /// Writes [`Self::bounding_volume`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_bounding_volume(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<::layerstack::TargetPath>,
+    ) -> Result<(), crate::BatchError> {
+        batch.set_targets(Self::BOUNDING_VOLUME, value)
+    }
 
     #[doc = "Optional relationship to a Boundable prim that defines the bounding volume for this LOD Root, used for size calculation if the referenced prim has a valid extent."]
     #[doc = ""]
@@ -1113,6 +1263,33 @@ impl<'a> LODScreenSizeHeuristic<'a> {
         self.try_read_value("extent", time, crate::value::read_float3_array_shared)
     }
 
+    /// Writes [`Self::extent`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_extent(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[[f32; 3]],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3_array(value, batch.tokens());
+        batch.set(Self::EXTENT, value)
+    }
+
+    /// Writes [`Self::extent`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_extent_owned(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<[f32; 3]>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3_array_owned(value, batch.tokens());
+        batch.set(Self::EXTENT, value)
+    }
+
+    /// Writes [`Self::extent`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_extent_shared(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::sync::Arc<::alloc::vec::Vec<[f32; 3]>>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float3_array_shared(value, batch.tokens());
+        batch.set(Self::EXTENT, value)
+    }
+
     /// The USD name of [`Self::projection_method`].
     pub const PROJECTION_METHOD: &'static str = "projectionMethod";
 
@@ -1128,6 +1305,15 @@ impl<'a> LODScreenSizeHeuristic<'a> {
             "projectionMethod",
             LODScreenSizeHeuristicProjectionMethod::read,
         )
+    }
+
+    /// Writes [`Self::projection_method`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_projection_method(
+        batch: &mut crate::BatchPrim<'_>,
+        value: LODScreenSizeHeuristicProjectionMethod,
+    ) -> Result<(), crate::BatchError> {
+        let value = value.write(batch.tokens());
+        batch.set(Self::PROJECTION_METHOD, value)
     }
 
     /// The USD name of [`Self::thresholds`].
@@ -1153,6 +1339,33 @@ impl<'a> LODScreenSizeHeuristic<'a> {
     ) -> Result<Option<::alloc::sync::Arc<::alloc::vec::Vec<f32>>>, ::layerstack::ArrayReadError>
     {
         self.try_read_value("thresholds", time, crate::value::read_float_array_shared)
+    }
+
+    /// Writes [`Self::thresholds`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_thresholds(
+        batch: &mut crate::BatchPrim<'_>,
+        value: &[f32],
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float_array(value, batch.tokens());
+        batch.set(Self::THRESHOLDS, value)
+    }
+
+    /// Writes [`Self::thresholds`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_thresholds_owned(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::vec::Vec<f32>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float_array_owned(value, batch.tokens());
+        batch.set(Self::THRESHOLDS, value)
+    }
+
+    /// Writes [`Self::thresholds`] in a fresh layer. Returns the batch's declaration or value error.
+    pub fn set_thresholds_shared(
+        batch: &mut crate::BatchPrim<'_>,
+        value: ::alloc::sync::Arc<::alloc::vec::Vec<f32>>,
+    ) -> Result<(), crate::BatchError> {
+        let value = crate::value::write_float_array_shared(value, batch.tokens());
+        batch.set(Self::THRESHOLDS, value)
     }
 }
 

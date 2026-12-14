@@ -13,7 +13,9 @@
  *
  * - `compact` (the default): 16 bytes per vertex where a mesh has a
  *   position, a normal and `st`. Positions are `snorm16` ×4 (the fourth
- *   padding) relative to the mesh's bounds, decoded by
+ *   padding) relative to the mesh's bounds. Non-finite coordinates decode
+ *   to the center of their finite axis, or zero if the axis has no finite
+ *   values. Positions are decoded by
  *   {@link MeshVertices.decode} (one uniform scale and an offset, to fold
  *   into the model matrix); normals `snorm8` ×4; `st` and other texture
  *   coordinate sets `float16` ×2 when every value is below
@@ -180,17 +182,24 @@ export function quantizePositions(positions: Float32Array): { array: Int16Array;
   for (let at = 0; at < positions.length; at += 3) {
     for (let axis = 0; axis < 3; axis++) {
       const value = positions[at + axis]!;
+      if (!Number.isFinite(value)) continue;
       if (value < min[axis]!) min[axis] = value;
       if (value > max[axis]!) max[axis] = value;
     }
   }
-  const offset: [number, number, number] = count === 0 ? [0, 0, 0] : [0, 1, 2].map((axis) => (min[axis]! + max[axis]!) / 2) as [number, number, number];
-  const half = count === 0 ? 0 : Math.max(max[0]! - min[0]!, max[1]! - min[1]!, max[2]! - min[2]!) / 2;
-  const scale = half > 0 && Number.isFinite(half) ? half : 1;
+  const offset: [number, number, number] = [0, 0, 0];
+  let half = 0;
+  for (let axis = 0; axis < 3; axis++) {
+    if (min[axis] === Infinity) continue;
+    offset[axis] = (min[axis]! + max[axis]!) / 2;
+    half = Math.max(half, (max[axis]! - min[axis]!) / 2);
+  }
+  const scale = half || 1;
   const array = new Int16Array(4 * count);
   const toUnit = SNORM16 / scale;
   const [x, y, z] = offset;
   const snorm = (value: number) => {
+    if (!Number.isFinite(value)) return 0;
     const q = Math.round(value * toUnit);
     return q > SNORM16 ? SNORM16 : q < -SNORM16 ? -SNORM16 : q;
   };

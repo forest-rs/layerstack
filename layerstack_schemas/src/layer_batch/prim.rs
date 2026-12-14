@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use alloc::{boxed::Box, string::String, sync::Arc, vec::Vec};
-use hashbrown::{HashMap, HashSet, hash_map::Entry};
+use hashbrown::{HashMap, HashSet};
 use layerstack::{
     CannotApply, ListOp, PrimDefinition, PrimSpec, PropertyDefinition, PropertyEntry, PropertyKind,
     PropertySpec, PropertyType, SchemaRegistry, TargetPath, TokenId, TokenInterner, Value,
@@ -433,29 +433,28 @@ impl<'a> BatchPrim<'a> {
 
     fn set_property(&mut self, name: TokenId, spec: PropertySpec) {
         let properties = &mut self.spec.properties;
-        if self.property_slots.is_none() && properties.len() >= INDEX_PROPERTY_SLOTS_AT {
-            self.property_slots = Some(
+        let existing = if properties.len() < INDEX_PROPERTY_SLOTS_AT {
+            properties.iter_mut().find(|entry| entry.name == name)
+        } else {
+            let slots = self.property_slots.get_or_insert_with(|| {
                 properties
                     .iter()
                     .enumerate()
                     .map(|(at, property)| (property.name, at))
-                    .collect(),
-            );
+                    .collect()
+            });
+            // New names take the next slot in authored order.
+            let slot = *slots.entry(name).or_insert(properties.len());
+            properties.get_mut(slot)
+        };
+        if let Some(entry) = existing {
+            *Arc::make_mut(&mut entry.spec) = spec;
+        } else {
+            properties.push(PropertyEntry {
+                name,
+                spec: Arc::new(spec),
+            });
         }
-        if let Some(slots) = &mut self.property_slots {
-            match slots.entry(name) {
-                Entry::Occupied(entry) => properties[*entry.get()].spec = Arc::new(spec),
-                Entry::Vacant(entry) => {
-                    entry.insert(properties.len());
-                    properties.push(PropertyEntry {
-                        name,
-                        spec: Arc::new(spec),
-                    });
-                }
-            }
-            return;
-        }
-        self.spec.set_property(name, spec);
     }
 }
 
@@ -657,7 +656,9 @@ mod tests {
             prim.set(name, Value::Int(1)).unwrap();
         }
         assert!(prim.property_slots.is_none());
+        let first = Arc::as_ptr(&prim.spec.properties[0].spec);
         prim.set(&names[0], Value::Int(2)).unwrap();
+        assert_eq!(Arc::as_ptr(&prim.spec.properties[0].spec), first);
         assert!(prim.property_slots.is_some());
         prim.set(&names[INDEX_PROPERTY_SLOTS_AT], Value::Int(3))
             .unwrap();

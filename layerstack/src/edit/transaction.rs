@@ -1426,7 +1426,7 @@ impl Transaction {
     /// targets selected from composition, which need a current stage.
     pub fn apply(&self, store: &mut dyn LayerStore) -> Result<Self, EditError> {
         let store_layer = self.check_edit_targets(store, None)?;
-        apply::apply(store, self, None, None, store_layer).map(|applied| applied.inverse)
+        apply::apply_to_store(store, self, store_layer)
     }
 
     fn push(&mut self, op: Op) -> &mut Self {

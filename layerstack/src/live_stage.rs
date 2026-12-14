@@ -637,7 +637,7 @@ impl LiveStage {
             .then_some(self.local_namespace.built())
             .flatten()
             .map(|index| index as &dyn crate::edit::SourceNamespace);
-        let outcome = crate::edit::apply(store, txn, Some(&self.stage), namespace, store_layer)?;
+        let outcome = crate::edit::apply(store, txn, &self.stage, namespace, store_layer)?;
         self.preparation_generations_dirty |= !outcome.layers.is_empty();
         let layers = outcome
             .layers

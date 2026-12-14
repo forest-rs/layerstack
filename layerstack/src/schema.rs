@@ -382,6 +382,19 @@ pub struct SchemaDefinition {
 }
 
 impl SchemaDefinition {
+    fn application_targets(&self, instance: Option<&str>, tokens: &TokenInterner) -> &[TokenId] {
+        if !self.instance_can_only_apply_to.is_empty()
+            && let Some(instance) = instance.and_then(|instance| tokens.lookup(instance))
+            && let Some((_, types)) = self
+                .instance_can_only_apply_to
+                .iter()
+                .find(|(name, types)| *name == instance && !types.is_empty())
+        {
+            return types;
+        }
+        &self.can_only_apply_to
+    }
+
     /// A schema of `kind` with nothing defined yet.
     #[must_use]
     pub fn new(name: TokenId, kind: SchemaKind) -> Self {
@@ -748,7 +761,7 @@ impl SchemaRegistryBuilder {
     /// store whose stages will use the registry.
     #[must_use]
     pub fn build(self, tokens: &TokenInterner) -> SchemaRegistry {
-        let mut schemas = HashMap::new();
+        let mut schemas = HashMap::with_capacity(self.schemas.len());
         for schema in self.schemas {
             schemas.insert(schema.name, schema);
         }
@@ -768,24 +781,97 @@ impl SchemaRegistryBuilder {
         }
         build.collect_auto_applies(&self.auto_applies);
 
-        let mut definitions = HashMap::new();
+        let mut definitions = Vec::with_capacity(names.len());
         for &name in &names {
             let definition = if schemas[&name].kind.is_typed() {
                 build.typed_definition(name)
             } else {
                 build.api_definition(name, &mut Vec::new()).0
             };
-            definitions.insert(name, Arc::new(definition));
+            definitions.push(Arc::new(definition));
         }
-        let issues = build.issues;
+        // Release the composition caches before assembling the final entries.
+        let issues = core::mem::take(&mut build.issues);
+        drop(build);
+        let entries: Vec<_> = names
+            .into_iter()
+            .zip(definitions)
+            .map(|(name, prim)| {
+                let schema = schemas.remove(&name).expect("registered schema");
+                RegisteredSchema::new(schema, prim, tokens)
+            })
+            .collect();
+        drop(schemas);
+        let index = entries
+            .iter()
+            .enumerate()
+            .map(|(i, entry)| (entry.schema.name, i))
+            .collect();
         SchemaRegistry {
             metadata: self.metadata,
-            schemas,
-            definitions,
+            entries,
+            index,
             issues,
             tokens: Some(tokens.mark()),
         }
     }
+}
+
+/// Keep the declaration beside its composed definition so application
+/// checks need one lookup. The registry indexes these records by name.
+#[derive(Clone, Debug)]
+struct RegisteredSchema {
+    schema: SchemaDefinition,
+    prim: Arc<PrimDefinition>,
+    // Last bytes of property names, including properties from built-in APIs.
+    endings: u64,
+}
+
+impl RegisteredSchema {
+    fn new(schema: SchemaDefinition, prim: Arc<PrimDefinition>, tokens: &TokenInterner) -> Self {
+        let mut endings = 0;
+        if schema.kind == SchemaKind::MultipleApplyApi {
+            for property in prim.properties() {
+                endings |= ending_bit(tokens.resolve(property.name));
+            }
+        }
+        Self {
+            schema,
+            prim,
+            endings,
+        }
+    }
+
+    fn allows_instance(&self, instance: &str, tokens: &TokenInterner) -> bool {
+        if instance.is_empty() {
+            return false;
+        }
+        if !self.schema.allowed_instance_names.is_empty()
+            && !tokens
+                .lookup(instance)
+                .is_some_and(|name| self.schema.allowed_instance_names.contains(&name))
+        {
+            return false;
+        }
+        let mut segments = instance.rsplit(':');
+        let base = segments.next().expect("rsplit includes the last segment");
+        // Spec: AOUSD Core §7.3.3, §16.2.8 (identifiers are XID).
+        if !crate::ident::is_identifier(base) || !segments.all(crate::ident::is_identifier) {
+            return false;
+        }
+        self.endings & ending_bit(base) == 0
+            || self.prim.properties().iter().all(|property| {
+                let name = tokens.resolve(property.name);
+                // A base name is always a suffix. Only a possible collision
+                // needs the full namespace and placeholder scan.
+                !name.ends_with(base) || template_base_name(name) != base
+            })
+    }
+}
+
+// Equal names end in the same byte. Collisions only trigger an exact check.
+fn ending_bit(name: &str) -> u64 {
+    name.as_bytes().last().map_or(0, |&b| 1_u64 << (b % 64))
 }
 
 /// Schema definitions and the prim definitions they build.
@@ -798,8 +884,8 @@ impl SchemaRegistryBuilder {
 #[derive(Clone, Debug, Default)]
 pub struct SchemaRegistry {
     metadata: HashMap<TokenId, MetadataDefinition>,
-    schemas: HashMap<TokenId, SchemaDefinition>,
-    definitions: HashMap<TokenId, Arc<PrimDefinition>>,
+    entries: Vec<RegisteredSchema>,
+    index: HashMap<TokenId, usize>,
     issues: Vec<SchemaIssue>,
     /// The ids of the interner the registry was built on, `None` for the
     /// empty default registry, which holds none.
@@ -861,15 +947,19 @@ impl SchemaRegistry {
         SchemaRegistryBuilder::default()
     }
 
+    fn entry(&self, name: TokenId) -> Option<&RegisteredSchema> {
+        self.index.get(&name).map(|&slot| &self.entries[slot])
+    }
+
     /// The registered schema named `name`.
     #[must_use]
     pub fn schema(&self, name: TokenId) -> Option<&SchemaDefinition> {
-        self.schemas.get(&name)
+        self.entry(name).map(|entry| &entry.schema)
     }
 
     /// Every registered schema, in no particular order.
     pub fn schemas(&self) -> impl Iterator<Item = &SchemaDefinition> {
-        self.schemas.values()
+        self.entries.iter().map(|entry| &entry.schema)
     }
 
     /// The prim definition of the schema `name` itself: its properties
@@ -880,7 +970,7 @@ impl SchemaRegistry {
     /// Spec: AOUSD Core §13.3.2.3 (`build_prim_definition`).
     #[must_use]
     pub fn schema_definition(&self, name: TokenId) -> Option<&PrimDefinition> {
-        self.definitions.get(&name).map(Arc::as_ref)
+        self.entry(name).map(|entry| entry.prim.as_ref())
     }
 
     /// What building the registry skipped, in the order found.
@@ -906,19 +996,10 @@ impl SchemaRegistry {
         instance: Option<&str>,
         tokens: &TokenInterner,
     ) -> &[TokenId] {
-        let Some(definition) = self.schemas.get(&schema) else {
+        let Some(definition) = self.schema(schema) else {
             return &[];
         };
-        if !definition.instance_can_only_apply_to.is_empty()
-            && let Some(instance) = instance.and_then(|instance| tokens.lookup(instance))
-            && let Some((_, types)) = definition
-                .instance_can_only_apply_to
-                .iter()
-                .find(|(name, types)| *name == instance && !types.is_empty())
-        {
-            return types;
-        }
-        &definition.can_only_apply_to
+        definition.application_targets(instance, tokens)
     }
 
     /// Whether the multiple-apply schema `schema` may be applied with the
@@ -938,32 +1019,9 @@ impl SchemaRegistry {
         instance: &str,
         tokens: &TokenInterner,
     ) -> bool {
-        let Some(definition) = self.schemas.get(&schema) else {
-            return false;
-        };
-        if definition.kind != SchemaKind::MultipleApplyApi || instance.is_empty() {
-            return false;
-        }
-        if !definition.allowed_instance_names.is_empty()
-            && !tokens
-                .lookup(instance)
-                .is_some_and(|name| definition.allowed_instance_names.contains(&name))
-        {
-            return false;
-        }
-        let mut segments = instance.rsplit(':');
-        let base = segments.next().expect("rsplit includes the last segment");
-        // Spec: AOUSD Core §7.3.3, §16.2.8 (identifiers are XID).
-        if !crate::ident::is_identifier(base) || !segments.all(crate::ident::is_identifier) {
-            return false;
-        }
-        self.definitions.get(&schema).is_none_or(|template| {
-            template.properties().iter().all(|property| {
-                let name = tokens.resolve(property.name);
-                // A base name is always a suffix. Only a possible collision
-                // needs the full namespace and placeholder scan.
-                !name.ends_with(base) || template_base_name(name) != base
-            })
+        self.entry(schema).is_some_and(|entry| {
+            entry.schema.kind == SchemaKind::MultipleApplyApi
+                && entry.allows_instance(instance, tokens)
         })
     }
 
@@ -1027,11 +1085,8 @@ impl SchemaRegistry {
         tokens: &TokenInterner,
         mut has_api: impl FnMut(TokenId, Option<TokenId>) -> bool,
     ) -> Result<(), CannotApply> {
-        let definition = self
-            .schemas
-            .get(&schema)
-            .ok_or(CannotApply::NotAnAppliedSchema)?;
-        match (definition.kind, instance) {
+        let entry = self.entry(schema).ok_or(CannotApply::NotAnAppliedSchema)?;
+        match (entry.schema.kind, instance) {
             (SchemaKind::ConcreteTyped | SchemaKind::AbstractTyped, _) => {
                 return Err(CannotApply::NotAnAppliedSchema);
             }
@@ -1042,13 +1097,13 @@ impl SchemaRegistry {
                 return Err(CannotApply::MissingInstanceName);
             }
             (SchemaKind::MultipleApplyApi, Some(instance)) => {
-                if !self.is_allowed_instance_name(schema, instance, tokens) {
+                if !entry.allows_instance(instance, tokens) {
                     return Err(CannotApply::InstanceNameNotAllowed);
                 }
             }
             (SchemaKind::SingleApplyApi, None) => {}
         }
-        let allowed = self.can_only_apply_to(schema, instance, tokens);
+        let allowed = entry.schema.application_targets(instance, tokens);
         if allowed.is_empty()
             || allowed
                 .iter()
@@ -1079,11 +1134,9 @@ impl SchemaRegistry {
     ) -> bool {
         let (schema_name, instance) = split_instance(tokens.resolve(name));
         let instance = instance.filter(|instance| !instance.is_empty());
-        let applied = tokens.lookup(schema_name).filter(|schema| {
-            self.schemas
-                .get(schema)
-                .is_some_and(|s| s.kind.is_applied())
-        });
+        let applied = tokens
+            .lookup(schema_name)
+            .filter(|schema| self.schema(*schema).is_some_and(|s| s.kind.is_applied()));
         match (applied, instance) {
             (Some(schema), None) => prim.has_api(schema) || has_api(schema, None),
             (Some(schema), Some(instance)) => tokens.lookup(instance).is_some_and(|instance| {
@@ -1099,8 +1152,7 @@ impl SchemaRegistry {
     /// Spec: AOUSD Core §13.3.1. OpenUSD: `TfType::IsA` of the schema types.
     #[must_use]
     pub fn is_a(&self, type_name: TokenId, schema: TokenId) -> bool {
-        self.definitions
-            .get(&type_name)
+        self.schema_definition(type_name)
             .is_some_and(|definition| definition.is_a(schema))
     }
 
@@ -1113,8 +1165,7 @@ impl SchemaRegistry {
     /// types.
     #[must_use]
     pub fn ancestors(&self, type_name: TokenId) -> &[TokenId] {
-        self.definitions
-            .get(&type_name)
+        self.schema_definition(type_name)
             .map_or(&[], |definition| definition.ancestors())
     }
 
@@ -1309,21 +1360,14 @@ impl SchemaRegistry {
 
     /// Reuse the registry-owned definition for a plain concrete type.
     pub(crate) fn shared_typed(&self, name: Option<TokenId>) -> Option<Arc<PrimDefinition>> {
-        let name = name?;
-        (self.schemas.get(&name)?.kind == SchemaKind::ConcreteTyped)
-            .then(|| self.definitions.get(&name).cloned())
-            .flatten()
+        self.typed(name).cloned()
     }
 
-    /// The definition of the concrete typed schema `type_name`, if it is
-    /// one; otherwise the prim is typeless.
-    ///
-    /// Spec: AOUSD Core §13.3.1.
-    fn typed(&self, type_name: Option<TokenId>) -> Option<&PrimDefinition> {
-        let type_name = type_name?;
-        (self.schemas.get(&type_name)?.kind == SchemaKind::ConcreteTyped)
-            .then(|| self.definitions.get(&type_name).map(Arc::as_ref))
-            .flatten()
+    /// Only a registered concrete type supplies a prim's typed definition
+    /// (AOUSD Core §13.3.1).
+    fn typed(&self, name: Option<TokenId>) -> Option<&Arc<PrimDefinition>> {
+        let entry = self.entry(name?)?;
+        (entry.schema.kind == SchemaKind::ConcreteTyped).then_some(&entry.prim)
     }
 
     /// The definition of the applied schema an `apiSchemas` entry names,
@@ -1367,21 +1411,14 @@ impl SchemaRegistry {
         tokens: &'t TokenInterner,
     ) -> Option<(TokenId, &PrimDefinition, Option<&'t str>)> {
         let (schema_name, instance) = split_instance(tokens.resolve(name));
-        let schema = self.schemas.get(&tokens.lookup(schema_name)?)?;
+        let entry = self.entry(tokens.lookup(schema_name)?)?;
         let instance = instance.filter(|instance| !instance.is_empty());
-        let fits = match schema.kind {
+        let fits = match entry.schema.kind {
             SchemaKind::SingleApplyApi => instance.is_none(),
             SchemaKind::MultipleApplyApi => instance.is_some(),
             SchemaKind::ConcreteTyped | SchemaKind::AbstractTyped => false,
         };
-        fits.then(|| {
-            Some((
-                schema.name,
-                self.definitions.get(&schema.name)?.as_ref(),
-                instance,
-            ))
-        })
-        .flatten()
+        fits.then_some((entry.schema.name, entry.prim.as_ref(), instance))
     }
 }
 

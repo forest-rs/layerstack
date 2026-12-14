@@ -8,7 +8,7 @@ use core::fmt;
 use layerstack::entries;
 use layerstack::sort;
 
-use alloc::{string::String, vec::Vec};
+use alloc::{borrow::Cow, string::String, vec::Vec};
 
 use layerstack::edit::{EditError, EditTarget, Transaction};
 use layerstack::{
@@ -1171,32 +1171,34 @@ impl<'s> SchemaEdit<'s> {
             })
     }
 
-    /// The definition the prim's schemas, as this edit leaves them, give
-    /// its property `name`.
+    /// The strongest declaration supplies the kind, type and variability
+    /// used to create a spec. No setter needs composed fallback metadata.
     ///
     /// Spec: AOUSD Core §13.3.2.3 (the prim definition).
-    fn definition(&self, path: PathId, name: TokenId) -> Option<PropertyDefinition> {
+    fn definition(&self, path: PathId, name: TokenId) -> Option<&'s PropertyDefinition> {
         let registry = self.stage.schemas()?;
         let type_name = self.typed_as(path);
         let applied = self.applied_names(path);
-        registry.property_definition(type_name, &applied, name, self.store.tokens())
+        registry.strongest_property_definition(type_name, &applied, name, self.store.tokens())
     }
 
     /// The prim's composed `apiSchemas` entries, then those this edit
     /// applies to it.
     ///
     /// Spec: AOUSD Core §13.2.1.2 (`apiSchemas`).
-    fn applied_names(&self, path: PathId) -> Vec<TokenId> {
-        let mut applied: Vec<TokenId> = match self
+    fn applied_names(&self, path: PathId) -> Cow<'_, [TokenId]> {
+        let pending = &self.pending.prim(path).applied;
+        match self
             .stage_prim(path)
             .and_then(|prim| prim.metadata("apiSchemas"))
             .map(|resolved| resolved.value)
         {
-            Some(ResolvedValue::TokenList(applied)) => applied,
-            _ => Vec::new(),
-        };
-        applied.extend_from_slice(&self.pending.prim(path).applied);
-        applied
+            Some(ResolvedValue::TokenList(mut applied)) if !applied.is_empty() => {
+                applied.extend_from_slice(pending);
+                Cow::Owned(applied)
+            }
+            _ => Cow::Borrowed(pending),
+        }
     }
 
     /// Checks that a name supplied at runtime has a declaration before a value
@@ -1238,15 +1240,13 @@ impl<'s> SchemaEdit<'s> {
             .or_else(|| composed.as_ref().map(|d| (d.kind, d.type_name.is_some())));
         let definition = self.definition(path, token);
         if authored.is_some_and(|(kind, _)| kind == PropertyKind::Relationship)
-            || definition
-                .as_ref()
-                .is_some_and(|d| d.kind == PropertyKind::Relationship)
+            || definition.is_some_and(|d| d.kind == PropertyKind::Relationship)
         {
             return Err(AttributeWriteError::NotAnAttribute(property));
         }
         if !authored.is_some_and(|(_, typed)| typed)
             && !composed.is_some_and(|d| d.kind == PropertyKind::Attribute && d.type_name.is_some())
-            && !definition.as_ref().is_some_and(|d| d.type_name.is_some())
+            && !definition.is_some_and(|d| d.type_name.is_some())
         {
             return Err(undeclared());
         }
@@ -1282,7 +1282,7 @@ impl<'s> SchemaEdit<'s> {
         property: PropertyPath,
         time: Option<f64>,
         value: Value,
-        definition: Option<PropertyDefinition>,
+        definition: Option<&PropertyDefinition>,
     ) {
         let at = self.target.property(property);
         let path = property.prim_path();
@@ -2204,7 +2204,6 @@ impl<'s> SchemaEdit<'s> {
         }
         let declared = self.composed_declaration(path.prim_path(), path.property());
         let definition = self.definition(path.prim_path(), path.property());
-        let definition = definition.as_ref();
         let kind = declared
             .as_ref()
             .map(|d| d.kind)

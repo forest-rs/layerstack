@@ -1543,6 +1543,49 @@ fn guards_compare_floats_by_bits() {
     ));
 }
 
+#[test]
+fn property_creation_shares_a_snapshot_until_a_later_write() {
+    use alloc::sync::Arc;
+
+    let mut store = rocks();
+    let rock = store.path("/Rock");
+    let width = store.tokens.intern("width");
+    let at = Address::spec(ROCK, spec(&mut store, "/Rock.width"));
+    let mut edit = Transaction::new();
+    edit.create_property(at.clone(), attr(1.0));
+    let undo = edit.apply(&mut store).unwrap();
+    let snapshot = |store: &InMemoryStore| {
+        store.layers[&ROCK].prims[&rock]
+            .properties
+            .iter()
+            .find(|entry| entry.name == width)
+            .unwrap()
+            .spec
+            .clone()
+    };
+    let first = snapshot(&store);
+    let redo = undo.apply(&mut store).unwrap();
+    let undo = redo.apply(&mut store).unwrap();
+    assert!(Arc::ptr_eq(&first, &snapshot(&store)));
+
+    let mut change = Transaction::new();
+    change.set_default(at, Value::Double(2.0));
+    let restore = change.apply(&mut store).unwrap();
+    assert_eq!(first.default, Some(Value::Double(1.0)));
+    assert_eq!(snapshot(&store).default, Some(Value::Double(2.0)));
+    assert!(matches!(
+        undo.apply(&mut store),
+        Err(EditError::StaleValue { .. })
+    ));
+
+    // A detached spec restored to the same content must pass the guard.
+    restore.apply(&mut store).unwrap();
+    assert!(!Arc::ptr_eq(&first, &snapshot(&store)));
+    undo.apply(&mut store).unwrap();
+    edit.apply(&mut store).unwrap();
+    assert!(Arc::ptr_eq(&first, &snapshot(&store)));
+}
+
 /// NaNs nested in an array, in metadata and in a created spec are guarded
 /// by bits too, and a failed guarded transaction stays atomic.
 #[test]

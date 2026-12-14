@@ -3,7 +3,7 @@
 
 //! The transaction that gives a layer another layer's content, spec by spec.
 
-use alloc::{borrow::Cow, boxed::Box, vec::Vec};
+use alloc::{borrow::Cow, boxed::Box, sync::Arc, vec::Vec};
 
 use super::{
     apply::{AnimationState, Guarded, Raw},
@@ -260,12 +260,12 @@ fn structural_property_steps(
     new: &PrimSpec,
     steps: &mut Vec<(Raw, Raw)>,
 ) -> Option<()> {
-    fn find(spec: &PrimSpec, name: TokenId) -> Option<(usize, &PropertySpec)> {
+    fn find(spec: &PrimSpec, name: TokenId) -> Option<(usize, &Arc<PropertySpec>)> {
         let at = spec
             .properties
             .iter()
             .position(|entry| entry.name == name)?;
-        Some((at, &*spec.properties[at].spec))
+        Some((at, &spec.properties[at].spec))
     }
     let mut names: Vec<TokenId> = old.properties.iter().map(|entry| entry.name).collect();
     for entry in &old.properties {
@@ -309,8 +309,8 @@ fn changed_property(
     loc: &Loc,
     index: usize,
     name: TokenId,
-    before: &PropertySpec,
-    after: &PropertySpec,
+    before: &Arc<PropertySpec>,
+    after: &Arc<PropertySpec>,
     steps: &mut Vec<(Raw, Raw)>,
 ) -> Option<()> {
     if before.same(after) {
@@ -339,8 +339,8 @@ fn property_step(
     layer: LayerId,
     loc: &Loc,
     name: TokenId,
-    spec: Option<&PropertySpec>,
-    before: Option<&PropertySpec>,
+    spec: Option<&Arc<PropertySpec>>,
+    before: Option<&Arc<PropertySpec>>,
     index: usize,
 ) -> (Raw, Raw) {
     (

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { Layerstack, LayerstackError, loadLayerstack } from "../dist/index.js";
-import type { Changes, ErrorCode, Explanation, HostErrorCode, Stage, TerminalSource } from "../dist/index.js";
+import type { Changes, ErrorCode, Explanation, HostErrorCode, Stage, TerminalSource, UnresolvedAsset } from "../dist/index.js";
 import { createBindings } from "../wasm/layerstack.js";
 import type { EditBatch, Stage as GeneratedStage } from "../wasm/layerstack.js";
 import { bytes } from "./fixtures.ts";
@@ -83,7 +83,7 @@ describe("same-module native extensions", () => {
     const legacy = createBindings();
     const { memory } = await legacy.init({ module_or_path: readFileSync(new URL("../wasm/layerstack_bg.wasm", import.meta.url)) });
     const prototype = legacy.Stage.prototype;
-    for (const key of ["defaultPrim", "primPaths", "childPrims", "attributeConnections", "inspectWorldBounds"]) {
+    for (const key of ["defaultPrim", "primPaths", "childPrims", "attributeConnections", "inspectWorldBounds", "statusWithMessages"]) {
       Reflect.deleteProperty(prototype, key);
     }
     Reflect.deleteProperty(legacy.EditBatch.prototype, "setPrimvar");
@@ -97,6 +97,19 @@ describe("same-module native extensions", () => {
       identifier: "navigation.usda",
       bytes: readFileSync(new URL("../../../bindings/tests/navigation.usda", import.meta.url)),
     });
+    using missing = sdk.open({
+      identifier: "root.usda",
+      bytes: new TextEncoder().encode('#usda 1.0\ndef "P" (references = @missing.usda@) {}\n'),
+    });
+    await missing.resolve({ fetch: async () => null });
+    const { anchor, assetPath, usedBy, identifier, reason, prims } = missing.status().unresolved[0]!;
+    const old: UnresolvedAsset = { anchor, assetPath, usedBy, identifier, reason, prims };
+    const message: string | null = missing.status().unresolved[0]!.message;
+    assert.equal(old.reason, "io.not_found");
+    assert.equal(message, null);
+    const rows = missing.withNative("legacy.status", (native) => native.status());
+    assert.ok(Array.isArray(rows));
+    assert.equal(rows[2][0].length, 6);
     const set = stage.defaultPrim()!;
     assert.equal(set.path, "/Set");
     assert.deepEqual(set.childPrims().map(child => child.name), ["Animated", "Plate"]);

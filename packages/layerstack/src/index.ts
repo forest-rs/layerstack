@@ -146,7 +146,7 @@ async function instantiate(source: ModuleSource | undefined): Promise<Layerstack
     // supplied ABI 11 binary predates their exports. Match the capability
     // checks used for an externally supplied NativeModule.
     for (const name of ["anchorPackageAssetPath", "primPaths", "childPrims", "defaultPrim",
-      "attributeConnections", "inspectWorldBounds"]) {
+      "attributeConnections", "inspectWorldBounds", "statusWithMessages"]) {
       if (!Reflect.has(exports, "stage_" + name)) Reflect.deleteProperty(bindings.Stage.prototype, name);
     }
     if (!Reflect.has(exports, "stage_create")) Reflect.deleteProperty(bindings.Stage, "create");

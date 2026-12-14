@@ -201,6 +201,7 @@ export interface NativeStage extends Disposable {
   findLoadable(root: string): string[];
   loadSet(): string[];
   status(): unknown;
+  statusWithMessages?(): unknown;
   prim(path: string): unknown;
   primPaths?(schema: string | undefined, includeAll: boolean, instanceProxies: boolean): string[];
   defaultPrim?(): string | undefined;
@@ -2248,16 +2249,18 @@ export class Stage implements Disposable {
   }
 
   /** The stage's state now: prims, composition errors, unavailable and unresolved assets. */
-  status(): StageStatus {
-    const [prims, errors, rows, confirmedAbsent] = this.#call("status", (native) => native.status()) as [number, Row[], Row[], string[]];
+  status(): Omit<StageStatus, "unresolved"> & { readonly unresolved: readonly Required<UnresolvedAsset>[] } {
+    const [prims, errors, rows, confirmedAbsent] = this.#call("status", (native) =>
+      native.statusWithMessages?.() ?? native.status(),
+    ) as [number, Row[], Row[], string[]];
     const unavailable = this.unavailable();
-    const unresolved: UnresolvedAsset[] = rows.map(([anchor, assetPath, usedBy, identifier, reason, prims, message]) => ({
+    const unresolved: Required<UnresolvedAsset>[] = rows.map(([anchor, assetPath, usedBy, identifier, reason, prims, message]) => ({
       assetPath: assetPath as string,
       anchor: this.#layer(anchor as bigint),
       usedBy: usedBy as AssetUse,
       identifier: identifier as string | null,
       reason: reason as string | null,
-      message: message as string | null,
+      message: (message ?? null) as string | null,
       prims: prims as string[],
     }));
     return {

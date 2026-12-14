@@ -787,6 +787,8 @@ interface Entry {
   rung: Exclude<Rung, "skipped">;
   /** Every path whose change reaches the item. */
   depends: string[];
+  /** Only targets that are not Materials yet. Resolved targets are on the item. */
+  unresolvedTargets: string[] | null;
   /** What of it might differ at another time. */
   varies: Varies;
 }
@@ -1903,11 +1905,26 @@ export class DrawList implements Disposable {
     const reachWithheld = (hit: (depends: readonly string[]) => boolean) => {
       for (const [key, request] of this.#requests) if (!this.#keys.has(key) && hit(request.depends)) withheld.add(key);
     };
+    const prototypes = new Set<string>();
     for (const root of [...changes.resynced, ...extra]) {
       // Only what is in scope is discovered.
       for (const clipped of this.#clip(root)) this.#discover(clipped, firsts, found);
       for (const [id, entry] of this.#entries) {
-        if (entry.depends.some((path) => under(path, root))) mark(id, all());
+        if (entry.depends.some((path) => under(path, root))) {
+          mark(id, all());
+        } else if (
+          (entry.item.material !== null && under(entry.item.material, root)) ||
+          entry.item.subsetMaterials.some((path) => path !== null && under(path, root)) ||
+          entry.unresolvedTargets?.some((path) => under(path, root))
+        ) {
+          // Binding targets can change type outside the draw scope. Instance
+          // groups are keyed by the resolved material (UsdShadeMaterialBindingAPI::ComputeBoundMaterial).
+          mark(id, { ...none(), material: true });
+          if (entry.item.source.kind === "prototype") {
+            const first = this.#instanceRoot(entry.item.source.prim);
+            if (first !== null) prototypes.add(first);
+          }
+        }
       }
       reachWithheld((depends) => depends.some((path) => under(path, root)));
     }
@@ -1925,7 +1942,6 @@ export class DrawList implements Disposable {
       const dot = property.lastIndexOf(".");
       reached.push([property.slice(0, dot), this.#propertyDirt(property.slice(dot + 1))]);
     }
-    const prototypes = new Set<string>();
     for (const [prim, what] of reached) {
       const kind = this.#kind(stage.prim(prim));
       const instancer = kind.instancer && this.#inScope(prim);
@@ -2875,10 +2891,21 @@ export class DrawList implements Disposable {
       }
       varies.geometry = standin ? this.#inputsMightVary([item.prim], budgetStandin ? ["extent"] : [...STANDIN_INPUTS]) : this.#geometryMightVary(item.prim, key);
     }
+    let unresolvedTargets: string[] | null = previous?.unresolvedTargets ?? null;
     if (what.material || what.geometry || isNew) {
+      unresolvedTargets = null;
+      const resolve = (path: string) => {
+        const binding = stage.prim(path)?.boundMaterial({ purpose: "preview" });
+        if (binding == null) return null;
+        if (binding.material === null) (unresolvedTargets ??= []).push(binding.target);
+        return binding.material;
+      };
       // A stand-in draws its own material, whatever the model binds.
-      const material = standin ? null : source.kind === "prototype" ? source.material : this.#material(item.prim);
-      const subsets = (this.#buffers.get(item.buffer)?.buffers.subsets ?? []).map((subset) => this.#material(subset));
+      const material = standin ? null : source.kind === "prototype" ? source.material : resolve(item.prim);
+      if (!standin && source.kind === "prototype" && material === null) {
+        for (const proxy of item.linkPaths) resolve(proxy);
+      }
+      const subsets = (this.#buffers.get(item.buffer)?.buffers.subsets ?? []).map(resolve);
       const doubleSided = !standin && this.#doubleSided(item.prim);
       if (!isNew && (material !== item.material || subsets.join("\n") !== item.subsetMaterials.join("\n") || doubleSided !== item.doubleSided)) {
         gather.materials.add(id);
@@ -2889,7 +2916,7 @@ export class DrawList implements Disposable {
       if (!depends.includes(subset)) depends = [...depends, subset];
     }
     if (previous === undefined) this.#keys.set(sourceKey(source), id);
-    this.#entries.set(id, { item, depends, varies, rung: previous?.rung ?? rung });
+    this.#entries.set(id, { item, depends, unresolvedTargets, varies, rung: previous?.rung ?? rung });
     return true;
   }
 

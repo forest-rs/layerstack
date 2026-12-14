@@ -114,7 +114,7 @@ fn want(identifier: &str, anchor: &str, arc: AssetUse) -> (String, String, Asset
     (identifier.into(), anchor.into(), arc)
 }
 
-fn int(doc: &StageDocument<Host>, attribute: &str) -> Option<i32> {
+fn int(doc: &StageDocument<impl Storage>, attribute: &str) -> Option<i32> {
     doc.view()
         .attribute(attribute)
         .and_then(|a| a.value::<i32>(Time::Default))
@@ -967,4 +967,37 @@ fn rejected_reads_preserve_host_layers_and_return_unpublished_ids() {
     assert_eq!(report.layers, [next]);
     assert_eq!(doc.identifier(host_id), None);
     assert!(doc.store().contains_layer(host_id));
+}
+
+#[test]
+fn stronger_delete_removes_only_the_matching_sublayer_reference() {
+    let mut host = HostStorage::new();
+    host.supply(
+        "root.usda",
+        br#"#usda 1.0
+(subLayers = [@sub/base.usda@])
+over "Model" (delete references = @a.usda@</Source>) {}
+"#
+        .to_vec(),
+    );
+    let mut doc = StageDocument::open(host, "root.usda", StageOptions::default()).unwrap();
+    doc.storage_mut().supply(
+        "sub/base.usda",
+        br#"#usda 1.0
+def "Model" (prepend references = [@../a.usda@</Source>, @a.usda@</Source>]) {}
+"#
+        .to_vec(),
+    );
+    doc.load_requested_assets().unwrap();
+    doc.storage_mut().supply(
+        "a.usda",
+        b"#usda 1.0\ndef \"Source\" {\n int a = 1\n}\n".to_vec(),
+    );
+    doc.storage_mut().supply(
+        "sub/a.usda",
+        b"#usda 1.0\ndef \"Source\" {\n int b = 2\n}\n".to_vec(),
+    );
+    doc.load_requested_assets().unwrap();
+    assert_eq!(int(&doc, "/Model.b"), Some(2));
+    assert_eq!(int(&doc, "/Model.a"), None);
 }

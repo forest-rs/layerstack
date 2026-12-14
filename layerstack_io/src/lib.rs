@@ -1206,6 +1206,9 @@ pub struct PackageCacheStats {
 struct LayerRecord {
     /// Where the layer is read from.
     source: Option<Source>,
+    /// Authored paths identified as this layer before its bytes arrived.
+    /// A list edit such as a delete never requests a layer on its own.
+    deferred_paths: BTreeSet<(LayerId, Arc<str>)>,
     /// Whether the layer is being read or has been.
     state: Option<State>,
     /// The layer's generation when it was last read or saved.
@@ -3761,6 +3764,7 @@ impl<B: Storage> Reader<'_, B> {
                     .map_or(identifier, |(outer, _)| outer),
             )
         });
+        let authored = asset;
         let (asset, args) = format::split_args(asset)?;
         let path = PackagePath::parse(asset, 32)
             .map_err(|reason| IoError::new(IoErrorKind::Rejected, reason))?;
@@ -3810,9 +3814,22 @@ impl<B: Storage> Reader<'_, B> {
             .then(|| freshness::version_of(&*self.storage, &outer))
             .flatten();
         let bytes = if reads_source {
-            self.storage
-                .read_encoded(&outer)
-                .map_err(|e| e.at(&outer))?
+            self.storage.read_encoded(&outer).map_err(|error| {
+                // A delete has no surviving arc for composition to request.
+                // Remember its anchored identity, so a later read from a
+                // different layer binds both opinions (AOUSD Core §9.4,
+                // §10.3.2 and §12.4). Never match by spelling alone.
+                if error.kind == IoErrorKind::Unavailable
+                    && let Some(anchor) = anchor
+                    && self.catalog.state(anchor) == Some(State::Loading)
+                {
+                    self.catalog
+                        .record_mut(id)
+                        .deferred_paths
+                        .insert((anchor, Arc::from(authored)));
+                }
+                error.at(&outer)
+            })?
         } else {
             EncodedBytes::from(Vec::new())
         };
@@ -3831,6 +3848,11 @@ impl<B: Storage> Reader<'_, B> {
         match self.logged_read(bytes, &identifier, id, tokens, paths) {
             Ok(layer) => {
                 self.catalog.set_state(id, State::Loaded);
+                for (anchor, asset) in
+                    core::mem::take(&mut self.catalog.record_mut(id).deferred_paths)
+                {
+                    self.bind(anchor, asset, id);
+                }
                 // The read dropped its view of the bytes; the layer (or
                 // its package) holds any it keeps.
                 if reads_source {

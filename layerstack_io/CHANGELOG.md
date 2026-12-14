@@ -12,6 +12,11 @@ The latest release notes for `layerstack_io` are for [0.1.2](#012-2026-12-14).
 
 ## [Unreleased]
 
+### Fixed
+
+- Honor stronger reference deletes when the host supplies a sublayer and
+  its targets after opening the stage.
+
 ## [0.1.2][] (2026-12-14)
 
 ### Added

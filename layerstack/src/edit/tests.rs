@@ -2901,6 +2901,44 @@ fn appended_inverses_keep_their_place_among_ordinary_edits() {
 }
 
 #[test]
+fn undo_reports_the_original_step_index_and_can_retry_after_rollback() {
+    let mut store = rocks();
+    let size = Address::spec(ROCK, spec(&mut store, "/Rock.size"));
+    let mut edit = Transaction::new();
+    edit.set_default(size.clone(), Value::Double(2.));
+    edit.create_prim(
+        Address::spec(SCENE_SUB, spec(&mut store, "/New/Child")),
+        Specifier::Def,
+        None,
+    );
+    let undo = edit.apply(&mut store).unwrap();
+    assert_eq!(undo.layers(), [ROCK, SCENE_SUB]);
+    assert!(undo.len() > 2);
+
+    // The missing layer is the last step of the inverse. All preceding
+    // removals must be unwound, including the child lists and generations.
+    let rock = store.remove_layer(ROCK).unwrap();
+    let before = layers(&store);
+    assert!(matches!(
+        undo.apply(&mut store),
+        Err(EditError::Rejected { op, .. }) if op == undo.len() - 1
+    ));
+    assert_eq!(layers(&store), before);
+
+    store.insert_layer(rock);
+    let redo = undo.apply(&mut store).unwrap();
+    assert_eq!(
+        authored_default(&mut store, ROCK, "/Rock.size"),
+        Some(Value::Double(1.))
+    );
+    redo.apply(&mut store).unwrap();
+    assert_eq!(
+        authored_default(&mut store, ROCK, "/Rock.size"),
+        Some(Value::Double(2.))
+    );
+}
+
+#[test]
 fn appended_inverses_keep_their_written_value_guards() {
     let mut store = rocks();
     let size = Address::spec(ROCK, spec(&mut store, "/Rock.size"));

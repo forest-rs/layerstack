@@ -1528,21 +1528,26 @@ fn apply_steps<'a>(
         expected_steps: txn.expected_steps(),
         ..Default::default()
     };
-    let mut pairs = txn.guarded.iter();
+    // Report logical edit indexes even when a single entry holds many guards.
+    let mut extra = 0;
     let mut schemas_through = 0;
-    for (index, op) in txn.ops.iter().enumerate() {
+    for (position, op) in txn.ops.iter().enumerate() {
+        let index = position + extra;
         let applied = match op {
-            Op::Raw(_) => journal.run_guarded(
-                store,
-                pairs.next().expect("one pair per raw operation"),
-                index,
-            ),
+            Op::Guarded(steps) => {
+                extra += steps.len() - 1;
+                steps
+                    .iter()
+                    .rev()
+                    .enumerate()
+                    .try_for_each(|(i, pair)| journal.run_guarded(store, pair, index + i))
+            }
             Op::AddAppliedSchema { at, .. } => {
-                if index < schemas_through {
+                if position < schemas_through {
                     continue;
                 }
-                let (run, count) = schema_run(at, &txn.ops[index..]);
-                schemas_through = index + run.len();
+                let (run, count) = schema_run(at, &txn.ops[position..]);
+                schemas_through = position + run.len();
                 add_applied_schemas(store, at, run, count, &mut journal)
                     .map_err(|reason| EditError::Rejected { op: index, reason })
             }
@@ -2240,7 +2245,7 @@ fn apply_op(
                 },
             )
         }
-        Op::Raw(_) => unreachable!("raw operations check their guards separately"),
+        Op::Guarded(_) => unreachable!("raw operations check their guards separately"),
         Op::Reloaded { layer: id } => {
             layer(store, *id)?;
             if !journal.reloaded.contains(id) {

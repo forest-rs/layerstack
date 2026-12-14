@@ -222,7 +222,8 @@ impl<B: Storage> LayerLocations<'_, B> {
 /// (`SdfComputeAssetPathRelativeToLayer`).
 fn is_search_path(asset_path: &str) -> bool {
     !asset_path.is_empty()
-        && !asset_path.starts_with(['.', '/', '\\', '`'])
+        && !asset_path.starts_with(['/', '\\', '`'])
+        && !matches!(asset_path.split(['/', '\\']).next(), Some("." | ".."))
         && !asset_path.contains(':')
 }
 

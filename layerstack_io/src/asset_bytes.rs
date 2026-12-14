@@ -67,7 +67,9 @@ impl<B: Storage> StageDocument<B> {
         let package = self.catalog.source(anchor)?.package?;
         let archive = self.catalog.package_bytes(package)?;
         let asset = asset.replace('\\', "/");
-        if package_relative(&asset) {
+        // A dot-prefixed name still needs a member or tile lookup.
+        // Only path navigation can be anchored without one.
+        if has_navigation(&asset) {
             let identifier = self.layer_locations().anchor_asset_path(&asset, anchor)?;
             return Some(match identifier.strip_prefix("./") {
                 Some(path) => String::from(path),
@@ -259,10 +261,12 @@ pub(super) const PACKAGE_ESCAPE: &str = "asset path escapes its containing packa
 /// Package-local navigation must be recognized before normalization can
 /// turn it into a bare search path (AOUSD Core §9.4 and §9.7).
 pub(super) fn package_relative(path: &str) -> bool {
-    path.starts_with('.')
-        || path
-            .split(['/', '\\'])
-            .any(|part| matches!(part, "." | ".."))
+    path.starts_with('.') || has_navigation(path)
+}
+
+fn has_navigation(path: &str) -> bool {
+    path.split(['/', '\\'])
+        .any(|part| matches!(part, "." | ".."))
 }
 
 pub(super) fn read<B: Storage>(

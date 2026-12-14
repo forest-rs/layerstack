@@ -12,6 +12,11 @@ The latest release notes for `layerstack_wasm` are for [0.1.2](#012-2026-12-14).
 
 ## [Unreleased]
 
+### Fixed
+
+- Read the optional failure message after the affected prims in each
+  unresolved asset row returned by stage status.
+
 ## [0.1.2][] (2026-12-14)
 
 ### Added

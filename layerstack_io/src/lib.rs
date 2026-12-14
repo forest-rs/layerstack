@@ -222,6 +222,8 @@ pub enum IoErrorKind {
     /// writer found content no format can hold (an attribute without a
     /// type, a name that is not an identifier).
     Rejected,
+    /// A relative path would climb above the root of its containing package.
+    PackageEscape,
     /// A format, version or feature this crate does not read or write: a
     /// newer USDC version, content valid USD that the target format has no
     /// spelling for, a storage that does not implement an operation.
@@ -259,6 +261,7 @@ impl IoErrorKind {
     /// | [`Self::Unavailable`] | `io.unavailable` |
     /// | [`Self::Storage`] | `io.storage` |
     /// | [`Self::Rejected`] | `io.rejected` |
+    /// | [`Self::PackageEscape`] | `io.package_escape` |
     /// | [`Self::Unsupported`] | `io.unsupported` |
     /// | [`Self::LimitExceeded`] | `io.limit_exceeded` |
     /// | [`Self::Decode`] | `io.decode` |
@@ -281,6 +284,7 @@ impl IoErrorKind {
             Self::Unavailable => "io.unavailable",
             Self::Storage => "io.storage",
             Self::Rejected => "io.rejected",
+            Self::PackageEscape => "io.package_escape",
             Self::Unsupported => "io.unsupported",
             Self::LimitExceeded => "io.limit_exceeded",
             Self::Decode => "io.decode",
@@ -926,6 +930,15 @@ impl AssetFailure {
     pub fn is_missing(&self) -> bool {
         self.error.kind == IoErrorKind::NotFound
     }
+
+    // A path outside its package contributes no layer, just like an
+    // absent member, including when a payload is loaded later (§9.7, §10.6).
+    fn rejects_layer(&self) -> bool {
+        !matches!(
+            self.error.kind,
+            IoErrorKind::NotFound | IoErrorKind::PackageEscape
+        )
+    }
 }
 impl core::fmt::Display for AssetFailure {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -937,9 +950,9 @@ impl core::fmt::Display for AssetFailure {
     }
 }
 /// The failure among `failures` that a strict import rejects its layer
-/// with: the first that is not a missing dependency.
+/// with: the first other than a missing dependency or package escape.
 fn strict_failure(failures: &[AssetFailure]) -> Option<&AssetFailure> {
-    failures.iter().find(|failure| !failure.is_missing())
+    failures.iter().find(|failure| failure.rejects_layer())
 }
 /// Whether a strict import rejects its layer for `diagnostic`: an error
 /// other than a package member that is not found, which is a missing
@@ -1020,11 +1033,13 @@ pub struct UnresolvedAsset {
     pub identifier: Option<String>,
     /// Why a read of it failed: [`IoErrorKind::NotFound`] for an asset
     /// confirmed missing ([`Self::is_missing`]), another kind for one that
-    /// was found but could not be read or was rejected, which only
-    /// [`ImportPolicy::AllowRecovery`] keeps. `None` when no read of it
+    /// was found but could not be read, or [`IoErrorKind::PackageEscape`]
+    /// for a path outside its package. `None` when no read of it
     /// failed in this document: the layer authoring the arc recorded it
     /// unresolved itself.
     pub reason: Option<IoErrorKind>,
+    /// The read or package resolution failure in human-readable form, if available.
+    pub message: Option<String>,
 }
 impl UnresolvedAsset {
     /// Whether the asset is confirmed missing: its read found no source
@@ -1180,6 +1195,7 @@ struct Catalog {
 struct ReadFailure {
     /// The source the read addressed ([`IoError::identifier`]).
     identifier: Option<String>,
+    message: String,
     /// The failure's kind.
     kind: IoErrorKind,
 }
@@ -1996,7 +2012,7 @@ impl<B: Storage> StageDocument<B> {
                     // a rejected read (AOUSD Core §10.3.2.1, §10.6).
                     if !report_failures
                         && self.import_policy == ImportPolicy::Strict
-                        && !failure.is_missing()
+                        && failure.rejects_layer()
                     {
                         return Err(failure.error);
                     }
@@ -2361,10 +2377,16 @@ impl<B: Storage> StageDocument<B> {
             } else {
                 None
             };
-            let reason = if rejected_path.is_some() {
-                Some(IoErrorKind::Rejected)
+            let (reason, message) = if rejected_path.is_some() {
+                (
+                    Some(IoErrorKind::PackageEscape),
+                    Some(asset_bytes::PACKAGE_ESCAPE.into()),
+                )
             } else {
-                failure.map(|failure| failure.kind)
+                (
+                    failure.map(|failure| failure.kind),
+                    failure.map(|failure| failure.message.clone()),
+                )
             };
             unresolved.push(UnresolvedAsset {
                 anchor,
@@ -2375,6 +2397,7 @@ impl<B: Storage> StageDocument<B> {
                     .and_then(|failure| failure.identifier.clone())
                     .or(rejected_path),
                 reason,
+                message,
             });
         }
         AssetStatus {
@@ -3229,6 +3252,7 @@ impl ReadBatch {
                     ReadFailure {
                         identifier: failure.error.identifier.clone(),
                         kind: failure.error.kind,
+                        message: failure.error.message.clone(),
                     },
                 );
             }
@@ -3679,7 +3703,7 @@ impl<B: Storage> Reader<'_, B> {
             .catalog
             .package_member(&archive, asset, anchor, package)?
         else {
-            return if asset.starts_with('.') {
+            return if asset_bytes::package_relative(asset) {
                 Err(IoError::new(
                     IoErrorKind::NotFound,
                     alloc::format!("missing package-relative asset {asset}"),
@@ -4131,7 +4155,7 @@ fn resolve_error(kind: IoErrorKind, message: &str) -> AssetResolveError {
     match kind {
         IoErrorKind::NotFound => AssetResolveError::NotFound,
         IoErrorKind::Unavailable => AssetResolveError::Unavailable,
-        IoErrorKind::Rejected | IoErrorKind::Decode => {
+        IoErrorKind::Rejected | IoErrorKind::PackageEscape | IoErrorKind::Decode => {
             AssetResolveError::Rejected(Arc::from(message))
         }
         IoErrorKind::Unsupported => AssetResolveError::Unsupported(Arc::from(message)),

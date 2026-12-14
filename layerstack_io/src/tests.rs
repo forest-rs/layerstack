@@ -27,6 +27,7 @@ fn io_error_kinds_have_distinct_stable_codes() {
         IoErrorKind::Unavailable,
         IoErrorKind::Storage,
         IoErrorKind::Rejected,
+        IoErrorKind::PackageEscape,
         IoErrorKind::Unsupported,
         IoErrorKind::LimitExceeded,
         IoErrorKind::Decode,
@@ -2845,7 +2846,7 @@ fn asset_bytes_use_package_member_provenance_without_importing_assets() {
         doc.read_asset_bytes("../../textures/color.png", Some(member))
             .unwrap_err()
             .kind,
-        IoErrorKind::Rejected
+        IoErrorKind::PackageEscape
     );
     let external = doc.read_asset_bytes("missing.png", Some(member)).unwrap();
     assert_eq!(external.bytes.as_ref(), b"search fallback");

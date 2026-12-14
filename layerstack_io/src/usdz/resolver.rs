@@ -30,11 +30,12 @@ const USDC_MAGIC: &[u8; 8] = b"PXR-USDC";
 /// Resolves asset paths within a USDZ package.
 ///
 /// A relative asset path authored in a package member names another member,
-/// found as OpenUSD's `SdfComputeAssetPathRelativeToLayer` finds it
-/// (`pxr/usd/sdf/layerUtils.cpp`):
+/// following OpenUSD's `SdfComputeAssetPathRelativeToLayer` search order
+/// with explicit directory navigation kept in the package:
 ///
 /// - a path relative to its layer (`./asset.usda`, `../asset.usda`, any
-///   path starting with `.`) is anchored to the directory of the member
+///   path starting with `.` or containing a `.` or `..` component) is
+///   anchored to the directory of the member
 ///   that authors it, and nowhere else;
 /// - any other relative path (`asset.usda`, `models/asset.usda`) is a search
 ///   path: it is anchored to the authoring member's directory, then to the
@@ -289,8 +290,7 @@ impl<P: PackageAccess> AssetResolver for UsdzResolver<'_, P> {
                 .resolve(asset_path, Some(self.root), tokens, paths);
         }
 
-        // OpenUSD takes any path starting with `.` as relative to its layer.
-        let layer_relative = path.starts_with('.');
+        let layer_relative = crate::asset_bytes::package_relative(&path);
         if let Some(member) = member_path(&path, &authoring)
             && let Some(resolved) = self.load_member(&member, tokens, paths)
         {

@@ -12,6 +12,12 @@ The latest release notes for `@forest-rs/layerstack` are for [0.1.2](#012-2026-1
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep package-relative paths in the archive even when a directory precedes
+  `..`. Read `stage.status().unresolved` for the new `message` field and
+  check `reason === "io.package_escape"` for paths outside the archive.
+
 ## [0.1.2][] (2026-12-14)
 
 ### Added

@@ -386,6 +386,7 @@ export type ErrorCode =
   | "io.limit_exceeded"
   | "io.missing_layer"
   | "io.not_found"
+  | "io.package_escape"
   | "io.read_only"
   | "io.rejected"
   | "io.storage"

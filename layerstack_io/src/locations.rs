@@ -126,6 +126,9 @@ impl<B: Storage> AssetResolver for LayerLocations<'_, B> {
         if !is_search_path(asset_path) {
             return create_identifier(asset_path, &packaged, exists);
         }
+        if crate::asset_bytes::package_relative(asset_path) {
+            return create_identifier(&alloc::format!("./{asset_path}"), &packaged, exists);
+        }
         // A search path is the member beside the packaged layer, or else
         // beside the package's root layer, as layer reads select it; then
         // anchored to the package file as any other layer's
@@ -185,7 +188,9 @@ impl<B: Storage> LayerLocations<'_, B> {
                 {
                     Ok(Some(_)) => return Some(true),
                     // A path relative to its layer stays in the package.
-                    Ok(None) if asset_path.starts_with('.') => return Some(false),
+                    Ok(None) if crate::asset_bytes::package_relative(asset_path) => {
+                        return Some(false);
+                    }
                     Ok(None) => {}
                     // It climbs out of the package: nothing names it.
                     Err(_) => return Some(false),

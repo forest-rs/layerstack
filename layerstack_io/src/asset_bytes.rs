@@ -67,7 +67,7 @@ impl<B: Storage> StageDocument<B> {
         let package = self.catalog.source(anchor)?.package?;
         let archive = self.catalog.package_bytes(package)?;
         let asset = asset.replace('\\', "/");
-        if is_file_relative(&asset) {
+        if package_relative(&asset) {
             let identifier = self.layer_locations().anchor_asset_path(&asset, anchor)?;
             return Some(match identifier.strip_prefix("./") {
                 Some(path) => String::from(path),
@@ -188,7 +188,7 @@ impl Catalog {
     /// AOUSD Core §9.4 and §9.7 keep file-relative paths in their package.
     pub(super) fn rejected_package_path(&self, anchor: LayerId, asset: &str) -> Option<String> {
         let path = asset.replace('\\', "/");
-        if !is_file_relative(&path) {
+        if !package_relative(&path) {
             return None;
         }
         let source = self.source(anchor)?;
@@ -198,7 +198,9 @@ impl Catalog {
         } else {
             package_member_path(&source.identifier)?
         };
-        if PackagePath::anchor_member(&path, &authoring).is_some() {
+        if PackagePath::anchor_member(&path, &authoring).is_some()
+            || PackagePath::parse(&path, 32).is_err()
+        {
             return None;
         }
         let authoring = PackagePath::parse(&authoring, 32).ok()?;
@@ -234,7 +236,7 @@ impl Catalog {
         let path = asset.replace('\\', "/");
         let mut valid = false;
         for anchor in core::iter::once(authoring.as_str())
-            .chain((!is_file_relative(&path)).then_some(root.as_str()))
+            .chain((!package_relative(&path)).then_some(root.as_str()))
         {
             if let Some(member) = PackagePath::anchor_member(&path, anchor) {
                 valid = true;
@@ -244,17 +246,23 @@ impl Catalog {
             }
         }
         if !valid {
-            return Err(IoError::new(
-                IoErrorKind::Rejected,
-                "asset path escapes its containing package",
-            ));
+            PackagePath::parse(&path, 32)
+                .map_err(|reason| IoError::new(IoErrorKind::Rejected, reason))?;
+            return Err(IoError::new(IoErrorKind::PackageEscape, PACKAGE_ESCAPE));
         }
         Ok(None)
     }
 }
 
-fn is_file_relative(path: &str) -> bool {
-    path.starts_with("./") || path.starts_with("../")
+pub(super) const PACKAGE_ESCAPE: &str = "asset path escapes its containing package";
+
+/// Package-local navigation must be recognized before normalization can
+/// turn it into a bare search path (AOUSD Core §9.4 and §9.7).
+pub(super) fn package_relative(path: &str) -> bool {
+    path.starts_with('.')
+        || path
+            .split(['/', '\\'])
+            .any(|part| matches!(part, "." | ".."))
 }
 
 pub(super) fn read<B: Storage>(
@@ -297,7 +305,7 @@ pub(super) fn read<B: Storage>(
                 limits,
             );
         }
-        if asset.starts_with('.') {
+        if package_relative(asset) {
             return Err(IoError::new(
                 IoErrorKind::NotFound,
                 alloc::format!("missing package-relative asset {asset}"),

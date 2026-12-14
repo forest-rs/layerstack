@@ -945,7 +945,9 @@ mod tests {
             .expect("applied")
             .membership_query();
         let search = || query.included_paths(&scene);
-        #[cfg(not(target_os = "wasi"))]
+        // A no_std scene uses non-Sync caches. Exercise the same search
+        // inline there, as on platforms without threads.
+        #[cfg(all(feature = "std", not(target_os = "wasi")))]
         let included = std::thread::scope(|scope| {
             std::thread::Builder::new()
                 .stack_size(256 * 1024)
@@ -954,7 +956,7 @@ mod tests {
                 .join()
                 .expect("the search finishes")
         });
-        #[cfg(target_os = "wasi")]
+        #[cfg(any(not(feature = "std"), target_os = "wasi"))]
         let included = search();
         assert_eq!(included, [TargetPath::Prim(leaf)]);
     }

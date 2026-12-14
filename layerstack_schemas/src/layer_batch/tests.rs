@@ -324,6 +324,33 @@ fn repeated_writes_replace_the_opinion_and_repeated_api_application_is_idempoten
 }
 
 #[test]
+fn batch_api_borrows_nested_instance_names_from_the_authored_token() {
+    let store = InMemoryStore::default();
+    let schemas = openusd(store.tokens());
+    let path = store.path("/Mesh");
+    let mut batch = LayerBatch::new(LayerId(1), &store, &schemas).unwrap();
+    batch
+        .define(path, Mesh::SCHEMA, |prim| {
+            let mut api = prim.apply(CollectionApi::SCHEMA, Some(&alloc::format!("外:部{}", 2)))?;
+            CollectionApi::set_include_root(&mut api, true)?;
+            CollectionApi::set_includes(&mut api, vec![])
+        })
+        .unwrap();
+    assert!(store.tokens().lookup("外:部2").is_none());
+    let layer = batch.finish();
+    let spec = layer.prim(path).unwrap();
+    for name in [
+        "collection:外:部2:includeRoot",
+        "collection:外:部2:includes",
+    ] {
+        assert!(
+            spec.property(store.tokens().lookup(name).unwrap())
+                .is_some()
+        );
+    }
+}
+
+#[test]
 fn applied_api_writes_use_the_composed_declaration_and_earlier_applications() {
     use layerstack::{CannotApply, PropertyDefinition, SchemaDefinition, SchemaRegistryBuilder};
 

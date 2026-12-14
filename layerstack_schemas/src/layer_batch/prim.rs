@@ -222,10 +222,11 @@ impl<'a> BatchPrim<'a> {
             schema: schema.into(),
             reason,
         };
+        let exact_name = |&id: &TokenId| self.tokens.resolve(id) == schema;
         let schema_id = self
-            .tokens
-            .lookup(schema)
-            .filter(|&id| self.tokens.resolve(id) == schema)
+            .disjoint_family
+            .filter(exact_name)
+            .or_else(|| self.tokens.lookup(schema).filter(exact_name))
             .ok_or_else(|| rejected(CannotApply::NotAnAppliedSchema))?;
         let definition = self
             .schemas
@@ -233,14 +234,17 @@ impl<'a> BatchPrim<'a> {
             .ok_or_else(|| rejected(CannotApply::NotAnAppliedSchema))?;
         self.check_api_application(schema_id, instance)
             .map_err(rejected)?;
-        let entry = match instance {
-            None => schema_id,
+        let (entry, instance) = match instance {
+            None => (schema_id, None),
             Some(instance) => {
                 self.name_buffer.clear();
                 self.name_buffer.push_str(schema);
                 self.name_buffer.push(':');
                 self.name_buffer.push_str(instance);
-                self.tokens.intern(&self.name_buffer)
+                // The authored token owns the instance. Indexes that need
+                // a separate instance token intern it on demand.
+                let entry = self.tokens.intern(&self.name_buffer);
+                (entry, Some(&self.tokens.resolve(entry)[schema.len() + 1..]))
             }
         };
         // Two single-segment instances of one family cannot contribute
@@ -261,7 +265,6 @@ impl<'a> BatchPrim<'a> {
         } else if self.disjoint_family != Some(schema_id) {
             self.disjoint_family = None;
         }
-        let instance = instance.map(|name| self.tokens.intern(name));
         self.record_api(entry);
         Ok(BatchApi {
             prim: self,
@@ -460,7 +463,7 @@ pub struct BatchApi<'p, 'a> {
     prim: &'p mut BatchPrim<'a>,
     schema: TokenId,
     definition: &'a PrimDefinition,
-    instance: Option<TokenId>,
+    instance: Option<&'a str>,
 }
 
 impl<'a> BatchApi<'_, 'a> {
@@ -519,7 +522,7 @@ impl<'a> BatchApi<'_, 'a> {
             let buffer = &mut self.prim.name_buffer;
             buffer.clear();
             buffer.push_str(prefix);
-            buffer.push_str(tokens.resolve(instance));
+            buffer.push_str(instance);
             buffer.push_str(suffix);
             let name = tokens.intern(buffer);
             let known = (self.prim.disjoint_family == Some(self.schema)).then_some(property);

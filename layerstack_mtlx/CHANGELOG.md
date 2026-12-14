@@ -12,6 +12,12 @@ The latest release notes for `layerstack_mtlx` are for [0.1.0](#010-2026-12-10).
 
 ## [Unreleased]
 
+### Added
+
+- Build just the requested standard nodes with `standard_shader_nodes_for`.
+  Duplicate identifiers select one node. `UnknownNodeDef` identifies the
+  first missing definition.
+
 ## [0.1.0][] (2026-12-10)
 
 This release has an [MSRV][] of 1.89.

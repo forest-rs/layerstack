@@ -855,6 +855,95 @@ pub fn standard_shader_nodes(options: &ShaderNodeOptions) -> Vec<ShaderNode> {
     standard_shader_nodes_with(&MaterialXAttributes::standard(), options)
 }
 
+/// An identifier absent from the bundled `MaterialX` library.
+#[cfg(feature = "materialx-attributes")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnknownNodeDef {
+    /// The first unrecognized `info:id`, in request order.
+    pub identifier: String,
+}
+
+#[cfg(feature = "materialx-attributes")]
+impl core::fmt::Display for UnknownNodeDef {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(
+            f,
+            "unknown standard MaterialX node definition `{}`",
+            self.identifier
+        )
+    }
+}
+
+#[cfg(feature = "materialx-attributes")]
+impl core::error::Error for UnknownNodeDef {}
+
+/// Describes only the requested standard shader nodes, once each in library
+/// order. Pass the `info:id` identifiers found in a layer. The nodes retain
+/// the names, inherited ports and defaults they have in the complete library.
+/// No other nodes or port descriptions are built.
+///
+/// # Errors
+///
+/// Returns [`UnknownNodeDef`] for the first missing identifier, so a caller
+/// can correct the request or load a document before changing its registry.
+///
+/// ```
+/// use layerstack_mtlx::standard_shader_nodes_for;
+/// use layerstack_schemas::sdr::ShaderNodeRegistry;
+///
+/// let mut registry = ShaderNodeRegistry::openusd();
+/// let nodes = standard_shader_nodes_for(&["ND_image_color3", "ND_texcoord_vector2"], &Default::default())?;
+/// let update = registry.register_all(nodes);
+/// assert!(update.conflicts.is_empty());
+/// assert_eq!(update.added.len(), 2);
+/// # Ok::<(), layerstack_mtlx::sdr::UnknownNodeDef>(())
+/// ```
+#[cfg(feature = "materialx-attributes")]
+pub fn standard_shader_nodes_for(
+    identifiers: &[&str],
+    options: &ShaderNodeOptions,
+) -> Result<Vec<ShaderNode>, UnknownNodeDef> {
+    if identifiers.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut missing: HashSet<_> = identifiers.iter().copied().collect();
+    let table = MaterialXAttributes::standard();
+    let mut selected = Vec::with_capacity(missing.len());
+    // Only a few definitions inherit. Their names can affect either end
+    // of the chain even if the other end was not requested.
+    let mut links = Vec::new();
+    for def in standard_library() {
+        if let Some(parent) = table.node_def(&def).get("inherit") {
+            links.push((def.name(), parent));
+        }
+        // For short requests compare packed names directly, without
+        // allocating a String for each of the hundreds of other nodes.
+        let found = if identifiers.len() <= 8 {
+            let name = missing.iter().copied().find(|name| def.is_named(name));
+            name.and_then(|name| missing.take(name))
+        } else {
+            missing.take(def.name().as_ref())
+        };
+        if let Some(name) = found {
+            selected.push((def, name));
+        }
+    }
+    if let Some(&identifier) = identifiers.iter().find(|&&id| missing.contains(id)) {
+        return Err(UnknownNodeDef {
+            identifier: identifier.into(),
+        });
+    }
+    // The embedded library contains each referenced parent. Put the
+    // child entries first so a parent can have its own parent.
+    let mapping = name_mapping(
+        links
+            .iter()
+            .map(|(child, parent)| (child.as_ref(), Some(*parent)))
+            .chain(links.iter().map(|(_, parent)| (*parent, None))),
+    );
+    Ok(build_standard_nodes(&table, options, selected, &mapping))
+}
+
 /// [`standard_shader_nodes`] with the library's attributes (labels, help,
 /// pages, ranges, options, defaults) from `table`, such as a copy read at
 /// run time ([`MaterialXAttributes::parse`]) by a build without the
@@ -865,20 +954,32 @@ pub fn standard_shader_nodes_with(
     table: &MaterialXAttributes<'_>,
     options: &ShaderNodeOptions,
 ) -> Vec<ShaderNode> {
-    let tokens = TokenInterner::default();
-    let names: Vec<(MaterialXNodeDef, String)> = standard_library()
-        .map(|def| (def, def.name().into_owned()))
-        .collect();
+    let names: Vec<_> = standard_library().map(|def| (def, def.name())).collect();
     let mapping = name_mapping(
         names
             .iter()
-            .map(|(def, name)| (name.as_str(), table.node_def(def).get("inherit"))),
+            .map(|(def, name)| (name.as_ref(), table.node_def(def).get("inherit"))),
     );
-    names
-        .iter()
+    build_standard_nodes(
+        table,
+        options,
+        names.iter().map(|(def, name)| (*def, name.as_ref())),
+        &mapping,
+    )
+}
+
+fn build_standard_nodes<'a>(
+    table: &MaterialXAttributes<'_>,
+    options: &ShaderNodeOptions,
+    nodes: impl IntoIterator<Item = (MaterialXNodeDef, &'a str)>,
+    mapping: &HashMap<&str, &str>,
+) -> Vec<ShaderNode> {
+    let tokens = TokenInterner::default();
+    nodes
+        .into_iter()
         .map(|(def, name)| {
-            let definition = standard_definition(def, name, table);
-            let sdr_name = mapping.get(name.as_str()).copied().unwrap_or(name);
+            let definition = standard_definition(&def, name, table);
+            let sdr_name = mapping.get(name).copied().unwrap_or(name);
             shader_node(&definition, sdr_name, options, &tokens)
         })
         .collect()
@@ -1279,6 +1380,36 @@ mod tests {
             .iter()
             .map(|option| (String::from(&*option.name), String::from(&*option.value)))
             .collect()
+    }
+
+    #[cfg(feature = "materialx-attributes")]
+    #[test]
+    fn selecting_standard_nodes_preserves_full_library_names_and_ports() {
+        let options = ShaderNodeOptions::default().with_primary_uv_name("uv");
+        let all = standard_shader_nodes(&options);
+        let ids = ["ND_UsdUVTexture_23", "ND_image_color3", "ND_image_color3"];
+        let nodes = super::standard_shader_nodes_for(&ids, &options).unwrap();
+        assert_eq!(nodes.len(), 2);
+        assert!(
+            nodes
+                .iter()
+                .eq(all.iter().filter(|node| ids.contains(&node.identifier())))
+        );
+        assert!(
+            super::standard_shader_nodes_for(&[], &options)
+                .unwrap()
+                .is_empty()
+        );
+        let unknown =
+            super::standard_shader_nodes_for(&["ND_image_color3", "missing", "other"], &options)
+                .unwrap_err();
+        assert_eq!(unknown.identifier, "missing");
+
+        let reversed: Vec<_> = all.iter().rev().map(ShaderNode::identifier).collect();
+        assert_eq!(
+            super::standard_shader_nodes_for(&reversed, &options).unwrap(),
+            all
+        );
     }
 
     /// Checked by hand against the library's XML (`stdlib_defs.mtlx`,

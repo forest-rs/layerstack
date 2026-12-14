@@ -78,7 +78,8 @@
 //! nodes
 //! ([`layerstack_schemas::sdr::ShaderNode`]: types, defaults, labels,
 //! pages, hints, options), as OpenUSD's `usdMtlx` Sdr plugins do
-//! ([`sdr`]).
+//! ([`sdr`]). With `materialx-attributes`, pass a layer's `info:id` values to
+//! `standard_shader_nodes_for` to build just the standard nodes it uses.
 //!
 //! The default `materialx-attributes` feature embeds the standard
 //! library's attribute table (about 59 KB) for [`standard_shader_nodes`];
@@ -150,9 +151,9 @@ pub use model::{
     MtlxDocument, MtlxProperty, NodeDef, NodeGraph, PortInput, PortOutput, PropertySet, ShaderNode,
     TypeDef, UiRange, Variant, VariantAssign, VariantSet,
 };
-#[cfg(feature = "materialx-attributes")]
-pub use sdr::standard_shader_nodes;
 pub use sdr::{shader_node_for, shader_nodes, standard_shader_nodes_with};
+#[cfg(feature = "materialx-attributes")]
+pub use sdr::{standard_shader_nodes, standard_shader_nodes_for};
 pub use translate::translate_document;
 pub use types::{MtlxType, apply_file_prefix, parse_mtlx_value, sanitize_usd_identifier};
 pub use writer::{MtlxWriteOptions, write_mtlx, write_mtlx_with_options};

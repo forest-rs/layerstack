@@ -64,6 +64,11 @@ Pure-Rust, `no_std + alloc`, zero-`unsafe` MaterialX (`.mtlx`) reader and
   nodes (`standard_shader_nodes`, `shader_nodes`), as OpenUSD's `usdMtlx`
   Sdr plugins do, and the node a `Shader` prim's `mtlx` source asset names
   (`shader_node_for`), for a host to register under the request's key.
+  With `materialx-attributes`, pass the layer's `info:id` strings to
+  `standard_shader_nodes_for` to build only its standard nodes. It reports
+  the first unknown identifier before anything is registered. Register
+  the result with `ShaderNodeRegistry::register_all` and check `conflicts`.
+  This also works without `std`.
   `sdr::ShaderNodeOptions` names the primary UV set (`st` by default, as
   OpenUSD's `USDMTLX_PRIMARY_UV_NAME` setting does). A document's result
   lists the includes it has not merged and the inherited definitions it

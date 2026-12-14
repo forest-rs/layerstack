@@ -353,12 +353,7 @@ function uvSetsOf(native: NativeMesh): { readonly name: string; readonly values:
 /** The loaded module: builds mesh buffers and tessellates implicit shapes. */
 export class Stagehand {
   /** @internal */
-  readonly runtime: Runtime;
-
-  /** @internal */
-  constructor(runtime: Runtime) {
-    this.runtime = runtime;
-  }
+  readonly runtime = current ??= new Runtime();
 
   /** Whether this instance trapped. Call {@link loadStagehand} to start a fresh one. */
   trapped(): boolean {
@@ -507,6 +502,9 @@ export class Stagehand {
 }
 
 type ModuleSource = URL | string | BufferSource | WebAssembly.Module;
+// The released declarations allow new Stagehand(). Directly constructed
+// handles share the current bindings and stay attached to them after a trap.
+let current: Runtime | undefined;
 let own: { source: ModuleSource | undefined; pending: Promise<Stagehand> } | undefined;
 
 /**
@@ -519,7 +517,10 @@ export async function loadStagehand(source?: ModuleSource): Promise<Stagehand> {
   if (cached !== undefined) {
     const instance = await cached.pending;
     if (!instance.trapped()) return instance;
-    if (own === cached) own = undefined;
+    if (own === cached) {
+      own = undefined;
+      current = undefined;
+    }
     return loadStagehand(source ?? cached.source);
   }
   const next = { source, pending: instantiate(source) };
@@ -527,13 +528,17 @@ export async function loadStagehand(source?: ModuleSource): Promise<Stagehand> {
   try {
     return await next.pending;
   } catch (error) {
-    if (own === next) own = undefined;
+    if (own === next) {
+      own = undefined;
+      current = undefined;
+    }
     throw error;
   }
 }
 
 async function instantiate(source: ModuleSource | undefined): Promise<Stagehand> {
-  const runtime = new Runtime();
+  const instance = new Stagehand();
+  const { bindings } = instance.runtime;
   let input: ModuleSource =
     source ?? new URL("../wasm/layerstack_stagehand_bg.wasm", import.meta.url);
   try {
@@ -542,15 +547,15 @@ async function instantiate(source: ModuleSource | undefined): Promise<Stagehand>
       if (fs === undefined) throw new Error(`cannot read ${input.href}: no filesystem in this runtime`);
       input = await fs.readFile(input);
     }
-    await runtime.bindings.init({ module_or_path: input });
+    await bindings.init({ module_or_path: input });
   } catch (error) {
     throw new StagehandError("module.load", "loadStagehand", `could not instantiate the module: ${String(error)}`, {
       cause: error,
     });
   }
-  const abi = runtime.bindings.stagehandAbi();
+  const abi = bindings.stagehandAbi();
   if (abi !== ABI) {
     throw new StagehandError("module.abi", "loadStagehand", `the module speaks ABI ${abi}, this wrapper ${ABI}`);
   }
-  return new Stagehand(runtime);
+  return instance;
 }

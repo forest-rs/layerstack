@@ -4,10 +4,14 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { Runtime } from "../dist/native.js";
-import { StagehandError, loadStagehand } from "../dist/index.js";
+import { Stagehand, StagehandError, loadStagehand } from "../dist/index.js";
 
 it("records an unclassified build trap, poisons the instance and preserves the original error", async (test) => {
+  const before = new Stagehand();
   const stagehand = await loadStagehand();
+  assert.ok(before.pointShape("discs").indices.length > 0);
+  const after = new Stagehand();
+  assert.ok(after.pointShape("discs").indices.length > 0);
   assert.equal(stagehand.trapped(), false);
   const { MeshBuilder, StagehandMesh: NativeMesh, trapCause } =
     (stagehand as typeof stagehand & { runtime: Runtime }).runtime.bindings;
@@ -38,6 +42,9 @@ it("records an unclassified build trap, poisons the instance and preserves the o
   assert.equal(fresh, concurrent);
   assert.notEqual(fresh, stagehand);
   assert.equal(fresh.trapped(), false);
+  assert.equal(before.trapped(), true);
+  assert.equal(after.trapped(), true);
+  assert.ok(new Stagehand().pointShape("discs").indices.length > 0);
   using replacement = fresh.buildMesh(input);
   assert.deepEqual(replacement.indices, mesh.indices);
   assert.throws(() => mesh.refill(input.points), failed("refill"));

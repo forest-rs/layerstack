@@ -44,7 +44,7 @@ import type { DrawOptions } from "./draw.js";
 import type { CurveOptions, CurvesInput, DrawRange, MeshInput, MeshOptions, MeshReport, PrimvarInput, Shape, Tessellation } from "./types.js";
 
 export type * from "./types.js";
-export { DrawList } from "./draw.js";
+export { DrawList, isMirrored } from "./draw.js";
 export { StagehandError } from "./native.js";
 export type { DrawBuffers, DrawDiff, DrawItem, DrawOptions, DrawScope, DrawWork, ItemInstance, ItemSource, PointStyle, Purpose } from "./draw.js";
 export type { BudgetChange, BudgetCost, BudgetGrant, BudgetLimit, BudgetReport, DrawBudget, Rung } from "./budget.js";

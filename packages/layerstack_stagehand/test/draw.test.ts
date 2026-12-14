@@ -8,7 +8,7 @@ import { describe, it } from "node:test";
 
 import { loadLayerstack } from "@forest-rs/layerstack";
 import type { Changes, Edit, Stage } from "@forest-rs/layerstack";
-import { attributeValues, loadStagehand, vertexPositions } from "../dist/index.js";
+import { attributeValues, isMirrored, loadStagehand, vertexPositions } from "../dist/index.js";
 import type { DrawDiff, DrawList, DrawScope } from "../dist/index.js";
 
 const layerstack = await loadLayerstack();
@@ -1023,4 +1023,14 @@ it("a disposed list cannot acquire plans again, even after its stage is freed", 
   assert.throws(() => list.refresh(), { code: "draw_list.disposed" });
   assert.throws(() => list.setTime(1), { code: "draw_list.disposed" });
   assert.throws(() => list.estimate(), { code: "draw_list.disposed" });
+});
+
+it("reports winding per drawn instance, including paired reflections", () => {
+  const scene = SCENE.replace("int[] protoIndices", "float3[] scales = [(1, 1, 1), (-1, 1, 1), (1, -1, -1)]\n        int[] protoIndices");
+  using stage = layerstack.open({ identifier: "scene.usda", bytes: new TextEncoder().encode(scene) });
+  using list = stagehand.drawList(stage);
+  list.refresh();
+  const item = list.items().find((item) => item.source.kind === "pointInstancer")!;
+  assert.deepEqual([0, 1, 2].map((index) => isMirrored(item, index)), [false, true, false]);
+  for (const index of [-1, 0.5, 3]) assert.throws(() => isMirrored(item, index), { code: "argument.invalid" });
 });

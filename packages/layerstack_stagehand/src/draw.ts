@@ -172,7 +172,8 @@ export interface DrawItem {
   /**
    * Each drawn instance's local-to-world matrix, 16 numbers row by row
    * (OpenUSD's row-vector matrices; three.js's `Matrix4.fromArray` reads
-   * them as they are). Empty when the item is {@link hidden}.
+   * them as they are). Empty when the item is {@link hidden}. Check
+   * {@link isMirrored} for each matrix's effect on front-face winding.
    */
   readonly matrices: Float64Array;
   /** Each drawn instance's prim, in step with the matrices: the gprim, or its instance proxies; empty for a point instancer. */
@@ -544,10 +545,32 @@ function multiply(a: ArrayLike<number>, b: ArrayLike<number>, out: Float64Array,
   }
 }
 
+/** The determinant of the linear part of a row-vector affine transform. */
+function determinant(m: ArrayLike<number>, at: number): number {
+  const a = m[at]!, b = m[at + 1]!, c = m[at + 2]!;
+  const d = m[at + 4]!, e = m[at + 5]!, f = m[at + 6]!;
+  const g = m[at + 8]!, h = m[at + 9]!, i = m[at + 10]!;
+  return a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+}
+
+/**
+ * Whether the drawn instance at matrix index `index` reverses winding.
+ * Uses the final transform in the draw scope's space. An odd number of
+ * reflections reverses winding, a singular transform has no handedness.
+ * Use the matrix index, not the point instancer's authored id.
+ * Throws `argument.invalid` outside the drawn range.
+ */
+export function isMirrored(item: DrawItem, index: number): boolean {
+  if (!Number.isInteger(index) || index < 0 || index >= item.matrices.length / 16) {
+    throw new StagehandError("argument.invalid", "isMirrored", "instance index outside the drawn range");
+  }
+  return determinant(item.matrices, 16 * index) < 0;
+}
+
 /** The inverse of an affine row-vector matrix (last column 0, 0, 0, 1). */
 function inverseAffine(m: ArrayLike<number>): Float64Array {
   const [a, b, c, , d, e, f, , g, h, i] = Array.from({ length: 11 }, (_, k) => m[k]!);
-  const det = a! * (e! * i! - f! * h!) - b! * (d! * i! - f! * g!) + c! * (d! * h! - e! * g!);
+  const det = determinant(m, 0);
   const r = new Float64Array(16);
   r[0] = (e! * i! - f! * h!) / det;
   r[1] = (c! * h! - b! * i!) / det;

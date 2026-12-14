@@ -142,6 +142,10 @@ upload(vertices.position.array, vertices.position.type, vertices.position.stride
 model = multiply(item.matrices, decodeMatrix(vertices.decode)); // translate(offset) * scale(scale)
 ```
 
+Check `isMirrored(item, index)` by matrix index when culling back faces.
+For a batch with mixed winding, group instances by that flag and reverse
+the front face for the mirrored group. The flag is computed on demand.
+
 Once a renderer has uploaded a static buffer it can drop the list's
 copies: `release(key, revision)` empties its arrays in place
 (`vertices.released`; counts, types and decode stay) and refuses curves,

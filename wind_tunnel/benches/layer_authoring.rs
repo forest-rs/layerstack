@@ -432,5 +432,43 @@ fn bench_typed_properties(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench, bench_wide, bench_typed_properties);
+/// The declaration lookup a setter makes after applying a new instance.
+/// Looking up the last collection visits every earlier application.
+fn bench_instance_lookup(c: &mut Criterion) {
+    let mut group = c.benchmark_group("instance_property_lookup");
+    for n in [1, 8, 32, 128, 512] {
+        group.bench_function(BenchmarkId::from_parameter(n), |b| {
+            let fixture = WideFixture::new(n);
+            let applied: Vec<_> = fixture
+                .collections
+                .iter()
+                .map(|c| c.tokens.applied)
+                .collect();
+            let name = fixture.collections.last().unwrap().tokens.include_root;
+            let lookup = || {
+                fixture.schemas.strongest_property_definition(
+                    Some(fixture.scope),
+                    &applied,
+                    name,
+                    fixture.store.tokens(),
+                )
+            };
+            assert_eq!(
+                lookup().unwrap().variability,
+                layerstack::Variability::Uniform,
+                "includeRoot on the last instance must resolve to its uniform declaration"
+            );
+            b.iter(lookup);
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    bench,
+    bench_wide,
+    bench_typed_properties,
+    bench_instance_lookup
+);
 criterion_main!(benches);

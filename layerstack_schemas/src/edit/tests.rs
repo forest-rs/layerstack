@@ -362,6 +362,58 @@ fn dynamic_write_uses_an_unselected_variants_authored_type() {
 
 #[cfg(feature = "usd-geom")]
 #[test]
+fn wide_prim_edits_survive_revisits_and_group_shadowing() {
+    use crate::usd::CollectionApi;
+    use layerstack::Value;
+
+    let (mut store, mut live) = stage(|_, _| {});
+    let first = store.path("/First");
+    let second = store.path("/Second");
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
+    for path in [first, second] {
+        edit.define_prim(path, "Scope").unwrap();
+        assert!(edit.applied_names(path).is_empty());
+        for name in ["a", "b", "c", "d", "e", "f"] {
+            CollectionApi::apply(&mut edit, path, name)
+                .unwrap()
+                .set_include_root(&mut edit, path == first);
+        }
+    }
+
+    // Redefining the same path cannot borrow it twice, and revisiting
+    // the other prim must preserve its existing opinions.
+    edit.define_prim(second, "Xform").unwrap();
+    edit.define_prim(first, "Xform").unwrap();
+    assert_eq!(edit.applied_names(first).len(), 6);
+    let field = "collection:a:includeRoot";
+    assert_eq!(edit.default_value(first, field), Some(Value::Bool(true)));
+    assert_eq!(edit.default_value(second, field), Some(Value::Bool(false)));
+    edit.group(|child| {
+        child.set_value(first, field, None, Value::Bool(false));
+        child.set_value(second, field, None, Value::Bool(true));
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    assert_eq!(edit.default_value(first, field), Some(Value::Bool(false)));
+    assert_eq!(edit.default_value(second, field), Some(Value::Bool(true)));
+    assert!(
+        edit.group(|child| {
+            child.remove_property(first, field);
+            child
+                .apply_api(second, "CollectionAPI", Some("discarded"))
+                .unwrap();
+            Err::<(), _>(())
+        })
+        .is_err()
+    );
+    assert_eq!(edit.applied_names(second).len(), 6);
+    assert_eq!(edit.default_value(first, field), Some(Value::Bool(false)));
+    let transaction = edit.finish();
+    live.apply(&mut store, &transaction).unwrap();
+}
+
+#[cfg(feature = "usd-geom")]
+#[test]
 fn grouped_pending_prims_keep_order_and_restore_parent_on_failure() {
     use layerstack::Value;
 

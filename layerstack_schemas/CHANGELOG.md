@@ -12,6 +12,11 @@ The latest release notes for `layerstack_schemas` are for [0.1.1](#011-2026-12-1
 
 ## [Unreleased]
 
+### Added
+
+- Use `handle.as_prim()` to pass a generated edit handle to another
+  schema's `from_prim` without spelling out the base types.
+
 ## [0.1.1][] (2026-12-14)
 
 ### Added

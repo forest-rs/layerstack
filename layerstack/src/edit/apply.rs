@@ -2251,7 +2251,7 @@ fn apply_op(
                 return Err(Rejection::SpecExists(path));
             }
             if let Loc::Variant { .. } = loc {
-                return ensure(store, id, &loc, journal);
+                return create_missing(store, id, &loc, journal);
             }
             let (parent, name) = loc.parent(store.paths()).ok_or(Rejection::NotAPrim(path))?;
             ensure(store, id, &parent, journal)?;
@@ -2281,12 +2281,13 @@ fn apply_op(
                     }
                 }
             }
-            ensure(store, id, &loc, journal)?;
-            let properties = properties_at(store, id, &loc)?;
-            if entries::property(properties, name).is_some() {
-                return Err(Rejection::SpecExists(path));
-            }
-            let index = properties.len();
+            let index = ensure_and_read(store, id, &loc, journal, |parent| {
+                let properties = parent.properties();
+                entries::property(properties, name)
+                    .is_none()
+                    .then_some(properties.len())
+            })?
+            .ok_or(Rejection::SpecExists(path))?;
             journal.run(
                 store,
                 Raw::Property {
@@ -2430,12 +2431,9 @@ fn apply_op(
                         .ok_or(Rejection::NoSuchSpec(path.clone()))?;
                     field_index(&spec.metadata, *key)
                 }
-                None => {
-                    ensure(store, id, &loc, journal)?;
-                    let spec = spec_at(layer(store, id)?, &loc)
-                        .ok_or(Rejection::NoSuchSpec(path.clone()))?;
+                None => ensure_and_read(store, id, &loc, journal, |spec| {
                     field_index(spec.fields(), *key)
-                }
+                })?,
             };
             journal.run(
                 store,
@@ -2619,16 +2617,6 @@ fn attribute_at<'a>(
         }
         other => Ok(other),
     }
-}
-
-fn properties_at<'a>(
-    store: &'a dyn LayerStore,
-    id: LayerId,
-    loc: &Loc,
-) -> Result<&'a [PropertyEntry], Rejection> {
-    Ok(spec_at(layer(store, id)?, loc)
-        .map(SpecRef::properties)
-        .unwrap_or_default())
 }
 
 /// Rejects an unregistered type, which an attribute cannot be created
@@ -2825,7 +2813,7 @@ fn set_value(
         };
         return journal.run(store, step);
     }
-    ensure(store, id, &loc, journal)?;
+    let index = ensure_and_read(store, id, &loc, journal, |parent| parent.properties().len())?;
     let mut spec = PropertySpec::typed_attribute(ty);
     if let Some((_, variability, custom)) = declared {
         spec.variability = variability;
@@ -2835,7 +2823,6 @@ fn set_value(
         None => spec.default = Some(value.clone()),
         Some(time) => spec.time_samples = alloc::vec![(time, value.clone())].into(),
     }
-    let index = properties_at(store, id, &loc)?.len();
     journal.run(
         store,
         Raw::Property {
@@ -2859,24 +2846,23 @@ fn add_applied_schema(
     journal: &mut Journal<'_>,
 ) -> Result<(), Rejection> {
     let key = store.tokens().intern("apiSchemas");
-    let (path, loc) = resolve(store, at)?;
-    if path.property().is_some() {
-        return Err(Rejection::NotAPrim(path));
-    }
+    let loc = prim_fields::prim_address(store, at)?;
     let id = at.layer();
-    ensure(store, id, &loc, journal)?;
-    let spec = spec_at(layer(store, id)?, &loc).ok_or(Rejection::NoSuchSpec(path.clone()))?;
-    let mut list = match entries::field(spec.fields(), key) {
-        Some(FieldValue::TokenListOp(list)) => (**list).clone(),
-        _ => ListOp::default(),
-    };
+    let (mut list, index) = ensure_and_read(store, id, &loc, journal, |spec| {
+        let fields = spec.fields();
+        let index = field_index(fields, key);
+        let list = match fields.get(index).map(|entry| &entry.value) {
+            Some(FieldValue::TokenListOp(list)) => (**list).clone(),
+            _ => ListOp::default(),
+        };
+        (list, index)
+    })?;
     match &mut list.explicit {
         Some(explicit) if explicit.contains(&name) => return Ok(()),
         Some(explicit) => explicit.push(name),
         None if list.prepend.contains(&name) || list.append.contains(&name) => return Ok(()),
         None => list.prepend.push(name),
     }
-    let index = field_index(spec.fields(), key);
     journal.run(
         store,
         Raw::Field {
@@ -3033,8 +3019,8 @@ fn write_targets(
                 (None, None) => PropertySpec::relationship().custom(),
             };
             spec.targets = Some(Box::new(targets.clone()));
-            ensure(store, id, &loc, journal)?;
-            let index = properties_at(store, id, &loc)?.len();
+            let index =
+                ensure_and_read(store, id, &loc, journal, |parent| parent.properties().len())?;
             journal.run(
                 store,
                 Raw::Property {
@@ -3062,6 +3048,33 @@ pub(super) fn ensure(
     if spec_at(layer(store, id)?, loc).is_some() {
         return Ok(());
     }
+    create_missing(store, id, loc, journal)
+}
+
+/// Read the spec as part of the existence check. Only a missing spec
+/// requires a second lookup after creating it and its ancestors.
+fn ensure_and_read<T>(
+    store: &mut dyn LayerStore,
+    id: LayerId,
+    loc: &Loc,
+    journal: &mut Journal<'_>,
+    read: impl FnOnce(SpecRef<'_>) -> T,
+) -> Result<T, Rejection> {
+    if let Some(spec) = spec_at(layer(store, id)?, loc) {
+        return Ok(read(spec));
+    }
+    create_missing(store, id, loc, journal)?;
+    let spec = spec_at(layer(store, id)?, loc).ok_or_else(|| diverged(store, loc))?;
+    Ok(read(spec))
+}
+
+/// The creation half of [`ensure`], for edits that already observed an absent spec.
+pub(super) fn create_missing(
+    store: &mut dyn LayerStore,
+    id: LayerId,
+    loc: &Loc,
+    journal: &mut Journal<'_>,
+) -> Result<(), Rejection> {
     match loc {
         Loc::Prim { path, sites } => {
             let parent = loc.parent(store.paths());
@@ -3083,11 +3096,9 @@ pub(super) fn ensure(
             // The prim spec hosting the set, or for a set nested in another
             // branch (`/P{a=x}{b=y}`), that branch's variant spec.
             let (holder, site) = loc.variant_parts().expect("a variant location");
-            ensure(store, id, &holder, journal)?;
-            let Some(holder_spec) = spec_at(layer(store, id)?, &holder) else {
-                return Err(diverged(store, &holder));
-            };
-            let created_set = !holder_spec.variant_sets().contains_key(&site.set);
+            let created_set = ensure_and_read(store, id, &holder, journal, |spec| {
+                !spec.variant_sets().contains_key(&site.set)
+            })?;
             journal.run(
                 store,
                 Raw::Variant {

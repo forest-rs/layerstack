@@ -495,6 +495,27 @@ fn consecutive_applications_check_kind_and_instance_for_each_name() {
 }
 
 #[test]
+fn common_placeholder_position_handles_nested_names_in_wide_schemas() {
+    let t = TokenInterner::default();
+    let mut schema = SchemaDefinition::new(t.intern("SlotAPI"), SchemaKind::MultipleApplyApi);
+    for n in 0..32 {
+        schema = schema.with_property(attr(&t, &format!("slot:__INSTANCE_NAME__:field{n}"), n));
+    }
+    let mut builder = SchemaRegistry::builder();
+    builder.register(schema);
+    let registry = builder.build(&t);
+    let applied = [t.intern("SlotAPI:左"), t.intern("SlotAPI:左:top")];
+    assert_eq!(
+        fallback(&registry, None, &applied, "slot:左:top:field31", &t),
+        Some(Value::Int(31))
+    );
+    assert_eq!(
+        fallback(&registry, None, &applied, "slot:左:topping:field31", &t),
+        None
+    );
+}
+
+#[test]
 fn instance_property_lookup_preserves_strength_across_ambiguous_expansions() {
     // Two placeholder positions and a literal property all name the same
     // property. Declaration order wins even when the match occurs later

@@ -383,33 +383,13 @@ impl PrimDefinition {
         &'d self,
         property: TokenId,
         instance: &str,
+        instance_offset: Option<usize>,
         tokens: &TokenInterner,
     ) -> impl Iterator<Item = &'d PropertyDefinition> {
         debug_assert!(self.base.is_none(), "the registry stores flat templates");
         let name = tokens.resolve(property);
-        let mut candidates = self
-            .property(property)
-            .map_or(&[][..], core::slice::from_ref);
-        for start in core::iter::once(0).chain(name.match_indices(':').map(|(at, _)| at + 1)) {
-            let Some(suffix) = name[start..].strip_prefix(instance) else {
-                continue;
-            };
-            if !suffix.is_empty() && !suffix.starts_with(':') {
-                continue;
-            }
-            // Small definitions cost less to scan than building a lookup
-            // string. Also scan when two declarations could contribute,
-            // so they compose in definition order.
-            if self.properties.len() <= 16 || !candidates.is_empty() {
-                candidates = &self.properties;
-                break;
-            }
-            let prefix = &name[..start];
-            let template = format!("{prefix}{INSTANCE_NAME_PLACEHOLDER}{suffix}");
-            if let Some(found) = tokens.lookup(&template).and_then(|id| self.property(id)) {
-                candidates = core::slice::from_ref(found);
-            }
-        }
+        let candidates =
+            self.instance_candidates(property, name, instance, instance_offset, tokens);
         candidates.iter().filter(move |candidate| {
             let template = tokens.resolve(candidate.name);
             if template.len() + instance.len() != name.len() + INSTANCE_NAME_PLACEHOLDER.len()
@@ -417,13 +397,63 @@ impl PrimDefinition {
             {
                 return false;
             }
-            let Some(offset) = super::placeholder_offset(template) else {
+            let Some(offset) = instance_offset.or_else(|| super::placeholder_offset(template))
+            else {
                 return template == name;
             };
             name.strip_prefix(&template[..offset])
                 .and_then(|rest| rest.strip_prefix(instance))
                 == Some(&template[offset + INSTANCE_NAME_PLACEHOLDER.len()..])
         })
+    }
+
+    fn instance_candidates(
+        &self,
+        property: TokenId,
+        name: &str,
+        instance: &str,
+        instance_offset: Option<usize>,
+        tokens: &TokenInterner,
+    ) -> &[PropertyDefinition] {
+        let at = |start: usize| -> &[PropertyDefinition] {
+            let Some(suffix) = name
+                .get(start..)
+                .and_then(|rest| rest.strip_prefix(instance))
+            else {
+                return &[];
+            };
+            if !suffix.is_empty() && !suffix.starts_with(':') {
+                return &[];
+            }
+            // Small definitions cost less to scan than building a lookup string.
+            if self.properties.len() <= 16 {
+                return &self.properties;
+            }
+            let prefix = &name[..start];
+            let template = format!("{prefix}{INSTANCE_NAME_PLACEHOLDER}{suffix}");
+            tokens
+                .lookup(&template)
+                .and_then(|id| self.property(id))
+                .map_or(&[], core::slice::from_ref)
+        };
+        if let Some(offset) = instance_offset {
+            // Every property is a template with its instance at this offset.
+            return at(offset);
+        }
+        let mut candidates = self
+            .property(property)
+            .map_or(&[][..], core::slice::from_ref);
+        for start in core::iter::once(0).chain(name.match_indices(':').map(|(at, _)| at + 1)) {
+            let found = at(start);
+            if !found.is_empty() {
+                // Scan ambiguous matches in declaration order.
+                if !candidates.is_empty() {
+                    return &self.properties;
+                }
+                candidates = found;
+            }
+        }
+        candidates
     }
 }
 

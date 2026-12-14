@@ -2848,21 +2848,18 @@ fn add_applied_schema(
     let key = store.tokens().intern("apiSchemas");
     let loc = prim_fields::prim_address(store, at)?;
     let id = at.layer();
-    let (mut list, index) = ensure_and_read(store, id, &loc, journal, |spec| {
+    let edit = ensure_and_read(store, id, &loc, journal, |spec| {
         let fields = spec.fields();
         let index = field_index(fields, key);
         let list = match fields.get(index).map(|entry| &entry.value) {
-            Some(FieldValue::TokenListOp(list)) => (**list).clone(),
-            _ => ListOp::default(),
+            Some(FieldValue::TokenListOp(list)) => adding_schema(list, name)?,
+            _ => ListOp::prepended(alloc::vec![name]),
         };
-        (list, index)
+        Some((list, index))
     })?;
-    match &mut list.explicit {
-        Some(explicit) if explicit.contains(&name) => return Ok(()),
-        Some(explicit) => explicit.push(name),
-        None if list.prepend.contains(&name) || list.append.contains(&name) => return Ok(()),
-        None => list.prepend.push(name),
-    }
+    let Some((list, index)) = edit else {
+        return Ok(());
+    };
     journal.run(
         store,
         Raw::Field {
@@ -2874,6 +2871,37 @@ fn add_applied_schema(
             index,
         },
     )
+}
+
+/// The previous list stays in the undo journal. Check membership before
+/// copying it and allocate the common prepend-only result at its final size.
+fn adding_schema(list: &ListOp<TokenId>, name: TokenId) -> Option<ListOp<TokenId>> {
+    if let Some(explicit) = &list.explicit {
+        if explicit.contains(&name) {
+            return None;
+        }
+    } else {
+        if list.prepend.contains(&name) || list.append.contains(&name) {
+            return None;
+        }
+        if list.append.is_empty()
+            && list.add.is_empty()
+            && list.delete.is_empty()
+            && list.reorder.is_empty()
+        {
+            let mut names = Vec::with_capacity(list.prepend.len() + 1);
+            names.extend_from_slice(&list.prepend);
+            names.push(name);
+            return Some(ListOp::prepended(names));
+        }
+    }
+    let mut edited = list.clone();
+    edited
+        .explicit
+        .as_mut()
+        .unwrap_or(&mut edited.prepend)
+        .push(name);
+    Some(edited)
 }
 
 /// Sets (`Some`) or clears (`None`) the targets or connections of the

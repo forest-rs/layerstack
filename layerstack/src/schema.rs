@@ -1390,24 +1390,31 @@ impl SchemaRegistry {
         applied: &[TokenId],
         tokens: &'t TokenInterner,
     ) -> impl Iterator<Item = (&'a RegisteredSchema, Option<&'t str>)> {
-        let mut previous = None;
-        applied.iter().filter_map(move |&name| {
-            let (schema, instance) = split_instance(tokens.resolve(name));
-            let entry = match previous {
-                Some((last, entry)) if last == schema => entry,
-                _ => {
-                    let entry = self.entry(tokens.lookup(schema)?)?;
+        // Require a colon after the cached schema name. A longer schema
+        // name can share the prefix without naming another instance.
+        let mut previous: Option<(&str, &RegisteredSchema)> = None;
+        applied.iter().filter_map(move |&id| {
+            let name = tokens.resolve(id);
+            if let Some((prefix, entry)) = previous
+                && let Some(rest) = name.strip_prefix(prefix)
+                && let Some(instance) = rest.strip_prefix(':')
+            {
+                return (!instance.is_empty()).then_some((entry, Some(instance)));
+            }
+            let (schema, instance) = split_instance(name);
+            let entry = self.entry(if instance.is_some() {
+                tokens.lookup(schema)?
+            } else {
+                id
+            })?;
+            match (entry.schema.kind, instance.filter(|s| !s.is_empty())) {
+                (SchemaKind::SingleApplyApi, None) => Some((entry, None)),
+                (SchemaKind::MultipleApplyApi, Some(instance)) => {
                     previous = Some((schema, entry));
-                    entry
+                    Some((entry, Some(instance)))
                 }
-            };
-            let instance = instance.filter(|name| !name.is_empty());
-            let fits = match entry.schema.kind {
-                SchemaKind::SingleApplyApi => instance.is_none(),
-                SchemaKind::MultipleApplyApi => instance.is_some(),
-                SchemaKind::ConcreteTyped | SchemaKind::AbstractTyped => false,
-            };
-            fits.then_some((entry, instance))
+                _ => None,
+            }
         })
     }
 

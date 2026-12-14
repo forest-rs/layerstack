@@ -463,6 +463,7 @@ fn consecutive_applications_check_kind_and_instance_for_each_name() {
     let registry = builder.build(&t);
     let applied = [
         "SlotAPI:left",
+        "SlotAPIExtra:ghost",
         "SlotAPI",
         "SlotAPI:",
         "SlotAPI:左:top",
@@ -489,7 +490,13 @@ fn consecutive_applications_check_kind_and_instance_for_each_name() {
     }
     // The offset of the instance in the template can point inside a
     // different property's multibyte character, or beyond its end.
-    for name in ["slot:左:topping:width", "slot:右:width", "abc左", "x"] {
+    for name in [
+        "slot:左:topping:width",
+        "slot:右:width",
+        "slot:Extra:ghost:width",
+        "abc左",
+        "x",
+    ] {
         assert_eq!(fallback(&registry, None, &applied, name, &t), None);
     }
 }

@@ -1190,14 +1190,15 @@ impl<'s> SchemaEdit<'s> {
     fn definition(&self, path: PathId, name: TokenId) -> Option<&'s PropertyDefinition> {
         let registry = self.stage.schemas()?;
         let type_name = self.typed_as(path);
-        let applied = self.applied_names(path);
+        let pending = self.pending.prim(path);
+        let applied = self.with_stage_applications(path, &pending.applied);
         let tokens = self.store.tokens();
         // A borrowed list has no stronger applications from the stage. For
         // disjoint instances we can try the one just applied first, after
         // the typed declaration. Older handles still see all earlier entries.
         if let Cow::Borrowed(entries) = applied
             && entries.len() > 1
-            && self.pending.prim(path).disjoint
+            && pending.disjoint
         {
             let (older, newest) = entries.split_at(entries.len() - 1);
             return registry
@@ -1212,7 +1213,14 @@ impl<'s> SchemaEdit<'s> {
     ///
     /// Spec: AOUSD Core §13.2.1.2 (`apiSchemas`).
     fn applied_names(&self, path: PathId) -> Cow<'_, [TokenId]> {
-        let pending = &self.pending.prim(path).applied;
+        self.with_stage_applications(path, &self.pending.prim(path).applied)
+    }
+
+    fn with_stage_applications<'a>(
+        &self,
+        path: PathId,
+        pending: &'a [TokenId],
+    ) -> Cow<'a, [TokenId]> {
         match self
             .stage_prim(path)
             .and_then(|prim| prim.metadata("apiSchemas"))

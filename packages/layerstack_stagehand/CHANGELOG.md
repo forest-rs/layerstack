@@ -12,6 +12,11 @@ The latest release notes for `@forest-rs/layerstack_stagehand` are for [0.1.2](#
 
 ## [Unreleased]
 
+### Fixed
+
+- Reject invalid tessellation and curve counts with `argument.invalid` before
+  WebAssembly can reinterpret negative values as large unsigned integers.
+
 ## [0.1.2][] (2026-12-14)
 
 ### Changed

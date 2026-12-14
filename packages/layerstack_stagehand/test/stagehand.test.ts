@@ -254,3 +254,12 @@ describe("implicit shapes", () => {
     assert.throws(() => cube.refill(cube.positions), { code: "argument.invalid" });
   });
 });
+
+it("rejects invalid tessellation counts without trapping the module", () => {
+  const invalid = (error: unknown) => error instanceof StagehandError && error.code === "argument.invalid";
+  for (const count of [-1, 1.5, NaN, Infinity, 2 ** 32, 0xffff_ffff]) {
+    assert.throws(() => stagehand.pointShape("discs", { segments: count }), invalid);
+    assert.throws(() => stagehand.tessellate({ kind: "Sphere", radius: 1 }, { rings: count }), invalid);
+  }
+  assert.ok(stagehand.pointShape("discs").indices.length > 0);
+});

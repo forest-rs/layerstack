@@ -9,7 +9,7 @@ use super::{
     apply::{AnimationState, Guarded, Raw},
     same::Same,
     spec::Loc,
-    transaction::{Op, Transaction},
+    transaction::Transaction,
 };
 use crate::{
     doc::{
@@ -72,9 +72,9 @@ impl Transaction {
         content: &Layer,
     ) -> Option<Self> {
         let current = store.layer(layer)?;
-        let mut ops = Vec::new();
+        let mut transaction = Self::new();
         let mut guarded = |step: Raw, written: Raw| {
-            ops.push(Op::Raw(Box::new(Guarded { step, written })));
+            transaction.push_guarded(Guarded { step, written });
         };
         let sublayers = bound_sublayers(store, layer, &current.sublayers, &content.sublayers);
         if current.sublayers != *sublayers {
@@ -152,10 +152,7 @@ impl Transaction {
                 },
             );
         }
-        Some(Self {
-            preconditions: Vec::new(),
-            ops,
-        })
+        Some(transaction)
     }
 }
 

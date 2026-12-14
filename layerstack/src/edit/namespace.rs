@@ -10,7 +10,7 @@
 
 use crate::entries;
 use crate::sort;
-use alloc::{boxed::Box, sync::Arc, vec::Vec};
+use alloc::{sync::Arc, vec::Vec};
 use core::fmt;
 
 use crate::diagnostic::{Describe, Names, with_store};
@@ -30,7 +30,6 @@ use super::{
     apply::{Guarded, Raw},
     same::Same,
     spec::{Loc, SpecRef, spec_at, spec_at_mut},
-    transaction::Op,
 };
 use crate::target_translation::{
     is_relational, relational_has_prefix, replace_relational_target_prefix, replace_text_prefix,
@@ -2075,9 +2074,7 @@ fn repair_variant(
     )
 }
 fn push(transaction: &mut Transaction, step: Raw, written: Raw) {
-    transaction
-        .ops
-        .push(Op::Raw(Box::new(Guarded { step, written })));
+    transaction.push_guarded(Guarded { step, written });
 }
 fn append_delta(
     original: &Layer,

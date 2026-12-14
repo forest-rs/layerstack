@@ -1476,7 +1476,7 @@ pub(super) fn apply_to_store(
     store_layer: Option<&LayerHandle>,
 ) -> Result<Transaction, EditError> {
     let journal = apply_steps(store, txn, None, None)?;
-    Ok(inverse(journal.steps, store_layer))
+    Ok(Transaction::inverse(journal.steps, store_layer))
 }
 
 /// Lower and apply each edit, rolling back on failure. Publish changes to
@@ -1493,9 +1493,14 @@ fn apply_steps<'a>(
         expected_steps: txn.expected_steps(),
         ..Default::default()
     };
+    let mut pairs = txn.guarded.iter();
     for (index, op) in txn.ops.iter().enumerate() {
         let applied = match op {
-            Op::Raw(guarded) => journal.run_guarded(store, guarded, index),
+            Op::Raw(_) => journal.run_guarded(
+                store,
+                pairs.next().expect("one pair per raw operation"),
+                index,
+            ),
             _ => apply_op(store, op, stage, &mut journal)
                 .map_err(|reason| EditError::Rejected { op: index, reason }),
         };
@@ -1575,18 +1580,6 @@ fn apply_steps<'a>(
         }
     }
     Ok(journal)
-}
-
-fn inverse(mut steps: Vec<Guarded>, store_layer: Option<&LayerHandle>) -> Transaction {
-    steps.reverse();
-    Transaction {
-        preconditions: store_layer
-            .cloned()
-            .map(Precondition::StoreOfLayer)
-            .into_iter()
-            .collect(),
-        ops: steps.into_iter().map(|g| Op::Raw(Box::new(g))).collect(),
-    }
 }
 
 /// Apply a live edit and collect the change information needed to recompose.
@@ -1758,7 +1751,7 @@ pub(crate) fn apply(
         layer_info,
         reloaded,
         prim_info,
-        inverse: inverse(steps, store_layer),
+        inverse: Transaction::inverse(steps, store_layer),
         layers,
         touched,
         structural: !structural_layers.is_empty(),
@@ -2202,7 +2195,7 @@ fn apply_op(
                 },
             )
         }
-        Op::Raw(guarded) => journal.run(store, guarded.step.clone()),
+        Op::Raw(_) => unreachable!("raw operations check their guards separately"),
         Op::Reloaded { layer: id } => {
             layer(store, *id)?;
             if !journal.reloaded.contains(id) {

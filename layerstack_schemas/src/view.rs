@@ -1059,17 +1059,44 @@ impl<'a> InstanceView<'a> {
 
 /// One instance of a multiple-apply schema a handle authors: the root every
 /// multiple-apply edit handle derefs to.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct InstanceEdit {
-    prim: PrimEdit,
-    instance: alloc::sync::Arc<str>,
+///
+/// The handle owns its instance name, so callers can reuse a scratch string
+/// immediately after creating the handle. Short names fit inside the handle.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct InstanceEdit(InstanceData);
+
+// Keeping the path in both variants lets the short name use the space
+// that would otherwise hold the shared string and its alignment padding.
+// On 32-bit targets the tag and length use two bytes of the string slot.
+const INLINE_BYTES: usize = if cfg!(target_pointer_width = "64") {
+    16
+} else {
+    6
+};
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum InstanceData {
+    Inline(PrimEdit, u8, [u8; INLINE_BYTES]),
+    Shared(PrimEdit, alloc::sync::Arc<str>),
+}
+
+impl fmt::Debug for InstanceEdit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("InstanceEdit")
+            .field("prim", &self.as_prim())
+            .field("instance", &self.instance())
+            .finish()
+    }
 }
 
 impl core::ops::Deref for InstanceEdit {
     type Target = PrimEdit;
 
+    #[inline]
     fn deref(&self) -> &Self::Target {
-        &self.prim
+        match &self.0 {
+            InstanceData::Inline(prim, ..) | InstanceData::Shared(prim, _) => prim,
+        }
     }
 }
 
@@ -1077,17 +1104,29 @@ impl InstanceEdit {
     /// A handle authoring the instance `instance` of a multiple-apply
     /// schema on the prim `prim` authors.
     #[must_use]
+    #[inline]
     pub fn new(prim: PrimEdit, instance: &str) -> Self {
-        Self {
-            prim,
-            instance: alloc::sync::Arc::from(instance),
+        let mut bytes = [0; INLINE_BYTES];
+        if let Some(dst) = bytes.get_mut(..instance.len()) {
+            dst.copy_from_slice(instance.as_bytes());
+            let len = u8::try_from(instance.len()).expect("inline length fits in a byte");
+            Self(InstanceData::Inline(prim, len, bytes))
+        } else {
+            Self(InstanceData::Shared(prim, instance.into()))
         }
     }
 
     /// The instance name.
     #[must_use]
+    #[inline]
     pub fn instance(&self) -> &str {
-        &self.instance
+        match &self.0 {
+            InstanceData::Inline(_, len, bytes) => {
+                core::str::from_utf8(&bytes[..usize::from(*len)])
+                    .expect("copied from a complete string")
+            }
+            InstanceData::Shared(_, text) => text,
+        }
     }
 
     fn with_name<R>(
@@ -1102,7 +1141,7 @@ impl InstanceEdit {
         let mut name = core::mem::take(&mut edit.name_buffer);
         name.clear();
         name.push_str(prefix);
-        name.push_str(&self.instance);
+        name.push_str(self.instance());
         name.push_str(suffix);
         let result = write(edit, &name);
         edit.name_buffer = name;
@@ -1124,7 +1163,7 @@ impl InstanceEdit {
         value: Value,
     ) -> Result<(), AttributeWriteError> {
         self.with_name(edit, template, |edit, name| {
-            self.prim.write_value(edit, name, value)
+            self.as_prim().write_value(edit, name, value)
         })
     }
 
@@ -1142,7 +1181,7 @@ impl InstanceEdit {
         value: Value,
     ) -> Result<(), AttributeWriteError> {
         self.with_name(edit, template, |edit, name| {
-            self.prim.write_value_at(edit, name, time, value)
+            self.as_prim().write_value_at(edit, name, time, value)
         })
     }
 
@@ -1150,7 +1189,7 @@ impl InstanceEdit {
     #[doc(hidden)]
     pub fn write_schema_value(&self, edit: &mut SchemaEdit<'_>, template: &str, value: Value) {
         self.with_name(edit, template, |edit, name| {
-            self.prim.write_schema_value(edit, name, value);
+            self.as_prim().write_schema_value(edit, name, value);
         });
     }
 
@@ -1164,7 +1203,8 @@ impl InstanceEdit {
         value: Value,
     ) {
         self.with_name(edit, template, |edit, name| {
-            self.prim.write_schema_value_at(edit, name, time, value);
+            self.as_prim()
+                .write_schema_value_at(edit, name, time, value);
         });
     }
 
@@ -1172,7 +1212,7 @@ impl InstanceEdit {
     /// `template` (see [`Self::write_value`]).
     pub fn write_targets(&self, edit: &mut SchemaEdit<'_>, template: &str, targets: &[TargetPath]) {
         self.with_name(edit, template, |edit, name| {
-            self.prim.write_targets(edit, name, targets);
+            self.as_prim().write_targets(edit, name, targets);
         });
     }
 
@@ -1186,7 +1226,7 @@ impl InstanceEdit {
         position: ListPosition,
     ) {
         self.with_name(edit, template, |edit, name| {
-            self.prim.add_target(edit, name, target, position);
+            self.as_prim().add_target(edit, name, target, position);
         });
     }
 
@@ -1194,7 +1234,7 @@ impl InstanceEdit {
     /// `template` (see [`Self::write_value`]).
     pub fn remove_target(&self, edit: &mut SchemaEdit<'_>, template: &str, target: TargetPath) {
         self.with_name(edit, template, |edit, name| {
-            self.prim.remove_target(edit, name, target);
+            self.as_prim().remove_target(edit, name, target);
         });
     }
 }
@@ -1299,7 +1339,29 @@ mod handle_tests {
 
     use crate::usd_geom::{Sphere, Xform};
 
-    use super::Scene;
+    use super::{INLINE_BYTES, InstanceEdit, PrimEdit, Scene, String};
+
+    #[test]
+    fn short_names_fit_in_the_space_of_a_shared_handle() {
+        assert!(size_of::<InstanceEdit>() <= size_of::<(PrimEdit, Arc<str>)>());
+    }
+
+    #[test]
+    fn instance_handles_own_complete_names_across_scratch_reuse() {
+        let store = InMemoryStore::default();
+        let prim = PrimEdit::from_path_unchecked(store.path("/Scope"));
+        let mut scratch = String::new();
+        for length in [INLINE_BYTES - 1, INLINE_BYTES, INLINE_BYTES + 1, 64] {
+            let name = "a".repeat(length - "左".len()) + "左";
+            scratch.push_str(&name);
+            let handle = InstanceEdit::new(prim, &scratch);
+            scratch.clear();
+            assert_eq!(handle.as_prim(), prim);
+            assert_eq!(handle.instance(), name);
+            assert_eq!(handle.clone(), InstanceEdit::new(prim, &name));
+        }
+        assert_eq!(InstanceEdit::new(prim, "a\0b").instance(), "a\0b");
+    }
 
     /// Views take text paths or ids, and reach the generic handles.
     #[test]

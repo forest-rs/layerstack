@@ -399,7 +399,22 @@ fn applied_api_writes_use_the_composed_declaration_and_earlier_applications() {
             let mut display = prim.apply("DisplayAPI", None)?;
             display.set("size", Value::Int(3))?;
             display.set("weight", Value::Double(0.5))?;
-            display.set("display", Value::Bool(true))
+            display.set("display", Value::Bool(true))?;
+            assert_eq!(
+                display.set("display\0extra", Value::Bool(false)),
+                Err(BatchError::InvalidPropertyName("display\0extra".into()))
+            );
+            // The same name must be checked against the new API even when
+            // the prim has already authored it through another API.
+            assert_eq!(
+                prim.apply("MeasuresAPI", None)?
+                    .set("display", Value::Bool(false)),
+                Err(BatchError::UnknownApiProperty {
+                    schema: "MeasuresAPI".into(),
+                    name: "display".into(),
+                })
+            );
+            Ok(())
         })
         .unwrap();
     let layer = batch.finish();

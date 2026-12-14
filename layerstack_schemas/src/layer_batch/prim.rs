@@ -35,6 +35,9 @@ pub struct BatchPrim<'a> {
     // All applications so far use one family with disjoint instances.
     disjoint_family: Option<TokenId>,
     pub(super) name_buffer: String,
+    // A pair covers alternating attribute and relationship writes without
+    // allocating a lookup table on each prim.
+    templates: [Option<CheckedTemplate<'a>>; 2],
     applied_index: Option<Box<AppliedIndex<'a>>>,
     memberships: Option<Box<ApiMemberships>>,
     property_slots: Option<HashMap<TokenId, usize>>,
@@ -62,6 +65,7 @@ impl<'a> BatchPrim<'a> {
             applied: Vec::new(),
             disjoint_family: None,
             name_buffer: String::new(),
+            templates: [None; 2],
             applied_index: None,
             memberships: None,
             property_slots: None,
@@ -455,6 +459,15 @@ impl<'a> BatchPrim<'a> {
     }
 }
 
+/// A template checked for one API family. The expanded name and winning
+/// declaration still depend on the instance and the other applied APIs.
+#[derive(Clone, Copy, Debug)]
+struct CheckedTemplate<'a> {
+    schema: TokenId,
+    property: &'a PropertyDefinition,
+    parts: Option<(&'a str, &'a str)>,
+}
+
 /// An API applied to a [`BatchPrim`]. Pass property names as the API
 /// declares them, including the `__INSTANCE_NAME__` segment of a
 /// multiple-apply property template.
@@ -507,28 +520,45 @@ impl<'a> BatchApi<'_, 'a> {
         template: &str,
     ) -> Result<(TokenId, Option<&'a PropertyDefinition>), BatchError> {
         let tokens = self.prim.tokens;
-        check_property_name(template)?;
+        let checked = self.checked_template(template)?;
+        let (Some(instance), Some((prefix, suffix))) = (self.instance, checked.parts) else {
+            return Ok((checked.property.name, None));
+        };
+        let buffer = &mut self.prim.name_buffer;
+        buffer.clear();
+        buffer.push_str(prefix);
+        buffer.push_str(instance);
+        buffer.push_str(suffix);
+        let name = tokens.intern(buffer);
+        let known = (self.prim.disjoint_family == Some(self.schema)).then_some(checked.property);
+        Ok((name, known))
+    }
+
+    fn checked_template(&mut self, name: &str) -> Result<CheckedTemplate<'a>, BatchError> {
+        let tokens = self.prim.tokens;
+        for checked in self.prim.templates.iter().flatten() {
+            if checked.schema == self.schema && tokens.resolve(checked.property.name) == name {
+                return Ok(*checked);
+            }
+        }
+        check_property_name(name)?;
+        // A valid property name cannot contain a NUL, so lookup is exact.
         let property = tokens
-            .lookup(template)
-            .filter(|&id| tokens.resolve(id) == template)
+            .lookup(name)
             .and_then(|id| self.definition.property(id))
             .ok_or_else(|| BatchError::UnknownApiProperty {
                 schema: tokens.resolve(self.schema).into(),
-                name: template.into(),
+                name: name.into(),
             })?;
-        if let Some(instance) = self.instance
-            && let Some((prefix, suffix)) = template_parts(template)
-        {
-            let buffer = &mut self.prim.name_buffer;
-            buffer.clear();
-            buffer.push_str(prefix);
-            buffer.push_str(instance);
-            buffer.push_str(suffix);
-            let name = tokens.intern(buffer);
-            let known = (self.prim.disjoint_family == Some(self.schema)).then_some(property);
-            return Ok((name, known));
-        }
-        Ok((property.name, None))
+        let checked = CheckedTemplate {
+            schema: self.schema,
+            property,
+            parts: self
+                .instance
+                .and_then(|_| template_parts(tokens.resolve(property.name))),
+        };
+        self.prim.templates = [Some(checked), self.prim.templates[0]];
+        Ok(checked)
     }
 }
 

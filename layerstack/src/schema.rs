@@ -1231,10 +1231,7 @@ impl SchemaRegistry {
             .map(PrimDefinition::with_shared_base)
             .unwrap_or_default();
         let mut seen = HashSet::new();
-        for &name in applied {
-            let Some((schema, instance)) = self.applied(name, names.tokens) else {
-                continue;
-            };
+        for (schema, instance) in self.applications(applied, names.tokens) {
             let instance = match instance {
                 None => None,
                 Some(instance) => match names.name(instance) {
@@ -1242,7 +1239,7 @@ impl SchemaRegistry {
                     None => continue,
                 },
             };
-            definition.compose_weaker(schema, instance, &mut names, &mut seen);
+            definition.compose_weaker(&schema.prim, instance, &mut names, &mut seen);
         }
         definition
     }
@@ -1260,15 +1257,15 @@ impl SchemaRegistry {
     /// formed from the instance name).
     pub fn intern_instance_names(&self, applied: &[TokenId], tokens: &TokenInterner) {
         let mut names = Names::new(tokens, NameMode::Intern);
-        for &name in applied {
-            let Some((schema, Some(instance))) = self.applied(name, tokens) else {
+        for (schema, instance) in self.applications(applied, tokens) {
+            let Some(instance) = instance else {
                 continue;
             };
             let instance = Some(tokens.intern(instance));
-            for template in schema.applied_schemas() {
+            for template in schema.prim.applied_schemas() {
                 let _ = template.instantiate(instance, &mut names);
             }
-            for property in schema.iter_properties() {
+            for property in schema.prim.iter_properties() {
                 let _ = names.instantiate(property.name, instance);
             }
         }
@@ -1337,18 +1334,15 @@ impl SchemaRegistry {
         {
             visit(candidate)?;
         }
-        for &entry in applied {
-            let Some((schema, instance)) = self.applied(entry, tokens) else {
-                continue;
-            };
+        for (schema, instance) in self.applications(applied, tokens) {
             match instance {
                 None => {
-                    if let Some(candidate) = schema.property(property) {
+                    if let Some(candidate) = schema.prim.property(property) {
                         visit(candidate)?;
                     }
                 }
                 Some(instance) => {
-                    for candidate in schema.instance_properties(property, instance, tokens) {
+                    for candidate in schema.prim.instance_properties(property, instance, tokens) {
                         visit(candidate)?;
                     }
                 }
@@ -1369,20 +1363,35 @@ impl SchemaRegistry {
         (entry.schema.kind == SchemaKind::ConcreteTyped).then_some(&entry.prim)
     }
 
-    /// The definition of the applied schema an `apiSchemas` entry names,
-    /// with its instance name: `None` when the entry names no registered
-    /// applied schema or has an instance name exactly when the schema is
-    /// single-apply.
+    /// Resolve applications in strength order. Consecutive instances of an
+    /// API share the schema lookup, but each application must still have
+    /// the right kind and instance. The instance can itself contain colons.
     ///
-    /// Spec: AOUSD Core §13.2.1.2 (`apiSchemas`), §13.3.2 (the instance name
-    /// follows the first `:`).
-    fn applied<'t>(
-        &self,
-        name: TokenId,
+    /// Spec: AOUSD Core §13.2.1.2 (`apiSchemas`), §13.3.2.
+    fn applications<'a, 't>(
+        &'a self,
+        applied: &[TokenId],
         tokens: &'t TokenInterner,
-    ) -> Option<(&PrimDefinition, Option<&'t str>)> {
-        self.resolve_application(name, tokens)
-            .map(|(_, definition, instance)| (definition, instance))
+    ) -> impl Iterator<Item = (&'a RegisteredSchema, Option<&'t str>)> {
+        let mut previous = None;
+        applied.iter().filter_map(move |&name| {
+            let (schema, instance) = split_instance(tokens.resolve(name));
+            let entry = match previous {
+                Some((last, entry)) if last == schema => entry,
+                _ => {
+                    let entry = self.entry(tokens.lookup(schema)?)?;
+                    previous = Some((schema, entry));
+                    entry
+                }
+            };
+            let instance = instance.filter(|name| !name.is_empty());
+            let fits = match entry.schema.kind {
+                SchemaKind::SingleApplyApi => instance.is_none(),
+                SchemaKind::MultipleApplyApi => instance.is_some(),
+                SchemaKind::ConcreteTyped | SchemaKind::AbstractTyped => false,
+            };
+            fits.then_some((entry, instance))
+        })
     }
 
     /// The registered applied schema an authored `apiSchemas` entry names
@@ -1396,28 +1405,12 @@ impl SchemaRegistry {
     /// Spec: AOUSD Core §13.3.2 (single and multiple applied schemas).
     #[must_use]
     pub fn applied_schema(&self, name: TokenId, tokens: &TokenInterner) -> Option<AppliedSchema> {
-        let (schema, _, instance) = self.resolve_application(name, tokens)?;
+        let (entry, instance) = self.applications(&[name], tokens).next()?;
         Some(AppliedSchema {
             name,
-            schema,
+            schema: entry.schema.name,
             instance: instance.map(|instance| tokens.intern(instance)),
         })
-    }
-
-    fn resolve_application<'t>(
-        &self,
-        name: TokenId,
-        tokens: &'t TokenInterner,
-    ) -> Option<(TokenId, &PrimDefinition, Option<&'t str>)> {
-        let (schema_name, instance) = split_instance(tokens.resolve(name));
-        let entry = self.entry(tokens.lookup(schema_name)?)?;
-        let instance = instance.filter(|instance| !instance.is_empty());
-        let fits = match entry.schema.kind {
-            SchemaKind::SingleApplyApi => instance.is_none(),
-            SchemaKind::MultipleApplyApi => instance.is_some(),
-            SchemaKind::ConcreteTyped | SchemaKind::AbstractTyped => false,
-        };
-        fits.then_some((entry.schema.name, entry.prim.as_ref(), instance))
     }
 }
 

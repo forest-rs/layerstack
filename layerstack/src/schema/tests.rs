@@ -449,6 +449,52 @@ fn wide_applied_lists_keep_the_first_occurrence_across_the_typed_base_and_nested
 }
 
 #[test]
+fn consecutive_applications_check_kind_and_instance_for_each_name() {
+    let t = TokenInterner::default();
+    let mut builder = SchemaRegistry::builder();
+    builder.register(
+        SchemaDefinition::new(t.intern("SlotAPI"), SchemaKind::MultipleApplyApi)
+            .with_property(attr(&t, "slot:__INSTANCE_NAME__:width", 1)),
+    );
+    builder.register(
+        SchemaDefinition::new(t.intern("LabelAPI"), SchemaKind::SingleApplyApi)
+            .with_property(attr(&t, "label", 2)),
+    );
+    let registry = builder.build(&t);
+    let applied = [
+        "SlotAPI:left",
+        "SlotAPI",
+        "SlotAPI:",
+        "SlotAPI:左:top",
+        "LabelAPI:invalid",
+        "LabelAPI",
+        "SlotAPI:right",
+    ]
+    .map(|name| t.intern(name));
+    let definition = registry.prepare_prim_definition(None, &applied, &t);
+    assert_eq!(
+        applied_names(&definition, &t),
+        [
+            "SlotAPI:left",
+            "SlotAPI:左:top",
+            "LabelAPI",
+            "SlotAPI:right"
+        ]
+    );
+    for name in ["slot:左:top:width", "slot:right:width"] {
+        assert_eq!(
+            fallback(&registry, None, &applied, name, &t),
+            Some(Value::Int(1))
+        );
+    }
+    // The offset of the instance in the template can point inside a
+    // different property's multibyte character, or beyond its end.
+    for name in ["slot:左:topping:width", "slot:右:width", "abc左", "x"] {
+        assert_eq!(fallback(&registry, None, &applied, name, &t), None);
+    }
+}
+
+#[test]
 fn instance_property_lookup_preserves_strength_across_ambiguous_expansions() {
     // Two placeholder positions and a literal property all name the same
     // property. Declaration order wins even when the match occurs later

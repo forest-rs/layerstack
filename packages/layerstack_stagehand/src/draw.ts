@@ -1507,6 +1507,7 @@ export class DrawList implements Disposable {
     };
     // Each source's instance prims (then which are shown, in one batch),
     // and what a change must reach to change its cost.
+    const groups = new Map<string, string[]>();
     const anchors: string[][] = [];
     const depends: string[][] = [];
     for (const source of sources) {
@@ -1517,6 +1518,11 @@ export class DrawList implements Disposable {
         anchors.push([source.instancer]);
         depends.push([source.instancer, source.prim]);
       } else {
+        if (source.material !== null) {
+          const group = groups.get(source.prim);
+          if (group === undefined) groups.set(source.prim, [source.material]);
+          else group.push(source.material);
+        }
         const first = this.#instanceRoot(source.prim);
         const roots = first === null ? [] : instancesOf(first);
         const every = first === null ? [] : proxies(first, source.prim, roots);
@@ -1527,6 +1533,18 @@ export class DrawList implements Disposable {
     const flat = [...new Set(anchors.flat())];
     const shown = new Map(this.#shown(flat).map((visible, i) => [flat[i]!, visible]));
     const geometry = new Map<string, BufferCost>();
+    // An estimate can precede refresh or cover a different scope. Keep its
+    // shading reads local, including all groups sharing a prototype mesh.
+    const textures = new Map<string, readonly string[]>();
+    const textureSets = (path: string) => {
+      let names = textures.get(path);
+      if (names === undefined) {
+        const reading = readMaterial(stage, path, at, this.#contexts);
+        names = reading === null ? [] : uvSetsRead(reading.item);
+        textures.set(path, names);
+      }
+      return names;
+    };
     const instancerCounts = new Map<string, Map<number, number>>();
     const empty: BufferCost = { triangles: 0, vertices: 0, cpuBytes: 0, gpuBytes: 0 };
     const paths = sources.map(sourcePath);
@@ -1590,7 +1608,7 @@ export class DrawList implements Disposable {
         } else if (!geometry.has(key)) {
           const read =
             gprim === "mesh"
-              ? estimateMesh(stage, prim, at, 0, this.#vertexFormat)
+              ? estimateMesh(stage, prim, at, () => this.#textureSets(prim, source, groups.get(prim) ?? [], textureSets), this.#vertexFormat)
               : gprim === "curves"
                 ? estimateCurves(stage, prim, at, this.#curveOptions, this.#vertexFormat)
                 : gprim === "points"
@@ -2142,19 +2160,23 @@ export class DrawList implements Disposable {
    * for the diff, so the mesh is planned once with them.
    */
   #uvSetsFor(item: DrawItem, gather: Gather): string[] {
-    const prim = this.#stage.prim(item.prim);
-    const materials = [item.source.kind === "prototype" ? item.source.material : this.#material(item.prim)];
-    if (item.source.kind === "prototype") materials.push(...(gather.groups.get(item.source.prim) ?? []));
+    return this.#textureSets(item.prim, item.source, gather.groups.get(item.prim) ?? [], (material) => {
+      if (!this.#materials.has(material) && !gather.materialsRead.has(material)) this.#readMaterial(material, gather);
+      const held = this.#materials.get(material);
+      return held === undefined ? [] : uvSetsRead(held.item);
+    });
+  }
+
+  #textureSets(path: string, source: ItemSource, groups: readonly string[], read: (path: string) => readonly string[]): string[] {
+    const prim = this.#stage.prim(path);
+    const materials = new Set(source.kind === "prototype" ? [source.material, ...groups] : [this.#material(path)]);
     for (const subset of prim?.geomSubsets({ elementType: "face", familyName: "materialBind" }) ?? []) {
-      materials.push(this.#material(subset.path));
+      materials.add(this.#material(subset.path));
       subset.indices?.release();
     }
     const names = new Set<string>();
     for (const material of materials) {
-      if (material === null) continue;
-      if (!this.#materials.has(material) && !gather.materialsRead.has(material)) this.#readMaterial(material, gather);
-      const held = this.#materials.get(material);
-      for (const name of held === undefined ? [] : uvSetsRead(held.item)) names.add(name);
+      if (material !== null) for (const name of read(material)) names.add(name);
     }
     return [...names].sort();
   }

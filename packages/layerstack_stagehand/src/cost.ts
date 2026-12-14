@@ -108,7 +108,7 @@ export interface CostTotals {
  *   nothing. A mesh's triangles are exact for faces without holes
  *   (`faceVertexIndices` less twice the faces: Σ(n − 2)); its vertices are
  *   its points, raised where a drawn primvar (normals, `st`,
- *   `displayColor`) is face-varying: to an indexed primvar's value count
+ *   additional texture coordinates, `displayColor`) is face-varying: to an indexed primvar's value count
  *   (typical, not a bound), or to the face-vertex count for an unindexed
  *   one (a ceiling: a build merges equal corners); its bytes follow from
  *   those as a build's would in the list's vertex format (`st` as half
@@ -166,7 +166,7 @@ function arrayBytes(roots: readonly unknown[]): number {
  * A mesh's buffer estimated from its counts, as {@link DrawCost} describes:
  * nothing is triangulated and no point is copied out of the stage.
  */
-export function estimateMesh(stage: Stage, prim: string, time: number | undefined, uvSets: number, format: VertexFormat): BufferCost | null {
+export function estimateMesh(stage: Stage, prim: string, time: number | undefined, textureSets: () => readonly string[], format: VertexFormat): BufferCost | null {
   const length = (name: string) => attributeLength(stage, `${prim}.${name}`, time);
   const faces = length("faceVertexCounts");
   const corners = length("faceVertexIndices");
@@ -183,18 +183,29 @@ export function estimateMesh(stage: Stage, prim: string, time: number | undefine
   // A primvar is drawn when it holds a value: `displayColor` its own or inherited.
   const valued = <T extends { readonly path: string }>(primvar: T | null): T | null =>
     primvar !== null && (attributeLength(stage, primvar.path, time) ?? 0) > 0 ? primvar : null;
-  const st = valued(stage.primvar(prim, "st"));
+  const local = stage.primvars(prim);
+  const st = valued(local.find((p) => p.name === "st") ?? null);
   const color = valued(stage.primvar(prim, "displayColor", { inherited: true }));
   // Authored normals: the `normals` primvar, else the `normals` attribute
   // with its `interpolation` metadata.
-  const normalsPrimvar = valued(stage.primvar(prim, "normals"));
+  const normalsPrimvar = valued(local.find((p) => p.name === "normals") ?? null);
   const authored = stage.attribute(`${prim}.normals`)?.metadata("interpolation") ?? null;
-  const vertices = Math.max(
+  let vertices = Math.max(
     split(normalsPrimvar),
     authored?.kind === "scalar" && authored.value === "faceVarying" ? corners : points,
     split(st),
     split(color),
   );
+  // Only inspect shading on meshes that have another candidate channel.
+  let uvSets = 0;
+  let used: readonly string[] | undefined;
+  for (const channel of local) {
+    if (channel.name === "st" || !/^(texCoord2[fdh]|float2|double2|half2)\[\]$/.test(channel.typeName)) continue;
+    used ??= textureSets();
+    if (!used.includes(channel.name) || valued(channel) === null) continue;
+    uvSets++;
+    vertices = Math.max(vertices, split(channel));
+  }
   // As a build encodes them ({@link VertexFormat}): positions and normals,
   // `st` and texture coordinate sets (as half floats in `compact`), colors
   // where `displayColor` has a value, and indices; on the CPU a point per

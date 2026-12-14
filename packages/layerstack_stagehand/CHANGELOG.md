@@ -20,6 +20,8 @@ The latest release notes for `@forest-rs/layerstack_stagehand` are for [0.1.2](#
 
 ### Fixed
 
+- Include additional texture coordinates and their vertex splits in mesh
+  estimates when a material reads them.
 - Update draw items when a binding's target gains or loses its Material type.
 - Keep compact position decoding finite when a point contains NaN or infinity.
 - Disposing a draw list is final. Create a new list instead of refreshing

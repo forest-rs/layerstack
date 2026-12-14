@@ -471,6 +471,10 @@ fn multiple_apply_instances_fill_in_templates() {
         );
     let registry = builder.build(&t);
 
+    // A property supplied by the built-in PinAPI also rules out that
+    // instance name on SlotAPI. Sharing the final byte alone is fine.
+    assert!(!registry.is_allowed_instance_name(slot, "a:offset", &t));
+    assert!(registry.is_allowed_instance_name(slot, "a:weight", &t));
     let applied = [t.intern("SlotAPI:left:upper"), slot, t.intern("TileAPI")];
     let direct_tokens = t.snapshot();
     let direct = registry.prepare_prim_definition(Some(tile), &applied, &direct_tokens);

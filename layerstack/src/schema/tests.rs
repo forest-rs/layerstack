@@ -449,6 +449,36 @@ fn wide_applied_lists_keep_the_first_occurrence_across_the_typed_base_and_nested
 }
 
 #[test]
+fn instance_property_lookup_preserves_strength_across_ambiguous_expansions() {
+    // Two placeholder positions and a literal property all name the same
+    // property. Declaration order wins even when the match occurs later
+    // in the spelling. Exercise both small and indexed schemas.
+    for extra in [0, 32] {
+        let t = TokenInterner::default();
+        let mut schema = SchemaDefinition::new(t.intern("SlotAPI"), SchemaKind::MultipleApplyApi)
+            .with_property(attr(&t, "slot:左:top:__INSTANCE_NAME__", 1))
+            .with_property(attr(&t, "slot:__INSTANCE_NAME__:左:top", 2))
+            .with_property(attr(&t, "slot:左:top:左:top", 3))
+            .with_property(attr(&t, "slot:__INSTANCE_NAME__:width", 4));
+        for n in 0..extra {
+            schema = schema.with_property(attr(&t, &format!("padding{n}"), 0));
+        }
+        let mut builder = SchemaRegistry::builder();
+        builder.register(schema);
+        let registry = builder.build(&t);
+        let applied = [t.intern("SlotAPI:左:top")];
+        for (name, expected) in [
+            ("slot:左:top:左:top", Some(Value::Int(1))),
+            ("slot:左:top:width", Some(Value::Int(4))),
+            ("slot:左:topping:width", None),
+            ("slot:__INSTANCE_NAME__:width", None),
+        ] {
+            assert_eq!(fallback(&registry, None, &applied, name, &t), expected);
+        }
+    }
+}
+
+#[test]
 fn multiple_apply_instances_fill_in_templates() {
     // Spec: AOUSD Core §13.3.2 (instance names, which may contain `:`) and
     // §13.3.2.1 (built-ins by type and by named instance).

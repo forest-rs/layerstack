@@ -4,7 +4,6 @@
 //! Prim definitions: the schemas a prim has and the properties they define.
 
 use crate::entries;
-use crate::sort;
 #[cfg(feature = "std")]
 use crate::sync::Memo;
 use alloc::{borrow::Cow, boxed::Box, format, sync::Arc, vec::Vec};
@@ -378,60 +377,53 @@ impl PrimDefinition {
     }
 
     /// The template properties of this multiple-apply definition that
-    /// applying it as `instance` names `name`, in definition order: those
-    /// whose name, with its placeholder filled in by `instance`, is `name`.
+    /// expand to `property` for this `instance`, in declaration order.
+    /// A literal and several templates can all contribute to one property.
     pub(super) fn instance_properties<'d>(
         &'d self,
-        name: &str,
+        property: TokenId,
         instance: &str,
         tokens: &TokenInterner,
-    ) -> Vec<&'d PropertyDefinition> {
+    ) -> impl Iterator<Item = &'d PropertyDefinition> {
         debug_assert!(self.base.is_none(), "the registry stores flat templates");
-        let mut found: Vec<usize> = Vec::new();
-        let mut consider = |candidate: &str| {
-            if let Some(&i) = tokens
-                .lookup(candidate)
-                .and_then(|token| self.index.get(&token))
-                && !found.contains(&i)
-                && instantiated_text(tokens.resolve(self.properties[i].name), instance) == name
-            {
-                found.push(i);
+        let name = tokens.resolve(property);
+        let mut candidates = self
+            .property(property)
+            .map_or(&[][..], core::slice::from_ref);
+        for start in core::iter::once(0).chain(name.match_indices(':').map(|(at, _)| at + 1)) {
+            let Some(suffix) = name[start..].strip_prefix(instance) else {
+                continue;
+            };
+            if !suffix.is_empty() && !suffix.starts_with(':') {
+                continue;
             }
-        };
-        consider(name);
-        let mut start = 0;
-        loop {
-            let end = start + instance.len();
-            if name[start..].starts_with(instance)
-                && (end == name.len() || name.as_bytes()[end] == b':')
-            {
-                consider(&format!(
-                    "{}{INSTANCE_NAME_PLACEHOLDER}{}",
-                    &name[..start],
-                    &name[end..]
-                ));
+            // Small definitions cost less to scan than building a lookup
+            // string. Also scan when two declarations could contribute,
+            // so they compose in definition order.
+            if self.properties.len() <= 16 || !candidates.is_empty() {
+                candidates = &self.properties;
+                break;
             }
-            match name[start..].find(':') {
-                Some(colon) => start += colon + 1,
-                None => break,
+            let prefix = &name[..start];
+            let template = format!("{prefix}{INSTANCE_NAME_PLACEHOLDER}{suffix}");
+            if let Some(found) = tokens.lookup(&template).and_then(|id| self.property(id)) {
+                candidates = core::slice::from_ref(found);
             }
         }
-        sort::sort_unstable(&mut found);
-        found.into_iter().map(|i| &self.properties[i]).collect()
-    }
-}
-
-/// `template` with its placeholder replaced by `instance`, as
-/// [`super::SchemaRegistry::prim_definition`] names an instance's
-/// properties; `template` itself when it has no placeholder.
-fn instantiated_text(template: &str, instance: &str) -> alloc::string::String {
-    match super::placeholder_offset(template) {
-        None => template.into(),
-        Some(offset) => format!(
-            "{}{instance}{}",
-            &template[..offset],
-            &template[offset + INSTANCE_NAME_PLACEHOLDER.len()..]
-        ),
+        candidates.iter().filter(move |candidate| {
+            let template = tokens.resolve(candidate.name);
+            if template.len() + instance.len() != name.len() + INSTANCE_NAME_PLACEHOLDER.len()
+                && template != name
+            {
+                return false;
+            }
+            let Some(offset) = super::placeholder_offset(template) else {
+                return template == name;
+            };
+            name.strip_prefix(&template[..offset])
+                .and_then(|rest| rest.strip_prefix(instance))
+                == Some(&template[offset + INSTANCE_NAME_PLACEHOLDER.len()..])
+        })
     }
 }
 

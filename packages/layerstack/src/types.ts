@@ -80,8 +80,8 @@ export interface UnresolvedAsset {
   readonly identifier: string | null;
   /** The failure code, such as `io.not_found` or `io.package_escape` for a package escape. */
   readonly reason: string | null;
-  /** Human-readable detail from storage or package resolution, when available. */
-  readonly message: string | null;
+  /** Stage.status() returns null when no detail is available or an older ABI 11 module omits it. */
+  readonly message?: string | null;
 }
 
 /** An asset a load could not read. */

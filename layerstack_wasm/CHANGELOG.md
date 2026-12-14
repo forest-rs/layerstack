@@ -14,8 +14,8 @@ The latest release notes for `layerstack_wasm` are for [0.1.2](#012-2026-12-14).
 
 ### Fixed
 
-- Read the optional failure message after the affected prims in each
-  unresolved asset row returned by stage status.
+- Use `statusWithMessages()` for unresolved asset rows with failure details.
+  The ABI 11 `status()` rows keep their original six fields.
 
 ## [0.1.2][] (2026-12-14)
 

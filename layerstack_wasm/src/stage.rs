@@ -1191,13 +1191,16 @@ impl Stage {
     /// the number of prims its default traversal visits, each composition
     /// error as `[code, message, prim]` ([`layerstack::CompositionError`],
     /// `prim` `null` for an error in a layer stack) and each unresolved
-    /// asset as `[anchor, assetPath, usedBy, identifier, reason, prims, message]`
-    /// ([`StageDocument::asset_status`]). The identifier, failure code and
-    /// explanatory message are each `null` when unavailable.
+    /// asset as `[anchor, assetPath, usedBy, identifier, reason, prims]`
+    /// ([`StageDocument::asset_status`]). Keep the ABI 11 row unchanged.
     ///
     /// Spec: AOUSD Core §10.6 (composition errors).
     #[must_use]
     pub(crate) fn status(&self) -> Wire {
+        self.status_record(false)
+    }
+
+    fn status_record(&self, messages: bool) -> Wire {
         let view = self.document.view();
         let store = self.document.store();
         let errors = self
@@ -1222,7 +1225,8 @@ impl Stage {
             .unresolved
             .into_iter()
             .map(|asset| {
-                Wire::List(vec![
+                let mut row = Vec::with_capacity(if messages { 7 } else { 6 });
+                row.extend([
                     Wire::UInt64(asset.anchor.0),
                     Wire::Text(asset.asset_path),
                     Wire::text(asset.used_by.name()),
@@ -1237,8 +1241,11 @@ impl Stage {
                             .map(|prim| Wire::Text(store.paths().display(prim, store.tokens())))
                             .collect(),
                     ),
-                    asset.message.map_or(Wire::Null, Wire::Text),
-                ])
+                ]);
+                if messages {
+                    row.push(asset.message.map_or(Wire::Null, Wire::Text));
+                }
+                Wire::List(row)
             })
             .collect();
         let mut absent: Vec<_> = self.document.storage().confirmed_absent().collect();
@@ -3422,6 +3429,13 @@ impl Stage {
     #[wasm_bindgen(js_name = status)]
     pub fn js_status(&self) -> JsValue {
         self.status().into()
+    }
+
+    /// Like `status`, with a seventh element on each unresolved asset row
+    /// carrying the read or resolution message, or null if none is available.
+    #[wasm_bindgen(js_name = statusWithMessages, skip_typescript)]
+    pub fn js_status_with_messages(&self) -> JsValue {
+        self.status_record(true).into()
     }
 
     /// The record `prim` builds, as documented in `stage.rs`.

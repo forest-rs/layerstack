@@ -252,19 +252,10 @@ impl<'a> BatchPrim<'a> {
                 (entry, Some(&self.tokens.resolve(entry)[schema.len() + 1..]))
             }
         };
-        // Two single-segment instances of one family cannot contribute
-        // to the same property if all its templates put the instance
-        // under the same prefix. Check the family once per prim. Mixed
-        // families and nested names still need full strength resolution.
         if instance.is_none_or(|name| name.contains(':')) {
             self.disjoint_family = None;
         } else if self.applied.is_empty() {
-            let mut prefixes = definition.properties().iter().map(|property| {
-                template_parts(self.tokens.resolve(property.name)).map(|(prefix, _)| prefix)
-            });
-            if let Some(Some(prefix)) = prefixes.next()
-                && prefixes.all(|other| other == Some(prefix))
-            {
+            if crate::view::disjoint_instances(definition, self.tokens) {
                 self.disjoint_family = Some(schema_id);
             }
         } else if self.disjoint_family != Some(schema_id) {

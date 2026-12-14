@@ -1248,6 +1248,23 @@ pub(crate) fn instance_name(template: &str, instance: &str) -> String {
     }
 }
 
+/// Two single-segment instances cannot declare the same property when
+/// every template puts the instance immediately after the same prefix.
+/// Check the composed definition, including properties from built-in APIs.
+pub(crate) fn disjoint_instances(
+    definition: &layerstack::PrimDefinition,
+    tokens: &TokenInterner,
+) -> bool {
+    let mut prefixes = definition
+        .properties()
+        .iter()
+        .map(|property| template_parts(tokens.resolve(property.name)).map(|(prefix, _)| prefix));
+    let Some(Some(prefix)) = prefixes.next() else {
+        return false;
+    };
+    prefixes.all(|other| other == Some(prefix))
+}
+
 /// Split at the first complete placeholder segment, preserving namespace
 /// separators on both sides.
 pub(crate) fn template_parts(template: &str) -> Option<(&str, &str)> {

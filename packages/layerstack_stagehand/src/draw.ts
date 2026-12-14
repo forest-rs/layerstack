@@ -6,6 +6,7 @@
 // `layerstack_stagehand::DrawList`, reading the stage through
 // `@forest-rs/layerstack` and building buffers in this package's module.
 import type { Changes, PointInstances, Prim, Stage } from "@forest-rs/layerstack";
+import { StagehandError } from "./native.js";
 import type { Stagehand, StagehandMesh } from "./index.js";
 import { CURVE_SCHEMAS, fillPoints, readCurves, readPointSet } from "./curves.js";
 import type { StagehandCurves } from "./curves.js";
@@ -970,6 +971,7 @@ export class DrawList implements Disposable {
   readonly #contexts: readonly string[];
   /** Each prim type's {@link Kind}: `IsA` depends on the type alone. */
   readonly #kinds = new Map<string, Kind>();
+  #disposed = false;
   #nextItem = 0;
   #nextBuffer = 0;
 
@@ -1001,6 +1003,7 @@ export class DrawList implements Disposable {
    * stepped down rebound to a stand-in or removed.
    */
   setBudget(budget: DrawBudget | null): DrawDiff {
+    this.#assertLive("setBudget");
     const before = this.#stage.transformCache().localComputed;
     const gather = new Gather();
     const read = new Set<number>();
@@ -1044,6 +1047,7 @@ export class DrawList implements Disposable {
    * order changed. Without a budget it only records the paths.
    */
   promote(paths: readonly string[]): DrawDiff {
+    this.#assertLive("promote");
     const before = this.#stage.transformCache().localComputed;
     const gather = new Gather();
     const read = new Set<number>();
@@ -1069,6 +1073,7 @@ export class DrawList implements Disposable {
    * counts.
    */
   setResidentCosts(costs: ReadonlyMap<string, BufferCost>): DrawDiff {
+    this.#assertLive("setResidentCosts");
     const before = this.#stage.transformCache().localComputed;
     const gather = new Gather();
     const read = new Set<number>();
@@ -1205,6 +1210,7 @@ export class DrawList implements Disposable {
 
   /** Reads the whole stage: the first call adds every item; a later one reports what differs, reusing what did not change. */
   refresh(): DrawDiff {
+    this.#assertLive("refresh");
     return this.#apply({ resynced: ["/"], changedInfoOnly: [], changedProperties: [], resyncedProperties: [] });
   }
 
@@ -1214,6 +1220,7 @@ export class DrawList implements Disposable {
    * order. Only the items the changes reach are read again.
    */
   applyChanges(changes: Changes): DrawDiff {
+    this.#assertLive("applyChanges");
     return this.#apply(changes);
   }
 
@@ -1236,6 +1243,7 @@ export class DrawList implements Disposable {
    * {@link DrawDiff.rebuilt}.
    */
   setTime(time: number | undefined): DrawDiff {
+    this.#assertLive("setTime");
     const before = this.#stage.transformCache().localComputed;
     this.#time = time;
     const gather = new Gather();
@@ -1304,6 +1312,7 @@ export class DrawList implements Disposable {
    * resync of each root; a buffer whose input is unchanged is reused).
    */
   setScope(scope: DrawScope): DrawDiff {
+    this.#assertLive("setScope");
     const before = this.#stage.transformCache().localComputed;
     const gather = new Gather();
     this.#scope = normalizeScope(scope);
@@ -1364,6 +1373,7 @@ export class DrawList implements Disposable {
    * arrays back from {@link restore}.
    */
   release(key: number, revision: number): boolean {
+    this.#assertLive("release");
     const retained = this.#buffers.get(key);
     if (retained === undefined || retained.buffers.revision !== revision) return false;
     const buffers = retained.buffers;
@@ -1386,6 +1396,7 @@ export class DrawList implements Disposable {
    * reads as one stays released until the change that did it is applied.
    */
   restore(keys?: Iterable<number>): DrawDiff {
+    this.#assertLive("restore");
     const before = this.#stage.transformCache().localComputed;
     const gather = new Gather();
     const at = this.#time === undefined ? {} : { time: this.#time };
@@ -1422,6 +1433,7 @@ export class DrawList implements Disposable {
    * is.
    */
   estimate(scope?: DrawScope): DrawCost {
+    this.#assertLive("estimate");
     const saved = this.#scope;
     if (scope !== undefined) this.#scope = normalizeScope(scope);
     try {
@@ -1817,8 +1829,18 @@ export class DrawList implements Disposable {
     return firsts;
   }
 
-  /** Frees every retained mesh and curve plan. Idempotent. */
+  #assertLive(operation: string): void {
+    if (this.#disposed) throw new StagehandError("draw_list.disposed", operation, "the draw list was disposed");
+  }
+
+  /**
+   * Frees every retained mesh and curve plan. Idempotent. Unsubscribe
+   * from stage changes first. Later updates and estimates throw
+   * `draw_list.disposed`. The caller still owns the stage.
+   */
   dispose(): void {
+    if (this.#disposed) return;
+    this.#disposed = true;
     for (const { buffers } of this.#buffers.values()) {
       buffers.mesh.dispose();
       buffers.curves?.dispose();
@@ -1837,6 +1859,9 @@ export class DrawList implements Disposable {
     this.#budgetStandins.clear();
     this.#requests.clear();
     this.#grants.clear();
+    this.#promotedKeys.clear();
+    this.#promoted = [];
+    this.#resident = new Map();
     this.#order = null;
     this.#admitted = null;
   }

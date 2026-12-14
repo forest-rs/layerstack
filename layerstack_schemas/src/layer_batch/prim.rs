@@ -17,7 +17,7 @@ use super::{
 // Comparing a property against applied templates costs more than checking a
 // list of applied names or authored property slots for duplicates.
 const INDEX_API_DECLARATIONS_AT: usize = 8;
-const INDEX_API_NAMES_AT: usize = 16;
+const INDEX_API_NAMES_AT: usize = 32;
 const INDEX_PROPERTY_SLOTS_AT: usize = 32;
 
 /// A new prim being defined in a [`LayerBatch`](super::LayerBatch).

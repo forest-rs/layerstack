@@ -61,6 +61,24 @@ describe("same-module native extensions", () => {
     assert.deepEqual(terminal.sources, []);
   });
 
+  it("links the clock imports of the published ABI 11 binaries", async () => {
+    // Exercise the real import table without checking in older Wasm binaries.
+    const wasm = readFileSync(new URL("../wasm/layerstack_bg.wasm", import.meta.url));
+    const clock = WebAssembly.Module.imports(new WebAssembly.Module(wasm))
+      .find(({ name }) => name.startsWith("__wbg_now_"))!;
+    const offset = wasm.indexOf(clock.name);
+    assert.ok(offset >= 0);
+    for (const name of ["__wbg_now_14184127c75610f1", "__wbg_now_cbffcb85309a0312"]) {
+      assert.equal(name.length, clock.name.length);
+      wasm.write(name, offset);
+      const bindings = createBindings();
+      const { memory } = await bindings.init({ module_or_path: wasm });
+      const sdk = await loadLayerstack({ ...bindings, memory });
+      using stage = sdk.open({ identifier: "scene.usda", bytes: bytes("scene.usda") });
+      assert.ok(stage.prim("/Ball"));
+    }
+  });
+
   it("navigates an older ABI 11 module and diagnoses missing capabilities", async () => {
     const legacy = createBindings();
     const { memory } = await legacy.init({ module_or_path: readFileSync(new URL("../wasm/layerstack_bg.wasm", import.meta.url)) });

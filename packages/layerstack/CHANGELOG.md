@@ -47,6 +47,8 @@ The latest release notes for `@forest-rs/layerstack` are for [0.1.2](#012-2026-1
   modules support ordinary navigation and primvar index reads. Operations
   requiring newer exports report `module.abi`.
   ([#606][] and [#621][] by [@waywardmonkeys][])
+- Load raw 0.1.0 and 0.1.1 Wasm binaries with the 0.1.2 wrapper by recognizing
+  their clock imports. ([#622][] by [@waywardmonkeys][])
 
 ## [0.1.1][] (2026-12-11)
 
@@ -108,4 +110,5 @@ This is the initial release.
 [#611]: https://github.com/forest-rs/layerstack/pull/611
 [#620]: https://github.com/forest-rs/layerstack/pull/620
 [#621]: https://github.com/forest-rs/layerstack/pull/621
+[#622]: https://github.com/forest-rs/layerstack/pull/622
 [@waywardmonkeys]: https://github.com/waywardmonkeys

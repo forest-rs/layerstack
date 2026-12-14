@@ -18,7 +18,7 @@ use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_m
 use layerstack::{
     EditTarget, FieldValue, InMemoryStore, Layer, LayerId, ListOp, PathId, PrimSpec,
     PropertyDefinition, PropertyEntry, PropertySpec, PropertyType, SchemaDefinition,
-    SchemaRegistry, Stage, StageOptions, TargetPath, TokenId, Value,
+    SchemaRegistry, Stage, StageOptions, TargetPath, TokenId, Transaction, Value,
 };
 use layerstack_schemas::{LayerBatch, SchemaEdit, usd::CollectionApi, usd_geom::Scope};
 
@@ -447,6 +447,45 @@ fn bench_typed_properties(c: &mut Criterion) {
     group.finish();
 }
 
+/// Measure applying an already built transaction, including its undo
+/// journal. Each application extends the same prim's authored API list.
+fn bench_schema_applications(c: &mut Criterion) {
+    let mut group = c.benchmark_group("transaction_api_schemas");
+    for n in [1, 16, 128] {
+        group.bench_function(BenchmarkId::from_parameter(n), |b| {
+            let mut fixture = WideFixture::new(n);
+            let at = EditTarget::for_layer(ROOT).prim(fixture.path);
+            let mut edit = Transaction::new();
+            for collection in &fixture.collections {
+                edit.add_applied_schema(at.clone(), collection.tokens.applied);
+            }
+            let expected = fixture.records(false);
+            let store = &mut fixture.store;
+            store.insert_layer(Layer::new(ROOT));
+            edit.apply(store).unwrap();
+            let authored = store.layer(ROOT).unwrap().prim(fixture.path).unwrap();
+            let reference = expected.prim(fixture.path).unwrap();
+            assert_eq!(
+                authored.field(fixture.api_schemas),
+                reference.field(fixture.api_schemas),
+                "the transaction must preserve application order",
+            );
+            b.iter_custom(|iterations| {
+                let mut elapsed = Duration::ZERO;
+                for _ in 0..iterations {
+                    store.insert_layer(Layer::new(ROOT));
+                    let start = Instant::now();
+                    let undo = edit.apply(store).unwrap();
+                    elapsed += start.elapsed();
+                    black_box(undo);
+                }
+                elapsed
+            });
+        });
+    }
+    group.finish();
+}
+
 /// The declaration lookup a setter makes after applying a new instance.
 /// Looking up the last collection visits every earlier application.
 fn bench_instance_lookup(c: &mut Criterion) {
@@ -484,6 +523,7 @@ criterion_group!(
     bench,
     bench_wide,
     bench_typed_properties,
+    bench_schema_applications,
     bench_instance_lookup
 );
 criterion_main!(benches);

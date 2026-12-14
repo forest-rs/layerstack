@@ -503,6 +503,111 @@ fn grouped_pending_prims_keep_order_and_restore_parent_on_failure() {
 }
 
 #[test]
+fn instance_setters_follow_the_strongest_live_declaration() {
+    use crate::InstanceEdit;
+    use layerstack::{
+        ListOp, PropertyDefinition, PropertyType, SchemaDefinition, SchemaKind, SchemaRegistry,
+        Value,
+    };
+
+    let mut store = InMemoryStore::default();
+    let tokens = store.tokens();
+    let attr = |name, ty| {
+        PropertyDefinition::attribute(tokens.intern(name))
+            .with_type(PropertyType::parse(ty).unwrap())
+    };
+    let template = "slot:__INSTANCE_NAME__:value";
+    let mut builder = SchemaRegistry::builder();
+    builder
+        .register(
+            SchemaDefinition::typed(tokens.intern("Panel"))
+                .with_property(attr("slot:a:value", "double")),
+        )
+        .register(
+            SchemaDefinition::new(tokens.intern("SlotAPI"), SchemaKind::MultipleApplyApi)
+                .with_property(attr(template, "int"))
+                .with_property(attr("slot:__INSTANCE_NAME__:sub:value", "float")),
+        )
+        .register(
+            SchemaDefinition::new(tokens.intern("OtherAPI"), SchemaKind::MultipleApplyApi)
+                .with_property(attr(template, "string")),
+        );
+    let options = StageOptions {
+        schemas: Some(Arc::new(builder.build(tokens))),
+        ..StageOptions::default()
+    };
+    let existing = store.path("/Existing");
+    let fresh = store.path("/Fresh");
+    let mixed = store.path("/Mixed");
+    let mut layer = Layer::new(ROOT);
+    layer.insert_prim(
+        existing,
+        PrimSpec::def().with_field(
+            tokens.intern("apiSchemas"),
+            ListOp::prepended(alloc::vec![tokens.intern("SlotAPI:b")]),
+        ),
+    );
+    store.insert_layer(layer);
+    let mut live = LiveStage::compose(&mut store, ROOT, options);
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
+    edit.define_prim(fresh, "Panel").unwrap();
+    let apply = |edit: &mut SchemaEdit<'_>, path: PathId, api: &str, instance: &str| {
+        let prim = edit.apply_api(path, api, Some(instance)).unwrap();
+        InstanceEdit::new(prim, instance)
+    };
+    let b = apply(&mut edit, fresh, "SlotAPI", "b");
+    apply(&mut edit, fresh, "SlotAPI", "a").write_schema_value(
+        &mut edit,
+        template,
+        Value::Double(1.0),
+    );
+    apply(&mut edit, fresh, "SlotAPI", "c").write_schema_value_at(
+        &mut edit,
+        template,
+        1.0,
+        Value::Int(2),
+    );
+    b.write_schema_value(&mut edit, template, Value::Int(3));
+    apply(&mut edit, fresh, "SlotAPI", "b:sub").write_schema_value(
+        &mut edit,
+        template,
+        Value::Float(4.0),
+    );
+    apply(&mut edit, existing, "OtherAPI", "a");
+    apply(&mut edit, existing, "OtherAPI", "b").write_schema_value(
+        &mut edit,
+        template,
+        Value::Int(5),
+    );
+    edit.define_prim(mixed, "Panel").unwrap();
+    apply(&mut edit, mixed, "SlotAPI", "b");
+    apply(&mut edit, mixed, "OtherAPI", "b").write_schema_value(&mut edit, template, Value::Int(6));
+    let transaction = edit.finish();
+    live.apply(&mut store, &transaction).unwrap();
+    for (path, name, ty) in [
+        (fresh, "slot:a:value", "double"),
+        (fresh, "slot:b:value", "int"),
+        (fresh, "slot:c:value", "int"),
+        (fresh, "slot:b:sub:value", "float"),
+        (existing, "slot:b:value", "int"),
+        (mixed, "slot:b:value", "int"),
+    ] {
+        let property = store
+            .layer(ROOT)
+            .unwrap()
+            .prim(path)
+            .unwrap()
+            .property(store.tokens().lookup(name).unwrap())
+            .unwrap();
+        assert_eq!(
+            property.type_name.as_ref().unwrap().type_name(),
+            ty,
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn application_restrictions_on_pending_schemas_work_on_typeless_prims() {
     use layerstack::{CannotApply, SchemaDefinition, SchemaKind, SchemaRegistry};
     let mut store = InMemoryStore::default();

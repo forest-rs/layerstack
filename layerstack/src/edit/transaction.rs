@@ -4,7 +4,7 @@
 //! Transactions: batches of spec edits applied atomically.
 
 use crate::entries;
-use alloc::{boxed::Box, sync::Arc, vec::Vec};
+use alloc::{boxed::Box, collections::VecDeque, sync::Arc, vec::Vec};
 use hashbrown::HashSet;
 
 use super::{
@@ -105,9 +105,8 @@ use crate::{
 pub struct Transaction {
     pub(crate) preconditions: Vec<Precondition>,
     pub(super) ops: Vec<Op>,
-    /// One entry per `Op::Raw`, in operation order. Keeping them together
-    /// lets an inverse take the journal without allocating per slot.
-    pub(super) guarded: Vec<Guarded>,
+    // A run of guarded steps occupies one entry but counts as one edit per step.
+    len: usize,
 }
 
 /// How a whole-attribute value edit leaves the default after removing local animation.
@@ -219,8 +218,9 @@ pub(crate) enum Op {
         at: Address,
         name: TokenId,
     },
-    /// A storage-level step of an inverse, guarded by the step it undoes.
-    Raw(LayerId),
+    /// A stack of guarded writes. The last entry runs first so an inverse
+    /// can take the journal as-is. Explicit writes join at the front.
+    Guarded(VecDeque<Guarded>),
     /// Reports the layer's content as read again from its source.
     Reloaded {
         layer: LayerId,
@@ -462,7 +462,7 @@ impl Transaction {
     /// Returns the number of edits.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.ops.len()
+        self.len
     }
 
     /// The layers the edits write, ascending, each once: the layer of each
@@ -470,10 +470,29 @@ impl Transaction {
     /// inverse, the layers it restores.
     #[must_use]
     pub fn layers(&self) -> Vec<LayerId> {
-        let mut layers: Vec<LayerId> = self.ops.iter().map(Op::layer).collect();
+        let mut layers = Vec::with_capacity(self.len);
+        self.for_each_layer(|layer| layers.push(layer));
         crate::sort::sort_unstable(&mut layers);
         layers.dedup();
         layers
+    }
+
+    /// Visit layers in edit order, including every layer in a guarded run.
+    fn for_each_layer(&self, mut visit: impl FnMut(LayerId)) {
+        for op in &self.ops {
+            match op {
+                Op::Guarded(steps) => {
+                    for pair in steps.iter().rev() {
+                        visit(pair.step.layer());
+                    }
+                }
+                Op::LayerMetadata { layer, .. }
+                | Op::EditSublayers { layer, .. }
+                | Op::SetRelocates { layer, .. }
+                | Op::Reloaded { layer } => visit(*layer),
+                _ => visit(op.slot().expect("a spec edit names its slot").0.layer()),
+            }
+        }
     }
 
     /// Consumes `other`, appending its edits and preconditions without applying
@@ -485,8 +504,22 @@ impl Transaction {
     /// address the same store and use that store's interned paths and tokens.
     pub fn append(&mut self, mut other: Self) -> &mut Self {
         self.preconditions.append(&mut other.preconditions);
-        self.ops.append(&mut other.ops);
-        self.guarded.append(&mut other.guarded);
+        self.len += other.len;
+        // Keep adjacent guarded runs together regardless of how the batch
+        // was assembled. An intervening authored edit always splits a run.
+        if self.ops.is_empty() {
+            self.ops = other.ops;
+        } else if let (Some(Op::Guarded(left)), [Op::Guarded(right), ..]) =
+            (self.ops.last_mut(), other.ops.as_mut_slice())
+        {
+            left.reserve(right.len());
+            for step in right.drain(..).rev() {
+                left.push_front(step);
+            }
+            self.ops.extend(other.ops.into_iter().skip(1));
+        } else {
+            self.ops.append(&mut other.ops);
+        }
         self
     }
 
@@ -1329,12 +1362,13 @@ impl Transaction {
             }
         }
         let mut layers: Vec<LayerId> = Vec::new();
-        let mut expectations = Vec::new();
-        for op in &self.ops {
-            let layer = op.layer();
+        self.for_each_layer(|layer| {
             if !layers.contains(&layer) {
                 layers.push(layer);
             }
+        });
+        let mut expectations = Vec::new();
+        for op in &self.ops {
             // Inverse steps check their slots themselves.
             let Some((at, slot)) = op.slot() else {
                 continue;
@@ -1455,28 +1489,38 @@ impl Transaction {
                 _ => 0,
             })
             .sum();
-        self.ops.len() + extra + usize::from(extra != 0)
+        self.len + extra + usize::from(extra != 0)
     }
 
-    pub(super) fn inverse(mut steps: Vec<Guarded>, store_layer: Option<&LayerHandle>) -> Self {
-        steps.reverse();
+    pub(super) fn inverse(steps: Vec<Guarded>, store_layer: Option<&LayerHandle>) -> Self {
         Self {
             preconditions: store_layer
                 .cloned()
                 .map(Precondition::StoreOfLayer)
                 .into_iter()
                 .collect(),
-            ops: steps.iter().map(|g| Op::Raw(g.step.layer())).collect(),
-            guarded: steps,
+            len: steps.len(),
+            ops: if steps.is_empty() {
+                Vec::new()
+            } else {
+                alloc::vec![Op::Guarded(steps.into())]
+            },
         }
     }
 
     pub(super) fn push_guarded(&mut self, pair: Guarded) {
-        self.ops.push(Op::Raw(pair.step.layer()));
-        self.guarded.push(pair);
+        self.len += 1;
+        if let Some(Op::Guarded(steps)) = self.ops.last_mut() {
+            steps.push_front(pair);
+        } else {
+            let mut steps = VecDeque::new();
+            steps.push_front(pair);
+            self.ops.push(Op::Guarded(steps));
+        }
     }
 
     fn push(&mut self, op: Op) -> &mut Self {
+        self.len += 1;
         self.ops.push(op);
         self
     }
@@ -1492,21 +1536,6 @@ impl Transaction {
 }
 
 impl Op {
-    /// The layer this edit writes.
-    fn layer(&self) -> LayerId {
-        match self {
-            Self::Raw(layer) => *layer,
-            Self::LayerMetadata { layer, .. }
-            | Self::EditSublayers { layer, .. }
-            | Self::SetRelocates { layer, .. }
-            | Self::Reloaded { layer } => *layer,
-            _ => self
-                .slot()
-                .map(|(at, _)| at.layer())
-                .expect("a spec edit names its slot"),
-        }
-    }
-
     /// The slot this edit writes, for [`Transaction::expect_unchanged`].
     fn slot(&self) -> Option<(&Address, Slot)> {
         Some(match self {
@@ -1526,7 +1555,7 @@ impl Op {
             }
             Self::SetPrimField { at, value } => (at, Slot::Prim(value.field())),
             Self::EditArc { at, edit } => (at, Slot::Prim(edit.item.field())),
-            Self::Raw(_)
+            Self::Guarded(_)
             | Self::LayerMetadata { .. }
             | Self::EditSublayers { .. }
             | Self::SetRelocates { .. }

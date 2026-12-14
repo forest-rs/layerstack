@@ -14,6 +14,7 @@ The latest release notes for `@forest-rs/layerstack_stagehand` are for [0.1.2](#
 
 ### Added
 
+- Check `isMirrored(item, index)` to select front-face winding per instance.
 - Check `stagehand.trapped()` after an error. Call `await loadStagehand()`
   again to recover in the same realm and rebuild native plans.
 

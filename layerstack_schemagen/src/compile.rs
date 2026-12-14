@@ -132,10 +132,10 @@
 //! The module needs the crates `layerstack` and `layerstack_schemas`, with
 //! the features of the domains it builds on (its first comment names
 //! them); it works in `no_std` with `alloc`. It declares `extern crate
-//! alloc` and its imports itself, so it is a module of its own. From a
-//! build script, with `layerstack_schemagen` at the version of
-//! `layerstack_schemas` (the generated tables check their format against
-//! it):
+//! alloc` and its imports itself, so it is a module of its own. The generator
+//! and `layerstack_schemas` can have different patch versions. Generated
+//! tables check their format against `layerstack_schemas` at compile time.
+//! A build script can use the following dependencies.
 //!
 //! ```toml
 //! [dependencies]

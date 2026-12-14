@@ -593,6 +593,15 @@ impl PrimEdit {
         Self { path }
     }
 
+    /// Returns the prim authored by this generated handle, including through
+    /// inherited and multiple-apply schemas. Pass it to another handle's
+    /// `from_prim` to address the same prim without walking the base types.
+    /// This copies only the path ID and does not apply a schema.
+    #[must_use]
+    pub const fn as_prim(&self) -> Self {
+        *self
+    }
+
     /// The prim's path.
     #[must_use]
     pub fn path(&self) -> PathId {

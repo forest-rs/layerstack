@@ -58,6 +58,9 @@ fn schema_definitions_accept_text_for_new_prims() {
     edit.define_prim("/World", "Xform").unwrap();
     let sphere_path = String::from("/World/Orb");
     let sphere = Sphere::define(&mut edit, &sphere_path).unwrap();
+    let prim = sphere.as_prim();
+    assert_eq!(prim.path(), sphere.path());
+    assert_eq!(crate::InstanceEdit::new(prim, "a").as_prim(), prim);
     sphere.set_radius(&mut edit, 2.5);
     assert!(SphereEdit::new(&edit, "/World/Orb").unwrap().is_some());
     edit.override_prim("/Override").unwrap();

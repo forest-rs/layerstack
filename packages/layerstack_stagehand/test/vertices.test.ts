@@ -42,6 +42,15 @@ function source(count: number, seed: number): VertexSource {
 }
 
 describe("compact vertices", () => {
+  it("keeps finite components and decodes non-finite positions at the axis center", () => {
+    const input = source(3, 7);
+    input.positions.set([NaN, 1, Infinity, Infinity, 5, 7, -Infinity, NaN, 7]);
+    const vertices = encodeVertices(input, "compact");
+    assert.deepEqual(vertices.decode, { scale: 2, offset: [0, 3, 7] });
+    assert.deepEqual([...vertexPositions(vertices)], [0, 1, 7, 0, 5, 7, 0, 3, 7]);
+  });
+
+
   it("decode positions within half a step of the bounds' largest extent / 65534", () => {
     const input = source(2000, 7);
     const vertices = encodeVertices(input, "compact");

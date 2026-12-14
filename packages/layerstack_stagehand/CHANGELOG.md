@@ -19,6 +19,7 @@ The latest release notes for `@forest-rs/layerstack_stagehand` are for [0.1.2](#
 
 ### Fixed
 
+- Keep compact position decoding finite when a point contains NaN or infinity.
 - Disposing a draw list is final. Create a new list instead of refreshing
   a disposed one, which now throws `draw_list.disposed`.
 

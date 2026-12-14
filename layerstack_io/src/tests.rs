@@ -2767,6 +2767,7 @@ fn asset_bytes_use_package_member_provenance_without_importing_assets() {
             ),
             usdz::PackageFile::new("layers/member.usda", b"#usda 1.0\ndef \"Mesh\" {}\n"),
             usdz::PackageFile::new("layers/textures/color.png", &[0, 1, 2, 255]),
+            usdz::PackageFile::new("layers/.maps/.color.png", b"hidden texture"),
             usdz::PackageFile::new("textures/color.png", b"root texture"),
             usdz::PackageFile::new("root_only.exr", b"environment"),
         ])
@@ -2784,6 +2785,17 @@ fn asset_bytes_use_package_member_provenance_without_importing_assets() {
     let generation = doc.store.layer(member).unwrap().generation();
     let layers = doc.store.layer_count();
     let reads = doc.storage.reads.len();
+    assert_eq!(
+        doc.anchor_package_asset_path(".maps/.color.png", member)
+            .as_deref(),
+        Some("scene.usdz[layers/.maps/.color.png]")
+    );
+    assert_eq!(doc.anchor_package_asset_path(".missing.png", member), None);
+    assert_eq!(
+        doc.anchor_package_asset_path(".maps/../.maps/.color.png", member)
+            .as_deref(),
+        Some("scene.usdz[layers/.maps/.color.png]")
+    );
     let bytes = doc
         .read_asset_bytes("textures/color.png", Some(member))
         .unwrap();

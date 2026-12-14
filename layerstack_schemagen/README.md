@@ -7,8 +7,14 @@ authoring until transaction application (`Create*Attr().Set()`). Codeless schema
 get their native schema spelling without invented C++ declarations. Regeneration
 preserves the aliases and their semantic notes.
 
-Install the command with `cargo install layerstack_schemagen`, at the version
-of `layerstack_schemas` your library builds on. `layerstack_schemagen --help`
+Install the command with `cargo install layerstack_schemagen --version '0.1'`.
+The generator and `layerstack_schemas` release independently. For example,
+generator 0.1.0 works with schemas 0.1.1. Generated tables check their format
+against the runtime at compile time. After updating either crate, rerun your
+generation command with `--check` and compile the consuming crate to verify
+both freshness and compatibility.
+
+`layerstack_schemagen --help`
 lists its commands and flags, and `layerstack_schemagen compile --help` the
 compiler's. Inside this repository, `cargo run -p layerstack_schemagen --` runs
 the same command. Regenerating the bundled schemas (`--pxr`) writes this

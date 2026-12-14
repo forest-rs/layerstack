@@ -3,11 +3,14 @@
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { MeshBuilder, StagehandMesh as NativeMesh, trapCause } from "../wasm/layerstack_stagehand.js";
+import type { Runtime } from "../dist/native.js";
 import { StagehandError, loadStagehand } from "../dist/index.js";
 
 it("records an unclassified build trap, poisons the instance and preserves the original error", async (test) => {
   const stagehand = await loadStagehand();
+  assert.equal(stagehand.trapped(), false);
+  const { MeshBuilder, StagehandMesh: NativeMesh, trapCause } =
+    (stagehand as typeof stagehand & { runtime: Runtime }).runtime.bindings;
   const input = {
     faceVertexCounts: Int32Array.of(3),
     faceVertexIndices: Int32Array.of(0, 1, 2),
@@ -29,9 +32,18 @@ it("records an unclassified build trap, poisons the instance and preserves the o
   assert.equal(stagehand.trapCause(), "unknown");
   assert.throws(() => stagehand.pointShape("discs"), failed("pointShape"));
   assert.throws(() => mesh.refill(input.points), failed("refill"));
-  await assert.rejects(loadStagehand(), failed("loadStagehand"));
+  assert.equal(stagehand.trapped(), true);
+
+  const [fresh, concurrent] = await Promise.all([loadStagehand(), loadStagehand()]);
+  assert.equal(fresh, concurrent);
+  assert.notEqual(fresh, stagehand);
+  assert.equal(fresh.trapped(), false);
+  using replacement = fresh.buildMesh(input);
+  assert.deepEqual(replacement.indices, mesh.indices);
+  assert.throws(() => mesh.refill(input.points), failed("refill"));
 
   const free = test.mock.method(NativeMesh.prototype, "free");
   mesh.dispose();
+  replacement.refill(input.points);
   assert.equal(free.mock.callCount(), 0, "disposal must leave the trapped instance alone");
 });

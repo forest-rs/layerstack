@@ -12,6 +12,11 @@ The latest release notes for `@forest-rs/layerstack_stagehand` are for [0.1.2](#
 
 ## [Unreleased]
 
+### Added
+
+- Check `stagehand.trapped()` after an error. Call `await loadStagehand()`
+  again to recover in the same realm and rebuild native plans.
+
 ### Fixed
 
 - Reject invalid tessellation and curve counts with `argument.invalid` before

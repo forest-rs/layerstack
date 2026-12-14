@@ -50,6 +50,9 @@ node "$workspace/packages/layerstack/scripts/strip-sections.mjs" "$module" "${mo
 rm -rf "$package/wasm"
 "$wasm_bindgen" --target web --out-dir "$package/wasm" --out-name layerstack_stagehand \
   "${module%.wasm}.bindgen-input.wasm"
+# Old handles must keep their original module after a replacement loads.
+node "$workspace/packages/layerstack/scripts/instance-bindings.mjs" \
+  "$package/wasm/layerstack_stagehand.js" "$package/wasm/layerstack_stagehand.d.ts"
 # `check-size.mjs` reports this copy as `raw`: the module before `wasm-opt`.
 node "$workspace/packages/layerstack/scripts/strip-sections.mjs" "$package/wasm/layerstack_stagehand_bg.wasm" \
   "$package/wasm/layerstack_stagehand_bg.unoptimized.wasm" name

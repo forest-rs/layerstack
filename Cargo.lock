@@ -1003,6 +1003,7 @@ dependencies = [
  "layerstack",
  "layerstack_conformance",
  "layerstack_io",
+ "layerstack_mtlx",
  "layerstack_schemas",
  "layerstack_stagehand",
  "opinionated",

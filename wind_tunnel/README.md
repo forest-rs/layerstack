@@ -496,3 +496,11 @@ at about a seventh of the edits' time (306 of 2,113 samples) and a tenth of
 `property_definition` cloning the definition it returns; the edits'
 bookkeeping (`Raw::change_path`, collecting the inverse) and the
 recomposition (847) cost more.
+
+## MaterialX registry construction
+
+`cargo bench -p wind_tunnel --bench shader_registry` compares registering five
+standard nodes with registering the full library in a fresh OpenUSD registry.
+The benchmark compares selected definitions with the full library before
+timing. It includes discovery, port decoding and registration and excludes
+dropping the registry.

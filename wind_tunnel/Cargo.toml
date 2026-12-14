@@ -27,6 +27,7 @@ layerstack = { workspace = true }
 # The generated parts library of `library_membership`.
 layerstack_conformance = { path = "../layerstack_conformance" }
 layerstack_io = { features = ["std", "unstable-internals"], workspace = true }
+layerstack_mtlx = { features = ["materialx-attributes"], workspace = true }
 layerstack_schemas = { default-features = false, features = ["usd-geom", "usd-proc", "usd-render", "usd-shade", "usd-skel"], workspace = true }
 layerstack_stagehand = { default-features = false, path = "../layerstack_stagehand" }
 opinionated.workspace = true
@@ -165,4 +166,8 @@ harness = false
 
 [[bench]]
 name = "mesh_plan"
+harness = false
+
+[[bench]]
+name = "shader_registry"
 harness = false

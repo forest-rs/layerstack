@@ -2122,6 +2122,23 @@ fn applied_schemas_are_prepended_once_and_undo_exactly() {
     appended.add_applied_schema(at(rock), label);
     appended.apply(&mut store).expect("appended");
     assert_eq!(list(&store, rock), Some(ListOp::appended(vec![label])));
+
+    // Preserve all authored edits, including those masked by an explicit list.
+    let mixed = ListOp::prepended(vec![other])
+        .with_deleted(vec![slot])
+        .with_added(vec![slot])
+        .with_reordered(vec![slot, other]);
+    for mut op in [mixed.clone(), mixed.with_explicit(vec![other])] {
+        let mut change = Transaction::new();
+        change.set_metadata(at(rock), api_schemas, FieldValue::from(op.clone()));
+        change.add_applied_schema(at(rock), label);
+        change.add_applied_schema(at(rock), label);
+        let undo = change.apply(&mut store).expect("mixed list");
+        op.explicit.as_mut().unwrap_or(&mut op.prepend).push(label);
+        assert_eq!(list(&store, rock), Some(op));
+        undo.apply(&mut store).expect("undo mixed list");
+        assert_eq!(list(&store, rock), Some(ListOp::appended(vec![label])));
+    }
 }
 
 /// Targets are added at each list position and removed one at a time:

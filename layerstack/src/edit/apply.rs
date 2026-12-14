@@ -1325,10 +1325,6 @@ pub(super) struct Journal<'a> {
     /// composes nothing ([`composes_nothing`]): structural unless the
     /// layer is one of the stage's own layer stack.
     layer_info: Vec<LayerId>,
-    touched: Vec<(LayerId, PathId)>,
-    /// `touched` as a set: a bulk edit touches as many prims as it has
-    /// steps.
-    touched_set: hashbrown::HashSet<(LayerId, PathId)>,
     /// The prim specs outside variant branches that [`add_child`] has
     /// looked at: `None` once it scanned the spec's child names, then, from
     /// the second child added, the names as a set, kept current by the
@@ -1413,11 +1409,7 @@ impl Journal<'_> {
             self.layers.push(layer);
         }
         match step.opinion_site() {
-            Some(prim) => {
-                if self.touched_set.insert((layer, prim)) {
-                    self.touched.push((layer, prim));
-                }
-            }
+            Some(_) => {}
             None if matches!(&step, Raw::LayerMetadata { key, .. }
                 if composes_nothing(store.tokens().resolve(*key))) =>
             {
@@ -1470,15 +1462,25 @@ impl Journal<'_> {
     }
 }
 
-/// Applies `txn` to `store`; see [`Transaction::apply`]. `stage` supplies
-/// composed property declarations for stage addresses.
-pub(crate) fn apply(
+/// Direct layer writes need the inverse and layer generations, but have
+/// no live stage to recompose.
+pub(super) fn apply_to_store(
+    store: &mut dyn LayerStore,
+    txn: &Transaction,
+    store_layer: Option<&LayerHandle>,
+) -> Result<Transaction, EditError> {
+    let journal = apply_steps(store, txn, None, None)?;
+    Ok(inverse(journal.steps, store_layer))
+}
+
+/// Lower and apply each edit, rolling back on failure. Publish changes to
+/// the layers only after every edit has succeeded.
+fn apply_steps<'a>(
     store: &mut dyn LayerStore,
     txn: &Transaction,
     stage: Option<&Stage>,
-    namespace: Option<&dyn SourceNamespace>,
-    store_layer: Option<&LayerHandle>,
-) -> Result<Outcome, EditError> {
+    namespace: Option<&'a dyn SourceNamespace>,
+) -> Result<Journal<'a>, EditError> {
     check_preconditions(store, txn)?;
     let mut journal = Journal {
         namespace,
@@ -1499,15 +1501,16 @@ pub(crate) fn apply(
     // it through an arc whose target it names (`defaultPrim` aside, a
     // layer's metadata composes into no prim, but no stage records which
     // layers it reads metadata of): such an edit stays structural.
-    let mut layer_info = Vec::new();
-    for layer in core::mem::take(&mut journal.layer_info) {
-        if stage.is_some_and(|stage| stage.layer_stack().contains(&layer)) {
-            layer_info.push(layer);
-        } else if !journal.structural_layers.contains(&layer) {
-            journal.structural_layers.push(layer);
+    journal.layer_info.retain(|layer| {
+        if stage.is_some_and(|stage| stage.layer_stack().contains(layer)) {
+            return true;
         }
-    }
-    let mut inert_sites = Vec::new();
+        if !journal.structural_layers.contains(layer) {
+            journal.structural_layers.push(*layer);
+        }
+        false
+    });
+    let root = store.paths().lookup(&crate::Path::root());
     for id in &journal.layers {
         let paths = journal
             .steps
@@ -1515,7 +1518,6 @@ pub(crate) fn apply(
             .filter(|g| g.written.layer() == *id)
             .map(|g| g.written.change_path(store))
             .collect::<Option<Vec<_>>>();
-        let root = store.paths().lookup(&crate::Path::root());
         // The pseudo-root's child names change as a child is listed or
         // unlisted (`Raw::Child`), or as its spec is written whole, as
         // creating its spec or a namespace edit does.
@@ -1548,12 +1550,6 @@ pub(crate) fn apply(
                     };
                     supports(&g.written) && supports(&g.step)
                 });
-        inert_sites.extend(
-            inert_prims(store, &journal.steps, *id, root, true)
-                .0
-                .into_iter()
-                .map(|path| (*id, path)),
-        );
         let mut ignored: Vec<PathId> = root
             .filter(|_| root_only_supports_children)
             .into_iter()
@@ -1571,19 +1567,37 @@ pub(crate) fn apply(
             );
         }
     }
+    Ok(journal)
+}
+
+fn inverse(mut steps: Vec<Guarded>, store_layer: Option<&LayerHandle>) -> Transaction {
+    steps.reverse();
+    Transaction {
+        preconditions: store_layer
+            .cloned()
+            .map(Precondition::StoreOfLayer)
+            .into_iter()
+            .collect(),
+        ops: steps.into_iter().map(|g| Op::Raw(Box::new(g))).collect(),
+    }
+}
+
+/// Apply a live edit and collect the change information needed to recompose.
+pub(crate) fn apply(
+    store: &mut dyn LayerStore,
+    txn: &Transaction,
+    stage: &Stage,
+    namespace: Option<&dyn SourceNamespace>,
+    store_layer: Option<&LayerHandle>,
+) -> Result<Outcome, EditError> {
     let Journal {
-        mut steps,
+        steps,
         layers,
         structural_layers,
-        touched,
-        layer_info: _,
-        namespace: _,
-        touched_set: _,
-        children: _,
-        prim_fields: _,
-        fallback_types: _,
+        layer_info,
         reloaded,
-    } = journal;
+        ..
+    } = apply_steps(store, txn, Some(stage), namespace)?;
     let mut reordered = Vec::new();
     let layer_stack_only = !structural_layers.is_empty()
         && steps.iter().all(|g| match (&g.written, &g.step) {
@@ -1594,8 +1608,7 @@ pub(crate) fn apply(
                 },
             ) => {
                 reordered.extend(reordered_sublayers(store, *layer, sublayers, before));
-                stage.is_some_and(|stage| stage.uses_layer(*layer))
-                    && keeps_offsets(sublayers, before)
+                stage.uses_layer(*layer) && keeps_offsets(sublayers, before)
             }
             (Raw::LayerMetadata { key, .. }, _) => composes_nothing(store.tokens().resolve(*key)),
             _ => false,
@@ -1605,7 +1618,26 @@ pub(crate) fn apply(
     let mut resync_sites = Vec::new();
     let mut property_specs = Vec::new();
     let root = store.paths().lookup(&crate::Path::root());
+    let mut inert_sites = Vec::new();
+    for &id in &layers {
+        inert_sites.extend(
+            inert_prims(store, &steps, id, root, true)
+                .0
+                .into_iter()
+                .map(|path| (id, path)),
+        );
+    }
+    // Preserve first-touch order even when a bulk edit writes several
+    // opinions on the same prim.
+    let mut touched = Vec::new();
+    let mut seen = hashbrown::HashSet::new();
     for guarded in &steps {
+        if let Some(prim) = guarded.written.opinion_site() {
+            let site = (guarded.written.layer(), prim);
+            if seen.insert(site) {
+                touched.push(site);
+            }
+        }
         // OpenUSD: `UsdStage::_HandleLayersDidChange` resyncs the property
         // path of a property spec added or removed (`didAddProperty`,
         // `didAddPropertyWithOnlyRequiredFields`, `didRemoveProperty` in
@@ -1702,7 +1734,6 @@ pub(crate) fn apply(
     let values = value_edits(&steps, store);
     let properties = property_edits(&steps);
     let metadata = metadata_edits(&steps, store);
-    steps.reverse();
     Ok(Outcome {
         properties,
         values,
@@ -1720,14 +1751,7 @@ pub(crate) fn apply(
         layer_info,
         reloaded,
         prim_info,
-        inverse: Transaction {
-            preconditions: store_layer
-                .cloned()
-                .map(Precondition::StoreOfLayer)
-                .into_iter()
-                .collect(),
-            ops: steps.into_iter().map(|g| Op::Raw(Box::new(g))).collect(),
-        },
+        inverse: inverse(steps, store_layer),
         layers,
         touched,
         structural: !structural_layers.is_empty(),

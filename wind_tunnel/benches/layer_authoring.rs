@@ -447,6 +447,61 @@ fn bench_typed_properties(c: &mut Criterion) {
     group.finish();
 }
 
+/// Collect the same transaction one prim at a time or revisit every prim
+/// for each API instance. Application and undo are outside the timing.
+fn bench_pending(c: &mut Criterion) {
+    let mut group = c.benchmark_group("pending_schema_edits");
+    let mut fixture = Fixture::new(256);
+    let names: Vec<_> = (0..32).map(|n| format!("set{n}")).collect();
+    for width in [2, 8, 32] {
+        let names = &names[..width];
+        group.throughput(Throughput::Elements((fixture.paths.len() * width) as u64));
+        for interleaved in [false, true] {
+            let order = if interleaved {
+                "interleaved"
+            } else {
+                "by_prim"
+            };
+            group.bench_function(BenchmarkId::new(order, width), |b| {
+                b.iter_batched(
+                    || (),
+                    |()| {
+                        let mut edit = SchemaEdit::new(
+                            &fixture.stage,
+                            &mut fixture.store,
+                            EditTarget::for_layer(ROOT),
+                        )
+                        .unwrap();
+                        let write = |edit: &mut SchemaEdit<'_>, path, name: &str| {
+                            CollectionApi::apply(edit, path, name)
+                                .unwrap()
+                                .set_include_root(edit, false);
+                        };
+                        for &path in &fixture.paths {
+                            Scope::define(&mut edit, path).unwrap();
+                            if !interleaved {
+                                for name in names {
+                                    write(&mut edit, path, name);
+                                }
+                            }
+                        }
+                        if interleaved {
+                            for name in names {
+                                for &path in &fixture.paths {
+                                    write(&mut edit, path, name);
+                                }
+                            }
+                        }
+                        edit.finish()
+                    },
+                    criterion::BatchSize::PerIteration,
+                );
+            });
+        }
+    }
+    group.finish();
+}
+
 /// Measure applying an already built transaction, including its undo
 /// journal. Each application extends the same prim's authored API list.
 fn bench_schema_applications(c: &mut Criterion) {
@@ -523,6 +578,7 @@ criterion_group!(
     bench,
     bench_wide,
     bench_typed_properties,
+    bench_pending,
     bench_schema_applications,
     bench_instance_lookup
 );

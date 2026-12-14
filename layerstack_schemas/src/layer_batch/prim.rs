@@ -34,7 +34,7 @@ pub struct BatchPrim<'a> {
     applied: Vec<TokenId>,
     // All applications so far use one family with disjoint instances.
     disjoint_family: Option<TokenId>,
-    name_buffer: String,
+    pub(super) name_buffer: String,
     applied_index: Option<Box<AppliedIndex<'a>>>,
     memberships: Option<Box<ApiMemberships>>,
     property_slots: Option<HashMap<TokenId, usize>>,

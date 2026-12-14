@@ -54,6 +54,7 @@ pub struct LayerBatch<'a> {
     paths: &'a PathInterner,
     schemas: &'a SchemaRegistry,
     prims: LayerPrims,
+    name_buffer: String,
 }
 
 impl<'a> LayerBatch<'a> {
@@ -76,6 +77,7 @@ impl<'a> LayerBatch<'a> {
             paths: store.paths(),
             schemas,
             prims: LayerPrims::default(),
+            name_buffer: String::new(),
         })
     }
 
@@ -128,7 +130,12 @@ impl<'a> LayerBatch<'a> {
             })
             .ok_or_else(|| BatchError::NotConcreteSchema(schema.into()))?;
         let mut prim = BatchPrim::new(ty, self.schemas, self.tokens);
-        write(&mut prim)?;
+        // Reuse the scratch space for expanded API and property names.
+        prim.name_buffer = core::mem::take(&mut self.name_buffer);
+        let result = write(&mut prim);
+        self.name_buffer = core::mem::take(&mut prim.name_buffer);
+        self.name_buffer.clear();
+        result?;
         let mut spec = prim.into_spec();
         if let Some(ancestor) = self.prims.get_mut(&path) {
             spec.authored_children = core::mem::take(&mut ancestor.authored_children);

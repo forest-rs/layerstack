@@ -17,7 +17,10 @@ use crate::entries;
 use alloc::vec::Vec;
 
 use super::{
-    apply::{Journal, Raw, ensure, field_index, layer, resolve, resolve_including_pseudo_root},
+    apply::{
+        Journal, Raw, create_missing, ensure, field_index, layer, resolve,
+        resolve_including_pseudo_root,
+    },
     error::Rejection,
     spec::{Loc, SpecMut, SpecRef, spec_at},
     target::Address,
@@ -620,7 +623,7 @@ fn write(
     match &current {
         Some(current) if *current == value => return Ok(()),
         None if value.is_clear() => return Ok(()),
-        None => ensure(store, id, &loc, journal)?,
+        None => create_missing(store, id, &loc, journal)?,
         Some(_) => {}
     }
     if let Loc::Variant { .. } = loc

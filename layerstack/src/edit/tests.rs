@@ -3511,6 +3511,25 @@ fn created_children_are_listed_once_in_creation_order() {
 }
 
 #[test]
+fn duplicate_property_rolls_back_its_new_variant_and_ancestors() {
+    let mut store = rocks();
+    let before = layers(&store);
+    let path = spec(&mut store, "/World/Grove{season=spring}Tree.height");
+    let at = Address::spec(SCENE, path.clone());
+    let mut edit = Transaction::new();
+    edit.create_property(at.clone(), attr(1.0))
+        .create_property(at, attr(2.0));
+    assert_eq!(
+        edit.apply(&mut store).unwrap_err(),
+        EditError::Rejected {
+            op: 1,
+            reason: Rejection::SpecExists(path),
+        }
+    );
+    assert_eq!(layers(&store), before);
+}
+
+#[test]
 fn invalid_prim_name_rolls_back_the_whole_transaction() {
     use crate::Path;
     let mut store = rocks();

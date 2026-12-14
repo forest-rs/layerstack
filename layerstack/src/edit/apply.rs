@@ -1318,6 +1318,7 @@ pub(super) struct Journal<'a> {
     // can add paths, so they discard it before any later subtree lookup.
     namespace: Option<&'a dyn SourceNamespace>,
     steps: Vec<Guarded>,
+    expected_steps: usize,
     layers: Vec<LayerId>,
     /// The layers whose edits may change namespace or arcs.
     structural_layers: Vec<LayerId>,
@@ -1422,6 +1423,11 @@ impl Journal<'_> {
             }
             None => {}
         }
+        // Defer the reservation until the first write. Some transactions
+        // only check guards or leave the layer unchanged.
+        if self.steps.is_empty() {
+            self.steps.reserve_exact(self.expected_steps);
+        }
         self.steps.push(Guarded {
             step: inverse,
             written: step,
@@ -1484,6 +1490,7 @@ fn apply_steps<'a>(
     check_preconditions(store, txn)?;
     let mut journal = Journal {
         namespace,
+        expected_steps: txn.expected_steps(),
         ..Default::default()
     };
     for (index, op) in txn.ops.iter().enumerate() {

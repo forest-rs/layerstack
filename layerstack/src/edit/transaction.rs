@@ -1429,6 +1429,26 @@ impl Transaction {
         apply::apply_to_store(store, self, store_layer)
     }
 
+    /// Most edits write one slot. Creating a prim also lists it under its
+    /// parent, and defining it via a specifier can create both slots before
+    /// writing that field. A fresh layer needs a pseudo-root too. Missing
+    /// ancestors and edits to existing specs make this an estimate.
+    pub(super) fn expected_steps(&self) -> usize {
+        let extra: usize = self
+            .ops
+            .iter()
+            .map(|op| match op {
+                Op::CreatePrim { .. } => 1,
+                Op::SetPrimField {
+                    value: PrimValue::Specifier(Some(_)),
+                    ..
+                } => 2,
+                _ => 0,
+            })
+            .sum();
+        self.ops.len() + extra + usize::from(extra != 0)
+    }
+
     fn push(&mut self, op: Op) -> &mut Self {
         self.ops.push(op);
         self

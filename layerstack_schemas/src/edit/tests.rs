@@ -362,6 +362,32 @@ fn dynamic_write_uses_an_unselected_variants_authored_type() {
 
 #[cfg(feature = "usd-geom")]
 #[test]
+fn pending_concrete_types_take_precedence_over_fallbacks() {
+    use layerstack::Value;
+
+    let (mut store, live) = stage(|store, layer| {
+        let tokens = store.tokens();
+        let sphere = Value::Array(alloc::vec![Value::Token(tokens.intern("Sphere"))]);
+        layer.set_metadata(
+            tokens.intern("fallbackPrimTypes"),
+            Value::Dictionary(alloc::vec![
+                ("Cube".into(), sphere.clone().into()),
+                ("FutureSphere".into(), sphere.into()),
+            ]),
+        );
+    });
+    let path = store.path("/Shape");
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(ROOT)).unwrap();
+    edit.define_prim(path, "Cube").unwrap();
+    assert!(edit.is_a(path, "Cube"));
+    assert!(!edit.is_a(path, "Sphere"));
+    edit.define_prim(path, "FutureSphere").unwrap();
+    assert!(edit.is_a(path, "Sphere"));
+    assert!(edit.attribute_type(path, "radius").is_some());
+}
+
+#[cfg(feature = "usd-geom")]
+#[test]
 fn wide_prim_edits_survive_revisits_and_group_shadowing() {
     use crate::usd::CollectionApi;
     use layerstack::Value;

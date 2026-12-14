@@ -1166,15 +1166,15 @@ impl<'s> SchemaEdit<'s> {
     fn typed_as(&self, path: PathId) -> Option<TokenId> {
         let registry = self.stage.schemas()?;
         let type_name = self.type_name(path);
+        if let Some(ty) = type_name
+            && registry
+                .schema(ty)
+                .is_some_and(|schema| schema.kind == SchemaKind::ConcreteTyped)
+        {
+            return Some(ty);
+        }
         self.stage
             .fallback_prim_type(type_name.unwrap_or(TokenId::EMPTY), &*self.store)
-            .or_else(|| {
-                type_name.filter(|&ty| {
-                    registry
-                        .schema(ty)
-                        .is_some_and(|schema| schema.kind == SchemaKind::ConcreteTyped)
-                })
-            })
     }
 
     /// The strongest declaration supplies the kind, type and variability

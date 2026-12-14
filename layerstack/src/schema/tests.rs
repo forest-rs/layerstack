@@ -523,6 +523,39 @@ fn common_placeholder_position_handles_nested_names_in_wide_schemas() {
 }
 
 #[test]
+fn common_placeholder_offset_still_checks_both_sides_and_application_order() {
+    for extra in [0, 32] {
+        let t = TokenInterner::default();
+        let mut schema = SchemaDefinition::new(t.intern("SlotAPI"), SchemaKind::MultipleApplyApi)
+            .with_property(attr(&t, "slot:__INSTANCE_NAME__:size", 1))
+            .with_property(attr(&t, "port:__INSTANCE_NAME__:size", 2))
+            .with_property(attr(&t, "slot:__INSTANCE_NAME__:top:size", 3))
+            .with_property(attr(&t, "slot:__INSTANCE_NAME__", 4));
+        for n in 0..extra {
+            schema = schema.with_property(attr(&t, &format!("slot:__INSTANCE_NAME__:field{n}"), n));
+        }
+        let mut builder = SchemaRegistry::builder();
+        builder.register(schema);
+        let registry = builder.build(&t);
+        let left = t.intern("SlotAPI:左");
+        let top = t.intern("SlotAPI:左:top");
+        for (applied, name, expected) in [
+            ([left, top], "slot:左:top:size", Some(3)),
+            ([top, left], "slot:左:top:size", Some(1)),
+            ([left, top], "port:左:top:size", Some(2)),
+            ([left, top], "slot:左:top", Some(4)),
+            ([left, top], "slot:左:top:side", None),
+            ([left, top], "seat:左:top:size", None),
+        ] {
+            assert_eq!(
+                fallback(&registry, None, &applied, name, &t),
+                expected.map(Value::Int)
+            );
+        }
+    }
+}
+
+#[test]
 fn instance_property_lookup_preserves_strength_across_ambiguous_expansions() {
     // Two placeholder positions and a literal property all name the same
     // property. Declaration order wins even when the match occurs later

@@ -1346,22 +1346,27 @@ impl SchemaRegistry {
         {
             visit(candidate)?;
         }
+        let mut resolved = None;
         for (schema, instance) in self.applications(applied, tokens) {
-            match instance {
-                None => {
-                    if let Some(candidate) = schema.prim.property(property) {
-                        visit(candidate)?;
-                    }
+            let Some(instance) = instance else {
+                if let Some(candidate) = schema.prim.property(property) {
+                    visit(candidate)?;
                 }
-                Some(instance) => {
-                    for candidate in schema.prim.instance_properties(
-                        property,
-                        instance,
-                        schema.instance_offset,
-                        tokens,
-                    ) {
-                        visit(candidate)?;
-                    }
+                continue;
+            };
+            let name = *resolved.get_or_insert_with(|| tokens.resolve(property));
+            if let Some(offset) = schema.instance_offset {
+                if let Some((prefix, suffix)) = instance_parts(name, offset, instance)
+                    && let Some(candidate) = schema.prim.template_property(prefix, suffix, tokens)
+                {
+                    visit(candidate)?;
+                }
+            } else {
+                for candidate in schema
+                    .prim
+                    .instance_properties(property, name, instance, tokens)
+                {
+                    visit(candidate)?;
                 }
             }
         }
@@ -1436,6 +1441,17 @@ impl SchemaRegistry {
             instance: instance.map(|instance| tokens.intern(instance)),
         })
     }
+}
+
+/// Remove a complete, possibly namespaced instance at a template's byte
+/// offset. The offset need not be a character boundary in this property.
+fn instance_parts<'a>(name: &'a str, start: usize, instance: &str) -> Option<(&'a str, &'a str)> {
+    let end = start + instance.len();
+    if end != name.len() && name.as_bytes().get(end) != Some(&b':') {
+        return None;
+    }
+    let (prefix, rest) = name.split_at_checked(start)?;
+    Some((prefix, rest.strip_prefix(instance)?))
 }
 
 /// The part of a multiple-apply template name after its placeholder: `index`

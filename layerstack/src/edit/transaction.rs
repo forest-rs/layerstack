@@ -680,6 +680,11 @@ impl Transaction {
     /// op is explicit, unless the op already prepends, appends or lists
     /// it. Deleted items are left as they are.
     ///
+    /// Consecutive applications to the same spec can share one inverse
+    /// edit, even when separated by explicit property creation. Each setter
+    /// sees the schemas applied before it. Undo checks the final list before
+    /// restoring the original field.
+    ///
     /// This authors the spec only; whether the schema may be applied is
     /// the caller's question ([`crate::SchemaRegistry::can_apply`]).
     ///

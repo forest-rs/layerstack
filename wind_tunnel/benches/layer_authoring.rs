@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 //! Author the same layer as records, a schema-aware batch, and a generated
-//! transaction, with and without one group per prim. Each scope applies
+//! transaction, optionally grouped per prim or split into chunks. Each scope applies
 //! two named collections, sets a uniform boolean on each, and targets
 //! another scope. Only authoring is timed.
 //! Schema loading, path creation, composition, serialization, and dropping
@@ -131,10 +131,18 @@ impl Fixture {
         self.store.insert_layer(layer);
     }
 
-    fn transaction(&mut self, grouped: bool) {
+    fn transaction(&mut self, grouped: bool, chunk_size: usize) {
+        for start in (0..self.paths.len()).step_by(chunk_size) {
+            let end = (start + chunk_size).min(self.paths.len());
+            self.author_range(start..end, grouped);
+        }
+    }
+
+    fn author_range(&mut self, range: core::ops::Range<usize>, grouped: bool) {
         let mut edit =
             SchemaEdit::new(&self.stage, &mut self.store, EditTarget::for_layer(ROOT)).unwrap();
-        for (i, &path) in self.paths.iter().enumerate() {
+        for i in range {
+            let path = self.paths[i];
             let author = |edit: &mut SchemaEdit<'_>| {
                 Scope::define(edit, path).unwrap();
                 for (name, target) in COLLECTIONS.into_iter().zip(neighbors(&self.paths, i)) {
@@ -179,11 +187,18 @@ type Author = fn(&mut Fixture);
 fn bench(c: &mut Criterion) {
     let mut group = c.benchmark_group("layer_authoring");
     group.sample_size(10);
-    let routes: [(&str, Author); 4] = [
+    let routes: [(&str, Author); 5] = [
         ("records", Fixture::records),
         ("batch", Fixture::batch),
-        ("transaction", |fixture| fixture.transaction(false)),
-        ("grouped_transaction", |fixture| fixture.transaction(true)),
+        ("transaction", |fixture| {
+            fixture.transaction(false, fixture.paths.len());
+        }),
+        ("grouped_transaction", |fixture| {
+            fixture.transaction(true, fixture.paths.len());
+        }),
+        ("chunked_transaction", |fixture| {
+            fixture.transaction(false, 128);
+        }),
     ];
     for n in [64, 1024, 8000] {
         let mut fixture = Fixture::new(n);

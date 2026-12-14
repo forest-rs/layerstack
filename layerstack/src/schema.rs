@@ -1337,7 +1337,6 @@ impl SchemaRegistry {
         {
             visit(candidate)?;
         }
-        let name = tokens.resolve(property);
         for &entry in applied {
             let Some((schema, instance)) = self.applied(entry, tokens) else {
                 continue;
@@ -1349,7 +1348,7 @@ impl SchemaRegistry {
                     }
                 }
                 Some(instance) => {
-                    for candidate in schema.instance_properties(name, instance, tokens) {
+                    for candidate in schema.instance_properties(property, instance, tokens) {
                         visit(candidate)?;
                     }
                 }

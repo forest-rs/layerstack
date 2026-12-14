@@ -18,6 +18,9 @@ pub(super) struct PrimEdits {
     pub(super) type_name: Option<TokenId>,
     pub(super) specifier: Option<Specifier>,
     pub(super) applied: Vec<TokenId>,
+    // All pending applications are single-segment instances of one API
+    // whose templates separate distinct instances.
+    pub(super) disjoint: bool,
     pub(super) created: Vec<(TokenId, Option<PropertyType>)>,
     pub(super) defaults: Vec<(TokenId, Value)>,
     other: Option<Box<OtherEdits>>,
@@ -27,6 +30,7 @@ static EMPTY_PRIM: PrimEdits = PrimEdits {
     type_name: None,
     specifier: None,
     applied: Vec::new(),
+    disjoint: false,
     created: Vec::new(),
     defaults: Vec::new(),
     other: None,

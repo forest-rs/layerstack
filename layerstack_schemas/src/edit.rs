@@ -336,6 +336,9 @@ pub struct SchemaEdit<'s> {
     pending: PendingEdits<'s>,
     // Shared by API application and the instance handle's property writes.
     pub(crate) name_buffer: String,
+    // Last multiple-apply schema and whether its templates separate instances.
+    // Both facts belong to the immutable registry and survive a failed group.
+    last_family: Option<(TokenId, bool)>,
 }
 
 /// One time sample an edit authors, in stage time.
@@ -391,6 +394,7 @@ impl<'s> SchemaEdit<'s> {
             transaction,
             pending: PendingEdits::default(),
             name_buffer: String::new(),
+            last_family: None,
         })
     }
 
@@ -843,9 +847,11 @@ impl<'s> SchemaEdit<'s> {
             transaction,
             pending: self.pending.child(),
             name_buffer: core::mem::take(&mut self.name_buffer),
+            last_family: self.last_family,
         };
         let result = collect(&mut child);
         self.name_buffer = child.name_buffer;
+        self.last_family = child.last_family;
         let result = result?;
         self.transaction.append(child.transaction);
         let local = child.pending.local;
@@ -1185,7 +1191,20 @@ impl<'s> SchemaEdit<'s> {
         let registry = self.stage.schemas()?;
         let type_name = self.typed_as(path);
         let applied = self.applied_names(path);
-        registry.strongest_property_definition(type_name, &applied, name, self.store.tokens())
+        let tokens = self.store.tokens();
+        // A borrowed list has no stronger applications from the stage. For
+        // disjoint instances we can try the one just applied first, after
+        // the typed declaration. Older handles still see all earlier entries.
+        if let Cow::Borrowed(entries) = applied
+            && entries.len() > 1
+            && self.pending.prim(path).disjoint
+        {
+            let (older, newest) = entries.split_at(entries.len() - 1);
+            return registry
+                .strongest_property_definition(type_name, newest, name, tokens)
+                .or_else(|| registry.strongest_property_definition(None, older, name, tokens));
+        }
+        registry.strongest_property_definition(type_name, &applied, name, tokens)
     }
 
     /// The prim's composed `apiSchemas` entries, then those this edit
@@ -2493,7 +2512,10 @@ impl<'s> SchemaEdit<'s> {
             .ok_or(CannotApply::NotAnAppliedSchema)?;
         let type_name = self.typed_as(path);
         let tokens = self.store.tokens();
-        let schema_token = tokens.intern(schema);
+        let cached = self
+            .last_family
+            .filter(|(id, _)| tokens.resolve(*id) == schema);
+        let schema_token = cached.map_or_else(|| tokens.intern(schema), |(id, _)| id);
         check_api_application(
             registry,
             type_name,
@@ -2514,7 +2536,26 @@ impl<'s> SchemaEdit<'s> {
         };
         let at = self.target.prim(path);
         self.transaction.add_applied_schema(at, applied);
-        self.pending.prim_mut(path).applied.push(applied);
+        let pending = self.pending.prim_mut(path);
+        pending.disjoint = if instance.is_none_or(|name| name.contains(':')) {
+            false
+        } else if let Some(&first) = pending.applied.first() {
+            pending.disjoint
+                && tokens
+                    .resolve(first)
+                    .strip_prefix(schema)
+                    .is_some_and(|rest| rest.starts_with(':'))
+        } else if let Some((_, disjoint)) = cached {
+            disjoint
+        } else {
+            let disjoint = !schema.contains([':', '\0'])
+                && registry
+                    .schema_definition(schema_token)
+                    .is_some_and(|def| crate::view::disjoint_instances(def, tokens));
+            self.last_family = Some((schema_token, disjoint));
+            disjoint
+        };
+        pending.applied.push(applied);
         Ok(())
     }
 }

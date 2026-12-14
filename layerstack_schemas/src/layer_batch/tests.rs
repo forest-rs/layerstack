@@ -388,6 +388,50 @@ fn applied_api_writes_use_the_composed_declaration_and_earlier_applications() {
 }
 
 #[test]
+fn template_writes_respect_typed_properties_and_overlapping_instances() {
+    use layerstack::{PropertyDefinition, SchemaDefinition, SchemaKind, SchemaRegistry};
+    let store = InMemoryStore::default();
+    let tokens = store.tokens();
+    let attr = |name, ty| {
+        PropertyDefinition::attribute(tokens.intern(name))
+            .with_type(PropertyType::parse(ty).unwrap())
+    };
+    let value = "slot:__INSTANCE_NAME__:value";
+    let nested = "slot:__INSTANCE_NAME__:sub:value";
+    let mut builder = SchemaRegistry::builder();
+    builder
+        .register(
+            SchemaDefinition::typed(tokens.intern("Panel"))
+                .with_property(attr("slot:a:value", "double")),
+        )
+        .register(
+            SchemaDefinition::new(tokens.intern("SlotAPI"), SchemaKind::MultipleApplyApi)
+                .with_property(attr(value, "int"))
+                .with_property(attr(nested, "float")),
+        )
+        .register(
+            SchemaDefinition::new(tokens.intern("LaterAPI"), SchemaKind::MultipleApplyApi)
+                .with_property(attr(value, "string")),
+        );
+    let schemas = builder.build(tokens);
+    let mut batch = LayerBatch::new(LayerId(1), &store, &schemas).unwrap();
+    for (path, family, instance, expected) in [
+        ("/Nested", "SlotAPI", "b:sub", Value::Float(2.0)),
+        ("/Mixed", "LaterAPI", "b", Value::Int(3)),
+    ] {
+        batch
+            .define(store.path(path), "Panel", |prim| {
+                prim.apply("SlotAPI", Some("a"))?
+                    .set(value, Value::Double(1.0))?;
+                prim.apply("SlotAPI", Some("b"))?
+                    .set(value, Value::Int(2))?;
+                prim.apply(family, Some(instance))?.set(value, expected)
+            })
+            .unwrap();
+    }
+}
+
+#[test]
 fn wide_prims_keep_the_strongest_declaration_and_authored_order() {
     use layerstack::{
         CannotApply, FieldValue, PropertyDefinition, SchemaDefinition, SchemaKind, SchemaRegistry,

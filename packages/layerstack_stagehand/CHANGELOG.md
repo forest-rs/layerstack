@@ -19,6 +19,9 @@ The latest release notes for `@forest-rs/layerstack_stagehand` are for [0.1.2](#
 
 ### Fixed
 
+- Disposing a draw list is final. Create a new list instead of refreshing
+  a disposed one, which now throws `draw_list.disposed`.
+
 - Reject invalid tessellation and curve counts with `argument.invalid` before
   WebAssembly can reinterpret negative values as large unsigned integers.
 

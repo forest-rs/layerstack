@@ -68,6 +68,11 @@ try {
 }
 ```
 
+Unsubscribe from stage changes, dispose the draw lists, then free the
+stage. The list owns its retained plans. Dispose any standalone mesh and
+curve plans yourself. Disposal is idempotent. To draw again after disposal,
+create a new list.
+
 Each `DrawDiff` lists the items `added`, `removed`, moved (`matrices`),
 shown or hidden (`visibility`), rebound to `materials` or another buffer
 (`rebound`), the instances a point instancer's items gain and lose
@@ -377,7 +382,7 @@ are not covered yet, nor
 cameras inside a point instancer's prototypes.
 
 Errors are `StagehandError`s with a stable `code` (`argument.invalid`,
-`plan.mismatch`, `mesh.disposed`, `module.load`, `module.abi`,
+`plan.mismatch`, `mesh.disposed`, `draw_list.disposed`, `module.load`, `module.abi`,
 `module.trapped`, `module.out_of_memory`) and a message that names the
 operation. After a Wasm trap, `stagehand.trapped()` returns true and
 `stagehand.trapCause()` reports `"panic"`,

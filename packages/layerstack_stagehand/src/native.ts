@@ -13,6 +13,7 @@ export class StagehandError extends Error {
     | "module.out_of_memory"
     | "argument.invalid"
     | "plan.mismatch"
+    | "draw_list.disposed"
     | "mesh.disposed";
 
   /** @internal */

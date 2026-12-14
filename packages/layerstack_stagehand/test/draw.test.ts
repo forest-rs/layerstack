@@ -1012,3 +1012,15 @@ def Scope "Looks" {${reading("Shifting", 'token inputs:coordinates.timeSamples =
     }
   });
 });
+
+it("a disposed list cannot acquire plans again, even after its stage is freed", () => {
+  const { list, stage } = fixture();
+  list.dispose();
+  list.dispose();
+  assert.deepEqual(list.items(), []);
+  assert.throws(() => list.refresh(), { code: "draw_list.disposed" });
+  stage.free();
+  assert.throws(() => list.refresh(), { code: "draw_list.disposed" });
+  assert.throws(() => list.setTime(1), { code: "draw_list.disposed" });
+  assert.throws(() => list.estimate(), { code: "draw_list.disposed" });
+});

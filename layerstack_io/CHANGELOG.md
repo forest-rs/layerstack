@@ -12,6 +12,11 @@ The latest release notes for `layerstack_io` are for [0.1.2](#012-2026-12-14).
 
 ## [Unreleased]
 
+### Added
+
+- Use `StageDocument::loaded_layer_id` for an exact identifier lookup
+  without enumerating the store or resolving a relative path.
+
 ### Fixed
 
 - Honor stronger reference deletes when the host supplies a sublayer and

@@ -2412,9 +2412,22 @@ impl<B: Storage> StageDocument<B> {
     pub fn root_layer_id(&self) -> LayerId {
         self.stage.stage().root_layer().expect("document root")
     }
-    /// Identifier of a loaded layer. Package members use `package[member]`.
+    /// Source identifier for a layer, retained even after the document releases
+    /// it. Package members use `package[member]`. See [`Self::loaded_layer_id`]
+    /// for the reverse lookup among loaded layers.
     pub fn identifier(&self, layer: LayerId) -> Option<&str> {
         self.catalog.source(layer).map(|s| &*s.identifier)
+    }
+    /// Looks up a loaded layer by its exact [identifier](Self::identifier).
+    ///
+    /// This borrows the identifier and does no I/O, path resolution or ID
+    /// reservation. A reserved or released layer has no loaded contents and
+    /// returns `None`. Use [`Self::find_layer_named`] for a path relative to
+    /// the document root or to include reserved IDs.
+    #[must_use]
+    pub fn loaded_layer_id(&self, identifier: &str) -> Option<LayerId> {
+        let id = *self.catalog.ids.get(identifier)?;
+        self.store.layer(id).map(|_| id)
     }
     /// The other assets the registered format reading `layer` asked for
     /// to build it ([`FormatSource::read_asset`]), such as the files its

@@ -46,26 +46,25 @@ pub(super) const AUTHORSHIP_INPUTS: RuleSpec = RuleSpec {
 /// per duplicated record ([`AuthorshipApi::duplicates`]), at the prim.
 fn authorship_shadowing(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'_>) {
     let at = || scene.store().paths().display(prim, scene.store().tokens());
-    for record in AuthorshipApi::shadowed(scene, prim) {
+    let applications = crate::authorship::applications(scene, prim);
+    for instance in applications.shadowed(scene, prim) {
         findings.warning(
             ValidationSite::prim(scene, prim),
             "ShadowedAuthorshipApplication",
             alloc::format!(
-                "AuthorshipAPI:{} on <{}> is shadowed by a stronger, explicit apiSchemas \
+                "AuthorshipAPI:{instance} on <{}> is shadowed by a stronger, explicit apiSchemas \
                  list and is not applied on the composed prim.",
-                record.instance(),
                 at()
             ),
         );
     }
-    for record in AuthorshipApi::duplicates(scene, prim) {
+    for instance in applications.duplicates() {
         findings.warning(
             ValidationSite::prim(scene, prim),
             "DuplicateAuthorshipApplication",
             alloc::format!(
-                "AuthorshipAPI:{} on <{}> is applied in more than one prim spec; only the \
+                "AuthorshipAPI:{instance} on <{}> is applied in more than one prim spec; only the \
                  strongest opinion for each field survives composition.",
-                record.instance(),
                 at()
             ),
         );

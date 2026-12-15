@@ -1226,7 +1226,11 @@ mod third_party {
         assert_eq!(run(&["CollectionAPI"]).work.custom_invocations, 0);
         assert_eq!(run(&["MotionAPI"]).work.custom_invocations, 1);
         assert_eq!(run(&["MotionAPI\0suffix"]).work.custom_invocations, 0);
-        let unknown = run(&["UsdGeomBoundable"]);
+        assert_eq!(
+            run(&["Gprim", "MotionAPI", "Mesh"]).work.custom_invocations,
+            3
+        );
+        let unknown = run(&["Mesh", "UsdGeomBoundable"]);
         assert_eq!(unknown.work.custom_invocations, 0);
         assert_eq!(
             unknown.failures[0].failure,

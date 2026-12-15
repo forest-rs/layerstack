@@ -27,6 +27,7 @@ const clocks = [
   "__wbg_now_14184127c75610f1", // 0.1.0
   "__wbg_now_cbffcb85309a0312", // 0.1.1
   "__wbg_now_879efc111eb5d039", // 0.1.2
+  "__wbg_now_567b05415ee3fbe5", // 0.1.3
 ];
 const aliases = clock ? clocks.filter(name => name !== clock[1])
   .map(name => `        ${name}: () => performance.now(),\n`).join("") : "";

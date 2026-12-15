@@ -516,7 +516,7 @@ static TOKEN_ARRAY: ValueType = ValueType { name: "token[]" };
 // `layerstack_schemas` built against must read.
 const _: () = assert!(
     ::layerstack_schemas::table::TABLE_FORMAT == 2,
-    "written for another layerstack_schemas table format: regenerate this module with layerstack_schemagen 0.1.0",
+    "written for another layerstack_schemas table format: regenerate this module with layerstack_schemagen 0.1.1",
 );
 
 #[allow(

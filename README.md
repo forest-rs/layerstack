@@ -141,7 +141,7 @@ The dependency-compatible publication order starts with `layerstack`, then
 `layerstack_schemas`, then `layerstack_io`. Publish `layerstack_bindings`, `layerstack_mtlx`,
 `layerstack_mesh_export`, `layerstack_optimize`, and `layerstack_schemagen`
 next, then `layerstack_cli` and `layerstack_wasm`. The CLI crate installs the
-`layerstack` command. `opinionated` 0.2.0 is already available on crates.io.
+`layerstack` command. `opinionated` 0.2.1 is already available on crates.io.
 
 CI verifies all the workspace archives together. Registry publishing requires
 each dependency to be available before its dependents are uploaded.

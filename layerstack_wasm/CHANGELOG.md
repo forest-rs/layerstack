@@ -8,14 +8,17 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest release notes for `layerstack_wasm` are for [0.1.2](#012-2026-12-14).
+The latest release notes for `layerstack_wasm` are for [0.1.3](#013-2026-12-15).
 
 ## [Unreleased]
+
+## [0.1.3][] (2026-12-15)
 
 ### Fixed
 
 - Use `statusWithMessages()` for unresolved asset rows with failure details.
   The ABI 11 `status()` rows keep their original six fields.
+  ([#623][] by [@waywardmonkeys][])
 
 ## [0.1.2][] (2026-12-14)
 
@@ -81,7 +84,8 @@ This is the initial release.
 - Return change records and undo receipts. Save dirty layers and export a layer,
   a flattened stage or a localized USDZ package.
 
-[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.2...HEAD
+[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.3...HEAD
+[0.1.3]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.2...layerstack-0.1.3
 [0.1.2]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.1...layerstack-0.1.2
 [0.1.1]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.0...layerstack-0.1.1
 [0.1.0]: https://github.com/forest-rs/layerstack/releases/tag/layerstack-0.1.0
@@ -100,4 +104,5 @@ This is the initial release.
 [#606]: https://github.com/forest-rs/layerstack/pull/606
 [#619]: https://github.com/forest-rs/layerstack/pull/619
 [#621]: https://github.com/forest-rs/layerstack/pull/621
+[#623]: https://github.com/forest-rs/layerstack/pull/623
 [@waywardmonkeys]: https://github.com/waywardmonkeys

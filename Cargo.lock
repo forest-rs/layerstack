@@ -378,7 +378,7 @@ dependencies = [
 
 [[package]]
 name = "layerstack"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "hashbrown",
  "invalidation 0.3.1",
@@ -476,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "layerstack_io"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "hashbrown",
  "layerstack",
@@ -498,7 +498,7 @@ dependencies = [
 
 [[package]]
 name = "layerstack_mtlx"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hashbrown",
  "layerstack",
@@ -518,7 +518,7 @@ dependencies = [
 
 [[package]]
 name = "layerstack_schemagen"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "layerstack",
  "layerstack_io",
@@ -527,7 +527,7 @@ dependencies = [
 
 [[package]]
 name = "layerstack_schemas"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "fearless_simd",
  "hashbrown",
@@ -560,7 +560,7 @@ dependencies = [
 
 [[package]]
 name = "layerstack_wasm"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "dlmalloc",
  "hashbrown",

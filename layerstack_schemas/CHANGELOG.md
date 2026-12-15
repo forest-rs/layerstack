@@ -8,26 +8,42 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest release notes for `layerstack_schemas` are for [0.1.1](#011-2026-12-14).
+The latest release notes for `layerstack_schemas` are for [0.1.2](#012-2026-12-15).
 
 ## [Unreleased]
+
+## [0.1.2][] (2026-12-15)
 
 ### Added
 
 - With `usd-geom`, spec readers can replace local string literals with
   `primvar::{PRIMVARS_NAMESPACE, INDICES_SUFFIX, INTERPOLATION, ELEMENT_SIZE}`.
   The namespace and suffix include their separating colons.
-
+  ([#648][] by [@waywardmonkeys][])
 - In a `LayerBatch`, call generated setters on the declaring schema,
   such as `Cube::set_size(prim, 2.0)?`. Regenerate downstream modules to
   use these setters. Existing edit handles keep their transaction API.
+  ([#625][] by [@waywardmonkeys][])
 - Use `handle.as_prim()` to pass a generated edit handle to another
   schema's `from_prim` without spelling out the base types.
+  ([#625][] by [@waywardmonkeys][])
 - `ValidationProblem::composed_property()` identifies each affected
   property in a stage-wide `AttributeTypes` run. The original OpenUSD
   site still identifies the exact authored spec through `site.source`.
+  ([#625][] by [@waywardmonkeys][])
 - Use `transform_change_paths(&scene, &changes)` to select potentially
   affected transform subtrees without maintaining a property filter.
+  ([#649][] by [@waywardmonkeys][])
+
+### Changed
+
+- Reuse storage for batch property writes and skip unrelated API instances
+  when resolving property declarations.
+  ([#626][], [#628][], [#638][], [#639][] by [@waywardmonkeys][])
+- Keep short instance names inline and reuse pending edit buffers across
+  prim definitions. ([#636][], [#637][] by [@waywardmonkeys][])
+- Resolve validation filters once per validator and share authorship checks
+  across warnings. ([#643][] by [@waywardmonkeys][])
 
 ## [0.1.1][] (2026-12-14)
 
@@ -81,7 +97,8 @@ This is the initial release.
 - Use the MaterialX 1.39.5 NodeDef signatures and generated bindings when
   registering and authoring shading nodes.
 
-[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.2...HEAD
+[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.3...HEAD
+[0.1.2]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.2...layerstack-0.1.3
 [0.1.1]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.1...layerstack-0.1.2
 [0.1.0]: https://github.com/forest-rs/layerstack/releases/tag/layerstack-0.1.0
 
@@ -96,4 +113,14 @@ This is the initial release.
 [#605]: https://github.com/forest-rs/layerstack/pull/605
 [#611]: https://github.com/forest-rs/layerstack/pull/611
 [#619]: https://github.com/forest-rs/layerstack/pull/619
+[#625]: https://github.com/forest-rs/layerstack/pull/625
+[#626]: https://github.com/forest-rs/layerstack/pull/626
+[#628]: https://github.com/forest-rs/layerstack/pull/628
+[#636]: https://github.com/forest-rs/layerstack/pull/636
+[#637]: https://github.com/forest-rs/layerstack/pull/637
+[#638]: https://github.com/forest-rs/layerstack/pull/638
+[#639]: https://github.com/forest-rs/layerstack/pull/639
+[#643]: https://github.com/forest-rs/layerstack/pull/643
+[#648]: https://github.com/forest-rs/layerstack/pull/648
+[#649]: https://github.com/forest-rs/layerstack/pull/649
 [@waywardmonkeys]: https://github.com/waywardmonkeys

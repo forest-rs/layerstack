@@ -8,26 +8,34 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest release notes for `@forest-rs/layerstack_stagehand` are for [0.1.2](#012-2026-12-14).
+The latest release notes for `@forest-rs/layerstack_stagehand` are for [0.1.3](#013-2026-12-15).
 
 ## [Unreleased]
+
+## [0.1.3][] (2026-12-15)
 
 ### Added
 
 - Check `isMirrored(item, index)` to select front-face winding per instance.
+  ([#624][] by [@waywardmonkeys][])
 - Check `stagehand.trapped()` after an error. Call `await loadStagehand()`
   again to recover in the same realm and rebuild native plans.
+  ([#624][] by [@waywardmonkeys][])
 
 ### Fixed
 
 - Include additional texture coordinates and their vertex splits in mesh
-  estimates when a material reads them.
+  estimates when a material reads them. ([#624][] by [@waywardmonkeys][])
 - Update draw items when a binding's target gains or loses its Material type.
+  ([#624][] by [@waywardmonkeys][])
 - Keep compact position decoding finite when a point contains NaN or infinity.
+  ([#624][] by [@waywardmonkeys][])
 - Disposing a draw list is final. Create a new list instead of refreshing
   a disposed one, which now throws `draw_list.disposed`.
+  ([#624][] by [@waywardmonkeys][])
 - Reject invalid tessellation and curve counts with `argument.invalid` before
   WebAssembly can reinterpret negative values as large unsigned integers.
+  ([#624][] by [@waywardmonkeys][])
 
 ## [0.1.2][] (2026-12-14)
 
@@ -60,11 +68,13 @@ This is the initial release.
 - Install the bundled Wasm module in browsers or Node.js 22.18 and later with
   `@forest-rs/layerstack@0.1.0` as a peer.
 
-[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.2...HEAD
+[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.3...HEAD
+[0.1.3]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.2...layerstack-0.1.3
 [0.1.2]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.1...layerstack-0.1.2
 [0.1.1]: https://github.com/forest-rs/layerstack/compare/88209cdf4e86853b1242f580f828ccad264b7fa2...layerstack-0.1.1
 [0.1.0]: https://www.npmjs.com/package/@forest-rs/layerstack_stagehand/v/0.1.0
 
 [#590]: https://github.com/forest-rs/layerstack/pull/590
 [#597]: https://github.com/forest-rs/layerstack/pull/597
+[#624]: https://github.com/forest-rs/layerstack/pull/624
 [@waywardmonkeys]: https://github.com/waywardmonkeys

@@ -15,7 +15,7 @@ from the corresponding schema runtime.
 
 Install the command with `cargo install layerstack_schemagen --version '0.1'`.
 The generator and `layerstack_schemas` release independently. For example,
-generator 0.1.0 works with schemas 0.1.1. Generated tables check their format
+generator 0.1.1 works with schemas 0.1.2. Generated tables check their format
 against the runtime at compile time. After updating either crate, rerun your
 generation command with `--check` and compile the consuming crate to verify
 both freshness and compatibility.

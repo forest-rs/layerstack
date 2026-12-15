@@ -62,7 +62,9 @@ pub(super) trait Specs {
     fn len(&self) -> usize;
     fn header(&self, index: usize) -> (SpecPath<'_>, SpecForm);
     fn fields(&self, index: usize) -> impl ExactSizeIterator<Item = (Option<usize>, &Field)>;
-    /// A checked nonempty target list is the final field of a relationship.
+    fn number(&self, _index: usize) -> Option<Number> {
+        None
+    }
     fn targets(&self, _index: usize) -> Option<(&str, &[Target])> {
         None
     }
@@ -96,14 +98,30 @@ pub(super) struct Target {
     pub end: usize,
 }
 
+/// A scalar keeps its original type and exact bits until packing.
+#[derive(Clone, Copy)]
+pub(super) enum Number {
+    Int(i32),
+    Int64(i64),
+    Float(f32),
+    Double(f64),
+}
+
+// Checked properties can retain their last field directly. A numeric
+// default or explicit target list needs neither an owned field name nor
+// a full Value in the field pool. The preceding fields still use that pool.
+enum Body {
+    Fields { form: SpecForm, has_metadata: bool },
+    Number(Number),
+    Targets(Range<usize>),
+}
+
 struct Header {
     start: usize,
     /// Header holding the path prefix. A fully spelled path is its own prefix.
     prefix: usize,
-    form: SpecForm,
     first_field: usize,
-    first_target: usize,
-    has_metadata: bool,
+    body: Body,
 }
 
 #[derive(Default)]
@@ -207,7 +225,7 @@ impl SpecSink for LayerSpecs {
     }
 
     fn metadata(&mut self, field: Field) {
-        self.headers.last_mut().expect("an open spec").has_metadata = true;
+        self.mark_metadata();
         self.field(field.name, field.value);
     }
 
@@ -245,15 +263,25 @@ fn append_prim(
 }
 
 impl LayerSpecs {
+    fn mark_metadata(&mut self) {
+        let Body::Fields { has_metadata, .. } =
+            &mut self.headers.last_mut().expect("an open spec").body
+        else {
+            unreachable!("declarations have no metadata")
+        };
+        *has_metadata = true;
+    }
+
     fn header(&mut self, part: &str, form: SpecForm, owner: Option<usize>) -> usize {
         let index = self.headers.len();
         self.headers.push(Header {
             start: self.text.len(),
             prefix: owner.unwrap_or(index),
-            form,
             first_field: self.occurrences.len(),
-            first_target: self.targets.len(),
-            has_metadata: false,
+            body: Body::Fields {
+                form,
+                has_metadata: false,
+            },
         });
         self.text.push_str(part);
         index
@@ -274,12 +302,19 @@ impl LayerSpecs {
         self.header(name, form, Some(owner));
     }
 
+    pub(super) fn number_default(&mut self, value: Number) {
+        self.headers.last_mut().expect("attribute").body = Body::Number(value);
+    }
+
     pub(super) fn explicit_targets(
         &mut self,
         targets: &[layerstack::TargetPath],
         paths: &layerstack::PathInterner,
         tokens: &layerstack::TokenInterner,
     ) {
+        let start = self.targets.len();
+        self.headers.last_mut().expect("relationship").body =
+            Body::Targets(start..start + targets.len());
         for target in targets {
             let text = &mut self.target_text;
             let start = text.len();
@@ -342,7 +377,7 @@ impl LayerSpecs {
     /// Most applied schemas recur on many prims. Probe with the resolved
     /// names before allocating the individual tokens or their list op.
     pub(super) fn prepend_schemas(&mut self, names: Names<'_>) {
-        self.headers.last_mut().expect("an open spec").has_metadata = true;
+        self.mark_metadata();
         if !self.reuse("apiSchemas", &CommonField::Prepended(names)) {
             self.store(
                 "apiSchemas",
@@ -368,16 +403,26 @@ impl LayerSpecs {
 
 impl Specs for LayerSpecs {
     const VALIDATED_NAMESPACE: bool = true;
+    fn number(&self, index: usize) -> Option<Number> {
+        match self.headers[index].body {
+            Body::Number(value) => Some(value),
+            _ => None,
+        }
+    }
     fn targets(&self, index: usize) -> Option<(&str, &[Target])> {
-        let start = self.headers[index].first_target;
-        let end = self
-            .headers
-            .get(index + 1)
-            .map_or(self.targets.len(), |h| h.first_target);
-        (start != end).then(|| (self.target_text.as_str(), &self.targets[start..end]))
+        match &self.headers[index].body {
+            Body::Targets(items) => Some((&self.target_text, &self.targets[items.clone()])),
+            _ => None,
+        }
     }
     fn check_field_names(&self, index: usize) -> bool {
-        self.headers[index].has_metadata
+        matches!(
+            self.headers[index].body,
+            Body::Fields {
+                has_metadata: true,
+                ..
+            }
+        )
     }
     fn retained_field_count(&self) -> usize {
         self.fields.len()
@@ -396,7 +441,11 @@ impl Specs for LayerSpecs {
                     name: self.part(index),
                 }
             },
-            header.form,
+            match header.body {
+                Body::Fields { form, .. } => form,
+                Body::Targets(_) => SpecForm::Relationship,
+                Body::Number(_) => SpecForm::Attribute,
+            },
         )
     }
     fn fields(&self, index: usize) -> impl ExactSizeIterator<Item = (Option<usize>, &Field)> {

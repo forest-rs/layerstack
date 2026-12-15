@@ -155,16 +155,25 @@ struct Paths<'a> {
 
 impl<'a> Paths<'a> {
     fn find(&self, path: &CratePath<'a>) -> Option<usize> {
-        self.slots
-            .find(self.hasher.hash_one(path), |&i| {
-                self.entries[i].path == *path
-            })
-            .copied()
+        self.lookup(self.hasher.hash_one(path), path)
+    }
+
+    fn lookup(&self, hash: u64, path: &CratePath<'a>) -> Option<usize> {
+        if let Some(&i) = self.slots.find(hash, |&i| self.entries[i].path == *path) {
+            return Some(i);
+        }
+        // Authored properties already have a sorted index. Only prims
+        // and paths added by field values need hash slots.
+        path.property?;
+        self.namespace
+            .binary_search_by(|&i| self.entries[i].path.cmp(path))
+            .ok()
+            .map(|n| self.namespace[n])
     }
 
     fn intern(&mut self, path: CratePath<'a>) -> usize {
         let hash = self.hasher.hash_one(&path);
-        if let Some(&i) = self.slots.find(hash, |&i| self.entries[i].path == path) {
+        if let Some(i) = self.lookup(hash, &path) {
             return i;
         }
         let i = self.entries.len();
@@ -1861,7 +1870,11 @@ fn ts_spline_data(spline: &layerstack::spline::SplineData) -> Vec<u8> {
 fn prepare<S: Specs + ?Sized>(specs: &S) -> Result<(Paths<'_>, Vec<usize>), UsdcWriteError> {
     let mut paths = Paths {
         entries: Vec::with_capacity(specs.len()),
-        slots: HashTable::with_capacity(specs.len()),
+        slots: HashTable::with_capacity(if S::VALIDATED_NAMESPACE {
+            0
+        } else {
+            specs.len()
+        }),
         ..Paths::default()
     };
     let mut names = hashbrown::HashSet::new();
@@ -1869,7 +1882,7 @@ fn prepare<S: Specs + ?Sized>(specs: &S) -> Result<(Paths<'_>, Vec<usize>), Usdc
     for i in 0..specs.len() {
         let (text, form) = specs.header(i);
         let path = match text {
-            SpecPath::Property { prim, name, .. } => CratePath::from_parts(prim, Some(name)),
+            SpecPath::Property { prim, name } => CratePath::from_parts(prim, Some(name)),
             SpecPath::Text(raw) if S::VALIDATED_NAMESPACE => {
                 ordinary &= !raw.contains('{');
                 CratePath::authored(raw)?
@@ -1904,7 +1917,9 @@ fn prepare<S: Specs + ?Sized>(specs: &S) -> Result<(Paths<'_>, Vec<usize>), Usdc
                 path
             }
         };
-        if paths.intern(path) != i {
+        if S::VALIDATED_NAMESPACE {
+            paths.entries.push(PathEntry { path, file: None });
+        } else if paths.intern(path) != i {
             return Err(UsdcWriteError::DuplicateSpec { path: text.into() });
         }
         // The layer lowerer emits each built-in field at most once. Authored
@@ -1992,6 +2007,14 @@ fn prepare<S: Specs + ?Sized>(specs: &S) -> Result<(Paths<'_>, Vec<usize>), Usdc
         order = paths.namespace.clone();
         sort::sort_by_key(&mut order, property);
     }
+    if S::VALIDATED_NAMESPACE {
+        let prims = &order[..order.partition_point(|i| property(i).is_none())];
+        paths.slots = HashTable::with_capacity(prims.len());
+        for &i in prims {
+            let hash = |&j: &usize| paths.hasher.hash_one(&paths.entries[j].path);
+            paths.slots.insert_unique(hash(&i), i, hash);
+        }
+    }
     Ok((paths, order))
 }
 
@@ -2029,14 +2052,11 @@ pub(super) fn write(specs: &(impl Specs + ?Sized)) -> Result<Vec<u8>, UsdcWriteE
             }
             fields.push(id);
         }
-        let path_index = match text {
-            SpecPath::Property { owner, .. }
-                if packer.paths.entries[i].file.is_none()
-                    && packer.paths.entries[owner].file.is_some() =>
-            {
-                packer.assign_path(i)?
-            }
-            _ => packer.path(i)?,
+        // SPECS emits ancestors before descendants and prims before
+        // properties. Only field values can introduce a forward reference.
+        let path_index = match packer.paths.entries[i].file {
+            Some((index, _)) => index,
+            None => packer.assign_path(i)?,
         };
         let fieldset = packer.fieldset(&fields)?;
         packer

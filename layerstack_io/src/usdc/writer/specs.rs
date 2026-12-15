@@ -42,24 +42,21 @@ impl SpecSink for Vec<Spec> {
 #[derive(Clone, Copy)]
 pub(super) enum SpecPath<'a> {
     Text(&'a str),
-    Property {
-        owner: usize,
-        prim: &'a str,
-        name: &'a str,
-    },
+    Property { prim: &'a str, name: &'a str },
 }
 
 impl From<SpecPath<'_>> for String {
     fn from(path: SpecPath<'_>) -> Self {
         match path {
             SpecPath::Text(text) => text.into(),
-            SpecPath::Property { prim, name, .. } => [prim, ".", name].concat(),
+            SpecPath::Property { prim, name } => [prim, ".", name].concat(),
         }
     }
 }
 
 pub(super) trait Specs {
     /// The authored namespace walk checked every name, duplicate and owner.
+    /// Each owner immediately precedes its consecutive property specs.
     const VALIDATED_NAMESPACE: bool;
     fn len(&self) -> usize;
     fn header(&self, index: usize) -> (SpecPath<'_>, SpecForm);
@@ -320,7 +317,6 @@ impl Specs for LayerSpecs {
         (
             match header.owner {
                 Some(owner) => SpecPath::Property {
-                    owner,
                     prim: self.part(owner),
                     name: self.part(index),
                 },

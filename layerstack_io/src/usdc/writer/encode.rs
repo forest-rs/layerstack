@@ -193,16 +193,11 @@ impl<'a> Paths<'a> {
                 self.entries[a].path.cmp(&self.entries[b].path)
             });
         }
-        let sorted: Vec<_> = self
-            .namespace
-            .iter()
-            .map(|&i| {
-                let entry = &self.entries[i];
-                let (index, token) = entry.file.expect("every path was packed");
-                (&entry.path, index, token)
-            })
-            .collect();
-        path_tree(&sorted)
+        path_tree(self.namespace.iter().map(|&i| {
+            let entry = &self.entries[i];
+            let (index, token) = entry.file.expect("every path was packed");
+            (&entry.path, index, token)
+        }))
     }
 }
 

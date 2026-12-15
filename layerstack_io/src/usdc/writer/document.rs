@@ -216,13 +216,13 @@ fn declarations(
             if p.custom {
                 sink.field("custom", Value::Bool(true));
             }
-            if let Some(targets) = targets {
-                sink.field(
+            match targets {
+                None => {}
+                Some([]) => sink.field(
                     "targetPaths",
-                    Value::PathListOp(ListOp::explicit(
-                        targets.iter().map(|t| t.display(paths, tokens)).collect(),
-                    )),
-                );
+                    Value::PathListOp(ListOp::explicit(Vec::new())),
+                ),
+                Some(items) => sink.explicit_targets(items, paths, tokens),
             }
             continue;
         }
@@ -2214,6 +2214,28 @@ def "A" {
             save_usdc(&layer, &tokens, &paths).unwrap(),
             expected,
             "structured owners and forward targets retain the same crate indexes"
+        );
+    }
+
+    #[test]
+    fn repeated_checked_targets_report_the_relationship_field() {
+        let (mut layer, tokens, paths) =
+            import_usda("#usda 1.0\ndef \"A\" { rel links = </A>; }\n");
+        let a = paths.intern(layerstack::path::Path::parse_absolute("/A", &tokens).unwrap());
+        let rel = layer
+            .prim_mut(a)
+            .unwrap()
+            .property_mut(tokens.intern("links"))
+            .unwrap();
+        let target = layerstack::TargetPath::Prim(a);
+        rel.targets = Some(Box::new(layerstack::ListOp::explicit(vec![target, target])));
+        assert_eq!(
+            save_usdc(&layer, &tokens, &paths),
+            Err(UsdcWriteError::InvalidListOp {
+                path: "/A.links".into(),
+                field: "targetPaths".into(),
+                reason: "an item repeats within a list",
+            })
         );
     }
 

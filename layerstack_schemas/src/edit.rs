@@ -631,21 +631,24 @@ impl<'s> SchemaEdit<'s> {
         let path = self.intern_authoring_path(path)?;
         self.can_edit(path)?;
         let type_name = (!schema.is_empty()).then(|| self.store.tokens().intern(schema));
-        // `path` and its ancestors below the pseudo-root, root prim first.
+        // Keep only missing ancestors. Siblings under an existing parent
+        // need no scratch allocation. A defined prim can have an undefined
+        // ancestor, so always walk to the pseudo-root.
         let paths = self.store.paths();
-        let mut lineage: Vec<PathId> =
-            core::iter::successors(Some(path), |at| paths.parent(*at)).collect();
-        lineage.pop();
-        lineage.reverse();
-        if let Some((&prim, ancestors)) = lineage.split_last() {
-            for &ancestor in ancestors {
+        if let Some(mut ancestor) = paths.parent(path) {
+            let mut missing = Vec::new();
+            while let Some(parent) = paths.parent(ancestor) {
                 if !self.is_defined(ancestor) {
-                    self.author_def(ancestor, None);
+                    missing.push(ancestor);
                 }
+                ancestor = parent;
             }
-            let retyped = type_name.is_some_and(|ty| self.type_name(prim) != Some(ty));
-            if !self.is_defined(prim) || retyped {
-                self.author_def(prim, type_name);
+            for ancestor in missing.into_iter().rev() {
+                self.author_def(ancestor, None);
+            }
+            let retyped = type_name.is_some_and(|ty| self.type_name(path) != Some(ty));
+            if !self.is_defined(path) || retyped {
+                self.author_def(path, type_name);
             }
         }
         Ok(crate::PrimEdit::from_path_unchecked(path))

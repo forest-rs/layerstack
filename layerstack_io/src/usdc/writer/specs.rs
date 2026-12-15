@@ -8,6 +8,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::hash::{BuildHasher, Hash, Hasher};
+use core::ops::Range;
 use hashbrown::{DefaultHashBuilder, HashTable};
 
 use super::{Field, Spec, SpecForm, Value};
@@ -61,6 +62,10 @@ pub(super) trait Specs {
     fn len(&self) -> usize;
     fn header(&self, index: usize) -> (SpecPath<'_>, SpecForm);
     fn fields(&self, index: usize) -> impl ExactSizeIterator<Item = (Option<usize>, &Field)>;
+    /// A checked nonempty target list is the final field of a relationship.
+    fn targets(&self, _index: usize) -> Option<(&str, &[Target])> {
+        None
+    }
     /// Caller-supplied names can shadow another field on the same spec.
     fn check_field_names(&self, _index: usize) -> bool {
         true
@@ -84,11 +89,20 @@ impl Specs for [Spec] {
     }
 }
 
+/// Offsets into the shared target spelling buffer. The namespace walk
+/// checked both parts, so packing can use them without parsing them again.
+pub(super) struct Target {
+    pub prim: Range<usize>,
+    pub end: usize,
+}
+
 struct Header {
     start: usize,
-    owner: Option<usize>,
+    /// Header holding the path prefix. A fully spelled path is its own prefix.
+    prefix: usize,
     form: SpecForm,
     first_field: usize,
+    first_target: usize,
     has_metadata: bool,
 }
 
@@ -96,6 +110,8 @@ struct Header {
 pub(super) struct LayerSpecs {
     headers: Vec<Header>,
     text: String,
+    target_text: String,
+    targets: Vec<Target>,
     fields: Vec<Field>,
     occurrences: Vec<usize>,
     field_index: HashTable<usize>,
@@ -183,7 +199,10 @@ impl SpecSink for LayerSpecs {
 
     fn path(&self) -> &str {
         let header = self.headers.last().expect("an open spec");
-        debug_assert!(header.owner.is_none(), "metadata uses a fully spelled path");
+        debug_assert!(
+            header.prefix == self.headers.len() - 1,
+            "metadata uses a fully spelled path"
+        );
         &self.text[header.start..]
     }
 
@@ -213,14 +232,27 @@ impl SpecSink for LayerSpecs {
     }
 }
 
+fn append_prim(
+    text: &mut String,
+    id: layerstack::PathId,
+    paths: &layerstack::PathInterner,
+    tokens: &layerstack::TokenInterner,
+) {
+    for &segment in paths.resolve(id).segments() {
+        text.push('/');
+        text.push_str(tokens.resolve(segment));
+    }
+}
+
 impl LayerSpecs {
     fn header(&mut self, part: &str, form: SpecForm, owner: Option<usize>) -> usize {
         let index = self.headers.len();
         self.headers.push(Header {
             start: self.text.len(),
-            owner,
+            prefix: owner.unwrap_or(index),
             form,
             first_field: self.occurrences.len(),
+            first_target: self.targets.len(),
             has_metadata: false,
         });
         self.text.push_str(part);
@@ -234,15 +266,33 @@ impl LayerSpecs {
         tokens: &layerstack::TokenInterner,
     ) -> usize {
         let index = self.header("", SpecForm::Prim, None);
-        for &segment in paths.resolve(id).segments() {
-            self.text.push('/');
-            self.text.push_str(tokens.resolve(segment));
-        }
+        append_prim(&mut self.text, id, paths, tokens);
         index
     }
 
     pub(super) fn property(&mut self, owner: usize, name: &str, form: SpecForm) {
         self.header(name, form, Some(owner));
+    }
+
+    pub(super) fn explicit_targets(
+        &mut self,
+        targets: &[layerstack::TargetPath],
+        paths: &layerstack::PathInterner,
+        tokens: &layerstack::TokenInterner,
+    ) {
+        for target in targets {
+            let text = &mut self.target_text;
+            let start = text.len();
+            append_prim(text, target.prim_path(), paths, tokens);
+            let prim = start..text.len();
+            if let Some(property) = target.property_path() {
+                text.push_str(tokens.resolve(property.property()));
+            }
+            self.targets.push(Target {
+                prim,
+                end: text.len(),
+            });
+        }
     }
 
     fn part(&self, index: usize) -> &str {
@@ -318,6 +368,14 @@ impl LayerSpecs {
 
 impl Specs for LayerSpecs {
     const VALIDATED_NAMESPACE: bool = true;
+    fn targets(&self, index: usize) -> Option<(&str, &[Target])> {
+        let start = self.headers[index].first_target;
+        let end = self
+            .headers
+            .get(index + 1)
+            .map_or(self.targets.len(), |h| h.first_target);
+        (start != end).then(|| (self.target_text.as_str(), &self.targets[start..end]))
+    }
     fn check_field_names(&self, index: usize) -> bool {
         self.headers[index].has_metadata
     }
@@ -330,12 +388,13 @@ impl Specs for LayerSpecs {
     fn header(&self, index: usize) -> (SpecPath<'_>, SpecForm) {
         let header = &self.headers[index];
         (
-            match header.owner {
-                Some(owner) => SpecPath::Property {
-                    prim: self.part(owner),
+            if header.prefix == index {
+                SpecPath::Text(self.part(index))
+            } else {
+                SpecPath::Property {
+                    prim: self.part(header.prefix),
                     name: self.part(index),
-                },
-                None => SpecPath::Text(self.part(index)),
+                }
             },
             header.form,
         )

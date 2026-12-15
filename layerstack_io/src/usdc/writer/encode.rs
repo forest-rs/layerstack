@@ -1306,6 +1306,29 @@ impl<'a> Packer<'a> {
         ty: ValueType,
         op: &'a ListOp<T>,
         site: Site<'_>,
+        item: impl FnMut(&mut Self, &'a T, &mut Vec<u8>) -> Result<(), UsdcWriteError>,
+    ) -> Result<u64, UsdcWriteError> {
+        self.pack_lists(
+            ty,
+            site,
+            op.explicit.as_deref(),
+            [
+                &op.added,
+                &op.prepended,
+                &op.appended,
+                &op.deleted,
+                &op.reordered,
+            ],
+            item,
+        )
+    }
+
+    fn pack_lists<T: 'a>(
+        &mut self,
+        ty: ValueType,
+        site: Site<'_>,
+        explicit: Option<&'a [T]>,
+        edits: [&'a [T]; 5],
         mut item: impl FnMut(&mut Self, &'a T, &mut Vec<u8>) -> Result<(), UsdcWriteError>,
     ) -> Result<u64, UsdcWriteError> {
         const IS_EXPLICIT: u8 = 1 << 0;
@@ -1316,28 +1339,20 @@ impl<'a> Packer<'a> {
         const HAS_PREPENDED: u8 = 1 << 5;
         const HAS_APPENDED: u8 = 1 << 6;
 
-        if op.explicit.is_some()
-            && !(op.prepended.is_empty()
-                && op.appended.is_empty()
-                && op.deleted.is_empty()
-                && op.added.is_empty()
-                && op.reordered.is_empty())
-        {
+        if explicit.is_some() && edits.iter().any(|list| !list.is_empty()) {
             return Err(site.list_op("an explicit list op cannot also edit"));
         }
-        let explicit = op.explicit.as_deref().unwrap_or(&[]);
-        let mut header = 0;
-        if op.explicit.is_some() {
-            header |= IS_EXPLICIT;
-        }
-        for (list, bit) in [
-            (explicit, HAS_EXPLICIT),
-            (op.added.as_slice(), HAS_ADDED),
-            (op.prepended.as_slice(), HAS_PREPENDED),
-            (op.appended.as_slice(), HAS_APPENDED),
-            (op.deleted.as_slice(), HAS_DELETED),
-            (op.reordered.as_slice(), HAS_ORDERED),
-        ] {
+        let mut header = if explicit.is_some() { IS_EXPLICIT } else { 0 };
+        let [added, prepended, appended, deleted, ordered] = edits;
+        let lists = [
+            (explicit.unwrap_or_default(), HAS_EXPLICIT),
+            (added, HAS_ADDED),
+            (prepended, HAS_PREPENDED),
+            (appended, HAS_APPENDED),
+            (deleted, HAS_DELETED),
+            (ordered, HAS_ORDERED),
+        ];
+        for (list, bit) in lists {
             if !list.is_empty() {
                 header |= bit;
             }
@@ -1350,14 +1365,7 @@ impl<'a> Packer<'a> {
         // Written in `_ListOpHeader` order: explicit, added, prepended,
         // appended, deleted, ordered. Equal items encode to equal bytes, so
         // a repeat within a list is found by its encoding.
-        for list in [
-            explicit,
-            &op.added,
-            &op.prepended,
-            &op.appended,
-            &op.deleted,
-            &op.reordered,
-        ] {
+        for (list, _) in lists {
             if list.is_empty() {
                 continue;
             }
@@ -2046,6 +2054,30 @@ pub(super) fn write(specs: &(impl Specs + ?Sized)) -> Result<Vec<u8>, UsdcWriteE
                 packed_fields[i] = id;
             }
             fields.push(id);
+        }
+        if form == SpecForm::Relationship
+            && let Some((names, targets)) = specs.targets(i)
+        {
+            let site = Site {
+                path: text,
+                field: "targetPaths",
+            };
+            let token = packer.token(site.field)?;
+            let rep = packer.pack_lists(
+                ValueType::PathListOp,
+                site,
+                Some(targets),
+                [&[]; 5],
+                |packer, target, out| {
+                    let prim = &names[target.prim.clone()];
+                    let name = &names[target.prim.end..target.end];
+                    let path = CratePath::from_parts(prim, (!name.is_empty()).then_some(name));
+                    let slot = packer.paths.intern(path);
+                    out.extend_from_slice(&packer.path(slot)?.to_le_bytes());
+                    Ok(())
+                },
+            )?;
+            fields.push(packer.field(token, rep)?);
         }
         // SPECS emits ancestors before descendants and prims before
         // properties. Only field values can introduce a forward reference.

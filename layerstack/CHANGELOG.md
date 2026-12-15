@@ -12,6 +12,11 @@ The latest release notes for `layerstack` are for [0.1.2](#012-2026-12-14).
 
 ## [Unreleased]
 
+### Added
+
+- Transfer prim specs between maps and layers without reallocating each spec
+  using `LayerPrims::into_boxed_iter` and `Layer::insert_prims`.
+
 ### Fixed
 
 - Keep the original asset path on unresolved arc diagnostics so hosts can

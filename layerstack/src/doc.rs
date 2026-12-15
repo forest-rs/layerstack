@@ -2557,6 +2557,16 @@ impl LayerPrims {
         LayerPrimsIterMut(self.specs.iter_mut())
     }
 
+    /// Consumes the map and yields each path and its boxed spec in no
+    /// particular order. Pass these pairs to [`Layer::insert_prims`] to
+    /// transfer specs without moving them out of their allocations.
+    ///
+    /// As with [`Layer::prims`], this covers only the primary specs.
+    /// Paths and tokens must still belong to the destination's interners.
+    pub fn into_boxed_iter(self) -> impl ExactSizeIterator<Item = (PathId, Box<PrimSpec>)> {
+        self.specs.into_iter()
+    }
+
     /// The paths, in no particular order.
     pub fn keys(&self) -> impl ExactSizeIterator<Item = &PathId> {
         self.specs.keys()
@@ -3432,7 +3442,7 @@ impl Layer {
     /// A format reading a whole layer inserts its specs this way, so the
     /// prim map grows once, to the number of specs, rather than as they
     /// arrive, and the layer's history holds one change for the read. A
-    /// boxed spec stays where it is.
+    /// boxed spec stays where it is. See [`LayerPrims::into_boxed_iter`].
     pub fn insert_prims<S: Into<Box<PrimSpec>>>(
         &mut self,
         specs: impl IntoIterator<Item = (PathId, S)>,

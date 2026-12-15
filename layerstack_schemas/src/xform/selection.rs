@@ -111,14 +111,7 @@ impl XformSelection {
 
         let interner = scene.store().paths();
         let sorted_path = |row: usize| interner.resolve(self.paths[row]);
-        let roots = changes
-            .created
-            .iter()
-            .chain(&changes.removed)
-            .chain(&changes.resynced)
-            .copied()
-            .chain(transform_change_paths(scene, changes));
-        for root in roots {
+        for root in transform_change_paths(scene, changes) {
             let prefix = interner.resolve(root);
             let left = self
                 .ordered

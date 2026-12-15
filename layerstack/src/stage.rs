@@ -2388,14 +2388,10 @@ impl Stage {
     ) {
         let roots: HashSet<PathId> = composed_roots.iter().copied().collect();
         let complete = |path: PathId| {
-            let mut at = Some(path);
-            while let Some(id) = at {
-                if roots.contains(&id) {
-                    return true;
-                }
-                at = store.paths().parent(id);
-            }
-            false
+            store
+                .paths()
+                .ancestors_inclusive(path)
+                .any(|id| roots.contains(&id))
         };
         // Replace complete sites and update membership when their layer
         // counts cross zero. The local layer stack contributes independently.
@@ -3925,20 +3921,10 @@ impl Stage {
     #[doc(alias = "UsdPrim::IsLoaded")]
     #[doc(alias = "IsLoaded")]
     pub(crate) fn is_loaded(&self, prim: PathId, paths: &crate::PathInterner) -> bool {
-        if !self.is_active(prim) {
-            return false;
-        }
-        let mut path = Some(paths.resolve(prim).clone());
-        while let Some(current) = path {
-            if let Some(id) = paths.lookup(&current)
-                && self.loadable.contains(&id)
-                && !self.options.load_rules.is_loaded(&current)
-            {
-                return false;
-            }
-            path = current.parent();
-        }
-        true
+        self.is_active(prim)
+            && paths.ancestors_inclusive(prim).all(|id| {
+                !self.loadable.contains(&id) || self.options.load_rules.is_loaded(paths.resolve(id))
+            })
     }
 
     /// All direct populated children, including inactive roots, in composed
@@ -4260,23 +4246,13 @@ impl Stage {
     #[doc(alias = "UsdPrim::IsDefined")]
     #[doc(alias = "IsDefined")]
     pub(crate) fn is_defined(&self, prim: PathId, store: &dyn LayerStore) -> bool {
-        if !self.has_prim(prim) {
-            return false;
-        }
-        let mut path = Some(store.paths().resolve(prim).clone());
-        while let Some(current) = path {
-            let Some(id) = store.paths().lookup(&current) else {
-                return false;
-            };
-            if !matches!(
-                self.resolve_specifier(id, store),
-                Some(Specifier::Def | Specifier::Class)
-            ) {
-                return false;
-            }
-            path = current.parent();
-        }
-        true
+        self.has_prim(prim)
+            && store.paths().ancestors_inclusive(prim).all(|id| {
+                matches!(
+                    self.resolve_specifier(id, store),
+                    Some(Specifier::Def | Specifier::Class)
+                )
+            })
     }
 
     /// Returns `true` when this prim or one of its ancestors is abstract
@@ -4286,19 +4262,11 @@ impl Stage {
     #[doc(alias = "UsdPrim::IsAbstract")]
     #[doc(alias = "IsAbstract")]
     pub(crate) fn is_abstract(&self, prim: PathId, store: &dyn LayerStore) -> bool {
-        if !self.has_prim(prim) {
-            return false;
-        }
-        let mut path = Some(store.paths().resolve(prim).clone());
-        while let Some(current) = path {
-            if let Some(id) = store.paths().lookup(&current)
-                && self.resolve_specifier(id, store) == Some(Specifier::Class)
-            {
-                return true;
-            }
-            path = current.parent();
-        }
-        false
+        self.has_prim(prim)
+            && store
+                .paths()
+                .ancestors_inclusive(prim)
+                .any(|id| self.resolve_specifier(id, store) == Some(Specifier::Class))
     }
 
     /// Resolves the type name for a composed prim.

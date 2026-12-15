@@ -144,6 +144,7 @@ mod tests {
         let id = PropertyPath::new(source, field);
         let type_name = store.tokens().intern("VirtualLeaf");
         let schema_field = store.tokens().intern("fallbackNumber");
+        let note = store.tokens().intern("note");
         let _ = store.tokens().intern("clips");
         let mut schemas = SchemaRegistry::builder();
         schemas.register(
@@ -159,6 +160,7 @@ mod tests {
             PrimSpec::def().with_type_name(type_name).with_property(
                 field,
                 PropertySpec::typed_attribute(PropertyType::parse("int").unwrap())
+                    .with_metadata(note, Value::Int(42))
                     .with_default(Value::Int(7))
                     .with_time_samples(vec![(1.0, Value::Int(9))]),
             ),
@@ -218,6 +220,12 @@ mod tests {
             Some(23)
         );
         let sample = prim.attribute(field).unwrap();
+        let metadata = sample.metadata(note).unwrap();
+        assert_eq!(metadata.value, crate::ResolvedValue::Scalar(Value::Int(42)));
+        let provenance = metadata.provenance.unwrap();
+        assert_eq!(provenance.layer, asset);
+        assert_eq!(provenance.spec_path.prim_path(), source);
+        assert!(sample.metadata(schema_field).is_none());
         assert_eq!(sample.sample_times(), [1.0]);
         assert!(sample.value_source_might_be_time_varying());
         assert!(sample.clip_source(Time::held(1.0)).is_none());

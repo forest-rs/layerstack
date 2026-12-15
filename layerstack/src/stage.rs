@@ -3437,10 +3437,14 @@ impl Stage {
         property: TokenId,
         key: TokenId,
     ) -> Option<Resolved<ResolvedValue>> {
-        let index = self.prims.get(&prim)?;
+        // Metadata needs only the opinions and type information shared
+        // by instance leaves. No occurrence-specific graph is required.
+        let index = self.prims.shared_index(&prim)?;
         let opinions = index.property_opinions(property).unwrap_or_default();
-        let fallback = self
-            .property_definition_ref(prim, property)
+        let fallback = index
+            .type_info
+            .as_ref()
+            .and_then(|info| info.definition.property(property))
             .and_then(|p| p.metadata(key));
         self.resolve_property_metadata_with_fallback(opinions, property, key, fallback)
     }
@@ -3484,15 +3488,19 @@ impl Stage {
         // Spec: AOUSD Core §12.3.2.1 (`timecode` values in stage time).
         let mapped = stage_time::opinions_in_stage_time(opinions);
         let opinions = opinions.with_records(&mapped);
-        let authored: Vec<(OpinionRef<'_>, &FieldValue)> = opinions
+        let mut authored = opinions
             .iter()
-            .filter_map(|op| Some((op, op.value().as_property()?.metadata(key)?)))
-            .collect();
-        let provenance = authored
-            .first()
-            .and_then(|(opinion, _)| self.provenance_for(property, *opinion));
-        let fields = authored.iter().map(|(_, value)| *value).chain(fallback);
-        let strongest = authored.first().map(|(_, value)| *value).or(fallback)?;
+            .filter_map(|op| Some((op, op.value().as_property()?.metadata(key)?)));
+        let first = authored.next();
+        let strongest = first.map(|(_, value)| value).or(fallback)?;
+        let provenance = first.and_then(|(opinion, _)| self.provenance_for(property, opinion));
+        // Scalars are decided by the first opinion. Only list and dictionary
+        // composition need to visit weaker fields.
+        let fields = first
+            .into_iter()
+            .chain(authored)
+            .map(|(_, value)| value)
+            .chain(fallback);
         let value = match strongest {
             FieldValue::Value(Value::Blocked) => return None,
             FieldValue::Value(Value::Dictionary(_)) => {

@@ -23,14 +23,16 @@ use crate::{PrimView, Scene, view::InstanceView};
 use alloc::{collections::BTreeMap, vec::Vec};
 use layerstack::{FieldValue, PathId, SpecPath, entries};
 
+pub(crate) struct Applications<'a>(BTreeMap<&'a str, usize>);
+
 /// How many prim specs apply each `AuthorshipAPI` instance, by instance
 /// name in name order: OpenUSD's `_CountApplicationsInPrimStack`.
-fn applications<'a>(scene: &Scene<'a>, path: PathId) -> BTreeMap<&'a str, usize> {
+pub(crate) fn applications<'a>(scene: &Scene<'a>, path: PathId) -> Applications<'a> {
     let mut counts = BTreeMap::new();
     let store = scene.store();
     let (paths, tokens) = (store.paths(), store.tokens());
     let (Some(prim), Some(key)) = (scene.prim(path), tokens.lookup("apiSchemas")) else {
-        return counts;
+        return Applications(counts);
     };
     // Every source, a site reached through two arcs (a reference diamond)
     // twice, as `UsdPrim::GetPrimStack` lists it.
@@ -74,7 +76,31 @@ fn applications<'a>(scene: &Scene<'a>, path: PathId) -> BTreeMap<&'a str, usize>
             *counts.entry(name).or_insert(0) += 1;
         }
     }
-    counts
+    Applications(counts)
+}
+
+impl<'a> Applications<'a> {
+    pub(crate) fn shadowed(
+        &self,
+        scene: &Scene<'a>,
+        path: PathId,
+    ) -> impl Iterator<Item = &'a str> {
+        let applied = if self.0.is_empty() {
+            Vec::new()
+        } else {
+            scene.instances(path, AuthorshipApi::SCHEMA)
+        };
+        self.0
+            .keys()
+            .copied()
+            .filter(move |name| !applied.contains(name))
+    }
+
+    pub(crate) fn duplicates(&self) -> impl Iterator<Item = &'a str> {
+        self.0
+            .iter()
+            .filter_map(|(&name, &count)| (count > 1).then_some(name))
+    }
 }
 
 impl<'a> AuthorshipApi<'a> {
@@ -93,10 +119,8 @@ impl<'a> AuthorshipApi<'a> {
     #[doc(alias = "GetShadowed")]
     #[must_use]
     pub fn shadowed(scene: &Scene<'a>, path: PathId) -> Vec<Self> {
-        let applied = scene.instances(path, Self::SCHEMA);
         applications(scene, path)
-            .into_keys()
-            .filter(|name| !applied.contains(name))
+            .shadowed(scene, path)
             .map(|name| Self::unchecked(scene, path, name))
             .collect()
     }
@@ -110,9 +134,8 @@ impl<'a> AuthorshipApi<'a> {
     #[must_use]
     pub fn duplicates(scene: &Scene<'a>, path: PathId) -> Vec<Self> {
         applications(scene, path)
-            .into_iter()
-            .filter(|&(_, count)| count > 1)
-            .map(|(name, _)| Self::unchecked(scene, path, name))
+            .duplicates()
+            .map(|name| Self::unchecked(scene, path, name))
             .collect()
     }
 }
@@ -178,5 +201,26 @@ mod tests {
         assert_eq!(applied, ["b", "c"]);
         assert_eq!(names(AuthorshipApi::shadowed(&scene, prim)), ["a"]);
         assert_eq!(names(AuthorshipApi::duplicates(&scene, prim)), ["b"]);
+
+        use crate::validation::{BuiltinRule, ValidationContext, ValidationScope};
+        let report = ValidationContext::new([BuiltinRule::AuthorshipShadowing])
+            .validate(
+                &scene,
+                ValidationScope::Prim(prim),
+                &[layerstack::Time::Default],
+            )
+            .unwrap();
+        assert_eq!(report.problems.len(), 2);
+        for code in [
+            "ShadowedAuthorshipApplication",
+            "DuplicateAuthorshipApplication",
+        ] {
+            assert!(
+                report
+                    .problems
+                    .iter()
+                    .any(|p| p.code() == code && p.site.prim == Some(prim))
+            );
+        }
     }
 }

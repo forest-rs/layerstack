@@ -13,6 +13,7 @@ extern crate alloc;
 mod edit;
 mod extents;
 mod normals;
+mod polygon;
 mod vertices;
 
 pub use extents::{ExtentError, ExtentIssue, MeshExtent, PreparedExtents, prepare_extents};

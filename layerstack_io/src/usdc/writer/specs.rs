@@ -105,24 +105,27 @@ pub(super) struct LayerSpecs {
     hasher: DefaultHashBuilder,
 }
 
-// Repeated declaration fields and short name lists occupy one value each.
+// Repeated declaration fields and name lists occupy one value each.
 // Every other value goes straight to the pool;
 // the packer's typed caches handle their payloads, including float bit patterns.
 #[derive(Clone, Copy)]
-enum Names<'a> {
+pub(super) enum Names<'a> {
     Stored(&'a [String]),
-    Borrowed(&'a [&'a str]),
+    Tokens(&'a [layerstack::TokenId], &'a layerstack::TokenInterner),
+    Properties(&'a [crate::usda::save::Declaration<'a>]),
 }
 
 impl Names<'_> {
     fn as_names(&self) -> impl ExactSizeIterator<Item = &str> {
         let len = match self {
             Self::Stored(s) => s.len(),
-            Self::Borrowed(s) => s.len(),
+            Self::Tokens(ids, _) => ids.len(),
+            Self::Properties(properties) => properties.len(),
         };
         (0..len).map(move |i| match self {
             Self::Stored(s) => s[i].as_str(),
-            Self::Borrowed(s) => s[i],
+            Self::Tokens(ids, tokens) => tokens.resolve(ids[i]),
+            Self::Properties(properties) => properties[i].name,
         })
     }
 }
@@ -159,7 +162,7 @@ fn common_field(value: &Value) -> Option<CommonField<'_>> {
         Value::Bool(b) => CommonField::Bool(*b),
         Value::Token(t) => CommonField::Token(t),
         Value::String(s) => CommonField::String(s),
-        Value::TokenVector(names) if names.len() <= 8 => CommonField::Tokens(Names::Stored(names)),
+        Value::TokenVector(names) => CommonField::Tokens(Names::Stored(names)),
         _ => return None,
     })
 }
@@ -254,19 +257,13 @@ impl LayerSpecs {
     }
 
     /// Name lists recur across prims of the same type. Probe with borrowed
-    /// names so only distinct short lists allocate strings in the field pool.
-    pub(super) fn names<'a>(&mut self, field: &str, names: impl ExactSizeIterator<Item = &'a str>) {
-        if names.len() <= 8 {
-            let names: smallvec::SmallVec<[&str; 8]> = names.collect();
-            if self.reuse(field, &CommonField::Tokens(Names::Borrowed(&names))) {
-                return;
-            }
+    /// names so only distinct lists allocate strings in the field pool.
+    pub(super) fn names(&mut self, field: &str, names: Names<'_>) {
+        if !self.reuse(field, &CommonField::Tokens(names)) {
             self.store(
                 field,
-                Value::TokenVector(names.into_iter().map(String::from).collect()),
+                Value::TokenVector(names.as_names().map(String::from).collect()),
             );
-        } else {
-            self.store(field, Value::TokenVector(names.map(String::from).collect()));
         }
     }
 

@@ -12,6 +12,14 @@ The latest release notes for `layerstack_optimize` are for [0.1.0](#010-2026-12-
 
 ## [Unreleased]
 
+### Added
+
+- Prepare guarded point welds for static polygon meshes with an object-space
+  tolerance. Preserve per-corner seams and reject collapsed faces.
+- Split a mesh into edge-connected siblings with source face correspondence.
+  Optionally match nearby positions for connectivity while keeping the
+  original points and attribute seams distinct.
+
 ## [0.1.0][] (2026-12-10)
 
 This release has an [MSRV][] of 1.89.

@@ -228,14 +228,14 @@ dependencies = [
 
 [[package]]
 name = "exedra_mesh"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a0ac08f82e8c48db68ca72602912931554a31d0ef413fe5d093381e990c5aa2f"
+checksum = "907d6266c146cb0d5665af05627377503dfc057431f01ceda7be2b9dbe887ce6"
 dependencies = [
  "exedra_math",
  "exedra_triangulate",
  "hashbrown",
- "invalidation 0.2.0",
+ "invalidation",
  "libm",
 ]
 
@@ -334,15 +334,6 @@ dependencies = [
 
 [[package]]
 name = "invalidation"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d2217040acf2f123ec9ed6c37c368ba66d1e5a9f2048478c1fdd861bb5cfdecd"
-dependencies = [
- "hashbrown",
-]
-
-[[package]]
-name = "invalidation"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d3dd8d315a8be4fd3f26ae727e3264141116a724a2f6ecc5a9a463ee1d5a469"
@@ -381,7 +372,7 @@ name = "layerstack"
 version = "0.1.2"
 dependencies = [
  "hashbrown",
- "invalidation 0.3.1",
+ "invalidation",
  "libm",
  "opinionated",
  "smallvec",

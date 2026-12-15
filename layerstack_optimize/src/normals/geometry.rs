@@ -2,17 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use super::*;
+use crate::polygon::{Polygon, ReadError};
 use alloc::format;
 use exedra_mesh::{FaceBuildAttrs, MeshBuilder, NormalParams, NormalWeightMode};
-use layerstack_schemas::usd_geom::{GprimOrientation, MeshSubdivisionScheme};
+use layerstack_schemas::usd_geom::GprimOrientation;
 
-const MESH_INPUTS: &[&str] = &[
-    "points",
-    "faceVertexCounts",
-    "faceVertexIndices",
-    "holeIndices",
-    "orientation",
-    "subdivisionScheme",
+const NORMAL_INPUTS: &[&str] = &[
     "normals",
     "primvars:normals",
     "primvars:normals:indices",
@@ -34,61 +29,16 @@ pub(super) fn generate(
     let unsupported = |detail| NormalError::new(NormalIssue::UnsupportedMesh, path, detail);
     let invalid = |detail| NormalError::new(NormalIssue::InvalidGeometry, path, detail);
     let kernel = |detail| NormalError::new(NormalIssue::Kernel, path, detail);
-    let selection = || {
-        NormalError::new(
-            NormalIssue::InvalidSelection,
-            path,
-            "select an active, loaded UsdGeomMesh",
-        )
-    };
-    let prim = scene
-        .stage()
-        .prim(path, scene.store())
-        .filter(|prim| prim.is_active() && prim.is_loaded())
-        .ok_or_else(selection)?;
-    if prim.is_instance_proxy() {
-        return Err(unsupported(
-            "select the source mesh instead of an instance proxy",
-        ));
-    }
-    let mesh = Mesh::get(scene, path).ok_or_else(selection)?;
-    for &name in MESH_INPUTS {
-        if prim
-            .attribute(name)
-            .is_some_and(|attr| attr.value_source_might_be_time_varying())
-        {
-            return Err(NormalError::new(
-                NormalIssue::Animated,
-                path,
-                format!("{name} has a time-varying value source"),
-            ));
-        }
-    }
-    // UsdGeomMesh specifies authored normals for polygonal meshes only.
-    let topology = mesh.topology(Time::Default);
-    if topology.subdivision_scheme != MeshSubdivisionScheme::None {
-        return Err(unsupported("expected subdivisionScheme = \"none\""));
-    }
-    if let GprimOrientation::Other(orientation) = &topology.orientation {
-        return Err(invalid(format!("unknown mesh orientation {orientation}")));
-    }
-    topology
-        .validation
-        .map_err(|e| invalid(format!("{}", e.display(scene.store()))))?;
-    let points = mesh
-        .try_points(Time::Default)
-        .map_err(|e| invalid(format!("points: {e}")))?
-        .unwrap_or_default();
-    if points.is_empty() || topology.face_vertex_counts.is_empty() {
-        return Err(invalid("mesh has no polygon geometry".into()));
-    }
-    if points
-        .iter()
-        .flatten()
-        .any(|coordinate| !coordinate.is_finite())
-    {
-        return Err(invalid("points must contain finite coordinates".into()));
-    }
+    let (mesh, polygon) =
+        Polygon::read(scene, path, NORMAL_INPUTS).map_err(|error| match error {
+            ReadError::Selection(detail) => {
+                NormalError::new(NormalIssue::InvalidSelection, path, detail)
+            }
+            ReadError::Unsupported(detail) => unsupported(detail),
+            ReadError::Animated(detail) => NormalError::new(NormalIssue::Animated, path, detail),
+            ReadError::Invalid(detail) => invalid(detail),
+        })?;
+    let Polygon { topology, points } = &polygon;
     let mut holes = BTreeSet::new();
     for &face in topology.hole_indices.iter() {
         let face = usize::try_from(face)
@@ -101,10 +51,7 @@ pub(super) fn generate(
     // In USD, holes are omitted when rendering (UsdGeomMesh::GetHoleIndices).
     // Their perimeters isolate them from the neighboring smoothing groups.
     if !holes.is_empty() {
-        let mut indices = topology.face_vertex_indices.as_slice();
-        for (i, &count) in topology.face_vertex_counts.iter().enumerate() {
-            let (face, rest) = indices.split_at(count as usize);
-            indices = rest;
+        for (i, face) in polygon.faces().enumerate() {
             if holes.contains(&i) {
                 for (&a, &b) in face.iter().zip(face.iter().cycle().skip(1)) {
                     sharp.edges.insert(edge_key(a as u32, b as u32));
@@ -120,10 +67,7 @@ pub(super) fn generate(
     }
     let mut vertices = Vec::new();
     let mut sharp_edges = Vec::new();
-    let mut indices = topology.face_vertex_indices.as_slice();
-    for (i, &count) in topology.face_vertex_counts.iter().enumerate() {
-        let (face, rest) = indices.split_at(count as usize);
-        indices = rest;
+    for (i, face) in polygon.faces().enumerate() {
         vertices.clear();
         vertices.extend(face.iter().map(|&index| index as u32));
         sharp_edges.clear();

@@ -355,10 +355,9 @@ fn allowed_tokens(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'_>) 
     };
     for handle in properties(scene, prim) {
         let property = handle.path().property();
-        let Some(attribute) = handle.as_attribute() else {
-            continue;
-        };
-        let allowed = match attribute.metadata(key).map(|resolved| resolved.value) {
+        // Most properties have no restriction. Only resolve their kind
+        // and declaration when there are allowed values to check.
+        let allowed = match handle.metadata(key).map(|resolved| resolved.value) {
             Some(layerstack::ResolvedValue::Scalar(value)) => {
                 token_elements(&value).map(|(list, _)| list)
             }
@@ -369,6 +368,9 @@ fn allowed_tokens(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'_>) 
         let Some(allowed) = allowed.filter(|list| !list.is_empty()) else {
             continue;
         };
+        let Some(attribute) = handle.as_attribute() else {
+            continue;
+        };
         let Some(decl) = handle.declaration() else {
             continue;
         };
@@ -376,12 +378,13 @@ fn allowed_tokens(scene: &Scene<'_>, prim: PathId, findings: &mut Findings<'_>) 
             .definition()
             .map_or(decl.variability, |s| s.variability)
             == layerstack::Variability::Uniform;
-        let times = if uniform {
-            vec![Time::Default]
-        } else {
-            findings.times().to_vec()
-        };
-        for time in times {
+        let samples = if uniform { 1 } else { findings.times().len() };
+        for i in 0..samples {
+            let time = if uniform {
+                Time::Default
+            } else {
+                findings.times()[i]
+            };
             findings.work().token_values += 1;
             let Some(resolved) = attribute.read_with_provenance(time, token_elements) else {
                 continue;

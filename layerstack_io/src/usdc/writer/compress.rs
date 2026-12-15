@@ -153,9 +153,10 @@ pub(crate) fn encode_integers(values: &[i64], width: IntWidth) -> Vec<u8> {
         .then(|| delta(values[0], values[1]))
         .filter(|&step| deltas().skip(2).all(|d| d == step));
     let common = stride.unwrap_or_else(|| common_delta(deltas()));
-    let explicit = if stride.is_some() { 1 } else { n };
     let code_bytes = (n * 2).div_ceil(8);
-    let mut out = Vec::with_capacity(width.bytes() * (explicit + 1) + code_bytes);
+    // Use the same allocation size for equal-length columns so the
+    // allocator can reuse the buffer across strides and irregular data.
+    let mut out = Vec::with_capacity(width.bytes() * (n + 1) + code_bytes);
     push_int(&mut out, common, width.bytes());
     let codes_at = out.len();
     out.resize(codes_at + code_bytes, 0);
@@ -170,6 +171,7 @@ pub(crate) fn encode_integers(values: &[i64], width: IntWidth) -> Vec<u8> {
         let max = (1_i64 << (bits - 1)) - 1;
         (min..=max).contains(&v)
     };
+    let explicit = if stride.is_some() { 1 } else { n };
     for (i, d) in deltas().take(explicit).enumerate() {
         let code: u8 = if d == common {
             0

@@ -8,9 +8,20 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-See the [0.2.0 release notes](#020-2026-11-27) for changes since 0.1.0.
+See the [0.2.1 release notes](#021-2026-12-15) for changes since 0.2.0.
 
 ## [Unreleased]
+
+## [0.2.1][] (2026-12-15)
+
+This release has an [MSRV][] of 1.89.
+
+### Changed
+
+- `resolve_list_chain` now applies the weakest visible operation directly
+  to the fallback. A single prepend, append or delete saves one temporary
+  allocation. An explicit list still hides the fallback and weaker operations.
+  ([#645][] by [@waywardmonkeys][])
 
 ## [0.2.0][] (2026-11-27)
 
@@ -109,7 +120,8 @@ This is the initial release.
 
 The crate uses `no_std` with `alloc` and has no dependencies or feature flags.
 
-[Unreleased]: https://github.com/forest-rs/layerstack/compare/opinionated-0.2.0...HEAD
+[Unreleased]: https://github.com/forest-rs/layerstack/compare/opinionated-0.2.1...HEAD
+[0.2.1]: https://github.com/forest-rs/layerstack/compare/opinionated-0.2.0...opinionated-0.2.1
 [0.2.0]: https://github.com/forest-rs/layerstack/compare/opinionated-0.1.0...opinionated-0.2.0
 [0.1.0]: https://github.com/forest-rs/layerstack/releases/tag/opinionated-0.1.0
 [MSRV]: README.md#installation
@@ -120,5 +132,6 @@ The crate uses `no_std` with `alloc` and has no dependencies or feature flags.
 [#322]: https://github.com/forest-rs/layerstack/pull/322
 [#368]: https://github.com/forest-rs/layerstack/pull/368
 [#500]: https://github.com/forest-rs/layerstack/pull/500
+[#645]: https://github.com/forest-rs/layerstack/pull/645
 
 [@waywardmonkeys]: https://github.com/waywardmonkeys

@@ -49,7 +49,7 @@ layerstack_schemas = { default-features = false, path = "layerstack_schemas", ve
 layerstack_stagehand = { path = "layerstack_stagehand", version = "0.1.0" }
 libm = { default-features = false, version = "0.2.16" }
 lz4_flex = { default-features = false, features = ["alloc"], version = "0.14.2" }
-opinionated = { path = "opinionated", version = "0.2.0" }
+opinionated = { path = "opinionated", version = "0.2.1" }
 # Pure-Rust, zero-unsafe, no_std + alloc XML reader with zero transitive deps for MaterialX (.mtlx).
 roxmltree = { default-features = false, features = ["positions"], version = "0.21.2" }
 smallvec = { default-features = false, version = "1.16.6" }

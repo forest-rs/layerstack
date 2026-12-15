@@ -533,7 +533,9 @@ pub(crate) struct PathTree {
 ///
 /// `sorted` must contain the parent of every non-root path (the path table
 /// adds ancestors), which makes every subtree contiguous.
-pub(crate) fn path_tree(sorted: &[(&CratePath<'_>, u32, u32)]) -> PathTree {
+pub(crate) fn path_tree<'a>(
+    sorted: impl ExactSizeIterator<Item = (&'a CratePath<'a>, u32, u32)>,
+) -> PathTree {
     let n = sorted.len();
     let mut tree = PathTree {
         path_indexes: Vec::with_capacity(n),
@@ -543,8 +545,16 @@ pub(crate) fn path_tree(sorted: &[(&CratePath<'_>, u32, u32)]) -> PathTree {
     // The next path at the same depth is a sibling; a shallower path
     // closes a subtree. Each entry opens and closes exactly once.
     let mut open: Vec<(usize, usize)> = Vec::new();
-    for (i, (path, index, token)) in sorted.iter().enumerate() {
-        let depth = path.depth();
+    let mut owner_depth = 0;
+    for (i, (path, index, token)) in sorted.enumerate() {
+        // Sdf orders properties and their descendants immediately after
+        // their owner. Count the prim separators only once per owner.
+        let depth = if path.property.is_some() {
+            owner_depth + 1 + path.below.len()
+        } else {
+            owner_depth = path.depth();
+            owner_depth
+        };
         while let Some(&(at, level)) = open.last() {
             if level < depth {
                 break;
@@ -558,8 +568,8 @@ pub(crate) fn path_tree(sorted: &[(&CratePath<'_>, u32, u32)]) -> PathTree {
             };
         }
         open.push((i, depth));
-        tree.path_indexes.push(i64::from(*index));
-        let token = i64::from(*token);
+        tree.path_indexes.push(i64::from(index));
+        let token = i64::from(token);
         tree.element_tokens.push(if path.is_prim_property() {
             -token
         } else {
@@ -742,13 +752,12 @@ mod tests {
     fn tree_jumps() {
         // /, /A, /A.x, /A/B, /C
         let paths = [p("/"), p("/A"), p("/A.x"), p("/A/B"), p("/C")];
-        let entries: Vec<(&CratePath<'_>, u32, u32)> = paths
-            .iter()
-            .enumerate()
-            .zip(0_u32..)
-            .map(|((_, path), i)| (path, i, 10 + i))
-            .collect();
-        let tree = path_tree(&entries);
+        let tree = path_tree(
+            paths
+                .iter()
+                .zip(0_u32..5)
+                .map(|(path, i)| (path, i, 10 + i)),
+        );
         assert_eq!(tree.path_indexes, [0, 1, 2, 3, 4], "indexes");
         assert_eq!(tree.element_tokens, [10, 11, -12, 13, 14], "tokens");
         // / has a child only; /A has a child and a sibling (/C, 3 ahead);

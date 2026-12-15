@@ -145,7 +145,11 @@ impl<'a> BatchPrim<'a> {
         name: &str,
         interpolation: crate::primvar::PrimvarInterpolation,
     ) -> Result<(), BatchError> {
-        self.set_attribute_token_metadata(name, "interpolation", interpolation.token())
+        self.set_attribute_token_metadata(
+            name,
+            crate::primvar::INTERPOLATION,
+            interpolation.token(),
+        )
     }
 
     /// Sets the `colorSpace` metadata token on an attribute authored in this batch.

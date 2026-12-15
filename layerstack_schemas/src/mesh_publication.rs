@@ -11,9 +11,12 @@
 //! Runtime prototype IDs are snapshot identities, not publication addresses or content hashes.
 
 use crate::diagnostic::{Describe, Names, with_store};
+use crate::primvar::{
+    ELEMENT_SIZE, INDICES_SUFFIX, INTERPOLATION, PRIMVARS_NAMESPACE, indices_name,
+};
 use crate::subset::{MeshTopologyError, validate_mesh_topology};
 use crate::usd_geom::PointBased;
-use alloc::{format, string::String, sync::Arc, vec::Vec};
+use alloc::{string::String, sync::Arc, vec::Vec};
 use layerstack::edit::{EditTarget, Transaction};
 use layerstack::{
     ArrayReadError, LayerStore, PathId, PropertyPath, PropertySpec, PropertyType, Specifier, Stage,
@@ -369,8 +372,8 @@ impl GeneratedMesh {
             corners: self.face_vertex_indices.len(),
         };
         for (i, primvar) in self.primvars.iter().enumerate() {
-            if !primvar.name.starts_with("primvars:")
-                || primvar.name.ends_with(":indices")
+            if !primvar.name.starts_with(PRIMVARS_NAMESPACE)
+                || primvar.name.ends_with(INDICES_SUFFIX)
                 || primvar.name.split(':').any(|s| {
                     s.is_empty()
                         || s.starts_with(|c: char| c.is_ascii_digit())
@@ -541,10 +544,10 @@ impl GeneratedMesh {
             layerstack::Variability::Uniform;
         for primvar in &self.primvars {
             let mut spec = attribute(primvar.type_name.clone(), primvar.value.clone());
-            let interpolation = store.tokens().intern("interpolation");
+            let interpolation = store.tokens().intern(INTERPOLATION);
             let token = store.tokens().intern(&primvar.interpolation);
             spec.set_metadata(interpolation, Value::Token(token));
-            let element_size = store.tokens().intern("elementSize");
+            let element_size = store.tokens().intern(ELEMENT_SIZE);
             spec.set_metadata(
                 element_size,
                 Value::Int(i32::try_from(primvar.element_size).expect("validated element size")),
@@ -552,7 +555,7 @@ impl GeneratedMesh {
             attributes.push((primvar.name.clone(), spec));
             if let Some(indices) = &primvar.indices {
                 attributes.push((
-                    format!("{}:indices", primvar.name),
+                    indices_name(&primvar.name),
                     typed("int[]", TypedArray::Int(indices.clone())),
                 ));
             }

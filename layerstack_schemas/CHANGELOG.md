@@ -14,6 +14,10 @@ The latest release notes for `layerstack_schemas` are for [0.1.1](#011-2026-12-1
 
 ### Added
 
+- With `usd-geom`, spec readers can replace local string literals with
+  `primvar::{PRIMVARS_NAMESPACE, INDICES_SUFFIX, INTERPOLATION, ELEMENT_SIZE}`.
+  The namespace and suffix include their separating colons.
+
 - In a `LayerBatch`, call generated setters on the declaring schema,
   such as `Cube::set_size(prim, 2.0)?`. Regenerate downstream modules to
   use these setters. Existing edit handles keep their transaction API.

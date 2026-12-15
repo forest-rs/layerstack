@@ -474,6 +474,24 @@ fn reference_arc_note_lasts_until_the_layer_changes() {
 }
 
 #[test]
+fn transferring_prim_specs_preserves_their_allocations() {
+    let store = InMemoryStore::default();
+    let (a, b) = (store.path("/A"), store.path("/B"));
+    let mut source = Layer::new(LayerId(1));
+    source.insert_prims([(a, PrimSpec::def()), (b, PrimSpec::over())]);
+    let address = |layer: &Layer, path| core::ptr::from_ref(layer.prim(path).unwrap());
+    let original = [address(&source, a), address(&source, b)];
+    let prims = core::mem::take(source.prims_mut());
+    let mut destination = Layer::new(LayerId(2));
+    destination.insert_prims(prims.into_boxed_iter());
+    assert_eq!(
+        original,
+        [address(&destination, a), address(&destination, b)]
+    );
+    assert_eq!(destination.generation(), 1);
+}
+
+#[test]
 fn inserting_prims_together_places_them_as_one_change() {
     let store = InMemoryStore::default();
     let (a, b) = (store.path("/A"), store.path("/A/B"));

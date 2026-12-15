@@ -37,37 +37,47 @@ const PRIMS: layerstack::PrimPredicate = layerstack::PrimPredicate {
     traverse_instance_proxies: true,
     ..layerstack::PrimPredicate::DEFAULT
 };
-/// How many times a prim validator limited to `schema_types` runs on
-/// `prim`: once with no schema types, else once for each of them the prim
-/// is (`IsA`) or has applied by that exact name, as OpenUSD's
-/// `UsdValidationContext` dispatches each schema type's validators
-/// (`_ShouldRunSchemaTypeValidator`). A multiple-apply schema's name never
-/// matches an applied instance (`CollectionAPI` is not
-/// `CollectionAPI:selection`), as in OpenUSD.
-fn runs_on(scene: &Scene<'_>, prim: PathId, schema_types: &[&str]) -> usize {
-    if schema_types.is_empty() {
-        return 1;
+/// OpenUSD's `_ShouldRunSchemaTypeValidator` dispatches a check once
+/// for each matching type or exact applied name, including repeat matches.
+/// Resolve names once per validator and preserve prim-major dispatch order.
+fn for_each_prim(
+    scene: &Scene<'_>,
+    prims: &[PathId],
+    names: &[impl AsRef<str>],
+    schemas: &mut Vec<(TokenId, bool)>,
+    mut run: impl FnMut(PathId),
+) {
+    if names.is_empty() {
+        prims.iter().copied().for_each(run);
+        return;
     }
-    let Some(definition) = scene.definition(prim) else {
-        return 0;
-    };
     let tokens = scene.store().tokens();
-    schema_types
-        .iter()
-        .filter(|&&name| {
-            let Some(schema) = tokens.lookup(name) else {
-                return false;
-            };
-            // Token lookup stops at NUL. An applied name still has to match
-            // the validator's entire string.
-            definition.is_a(schema)
-                || (definition
-                    .applied_schemas()
-                    .iter()
-                    .any(|api| api.name == schema)
-                    && tokens.resolve(schema) == name)
-        })
-        .count()
+    schemas.clear();
+    schemas.extend(names.iter().filter_map(|name| {
+        let name = name.as_ref();
+        let id = tokens.lookup(name)?;
+        // Token lookup stops at NUL. Applied names must match in full.
+        Some((id, tokens.resolve(id) == name))
+    }));
+    if schemas.is_empty() {
+        return;
+    }
+    for &prim in prims {
+        let Some(definition) = scene.definition(prim) else {
+            continue;
+        };
+        for &(id, exact) in schemas.iter() {
+            if definition.is_a(id)
+                || (exact
+                    && definition
+                        .applied_schemas()
+                        .iter()
+                        .any(|api| api.name == id))
+            {
+                run(prim);
+            }
+        }
+    }
 }
 pub(super) fn validate(
     rules: &[BuiltinRule],
@@ -145,6 +155,7 @@ pub(super) fn validate(
             ..Default::default()
         },
     };
+    let mut schemas = Vec::new();
     for &rule in rules {
         let spec = rule.spec();
         let mut findings = Findings {
@@ -160,12 +171,10 @@ pub(super) fn validate(
                 }
             }
             Check::Prim(check) => {
-                for &prim in &prims {
-                    for _ in 0..runs_on(scene, prim, spec.schema_types) {
-                        findings.work().rule_invocations += 1;
-                        check(scene, prim, &mut findings);
-                    }
-                }
+                for_each_prim(scene, &prims, spec.schema_types, &mut schemas, |prim| {
+                    findings.work().rule_invocations += 1;
+                    check(scene, prim, &mut findings);
+                });
             }
             Check::Layer(check) => {
                 for &layer in &layers {
@@ -181,14 +190,9 @@ pub(super) fn validate(
                 custom::run(registered, scene, ValidatorTarget::Stage, &mut out);
             }
             ValidatorDomain::Prim => {
-                let schema_types: Vec<&str> = registered
-                    .metadata
-                    .schema_types
-                    .iter()
-                    .map(|schema| &**schema)
-                    .collect();
+                let schema_types = &registered.metadata.schema_types;
                 if let Some(registry) = stage.schemas()
-                    && let Some(unknown) = schema_types.iter().find(|&&name| {
+                    && let Some(unknown) = schema_types.iter().find(|name| {
                         tokens
                             .lookup(name)
                             .and_then(|name| registry.schema(name))
@@ -198,15 +202,13 @@ pub(super) fn validate(
                     out.failures.push(ValidationExecutionFailure {
                         rule: ValidatorId::Custom(registered.metadata.id.clone()),
                         target: ValidatorTarget::Stage,
-                        failure: ExecutionFailure::UnknownSchemaType((*unknown).into()),
+                        failure: ExecutionFailure::UnknownSchemaType(unknown.clone()),
                     });
                     continue;
                 }
-                for &prim in &prims {
-                    for _ in 0..runs_on(scene, prim, &schema_types) {
-                        custom::run(registered, scene, ValidatorTarget::Prim(prim), &mut out);
-                    }
-                }
+                for_each_prim(scene, &prims, schema_types, &mut schemas, |prim| {
+                    custom::run(registered, scene, ValidatorTarget::Prim(prim), &mut out);
+                });
             }
             ValidatorDomain::Layer => {
                 for &layer in &layers {

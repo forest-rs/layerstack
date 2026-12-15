@@ -6,7 +6,19 @@
 //! OpenUSD: `UsdGeomPrimvar` and `UsdGeomPrimvarsAPI`. Value and metadata
 //! composition remain the core's responsibility (AOUSD Core §12.2–12.5).
 //!
-//! Constant primvars inherit; indexed primvars flatten through a checked read:
+//! When inspecting authored specs, check for [`INDICES_SUFFIX`] on the full
+//! attribute name before removing [`PRIMVARS_NAMESPACE`].
+//! Look up [`INTERPOLATION`] and [`ELEMENT_SIZE`] on the value attribute.
+//!
+//! ```
+//! use layerstack_schemas::primvar::{PRIMVARS_NAMESPACE, INDICES_SUFFIX};
+//!
+//! let name = "primvars:paint:st:indices";
+//! let attribute = name.strip_suffix(INDICES_SUFFIX).unwrap();
+//! assert_eq!(attribute.strip_prefix(PRIMVARS_NAMESPACE), Some("paint:st"));
+//! ```
+//!
+//! Constant primvars inherit and indexed primvars flatten through a checked read.
 //!
 //! ```
 //! use std::sync::Arc;
@@ -30,6 +42,14 @@
 //!     Value::array(vec![Value::Float(0.25), Value::Float(0.75)]), &[1, 0], "vertex", 1)?;
 //! let transaction = edit.finish();
 //! live.apply(&mut store, &transaction).expect("valid authored transaction");
+//! // Inspect the authored metadata without interning new tokens.
+//! use layerstack_schemas::primvar::{INTERPOLATION, ELEMENT_SIZE};
+//! let tokens = store.tokens();
+//! let spec = store.layer(layer).unwrap().prim(path).unwrap()
+//!     .property(tokens.lookup("primvars:weight").unwrap()).unwrap();
+//! for key in [INTERPOLATION, ELEMENT_SIZE] {
+//!     assert!(tokens.lookup(key).and_then(|id| spec.metadata(id)).is_some());
+//! }
 //! let scene = Scene::new(live.stage(), &store);
 //! let mesh = PrimView::new(scene, path);
 //! assert_eq!(mesh.find_primvar_with_inheritance("tint").unwrap().value(Time::Default)?,
@@ -56,6 +76,20 @@ use core::ops::Range;
 use layerstack::Time;
 use layerstack::sort;
 use layerstack::{ArrayReadError, PathId, PropertyPath, PropertyType, TargetPath, Value};
+
+/// Prefix of a primvar attribute name, including the trailing colon in `primvars:`.
+pub const PRIMVARS_NAMESPACE: &str = "primvars:";
+
+/// Suffix appended to the full value attribute name to form its indices attribute,
+/// as in `primvars:st:indices`.
+pub const INDICES_SUFFIX: &str = ":indices";
+
+/// Attribute metadata key for the interpolation token. See [`PrimvarInterpolation`].
+pub const INTERPOLATION: &str = "interpolation";
+
+/// Attribute metadata key for the integer number of values per element.
+/// See [`Primvar::element_size`] for the composed value.
+pub const ELEMENT_SIZE: &str = "elementSize";
 
 /// A composed `primvars:*` attribute, excluding the `:indices` sidecar.
 #[derive(Clone, Copy, Debug)]
@@ -132,7 +166,7 @@ impl PointBasedEdit {
         self.write_property_metadata(
             edit,
             PointBased::NORMALS,
-            "interpolation",
+            INTERPOLATION,
             Value::Token(token),
         )?;
         Ok(self)
@@ -321,19 +355,20 @@ impl PrimvarValues {
     }
 }
 
-/// The namespace primvars' attributes are in.
-const PRIMVARS_NAMESPACE: &str = "primvars:";
+pub(crate) fn indices_name(attribute: &str) -> String {
+    [attribute, INDICES_SUFFIX].concat()
+}
 
 fn full_name(name: &str) -> String {
     if name.starts_with(PRIMVARS_NAMESPACE) {
         name.to_string()
     } else {
-        format!("primvars:{name}")
+        [PRIMVARS_NAMESPACE, name].concat()
     }
 }
 fn valid_name(name: &str) -> bool {
-    name.starts_with("primvars:")
-        && !name.ends_with(":indices")
+    name.starts_with(PRIMVARS_NAMESPACE)
+        && !name.ends_with(INDICES_SUFFIX)
         && name.split(':').all(|part| {
             !part.is_empty()
                 && !part.as_bytes()[0].is_ascii_digit()
@@ -365,7 +400,9 @@ impl<'a> Primvar<'a> {
     /// The name without the `primvars:` prefix; nested namespaces are retained.
     #[must_use]
     pub fn name(&self) -> &'a str {
-        self.name.strip_prefix("primvars:").expect("validated name")
+        self.name
+            .strip_prefix(PRIMVARS_NAMESPACE)
+            .expect("validated name")
     }
     /// Composed interpolation; unauthored interpolation is `constant`.
     #[must_use]
@@ -407,8 +444,7 @@ impl<'a> Primvar<'a> {
     #[doc(alias = "UsdGeomPrimvar::IsIndexed")]
     #[doc(alias = "IsIndexed")]
     pub fn is_indexed(&self) -> bool {
-        self.prim
-            .has_authored_value(&format!("{}:indices", self.name))
+        self.prim.has_authored_value(&indices_name(self.name))
     }
     /// The composed indices at `time`, retaining shared native storage.
     /// Legacy storage or sparse composition can materialize; `as_ref().clone()`
@@ -417,9 +453,7 @@ impl<'a> Primvar<'a> {
     #[doc(alias = "UsdGeomPrimvar::GetIndices")]
     #[doc(alias = "GetIndices")]
     pub fn indices(&self, time: Time) -> Option<Arc<Vec<i32>>> {
-        let value = self
-            .prim
-            .raw_value(&format!("{}:indices", self.name), time)?;
+        let value = self.prim.raw_value(&indices_name(self.name), time)?;
         crate::value::read_int_array_shared(&value, self.prim.scene().store().tokens())
     }
     fn string_type(&self) -> Option<bool> {
@@ -499,7 +533,7 @@ impl<'a> Primvar<'a> {
         };
         let mut times = sample_times(self.property());
         if self.is_indexed()
-            && let Some(indices) = self.prim.property_path(&format!("{}:indices", self.name))
+            && let Some(indices) = self.prim.property_path(&indices_name(self.name))
         {
             times.extend(sample_times(indices));
             sort::sort_by(&mut times, f64::total_cmp);
@@ -538,7 +572,7 @@ impl<'a> Primvar<'a> {
             || (self.is_indexed()
                 && self
                     .prim
-                    .property_path(&format!("{}:indices", self.name))
+                    .property_path(&indices_name(self.name))
                     .is_some_and(varies))
     }
     /// Captures values and optional indices, validating every index before any
@@ -592,7 +626,7 @@ impl<'a> Primvar<'a> {
             .ok()
             .filter(|&v| v > 0)
             .ok_or(PrimvarError::InvalidElementSize(size))?;
-        let name = format!("{}:indices", self.name);
+        let name = indices_name(self.name);
         let property = self.prim.property_path(&name).expect("indexed sidecar");
         let indices = self
             .prim
@@ -993,7 +1027,7 @@ impl PrimvarEdit {
         if !self.validate(edit)?.is_array() {
             return Err(PrimvarError::TypeMismatch(self.name.clone()));
         }
-        let indices = format!("{}:indices", self.name);
+        let indices = indices_name(&self.name);
         match edit.property_kind(self.prim, &indices) {
             Some(layerstack::PropertyKind::Attribute) => {}
             Some(_) => return Err(PrimvarError::TypeMismatch(indices)),
@@ -1012,7 +1046,7 @@ impl PrimvarEdit {
     pub fn remove(&self, edit: &mut SchemaEdit<'_>) -> Result<&Self, PrimvarError> {
         self.validate(edit)?;
         edit.remove_property(self.prim, &self.name);
-        let indices = format!("{}:indices", self.name);
+        let indices = indices_name(&self.name);
         if edit.property_kind(self.prim, &indices) == Some(layerstack::PropertyKind::Attribute) {
             edit.remove_property(self.prim, &indices);
         }
@@ -1081,7 +1115,7 @@ impl PrimvarEdit {
         }
         self.validate(edit)?;
         let token = edit.tokens().intern(interpolation);
-        edit.set_property_metadata(self.prim, &self.name, "interpolation", Value::Token(token));
+        edit.set_property_metadata(self.prim, &self.name, INTERPOLATION, Value::Token(token));
         Ok(self)
     }
     /// Authors a positive element size.
@@ -1094,7 +1128,7 @@ impl PrimvarEdit {
             return Err(PrimvarError::InvalidElementSize(size));
         }
         self.validate(edit)?;
-        edit.set_property_metadata(self.prim, &self.name, "elementSize", Value::Int(size));
+        edit.set_property_metadata(self.prim, &self.name, ELEMENT_SIZE, Value::Int(size));
         Ok(self)
     }
     /// Authors the default indices of an array-valued primvar.
@@ -1168,7 +1202,7 @@ impl PrimvarEdit {
         if !self.validate(edit)?.is_array() {
             return Err(PrimvarError::TypeMismatch(self.name.clone()));
         }
-        let name = format!("{}:indices", self.name);
+        let name = indices_name(&self.name);
         let ty = PropertyType::parse("int[]").expect("a registered value type");
         if let Some(old) = edit.attribute_type(self.prim, &name) {
             if old != ty {

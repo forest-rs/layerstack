@@ -605,7 +605,7 @@ fn route_property(
     if ancestor && (name == "purpose" || name.ends_with("Visibility") || name == "visibility") {
         dirty.appearance = true;
     }
-    if ancestor && name.starts_with("primvars:") {
+    if ancestor && name.starts_with(crate::primvar::PRIMVARS_NAMESPACE) {
         dirty.primvars = true;
     }
     if prim == path && geometry_property(name) {

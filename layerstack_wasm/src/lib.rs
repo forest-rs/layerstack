@@ -209,7 +209,8 @@ pub const ABI: u32 = 11;
 
 /// The crate version, the source revision the module was built from
 /// (`LAYERSTACK_REVISION` at build time, `unknown` when unset) and [`ABI`],
-/// as `[crate, revision, abi]`.
+/// as `[crate, revision, abi]`. The revision is optional diagnostic information.
+/// The JavaScript wrapper checks the ABI when attaching to a module.
 #[wasm_bindgen(js_name = nativeVersion)]
 #[must_use]
 pub fn native_version() -> JsValue {

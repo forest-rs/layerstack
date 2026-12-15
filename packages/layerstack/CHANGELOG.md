@@ -12,6 +12,11 @@ The latest release notes for `@forest-rs/layerstack` are for [0.1.2](#012-2026-1
 
 ## [Unreleased]
 
+### Added
+
+- Import `Layerstack` from `@forest-rs/layerstack/embedded` to wrap an
+  initialized native module without bundling the standalone Wasm loader.
+
 ### Fixed
 
 - Keep package-relative paths in the archive even when a directory precedes

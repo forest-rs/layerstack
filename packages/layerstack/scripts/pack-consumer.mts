@@ -4,9 +4,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { loadLayerstack } from "@forest-rs/layerstack";
+import { Layerstack, loadLayerstack } from "@forest-rs/layerstack";
+import { Layerstack as Embedded } from "@forest-rs/layerstack/embedded";
 import type { NativeModule } from "@forest-rs/layerstack/native";
 
+assert.equal(Embedded, Layerstack);
 await import("@forest-rs/layerstack/native");
 const load: (native?: NativeModule) => ReturnType<typeof loadLayerstack> = loadLayerstack;
 const layerstack = await load();

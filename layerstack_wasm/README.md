@@ -75,10 +75,10 @@ the `wasm-bindgen` CLI is the version `Cargo.lock` holds, which it must be.
 A crate can depend on `layerstack_wasm` as an `rlib` and export functions of
 its own that take `&layerstack_wasm::Stage`, reaching the document through
 `Stage::document` and `Stage::document_mut`. Its generated module then holds
-Layerstack's classes and its own exports over one memory; pass that module to
-`loadLayerstack` in TypeScript (its type is `NativeModule`, from
-`@forest-rs/layerstack/native`), and call its exports with the stage
-`stage.withNative` lends. Edits made through the document reach the package's
+Layerstack's classes and its own exports over one memory. Pass the initialized
+bindings and memory to `new Layerstack({ ...bindings, memory })` from
+`@forest-rs/layerstack/embedded` to keep the standalone loader out of the bundle.
+Call the module's exports with the stage that `stage.withNative` lends. Edits made through the document reach the package's
 change listeners and make no undo receipt (see `Stage::document_mut`).
 
 ## Versions
@@ -87,6 +87,11 @@ This crate and the TypeScript package are released together, at the same
 version. The records the module exchanges with the package are versioned by
 `ABI`; a change to an export's arguments or a record's layout
 brings a new ABI, and the package refuses a module of another.
+
+For matched releases, compare `layerstack.version.crate` with the exported
+`PACKAGE_VERSION` and `layerstack.version.abi` with `ABI`. Builds can set
+`LAYERSTACK_REVISION` for diagnostics. Leaving it unset reports `unknown`
+and has no effect on compatibility.
 
 ## Minimum supported Rust Version (MSRV)
 

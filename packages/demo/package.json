@@ -9,7 +9,7 @@
     "dev": "vite",
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
-    "acceptance": "node scripts/acceptance.ts"
+    "acceptance": "node scripts/acceptance.ts && node scripts/embedded.ts"
   },
   "dependencies": {
     "@forest-rs/layerstack": "file:../layerstack"

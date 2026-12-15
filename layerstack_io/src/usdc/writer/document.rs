@@ -76,7 +76,7 @@ use layerstack::interner::TokenInterner;
 use layerstack::path::PathInterner;
 
 use super::error::UsdcWriteError;
-use super::specs::{LayerSpecs, SpecSink};
+use super::specs::{LayerSpecs, Names, SpecSink};
 use super::{ListOp, Reference, Spec, SpecForm, Specifier, Value, Variability};
 use layerstack::{
     ListOp as UsdaListOp, Specifier as UsdaSpecifier, Variability as UsdaVariability,
@@ -190,11 +190,11 @@ fn declarations(
     if !prim.authored_children.is_empty() {
         sink.names(
             "primChildren",
-            prim.authored_children.iter().map(|&t| tokens.resolve(t)),
+            Names::Tokens(&prim.authored_children, tokens),
         );
     }
     if !properties.is_empty() {
-        sink.names("properties", properties.iter().map(|p| p.name));
+        sink.names("properties", Names::Properties(properties));
     }
     for p in properties {
         let variability = match p.variability {

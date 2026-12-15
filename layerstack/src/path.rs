@@ -142,10 +142,9 @@ impl PropertyPath {
     /// Formats this property path as `/Prim.attrName`.
     #[must_use]
     pub fn display(self, paths: &PathInterner, tokens: &TokenInterner) -> String {
-        let mut out = paths.display(self.prim_path, tokens);
-        out.push('.');
-        out.push_str(tokens.resolve(self.property));
-        out
+        paths
+            .resolve(self.prim_path)
+            .display_with_property(tokens, Some(self.property))
     }
 }
 
@@ -354,13 +353,28 @@ impl Path {
     /// Requires a [`TokenInterner`] to resolve segment names.
     #[must_use]
     pub fn display(&self, tokens: &TokenInterner) -> String {
+        self.display_with_property(tokens, None)
+    }
+
+    fn display_with_property(&self, tokens: &TokenInterner, property: Option<TokenId>) -> String {
+        let property = property.map(|id| tokens.resolve(id));
+        let prim_len = self
+            .segments
+            .iter()
+            .map(|&id| 1 + tokens.resolve(id).len())
+            .sum::<usize>();
+        let mut out =
+            String::with_capacity(prim_len.max(1) + property.map_or(0, |name| 1 + name.len()));
         if self.segments.is_empty() {
-            return String::from("/");
+            out.push('/');
         }
-        let mut out = String::new();
-        for &seg in self.segments.iter() {
+        for &seg in &self.segments {
             out.push('/');
             out.push_str(tokens.resolve(seg));
+        }
+        if let Some(name) = property {
+            out.push('.');
+            out.push_str(name);
         }
         out
     }

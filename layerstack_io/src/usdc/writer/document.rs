@@ -2192,10 +2192,11 @@ def "D" (
         let (layer, tokens, paths) = import_usda(
             r#"#usda 1.0
 def "A0" {
+    float z = 4
     float x = 1
 }
 def "A" {
-    rel links = [</A/Child.x>, </A0.x>, </Outside.x>]
+    rel links = [</A/Child.x>, </A0.x>, </Outside.x>, </A0.z>]
     float x = 2
     def "Child" {
         float x = 3
@@ -2205,9 +2206,13 @@ def "A" {
 "#,
         );
         let document = crate::usda::save::usdc_document(&layer, &tokens, &paths).unwrap();
+        let mut specs = document_specs(&document).unwrap();
+        specs.reverse();
+        let expected = crate::usdc::writer::write_crate(&specs).unwrap();
+        assert_eq!(write_document(&document).unwrap(), expected);
         assert_eq!(
             save_usdc(&layer, &tokens, &paths).unwrap(),
-            write_document(&document).unwrap(),
+            expected,
             "structured owners and forward targets retain the same crate indexes"
         );
     }

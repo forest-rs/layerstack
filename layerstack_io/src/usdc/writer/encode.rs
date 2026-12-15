@@ -1957,30 +1957,41 @@ fn prepare<S: Specs + ?Sized>(specs: &S) -> Result<(Paths<'_>, Vec<usize>), Usdc
             }
         }
     }
-    paths.namespace = (0..specs.len()).collect();
-    if ordinary {
-        // For ordinary spec paths both separators ('.', '/') sort before
-        // identifier bytes, exactly where Sdf orders property and child nodes.
-        sort::sort_by(&mut paths.namespace, |&a, &b| {
-            paths.entries[a]
-                .path
-                .ordinary_key()
-                .cmp(&paths.entries[b].path.ordinary_key())
-        });
+    let property = |&i: &usize| paths.entries[i].path.property;
+    let mut order;
+    // The shared WebAssembly sort allocates a permutation per call.
+    // Keep the single namespace sort there even for checked prims.
+    if S::VALIDATED_NAMESPACE && ordinary && !cfg!(target_family = "wasm") {
+        // Each checked prim is followed by its own declarations. Sort the
+        // owners by path, then compare only local names within each group.
+        order = Vec::with_capacity(specs.len());
+        order.extend((0..specs.len()).filter(|i| property(i).is_none()));
+        sort::sort_by_key(&mut order, |&i| paths.entries[i].path.ordinary_key());
+        let owners = order.len();
+        paths.namespace.reserve(specs.len());
+        for owner in 0..owners {
+            let i = order[owner];
+            paths.namespace.push(i);
+            let start = paths.namespace.len();
+            paths
+                .namespace
+                .extend((i + 1..specs.len()).take_while(|i| property(i).is_some()));
+            let group = &mut paths.namespace[start..];
+            order.extend_from_slice(group);
+            if !group.is_sorted_by_key(property) {
+                sort::sort_unstable_by_key(group, property);
+            }
+        }
+        // Stable grouping keeps owners in namespace order for each name.
+        sort::sort_by_key(&mut order[owners..], property);
     } else {
+        paths.namespace = (0..specs.len()).collect();
         sort::sort_by(&mut paths.namespace, |&a, &b| {
             paths.entries[a].path.cmp(&paths.entries[b].path)
         });
+        order = paths.namespace.clone();
+        sort::sort_by_key(&mut order, property);
     }
-    let mut order = paths.namespace.clone();
-    // A stable grouping by property name preserves namespace order within
-    // each group, including the initial group of prim and variant specs.
-    sort::sort_by(&mut order, |&a, &b| {
-        paths.entries[a]
-            .path
-            .property
-            .cmp(&paths.entries[b].path.property)
-    });
     Ok((paths, order))
 }
 

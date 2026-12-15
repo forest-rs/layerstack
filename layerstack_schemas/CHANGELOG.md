@@ -22,6 +22,8 @@ The latest release notes for `layerstack_schemas` are for [0.1.1](#011-2026-12-1
 - `ValidationProblem::composed_property()` identifies each affected
   property in a stage-wide `AttributeTypes` run. The original OpenUSD
   site still identifies the exact authored spec through `site.source`.
+- Use `transform_change_paths(&scene, &changes)` to select potentially
+  affected transform subtrees without maintaining a property filter.
 
 ## [0.1.1][] (2026-12-14)
 

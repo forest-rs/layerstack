@@ -615,7 +615,7 @@ pub use view::{InstanceEdit, InstanceView, PrimEdit, PrimView, Scene};
 pub use xform::{
     INVERT_PREFIX, LocalTransform, LocalTransformInputs, RESET_XFORM_STACK, RelativeTransform,
     XformCache, XformCacheStats, XformOp, XformOpType, XformOps, XformProblem, XformProblemKind,
-    XformSelection, is_transform_property,
+    XformSelection, is_transform_property, transform_change_paths,
 };
 #[cfg(feature = "usd-geom")]
 pub use xform_edit::{MatrixXformError, XformOpEdit, XformOpError, XformOpPrecision, XformOpValue};

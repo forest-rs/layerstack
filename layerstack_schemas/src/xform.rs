@@ -1129,7 +1129,7 @@ impl XformCache {
             }
         }
         self.finish_retirement();
-        for path in transform_change_paths(scene, changes) {
+        for path in local_transform_changes(scene, changes) {
             self.invalidate_transform(path);
         }
     }
@@ -1565,10 +1565,32 @@ impl XformCache {
     }
 }
 
-// A prim's info changes can affect its transform. An attribute declaration
-// or value edit affects the transform only in the transform namespace.
-fn transform_change_paths<'a>(
-    scene: &'a Scene<'_>,
+/// Iterates prim paths whose subtrees may need world transform updates.
+///
+/// Pass the scene after applying `changes`. This includes created, removed and
+/// resynced prims, prim info changes and the owners of changed or resynced
+/// [transform properties](is_transform_property). A removed path can refer
+/// to a prim that no longer exists in the scene.
+///
+/// Like [`XformSelection::apply_changes`], consider descendants of each path
+/// when updating world transforms. The iterator does not visit descendants,
+/// allocate or deduplicate paths. Several edits can report the same prim.
+pub fn transform_change_paths<'a>(
+    scene: &Scene<'a>,
+    changes: &'a Changes,
+) -> impl Iterator<Item = PathId> + 'a {
+    changes
+        .created
+        .iter()
+        .chain(&changes.removed)
+        .chain(&changes.resynced)
+        .copied()
+        .chain(local_transform_changes(scene, changes))
+}
+
+// The cache retires removed and resynced entries separately.
+fn local_transform_changes<'a>(
+    scene: &Scene<'a>,
     changes: &'a Changes,
 ) -> impl Iterator<Item = PathId> + 'a {
     let tokens = scene.store().tokens();
@@ -1676,6 +1698,45 @@ mod cache_tests {
 
     /// A property resync invalidates the local transform only for transform
     /// properties: `visibility` added keeps it, `xformOp:rotateZ` does not.
+    #[test]
+    fn transform_roots_include_structural_and_local_edits_without_expanding_subtrees() {
+        use layerstack::{PropertyField, PropertyFieldChange};
+
+        let mut store = InMemoryStore::default();
+        let layer = LayerId(1);
+        store.insert_layer(Layer::new(layer));
+        let live = LiveStage::compose(&mut store, layer, StageOptions::default());
+        let added = store.path("/New");
+        let removed = store.path("/Old");
+        let root = store.path("/Root");
+        let info = store.path("/Info");
+        let translate = store.property_path("/Parent.xformOp:translate:placement");
+        let order = store.property_path("/Parent.xformOpOrder");
+        let color = store.property_path("/Other.primvars:displayColor");
+        let visibility = store.property_path("/Other.visibility");
+        let mut changes = resynced(root);
+        changes.created.push(added);
+        changes.removed.push(removed);
+        changes.changed_info_only.push(info);
+        changes.resynced_properties.extend([order, visibility]);
+        for property in [translate, color] {
+            changes.changed_properties.push(PropertyFieldChange {
+                property,
+                field: PropertyField::Default,
+            });
+        }
+
+        let roots = transform_change_paths(&Scene::new(live.stage(), &store), &changes);
+        assert!(roots.eq([
+            added,
+            removed,
+            root,
+            info,
+            translate.prim_path(),
+            order.prim_path()
+        ]));
+    }
+
     #[test]
     fn property_resyncs_invalidate_transform_properties_only() {
         use alloc::{sync::Arc, vec};

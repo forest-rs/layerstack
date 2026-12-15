@@ -621,6 +621,11 @@ impl PathInterner {
         self.entry(id).parent
     }
 
+    /// Walks from the path itself up through the pseudo-root.
+    pub(crate) fn ancestors_inclusive(&self, id: PathId) -> impl Iterator<Item = PathId> + '_ {
+        core::iter::successors(Some(id), |&path| self.parent(path))
+    }
+
     /// Compares the paths `a` and `b` in namespace order
     /// ([`Path::cmp_with_tokens`]): the order to report paths in, as their
     /// ids follow interning order.
@@ -831,6 +836,8 @@ mod tests {
         assert_eq!(paths.parent(child), Some(parent));
         assert_eq!(paths.parent(parent), Some(root));
         assert_eq!(paths.parent(root), None);
+        assert!(paths.ancestors_inclusive(child).eq([child, parent, root]));
+        assert!(paths.ancestors_inclusive(root).eq([root]));
     }
 
     #[test]

@@ -524,7 +524,8 @@ fn remove_from(map: &mut HashMap<PathId, HashSet<PathId>>, key: PathId, prim: Pa
 
 /// `path` and its ancestors, the pseudo-root excluded.
 fn at_or_above(paths: &PathInterner, path: PathId) -> impl Iterator<Item = PathId> + '_ {
-    core::iter::successors(Some(path), |path| paths.parent(*path))
+    paths
+        .ancestors_inclusive(path)
         .filter(|path| paths.parent(*path).is_some())
 }
 

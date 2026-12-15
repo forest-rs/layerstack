@@ -29,6 +29,9 @@ use crate::{
     spec_path::SpecPath,
 };
 
+/// Returns the source when the copied namespace contained just one prim
+/// spec. Only the immediately following copy can reuse that observation.
+///
 /// Copies the spec `from` addresses to `to` (see
 /// [`Transaction::copy_spec`](super::Transaction::copy_spec)).
 pub(crate) fn copy_spec(
@@ -36,7 +39,8 @@ pub(crate) fn copy_spec(
     from: &Address,
     to: &Address,
     journal: &mut Journal<'_>,
-) -> Result<(), Rejection> {
+    previous_leaf: Option<(LayerId, PathId)>,
+) -> Result<Option<(LayerId, PathId)>, Rejection> {
     let (source, _) = resolve(store, from)?;
     let (destination, _) = resolve(store, to)?;
     if source.has_variant_selections() || destination.has_variant_selections() {
@@ -48,13 +52,15 @@ pub(crate) fn copy_spec(
             (from.layer(), source.prim_path()),
             (to.layer(), destination.prim_path()),
             journal,
+            previous_leaf,
         ),
         (Some(a), Some(b)) => copy_property(
             store,
             (from.layer(), PropertyPath::new(source.prim_path(), a)),
             (to.layer(), PropertyPath::new(destination.prim_path(), b)),
             journal,
-        ),
+        )
+        .map(|()| None),
         _ => Err(Rejection::CopyBetweenKinds),
     }
 }
@@ -87,7 +93,8 @@ fn copy_prim(
     (from_layer, from): (LayerId, PathId),
     (to_layer, to): (LayerId, PathId),
     journal: &mut Journal<'_>,
-) -> Result<(), Rejection> {
+    previous_leaf: Option<(LayerId, PathId)>,
+) -> Result<Option<(LayerId, PathId)>, Rejection> {
     let paths = store.paths();
     let (source, destination) = (paths.resolve(from).clone(), paths.resolve(to).clone());
     if from_layer == to_layer
@@ -112,19 +119,27 @@ fn copy_prim(
     };
     let mut scratch = Layer::new(from_layer);
     scratch.insert_prim(from, root.clone());
-    for (path, spec) in &src.prims {
-        if *path != from && source.is_prefix_of(paths.resolve(*path)) && owned(spec) {
-            scratch.prims.insert(*path, spec.clone());
+    // An accepted copy cannot write into or around its own source.
+    // Repeating it to another destination therefore leaves the source a
+    // leaf. Check the actual namespace once, since low-level layer edits
+    // can leave descendants absent from authored_children.
+    if previous_leaf != Some((from_layer, from)) {
+        for (path, spec) in &src.prims {
+            if *path != from && source.is_prefix_of(paths.resolve(*path)) && owned(spec) {
+                scratch.prims.insert(*path, spec.clone());
+            }
         }
-    }
-    for (path, branches) in &src.variant_prims {
-        if source.is_prefix_of(paths.resolve(*path)) {
-            let kept: Vec<_> = branches.iter().filter(|s| owned(s)).cloned().collect();
-            if !kept.is_empty() {
-                scratch.variant_prims.insert(*path, kept);
+        for (path, branches) in &src.variant_prims {
+            if source.is_prefix_of(paths.resolve(*path)) {
+                let kept: Vec<_> = branches.iter().filter(|s| owned(s)).cloned().collect();
+                if !kept.is_empty() {
+                    scratch.variant_prims.insert(*path, kept);
+                }
             }
         }
     }
+    let leaf = (scratch.prims.len() == 1 && scratch.variant_prims.is_empty())
+        .then_some((from_layer, from));
     // Move the copies to the destination's namespace, then remap the paths
     // they author, as a namespace move does.
     let parent_path = destination.parent().expect("a prim below the pseudo-root");
@@ -173,7 +188,8 @@ fn copy_prim(
     for (path, spec) in copies {
         insert_prim_spec(store, to_layer, path, spec, journal)?;
     }
-    add_child(store, to_layer, &parent_loc, name, journal)
+    add_child(store, to_layer, &parent_loc, name, journal)?;
+    Ok(leaf)
 }
 
 /// Re-anchors the internal arcs of a spec copied to another layer there: an

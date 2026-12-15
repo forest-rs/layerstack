@@ -3549,6 +3549,57 @@ fn relocate_edits_reject_entries_composition_would_ignore() {
 }
 
 #[test]
+fn consecutive_copies_observe_intervening_children_and_undo_together() {
+    let mut store = rocks();
+    let before = store.layers[&SCENE].clone();
+    let target = EditTarget::for_layer(SCENE);
+    let at = |path| target.prim(store.path(path));
+    let source = at("/World/RockA");
+    let mut tx = Transaction::new();
+    tx.copy_spec(source.clone(), at("/First"))
+        .copy_spec(source.clone(), at("/Second"))
+        .create_prim(at("/World/RockA/Detail"), Specifier::Def, None)
+        .copy_spec(source.clone(), at("/Third"))
+        .copy_spec(source, at("/Fourth"));
+    let undo = tx.apply(&mut store).unwrap();
+    let scene = &store.layers[&SCENE];
+    for path in ["/First", "/Second", "/Third", "/Fourth"] {
+        assert!(scene.prim(store.path(path)).is_some());
+    }
+    for path in ["/First/Detail", "/Second/Detail"] {
+        assert!(scene.prim(store.path(path)).is_none());
+    }
+    for path in ["/Third/Detail", "/Fourth/Detail"] {
+        assert!(scene.prim(store.path(path)).is_some());
+    }
+    undo.apply(&mut store).unwrap();
+    assert_eq!(store.layers[&SCENE], before);
+}
+
+#[test]
+fn consecutive_copies_include_unlisted_descendants() {
+    let mut store = rocks();
+    let child = store.path("/World/RockA/Hidden");
+    store
+        .layer_mut(SCENE)
+        .unwrap()
+        .insert_prim(child, PrimSpec::def());
+    let target = EditTarget::for_layer(SCENE);
+    let mut tx = Transaction::new();
+    for path in ["/First", "/Second"] {
+        tx.copy_spec(
+            target.prim(store.path("/World/RockA")),
+            target.prim(store.path(path)),
+        );
+    }
+    tx.apply(&mut store).unwrap();
+    let scene = &store.layers[&SCENE];
+    for path in ["/First/Hidden", "/Second/Hidden"] {
+        assert!(scene.prim(store.path(path)).is_some());
+    }
+}
+
+#[test]
 fn copies_reject_what_they_cannot_copy() {
     let mut store = rocks();
     let reason = |store: &mut InMemoryStore, from: &str, to: &str| {

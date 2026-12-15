@@ -153,6 +153,7 @@ enum CommonField<'a> {
     Token(&'a str),
     String(&'a str),
     Tokens(Names<'a>),
+    Prepended(Names<'a>),
 }
 
 fn common_field(value: &Value) -> Option<CommonField<'_>> {
@@ -163,6 +164,15 @@ fn common_field(value: &Value) -> Option<CommonField<'_>> {
         Value::Token(t) => CommonField::Token(t),
         Value::String(s) => CommonField::String(s),
         Value::TokenVector(names) => CommonField::Tokens(Names::Stored(names)),
+        Value::TokenListOp(op)
+            if op.explicit.is_none()
+                && op.added.is_empty()
+                && op.appended.is_empty()
+                && op.deleted.is_empty()
+                && op.reordered.is_empty() =>
+        {
+            CommonField::Prepended(Names::Stored(&op.prepended))
+        }
         _ => return None,
     })
 }
@@ -263,6 +273,20 @@ impl LayerSpecs {
             self.store(
                 field,
                 Value::TokenVector(names.as_names().map(String::from).collect()),
+            );
+        }
+    }
+
+    /// Most applied schemas recur on many prims. Probe with the resolved
+    /// names before allocating the individual tokens or their list op.
+    pub(super) fn prepend_schemas(&mut self, names: Names<'_>) {
+        self.headers.last_mut().expect("an open spec").has_metadata = true;
+        if !self.reuse("apiSchemas", &CommonField::Prepended(names)) {
+            self.store(
+                "apiSchemas",
+                Value::TokenListOp(super::ListOp::prepend(
+                    names.as_names().map(String::from).collect(),
+                )),
             );
         }
     }

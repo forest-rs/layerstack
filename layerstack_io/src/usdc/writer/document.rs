@@ -180,12 +180,21 @@ fn declarations(
         sink.token("typeName", tokens.resolve(t));
     }
     if let Some(op) = api_schemas {
-        let mut names =
-            op.map_lists(|items| items.iter().map(|&id| tokens.resolve(id).into()).collect());
-        sink.metadata(super::Field::new(
-            "apiSchemas",
-            Value::TokenListOp(list_op(&mut names)),
-        ));
+        if op.explicit.is_none()
+            && op.add.is_empty()
+            && op.append.is_empty()
+            && op.delete.is_empty()
+            && op.reorder.is_empty()
+        {
+            sink.prepend_schemas(Names::Tokens(&op.prepend, tokens));
+        } else {
+            let mut names =
+                op.map_lists(|items| items.iter().map(|&id| tokens.resolve(id).into()).collect());
+            sink.metadata(super::Field::new(
+                "apiSchemas",
+                Value::TokenListOp(list_op(&mut names)),
+            ));
+        }
     }
     if !prim.authored_children.is_empty() {
         sink.names(
@@ -2155,6 +2164,26 @@ def Scope "A" (
         assert_eq!(
             save_usdc(&layer, &tokens, &paths).unwrap(),
             write_document(&doc).unwrap()
+        );
+    }
+
+    #[test]
+    fn repeated_schema_names_preserve_the_authored_edit() {
+        let (layer, tokens, paths) = import_usda(
+            r#"#usda 1.0
+def "A" (prepend apiSchemas = ["MotionAPI"]) {}
+def "B" (apiSchemas = ["MotionAPI"]) {}
+def "C" (prepend apiSchemas = ["MotionAPI"]) {}
+def "D" (
+    prepend apiSchemas = ["MotionAPI"]
+    delete apiSchemas = ["OldAPI"]
+) {}
+"#,
+        );
+        let document = crate::usda::save::usdc_document(&layer, &tokens, &paths).unwrap();
+        assert_eq!(
+            save_usdc(&layer, &tokens, &paths).unwrap(),
+            write_document(&document).unwrap()
         );
     }
 

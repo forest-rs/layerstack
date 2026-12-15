@@ -166,11 +166,7 @@ fn with_session_sublayers() -> Composed {
 }
 
 fn layer_named(doc: &StageDocument<Memory>, identifier: &str) -> LayerId {
-    doc.store()
-        .layer_ids()
-        .into_iter()
-        .find(|&layer| doc.identifier(layer) == Some(identifier))
-        .unwrap()
+    doc.loaded_layer_id(identifier).unwrap()
 }
 
 /// A host-owned session layer's sublayers load at open, a missing one is

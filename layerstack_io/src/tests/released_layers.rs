@@ -127,6 +127,24 @@ fn load(doc: &mut StageDocument<Host>, prim: &str) {
 }
 
 #[test]
+fn loaded_layer_lookup_takes_an_exact_identifier_and_skips_reservations() {
+    let mut doc = open();
+    assert_eq!(
+        doc.loaded_layer_id("payload.usda"),
+        Some(named(&doc, "payload.usda"))
+    );
+    assert_eq!(doc.loaded_layer_id("./payload.usda"), None);
+    assert_eq!(doc.loaded_layer_id("missing.usda"), None);
+    assert_eq!(doc.find_layer_named("missing.usda").unwrap(), None);
+    let reserved = doc.layer_named("missing.usda").unwrap();
+    assert_eq!(
+        doc.find_layer_named("missing.usda").unwrap(),
+        Some(reserved)
+    );
+    assert_eq!(doc.loaded_layer_id("missing.usda"), None);
+}
+
+#[test]
 fn a_composed_stage_releases_nothing() {
     let mut doc = open();
     let held = doc.store().layer_count();
@@ -149,8 +167,9 @@ fn an_unloaded_payload_is_released_with_what_it_reads() {
     assert!(released.released.iter().all(|layer| !layer.muted));
     let payload = named(&doc, "payload.usda");
     assert!(doc.store().layer(payload).is_none());
-    // The identifier keeps its id.
+    // The identifier keeps its id, but lookup of loaded layers skips it.
     assert_eq!(doc.identifier(payload), Some("payload.usda"));
+    assert_eq!(doc.loaded_layer_id("payload.usda"), None);
     assert!(doc.release_unused_layers(&[]).is_empty(), "once");
 }
 

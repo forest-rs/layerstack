@@ -76,7 +76,7 @@ use layerstack::interner::TokenInterner;
 use layerstack::path::PathInterner;
 
 use super::error::UsdcWriteError;
-use super::specs::{LayerSpecs, Names, SpecSink};
+use super::specs::{LayerSpecs, Names, Number, SpecSink};
 use super::{ListOp, Reference, Spec, SpecForm, Specifier, Value, Variability};
 use layerstack::{
     ListOp as UsdaListOp, Specifier as UsdaSpecifier, Variability as UsdaVariability,
@@ -230,30 +230,27 @@ fn declarations(
         sink.field("custom", Value::Bool(p.custom));
         sink.token("typeName", p.ty);
         sink.field("variability", Value::Variability(variability));
-        let value = match &p.payload {
-            Payload::String(s) => {
-                sink.string("default", s);
-                continue;
-            }
-            Payload::Token(s) => {
-                sink.token("default", s);
-                continue;
-            }
-            Payload::Int(v) => Value::Int(*v),
-            Payload::Int64(v) => Value::Int64(*v),
-            Payload::Bool(v) => Value::Bool(*v),
-            Payload::Float(v) => Value::Float(*v),
-            Payload::Double(v) => Value::Double(*v),
-            Payload::Ints(v) => Value::Int64Array(v.to_vec()),
-            Payload::Floats(v) => Value::FloatArray(v.to_vec()),
-            Payload::Doubles(v) => Value::DoubleArray(v.to_vec()),
-            Payload::Tokens(v) => {
-                Value::TokenArray(v.iter().map(|&t| tokens.resolve(t).into()).collect())
-            }
-            Payload::Strings(v) => Value::StringArray(v.iter().map(String::from).collect()),
+        match &p.payload {
+            Payload::String(s) => sink.string("default", s),
+            Payload::Token(s) => sink.token("default", s),
+            Payload::Int(v) => sink.number_default(Number::Int(*v)),
+            Payload::Int64(v) => sink.number_default(Number::Int64(*v)),
+            Payload::Float(v) => sink.number_default(Number::Float(*v)),
+            Payload::Double(v) => sink.number_default(Number::Double(*v)),
+            Payload::Bool(v) => sink.field("default", Value::Bool(*v)),
+            Payload::Ints(v) => sink.field("default", Value::Int64Array(v.to_vec())),
+            Payload::Floats(v) => sink.field("default", Value::FloatArray(v.to_vec())),
+            Payload::Doubles(v) => sink.field("default", Value::DoubleArray(v.to_vec())),
+            Payload::Tokens(v) => sink.field(
+                "default",
+                Value::TokenArray(v.iter().map(|&t| tokens.resolve(t).into()).collect()),
+            ),
+            Payload::Strings(v) => sink.field(
+                "default",
+                Value::StringArray(v.iter().map(String::from).collect()),
+            ),
             Payload::Targets(_) => unreachable!("relationship handled above"),
-        };
-        sink.field("default", value);
+        }
     }
 }
 
@@ -2144,9 +2141,14 @@ def Scope "A" (
 ) {
     custom token z = "same"
     uniform int64 wide = 1
+    int64 long = 4294967296
+    int64 negative = -4294967296
+    double precise = 0.1
     string same = "same"
     bool enabled = 1
-    float f = -0
+    float f = -0.0
+    float adjacent = 1.00000011920928955078125
+    double signedZero = -0.0
     double d = 0.25
     int a = 1
     float[] floats = [1.25]

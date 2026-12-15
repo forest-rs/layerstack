@@ -24,7 +24,7 @@ use super::array_dedup::{Array, ArrayDedup};
 use super::compress::{IntWidth, LZ4_MAX_TOTAL_INPUT, append_compressed, encode_integers};
 use super::error::UsdcWriteError;
 use super::path::{CratePath, Element, path_tree};
-use super::specs::{SpecPath, Specs};
+use super::specs::{Number, SpecPath, Specs};
 use super::{ListOp, Permission, Reference, Spec, Specifier, Value, Variability};
 use crate::usdc::toc;
 use crate::usdc::value_type::{SpecForm, ValueType};
@@ -440,6 +440,25 @@ impl<'a> Packer<'a> {
         self.pack_value(value, site)
     }
 
+    fn number(&mut self, number: Number) -> Result<u64, UsdcWriteError> {
+        use ValueType as T;
+        Ok(match number {
+            #[allow(clippy::cast_sign_loss, reason = "bit pattern")]
+            Number::Int(v) => inlined(T::Int, v as u32),
+            Number::Float(v) => inlined(T::Float, v.to_bits()),
+            // Inline a wide value only when it fits exactly.
+            #[allow(clippy::cast_sign_loss, reason = "bit pattern")]
+            Number::Int64(v) => match i32::try_from(v) {
+                Ok(small) => inlined(T::Int64, small as u32),
+                Err(_) => self.blob(T::Int64, 0, v.to_le_bytes(), false)?,
+            },
+            Number::Double(v) => match exact_f32(v) {
+                Some(f) => inlined(T::Double, f.to_bits()),
+                None => self.blob(T::Double, 0, v.to_le_bytes(), false)?,
+            },
+        })
+    }
+
     fn pack_value(&mut self, value: &'a Value, site: Site<'_>) -> Result<u64, UsdcWriteError> {
         use ValueType as T;
         Ok(match value {
@@ -452,28 +471,16 @@ impl<'a> Packer<'a> {
             Value::AnimationBlock => inlined(T::AnimationBlock, 0),
             Value::Bool(v) => inlined(T::Bool, u32::from(*v)),
             Value::UChar(v) => inlined(T::UChar, u32::from(*v)),
-            #[allow(clippy::cast_sign_loss, reason = "bit pattern")]
-            Value::Int(v) => inlined(T::Int, *v as u32),
+            Value::Int(v) => self.number(Number::Int(*v))?,
+            Value::Int64(v) => self.number(Number::Int64(*v))?,
             Value::UInt(v) => inlined(T::UInt, *v),
-            // `_EncodeInline` for integers: inline when the value fits the
-            // 32-bit type of the same signedness.
-            #[allow(clippy::cast_sign_loss, reason = "bit pattern")]
-            Value::Int64(v) => match i32::try_from(*v) {
-                Ok(small) => inlined(T::Int64, small as u32),
-                Err(_) => self.blob(T::Int64, 0, v.to_le_bytes(), false)?,
-            },
             Value::UInt64(v) => match u32::try_from(*v) {
                 Ok(small) => inlined(T::UInt64, small),
                 Err(_) => self.blob(T::UInt64, 0, v.to_le_bytes(), false)?,
             },
             Value::Half(v) => inlined(T::Half, u32::from(*v)),
-            Value::Float(v) => inlined(T::Float, v.to_bits()),
-            // `_EncodeInline` for floating point: inline a double that is
-            // exactly a float.
-            Value::Double(v) => match exact_f32(*v) {
-                Some(f) => inlined(T::Double, f.to_bits()),
-                None => self.blob(T::Double, 0, v.to_le_bytes(), false)?,
-            },
+            Value::Float(v) => self.number(Number::Float(*v))?,
+            Value::Double(v) => self.number(Number::Double(*v))?,
             Value::TimeCode(v) => self.blob(T::TimeCode, 0, v.to_le_bytes(), false)?,
             // `Write(GfDuration)` writes the double out of line, as for a
             // `GfTimeCode` (OpenUSD 26.11 `crateFile.cpp`).
@@ -2044,6 +2051,13 @@ pub(super) fn write(specs: &(impl Specs + ?Sized)) -> Result<Vec<u8>, UsdcWriteE
                 packed_fields[i] = id;
             }
             fields.push(id);
+        }
+        if form == SpecForm::Attribute
+            && let Some(number) = specs.number(i)
+        {
+            let token = packer.token("default")?;
+            let rep = packer.number(number)?;
+            fields.push(packer.field(token, rep)?);
         }
         if form == SpecForm::Relationship
             && let Some((names, targets)) = specs.targets(i)

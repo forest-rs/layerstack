@@ -25,6 +25,9 @@ pub(crate) enum Order {
 pub(crate) struct CheckedNames {
     prim_names: HashSet<TokenId>,
     property_names: HashSet<TokenId>,
+    // Authored order must survive the uniqueness check. Reuse this scratch
+    // across prims and compare interned IDs instead of resolved spellings.
+    property_ids: smallvec::SmallVec<[TokenId; 16]>,
     target_prims: HashSet<PathId>,
 }
 
@@ -111,26 +114,24 @@ impl CheckedNames {
             declarations.push(property);
         }
         let properties = &mut declarations[start..];
-        let duplicate = if properties.is_sorted_by(|a, b| dictionary_cmp(a.name, b.name).is_le()) {
-            properties
-                .windows(2)
-                .any(|pair| pair[0].name == pair[1].name)
-        } else {
-            match order {
-                Order::Text => {
-                    layerstack::sort::sort_unstable_by(properties, |a, b| {
-                        dictionary_cmp(a.name, b.name)
-                    });
-                    properties
-                        .windows(2)
-                        .any(|pair| pair[0].name == pair[1].name)
-                }
-                Order::Authored => {
-                    let mut names: smallvec::SmallVec<[&str; 8]> =
-                        properties.iter().map(|p| p.name).collect();
-                    layerstack::sort::sort_unstable_by(&mut names, |a, b| a.cmp(b));
-                    names.windows(2).any(|pair| pair[0] == pair[1])
-                }
+        if properties.is_sorted_by(|a, b| dictionary_cmp(a.name, b.name).is_lt()) {
+            return Some(start..declarations.len());
+        }
+        let duplicate = match order {
+            Order::Authored => {
+                self.property_ids.clear();
+                self.property_ids
+                    .extend(entries.iter().map(|entry| entry.name));
+                layerstack::sort::sort_unstable(&mut self.property_ids);
+                self.property_ids.windows(2).any(|pair| pair[0] == pair[1])
+            }
+            Order::Text => {
+                layerstack::sort::sort_unstable_by(properties, |a, b| {
+                    dictionary_cmp(a.name, b.name)
+                });
+                properties
+                    .windows(2)
+                    .any(|pair| pair[0].name == pair[1].name)
             }
         };
         if duplicate {

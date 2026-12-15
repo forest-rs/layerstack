@@ -58,7 +58,9 @@ pub fn prepare_split_components(
 ) -> Result<PreparedMeshEdit, MeshEditError> {
     let input = Input::read(live, store, target, path)?;
     let source = input.source;
-    let welded = tolerance.map(|radius| input.weld(radius)).transpose()?;
+    let welded = tolerance
+        .map(|radius| input.polygon.weld(path, radius))
+        .transpose()?;
     let indices = match &welded {
         None => PartitionIndices::Original(source.points),
         Some(weld) => PartitionIndices::Remapped(weld.remap()),

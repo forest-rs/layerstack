@@ -46,6 +46,8 @@ pub enum MeshEditIssue {
         /// Zero-based face index in the source.
         face: usize,
     },
+    /// The remapped attribute or its metadata could not be authored.
+    Authoring,
     /// The stage or store changed since preparation.
     Stale,
 }
@@ -153,7 +155,7 @@ struct Input<'a> {
     source: MeshOutput,
     polygon: Polygon,
     target: EditTarget,
-    store: &'a dyn LayerStore,
+    store: &'a mut dyn LayerStore,
     extent: bool,
     attributes: Vec<Attribute>,
 }
@@ -245,17 +247,6 @@ impl<'a> Input<'a> {
         })
     }
 
-    fn weld(&self, tolerance: f32) -> Result<exedra_mesh::WeldedPositions<'_>, MeshEditError> {
-        weld_positions(&self.polygon.points, tolerance).map_err(|e| {
-            let issue = if matches!(e, exedra_mesh::WeldError::InvalidTolerance) {
-                MeshEditIssue::InvalidTolerance
-            } else {
-                MeshEditIssue::InvalidGeometry
-            };
-            MeshEditError::new(self.source.prim, issue, format!("{e}"))
-        })
-    }
-
     fn write_geometry(
         &self,
         tx: &mut Transaction,
@@ -288,6 +279,23 @@ impl<'a> Input<'a> {
     }
 }
 
+impl Polygon {
+    fn weld(
+        &self,
+        path: PathId,
+        tolerance: f32,
+    ) -> Result<exedra_mesh::WeldedPositions<'_>, MeshEditError> {
+        weld_positions(&self.points, tolerance).map_err(|e| {
+            let issue = if matches!(e, exedra_mesh::WeldError::InvalidTolerance) {
+                MeshEditIssue::InvalidTolerance
+            } else {
+                MeshEditIssue::InvalidGeometry
+            };
+            MeshEditError::new(path, issue, format!("{e}"))
+        })
+    }
+}
+
 fn simple_leaf(spec: &PrimSpec) -> bool {
     spec.authored_children.is_empty()
         && !spec.references.is_authored()
@@ -305,8 +313,26 @@ fn simple_leaf(spec: &PrimSpec) -> bool {
 /// The inclusive Euclidean tolerance is in object-space units. Zero compares
 /// coordinates exactly. Each point joins the first representative in range,
 /// including unused points. Face order and winding stay unchanged. Point
-/// primvars and built-in point normals become face-varying so seams survive.
-/// Existing extents are recomputed. An unchanged mesh yields an empty edit.
+/// attributes stay compact when merged rows agree. Conflicting rows become
+/// face-varying so UV seams and hard normals survive.
+/// Built-in normals keep the `normals` attribute. Indexed primvars retain their
+/// original value table. Existing extents are recomputed. An unchanged mesh
+/// yields an empty edit.
+///
+/// ```
+/// # use layerstack::{LiveStage, LayerStore, LayerId, PathId};
+/// # use layerstack_optimize::prepare_weld;
+/// # fn weld(live: &mut LiveStage, store: &mut dyn LayerStore, layer: LayerId,
+/// #         mesh: PathId) -> Result<(), Box<dyn std::error::Error>> {
+/// let weld = prepare_weld(live, store, layer, mesh, 0.0)?;
+/// let removed = weld.source().points - weld.outputs()[0].points;
+/// if removed > 0 {
+///     let transaction = weld.transaction_for(live, store)?;
+///     live.apply(store, transaction)?;
+/// }
+/// # Ok(())
+/// # }
+/// ```
 ///
 /// Preparation synchronizes the stage and interns names without editing specs.
 /// Apply the returned transaction only to that same stage and store.
@@ -326,7 +352,7 @@ pub fn prepare_weld(
     let input = Input::read(live, store, target, path)?;
     let source = input.source;
     let mut tx = Transaction::new();
-    let welded = input.weld(tolerance)?;
+    let welded = input.polygon.weld(path, tolerance)?;
     let output = if welded.representatives().len() == source.points {
         source
     } else {
@@ -348,10 +374,15 @@ pub fn prepare_weld(
                 indices.push(i32::try_from(index).expect("representative fits source index"));
             }
         }
+        let output =
+            input.write_geometry(&mut tx, path, welded.positions().collect(), indices, None);
+        let mut edit = layerstack_schemas::SchemaEdit::new(live.stage(), input.store, input.target)
+            .map_err(|e| MeshEditError::new(path, MeshEditIssue::Authoring, format!("{e}")))?;
         for attr in &input.attributes {
-            attr.weld(&input, &mut tx, corners);
+            attr.weld(&mut edit, &mut tx, path, corners, &welded)?;
         }
-        input.write_geometry(&mut tx, path, welded.positions().collect(), indices, None)
+        tx.append(edit.finish());
+        output
     };
     Ok(PreparedMeshEdit {
         target,

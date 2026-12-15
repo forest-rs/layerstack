@@ -57,7 +57,9 @@ pub(super) fn read(
             }
             return Err(unsupported());
         }
-        if property.targets.is_some() {
+        // UsdSkelBindingAPI joint influences have a paired domain. Promoting
+        // either independently to faceVarying would invalidate the binding.
+        if property.targets.is_some() || name.starts_with("primvars:skel:") {
             return Err(unsupported());
         }
         if property.time_samples.is_authored()
@@ -175,26 +177,22 @@ pub(super) fn read(
 }
 
 impl Attribute {
-    fn gather(
-        &self,
-        input: &Input<'_>,
-        tx: &mut Transaction,
-        path: PathId,
-        rows: impl Iterator<Item = usize>,
-    ) {
+    fn gather(&self, rows: impl Iterator<Item = usize>) -> Value {
         let array = self.values.array_ref().expect("validated array");
-        let values = Value::array_from_iter(
+        if self.width == 1 {
+            return Value::array_from_iter(
+                rows.map(|i| array.get(i).expect("validated domain").into_owned()),
+                None,
+            );
+        }
+        Value::array_from_iter(
             rows.flat_map(|row| {
                 let start = row * self.width;
                 (start..start + self.width)
                     .map(move |i| array.get(i).expect("validated domain").into_owned())
             }),
             None,
-        );
-        tx.set_default(
-            input.target.property(PropertyPath::new(path, self.data)),
-            values,
-        );
+        )
     }
 
     pub(super) fn split(
@@ -206,32 +204,90 @@ impl Attribute {
         faces: &[usize],
         offsets: &[usize],
     ) {
-        match self.domain {
-            Domain::Constant => {}
-            Domain::Uniform => self.gather(input, tx, path, faces.iter().copied()),
-            Domain::Vertex | Domain::Varying => {
-                self.gather(input, tx, path, points.iter().copied());
-            }
+        let values = match self.domain {
+            Domain::Constant => return,
+            Domain::Uniform => self.gather(faces.iter().copied()),
+            Domain::Vertex | Domain::Varying => self.gather(points.iter().copied()),
             Domain::FaceVarying => self.gather(
-                input,
-                tx,
-                path,
                 faces
                     .iter()
                     .flat_map(|&face| offsets[face]..offsets[face + 1]),
             ),
-        }
+        };
+        tx.set_default(
+            input.target.property(PropertyPath::new(path, self.data)),
+            values,
+        );
     }
 
-    pub(super) fn weld(&self, input: &Input<'_>, tx: &mut Transaction, corners: &[i32]) {
-        if matches!(self.domain, Domain::Vertex | Domain::Varying) {
-            let path = input.source.prim;
-            self.gather(input, tx, path, corners.iter().map(|&i| i as usize));
+    pub(super) fn weld(
+        &self,
+        edit: &mut layerstack_schemas::SchemaEdit<'_>,
+        tx: &mut Transaction,
+        path: PathId,
+        corners: &[i32],
+        weld: &exedra_mesh::WeldedPositions<'_>,
+    ) -> Result<(), MeshEditError> {
+        if !matches!(self.domain, Domain::Vertex | Domain::Varying) {
+            return Ok(());
+        }
+        // Only compare rows that would be merged. Indexed data compares
+        // index identities, even when two table entries have equal values.
+        let array = self.values.array_ref().expect("validated array");
+        let seam = weld.remap().iter().enumerate().any(|(row, &index)| {
+            let first = weld.representatives()[index as usize] as usize;
+            row != first
+                && (0..self.width).any(|offset| {
+                    array.get(row * self.width + offset) != array.get(first * self.width + offset)
+                })
+        });
+        let data = edit.target().property(PropertyPath::new(path, self.data));
+        if !seam {
+            tx.set_default(
+                data,
+                self.gather(weld.representatives().iter().map(|&i| i as usize)),
+            );
+            return Ok(());
+        }
+
+        let tokens = edit.scene().store().tokens();
+        let name = tokens.resolve(self.name);
+        let values = self.gather(corners.iter().map(|&i| i as usize));
+        if self.name == self.data && name.starts_with(PRIMVARS_NAMESPACE) {
+            // Use the same explicit width and indices block as other generated
+            // face-varying primvars, even when the input relied on defaults.
+            let name = String::from(name);
+            let ty = edit.attribute_type(path, &name).ok_or_else(|| {
+                MeshEditError::new(
+                    path,
+                    MeshEditIssue::Authoring,
+                    format!("missing declaration for {name}"),
+                )
+            })?;
+            layerstack_schemas::PrimEdit::from_path_unchecked(path)
+                .create_nonindexed_primvar(
+                    edit,
+                    &name,
+                    ty,
+                    values,
+                    "faceVarying",
+                    i32::try_from(self.width).expect("USD elementSize"),
+                )
+                .map_err(|e| {
+                    MeshEditError::new(
+                        path,
+                        MeshEditIssue::Authoring,
+                        format!("{}", e.display(edit.scene().store())),
+                    )
+                })?;
+        } else {
+            tx.set_default(data, values);
             tx.set_metadata(
-                input.target.property(PropertyPath::new(path, self.name)),
-                input.store.tokens().intern(INTERPOLATION),
-                Value::Token(input.store.tokens().intern("faceVarying")).into(),
+                edit.target().property(PropertyPath::new(path, self.name)),
+                tokens.intern(INTERPOLATION),
+                Value::Token(tokens.intern("faceVarying")).into(),
             );
         }
+        Ok(())
     }
 }

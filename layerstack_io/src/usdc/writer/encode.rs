@@ -245,13 +245,13 @@ impl<'a> Packer<'a> {
             hasher: DefaultHashBuilder::default(),
             strings: Vec::new(),
             string_index: HashMap::new(),
+            specs: Vec::with_capacity(paths.entries.len()),
             paths,
             empty_path_index: None,
             fields: Vec::new(),
             field_index: HashMap::new(),
             fieldsets: Vec::new(),
             fieldset_index: HashTable::new(),
-            specs: Vec::new(),
             blobs: HashMap::default(),
             unregistered: HashMap::default(),
             arrays: ArrayDedup::default(),
@@ -1459,7 +1459,8 @@ impl<'a> Packer<'a> {
         // indexes and spec forms.
         let start = self.out.len();
         self.put_u64(self.specs.len());
-        let mut column = Vec::with_capacity(self.specs.len());
+        // A spec always has a path, so this column already has enough room.
+        let mut column = tree.path_indexes;
         for field in [|(p, _, _)| p, |(_, f, _)| f, |(_, _, s)| s] {
             column.clear();
             column.extend(self.specs.iter().map(|&s| i64::from(field(s))));

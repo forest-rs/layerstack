@@ -14,6 +14,7 @@ mod edit;
 mod extents;
 mod normals;
 mod polygon;
+mod reshape;
 mod vertices;
 
 pub use extents::{ExtentError, ExtentIssue, MeshExtent, PreparedExtents, prepare_extents};
@@ -22,4 +23,5 @@ pub use normals::{
     MeshNormals, NormalError, NormalIssue, NormalOptions, NormalTimings, NormalWeighting,
     PreparedNormals, prepare_normals,
 };
+pub use reshape::{MeshEditError, MeshEditIssue, MeshOutput, PreparedMeshEdit, prepare_weld};
 pub use vertices::{MeshVertexCount, VertexCountError, count_vertices};

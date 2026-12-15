@@ -2195,12 +2195,20 @@ def "A0" {
     float z = 4
     float x = 1
 }
-def "A" {
+def "A" (prepend variantSets = "mode") {
     rel links = [</A/Child.x>, </A0.x>, </Outside.x>, </A0.z>]
     float x = 2
     def "Child" {
         float x = 3
         rel links = </A.x>
+    }
+    variantSet "mode" = {
+        "on" {
+            float z = 5
+            float x = 6
+            def "Child" { float x = 7; }
+        }
+        "off" { float x = 8; }
     }
 }
 "#,

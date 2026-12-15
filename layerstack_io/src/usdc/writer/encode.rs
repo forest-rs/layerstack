@@ -1881,17 +1881,12 @@ fn prepare<S: Specs + ?Sized>(specs: &S) -> Result<(Paths<'_>, Vec<usize>), Usdc
         ..Paths::default()
     };
     let mut names = hashbrown::HashSet::new();
-    let mut ordinary = true;
     for i in 0..specs.len() {
         let (text, form) = specs.header(i);
         let path = match text {
             SpecPath::Property { prim, name } => CratePath::from_parts(prim, Some(name)),
-            SpecPath::Text(raw) if S::VALIDATED_NAMESPACE => {
-                ordinary &= !raw.contains('{');
-                CratePath::authored(raw)?
-            }
+            SpecPath::Text(raw) if S::VALIDATED_NAMESPACE => CratePath::authored(raw)?,
             SpecPath::Text(raw) => {
-                ordinary &= !raw.contains('{');
                 let path = CratePath::parse(raw)?;
                 let last = path.last_element();
                 let fits = match form {
@@ -1976,15 +1971,13 @@ fn prepare<S: Specs + ?Sized>(specs: &S) -> Result<(Paths<'_>, Vec<usize>), Usdc
         }
     }
     let property = |&i: &usize| paths.entries[i].path.property;
-    let mut order;
-    // The shared WebAssembly sort allocates a permutation per call.
-    // Keep the single namespace sort there even for checked prims.
-    if S::VALIDATED_NAMESPACE && ordinary && !cfg!(target_family = "wasm") {
-        // Each checked prim is followed by its own declarations. Sort the
-        // owners by path, then compare only local names within each group.
-        order = Vec::with_capacity(specs.len());
-        order.extend((0..specs.len()).filter(|i| property(i).is_none()));
-        sort::sort_by_key(&mut order, |&i| paths.entries[i].path.ordinary_key());
+    // Checked owners (including variants) immediately precede their properties.
+    // On WebAssembly each local sort would allocate a fresh permutation.
+    let grouped = S::VALIDATED_NAMESPACE && !cfg!(target_family = "wasm");
+    let mut order = Vec::with_capacity(specs.len());
+    order.extend((0..specs.len()).filter(|i| !grouped || property(i).is_none()));
+    sort::sort_by_key(&mut order, |&i| &paths.entries[i].path);
+    if grouped {
         let owners = order.len();
         paths.namespace.reserve(specs.len());
         for owner in 0..owners {
@@ -2003,11 +1996,7 @@ fn prepare<S: Specs + ?Sized>(specs: &S) -> Result<(Paths<'_>, Vec<usize>), Usdc
         // Stable grouping keeps owners in namespace order for each name.
         sort::sort_by_key(&mut order[owners..], property);
     } else {
-        paths.namespace = (0..specs.len()).collect();
-        sort::sort_by(&mut paths.namespace, |&a, &b| {
-            paths.entries[a].path.cmp(&paths.entries[b].path)
-        });
-        order = paths.namespace.clone();
+        paths.namespace = order.clone();
         sort::sort_by_key(&mut order, property);
     }
     if S::VALIDATED_NAMESPACE {

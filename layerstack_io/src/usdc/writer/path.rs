@@ -178,11 +178,6 @@ impl<'a> CratePath<'a> {
         }
     }
 
-    /// The common namespace prefix sorts by bytes when no variants are present.
-    pub(super) fn ordinary_key(&self) -> (&str, Option<&str>) {
-        (self.prim.names, self.property)
-    }
-
     /// Parses `/`, `/A/B`, `/A{v=x}B`, `/A{v=}`, `/A/B.prop:name`, or a
     /// path below a property such as `/A.b[/C].d` or `/A.b.mapper[/C]`.
     ///

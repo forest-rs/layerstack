@@ -201,6 +201,7 @@ impl<'a> Paths<'a> {
 struct Packer<'a> {
     /// Bootstrap placeholder, then value data, then sections.
     out: Vec<u8>,
+    list_bytes: Vec<u8>,
     arrays: ArrayDedup<'a>,
     /// Last sorted map of each size: a borrowed fast path before child packing.
     dictionaries: HashMap<usize, (SortedDictionary<'a>, u64)>,
@@ -234,6 +235,7 @@ impl<'a> Packer<'a> {
     fn new(paths: Paths<'a>) -> Self {
         let mut packer = Self {
             out: alloc::vec![0; BOOTSTRAP_SIZE],
+            list_bytes: Vec::new(),
             token_text: Vec::new(),
             token_index: HashTable::new(),
             hasher: DefaultHashBuilder::default(),
@@ -660,39 +662,31 @@ impl<'a> Packer<'a> {
             // `Write(std::vector<TfToken>)`: count, then token indexes.
             Value::TokenVector(v) => self.text_sequence(T::TokenVector, v, site, Self::token)?,
             Value::TokenListOp(op) => {
-                let bytes = self.list_op(op, site, text_item(site, Self::token))?;
-                self.blob(T::TokenListOp, 0, bytes, false)?
+                self.list_op(T::TokenListOp, op, site, text_item(site, Self::token))?
             }
             Value::StringListOp(op) => {
-                let bytes = self.list_op(op, site, text_item(site, Self::string))?;
-                self.blob(T::StringListOp, 0, bytes, false)?
+                self.list_op(T::StringListOp, op, site, text_item(site, Self::string))?
             }
             Value::PathListOp(op) => {
-                let bytes = self.list_op(op, site, text_item(site, Self::path_text))?;
-                self.blob(T::PathListOp, 0, bytes, false)?
+                self.list_op(T::PathListOp, op, site, text_item(site, Self::path_text))?
             }
             // Integer list op items are stored as themselves.
             Value::IntListOp(op) => {
-                let bytes = self.list_op(op, site, le_item(i32::to_le_bytes))?;
-                self.blob(T::IntListOp, 0, bytes, false)?
+                self.list_op(T::IntListOp, op, site, le_item(i32::to_le_bytes))?
             }
             Value::UIntListOp(op) => {
-                let bytes = self.list_op(op, site, le_item(u32::to_le_bytes))?;
-                self.blob(T::UIntListOp, 0, bytes, false)?
+                self.list_op(T::UIntListOp, op, site, le_item(u32::to_le_bytes))?
             }
             Value::Int64ListOp(op) => {
-                let bytes = self.list_op(op, site, le_item(i64::to_le_bytes))?;
-                self.blob(T::Int64ListOp, 0, bytes, false)?
+                self.list_op(T::Int64ListOp, op, site, le_item(i64::to_le_bytes))?
             }
             Value::UInt64ListOp(op) => {
-                let bytes = self.list_op(op, site, le_item(u64::to_le_bytes))?;
-                self.blob(T::UInt64ListOp, 0, bytes, false)?
+                self.list_op(T::UInt64ListOp, op, site, le_item(u64::to_le_bytes))?
             }
             Value::ReferenceListOp(op) => {
-                let bytes = self.list_op(op, site, |packer, item, out| {
+                self.list_op(T::ReferenceListOp, op, site, |packer, item, out| {
                     packer.reference(item, &item.custom_data, false, site, out)
-                })?;
-                self.blob(T::ReferenceListOp, 0, bytes, false)?
+                })?
             }
             // `Sdf_CrateData` stores an explicit payload list op of no
             // payload, or of one payload with an asset path, as a single
@@ -727,10 +721,9 @@ impl<'a> Packer<'a> {
                 self.blob(T::Payload, 0, bytes, false)?
             }
             Value::PayloadListOp(op) => {
-                let bytes = self.list_op(op, site, |packer, item, out| {
+                self.list_op(T::PayloadListOp, op, site, |packer, item, out| {
                     packer.reference(item, &item.custom_data, true, site, out)
-                })?;
-                self.blob(T::PayloadListOp, 0, bytes, false)?
+                })?
             }
             Value::Payload(payload) => {
                 let mut bytes = Vec::new();
@@ -777,14 +770,13 @@ impl<'a> Packer<'a> {
             // `Write(VtValue)` writes one, a forward offset of 8 to its
             // representation, the text inlined as a string index.
             Value::UnregisteredValueListOp(op) => {
-                let bytes = self.list_op(op, site, |packer, text, out| {
+                self.list_op(T::UnregisteredValueListOp, op, site, |packer, text, out| {
                     site.check_text(text)?;
                     let string = packer.string(text)?;
                     out.extend_from_slice(&8_u64.to_le_bytes());
                     out.extend_from_slice(&inlined(T::String, string).to_le_bytes());
                     Ok(())
-                })?;
-                self.blob(T::UnregisteredValueListOp, 0, bytes, false)?
+                })?
             }
             Value::TimeSamples(samples) => self.time_samples(samples, site)?,
             Value::Spline(spline, custom_data) => self.spline(spline, custom_data, site)?,
@@ -1307,10 +1299,11 @@ impl<'a> Packer<'a> {
     /// present list as a `u64` count and its items, each written by `item`.
     fn list_op<T>(
         &mut self,
+        ty: ValueType,
         op: &'a ListOp<T>,
         site: Site<'_>,
         mut item: impl FnMut(&mut Self, &'a T, &mut Vec<u8>) -> Result<(), UsdcWriteError>,
-    ) -> Result<Vec<u8>, UsdcWriteError> {
+    ) -> Result<u64, UsdcWriteError> {
         const IS_EXPLICIT: u8 = 1 << 0;
         const HAS_EXPLICIT: u8 = 1 << 1;
         const HAS_ADDED: u8 = 1 << 2;
@@ -1345,7 +1338,11 @@ impl<'a> Packer<'a> {
                 header |= bit;
             }
         }
-        let mut bytes = alloc::vec![header];
+        // Reference custom data can itself contain a list. Take the buffer
+        // out of the packer so nested calls cannot overwrite the outer list.
+        let mut bytes = core::mem::take(&mut self.list_bytes);
+        bytes.clear();
+        bytes.push(header);
         // Written in `_ListOpHeader` order: explicit, added, prepended,
         // appended, deleted, ordered. Equal items encode to equal bytes, so
         // a repeat within a list is found by its encoding.
@@ -1367,7 +1364,7 @@ impl<'a> Packer<'a> {
             }
             // Compare spans in the encoded list. Items are written only once,
             // including references with variable-length custom data.
-            let mut spans = Vec::with_capacity(list.len());
+            let mut spans = SmallVec::<[Range<usize>; 8]>::with_capacity(list.len());
             for x in list {
                 let start = bytes.len();
                 item(self, x, &mut bytes)?;
@@ -1381,7 +1378,9 @@ impl<'a> Packer<'a> {
                 return Err(site.list_op("an item repeats within a list"));
             }
         }
-        Ok(bytes)
+        let rep = self.blob(ty, 0, &bytes, false)?;
+        self.list_bytes = bytes;
+        Ok(rep)
     }
 
     // ── Structural sections (`_Write`) ──────────────────────────────────
@@ -1389,6 +1388,7 @@ impl<'a> Packer<'a> {
     /// Appends the six sections, the table of contents and fills in the
     /// bootstrap header.
     fn finish(mut self, version: CrateVersion) -> Result<Vec<u8>, UsdcWriteError> {
+        self.list_bytes = Vec::new();
         let mut sections: Vec<(&'static str, usize, usize)> = Vec::new();
 
         // TOKENS (`_WriteTokens`): count, uncompressed size, compressed

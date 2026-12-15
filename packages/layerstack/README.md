@@ -80,6 +80,24 @@ the unsuffixed translate op in place, including on imported stacks that
 an external asset and an optional prim path. `setVariantSelection(set, null)`
 clears the local selection.
 
+## Using a combined Wasm module
+
+If your module links `layerstack_wasm`, import the stage API from
+`@forest-rs/layerstack/embedded`. This keeps the standalone Wasm loader
+and binary out of the application bundle.
+
+```ts
+import { Layerstack } from "@forest-rs/layerstack/embedded";
+import init, * as wasm from "./my_module.js";
+
+const initialized = await init();
+const layerstack = new Layerstack({ ...wasm, memory: initialized.memory });
+```
+
+Use the bindings and memory of the same instance. The constructor checks
+the ABI. The embedded entry exports everything from the root except
+`loadLayerstack`. The native types remain in `@forest-rs/layerstack/native`.
+
 ## The model
 
 - **One instance.** `loadLayerstack()` instantiates the module once per
@@ -908,6 +926,11 @@ module exchanges with this package: `layerstack.version` is `{ package,
 crate, revision, abi }`, and loading a module of another ABI fails with
 `module.abi`. The package exports the ABI it speaks as `ABI`; changing an
 export's arguments or record layout brings a new ABI.
+
+To check that a combined build uses matching releases, compare
+`layerstack.version.crate` with `PACKAGE_VERSION`. The constructor already
+checks `ABI`. The optional `LAYERSTACK_REVISION` build variable supplies the
+diagnostic `revision` string, which can be `"unknown"`.
 
 ## Building and testing
 

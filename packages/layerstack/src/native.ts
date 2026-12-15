@@ -4,8 +4,8 @@
 /**
  * `@forest-rs/layerstack/native`: the shapes of the native module the
  * package wraps, for passing a module built by another crate that links
- * `layerstack_wasm` to {@link loadLayerstack}. They follow the module's
- * ABI (`ABI`), not the package's API: an app uses the root export.
+ * `layerstack_wasm` to `Layerstack` from `@forest-rs/layerstack/embedded`
+ * or `loadLayerstack` from the root export. These types follow the native ABI.
  *
  * @module
  */

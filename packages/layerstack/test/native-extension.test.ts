@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
-import { Layerstack, LayerstackError, loadLayerstack } from "../dist/index.js";
+import { ABI, Layerstack, LayerstackError, PACKAGE_VERSION } from "../dist/embedded.js";
+import { loadLayerstack } from "../dist/index.js";
 import type { Changes, ErrorCode, Explanation, HostErrorCode, Stage, TerminalSource, UnresolvedAsset } from "../dist/index.js";
 import { createBindings } from "../wasm/layerstack.js";
 import type { EditBatch, Stage as GeneratedStage } from "../wasm/layerstack.js";
@@ -14,7 +15,7 @@ import { bytes } from "./fixtures.ts";
 const glue = createBindings();
 const { memory } = await glue.init({ module_or_path: readFileSync(new URL("../wasm/layerstack_bg.wasm", import.meta.url)) });
 const nativeModule = { ...glue, memory };
-const layerstack = await loadLayerstack(nativeModule);
+const layerstack = new Layerstack(nativeModule);
 
 function openScene(): Stage {
   return layerstack.open({ identifier: "scene.usda", bytes: bytes("scene.usda") });
@@ -46,6 +47,13 @@ function size(stage: Stage): unknown {
 }
 
 describe("same-module native extensions", () => {
+  it("accepts a matching release without a recorded source revision", () => {
+    const sdk = new Layerstack({ ...nativeModule, nativeVersion: () => [PACKAGE_VERSION, "unknown", ABI] });
+    assert.equal(sdk.version.crate, PACKAGE_VERSION);
+    assert.equal(sdk.version.abi, ABI);
+    assert.equal(sdk.version.revision, "unknown");
+  });
+
   it("accepts 0.1.1 records while returning the richer query types", () => {
     const explanation: Explanation = { value: null, source: "default", samples: null, opinions: [] };
     const terminal: TerminalSource = { shader: null, context: null, sources: [] };

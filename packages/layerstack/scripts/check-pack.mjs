@@ -27,7 +27,7 @@ const groups = [
   },
   {
     command: "npm run build",
-    files: ["dist/index.js", "dist/index.d.ts", "dist/native.js", "dist/native.d.ts"],
+    files: ["index", "embedded", "native"].flatMap((entry) => [`dist/${entry}.js`, `dist/${entry}.d.ts`]),
   },
 ];
 

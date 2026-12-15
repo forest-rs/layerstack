@@ -99,6 +99,8 @@ pub(super) struct LayerSpecs {
     fields: Vec<Field>,
     occurrences: Vec<usize>,
     field_index: HashTable<usize>,
+    custom: [Option<usize>; 2],
+    variability: [Option<usize>; 2],
     hasher: DefaultHashBuilder,
 }
 
@@ -191,7 +193,20 @@ impl SpecSink for LayerSpecs {
     }
 
     fn field(&mut self, name: impl AsRef<str> + Into<String>, value: Value) {
-        if common_field(&value).is_some_and(|key| self.reuse(name.as_ref(), &key)) {
+        // Every attribute repeats these two flags. Their four possible
+        // fields need neither hashing nor a probe of the general pool.
+        let flag = match (name.as_ref(), &value) {
+            ("custom", Value::Bool(b)) => Some(&mut self.custom[usize::from(*b)]),
+            ("variability", Value::Variability(v)) => Some(&mut self.variability[*v as usize]),
+            _ => None,
+        };
+        if let Some(slot) = flag {
+            if let Some(index) = *slot {
+                self.occurrences.push(index);
+                return;
+            }
+            *slot = Some(self.fields.len());
+        } else if common_field(&value).is_some_and(|key| self.reuse(name.as_ref(), &key)) {
             return;
         }
         self.store(name, value);

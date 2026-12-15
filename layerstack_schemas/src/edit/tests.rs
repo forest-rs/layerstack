@@ -726,6 +726,22 @@ fn undefined_ancestors_are_defined_first() {
 }
 
 #[test]
+fn a_defined_parent_can_have_an_undefined_ancestor() {
+    let (mut store, mut live) = stage(|store, layer| {
+        let outer = store.path("/Outer");
+        let inner = store.path("/Outer/Inner");
+        layer.define_prim(outer, PrimSpec::over(), store.paths());
+        layer.define_prim(inner, PrimSpec::def(), store.paths());
+    });
+    let ops = define(&mut store, &mut live, &[("/Outer/Inner/Leaf", "")]);
+    assert_eq!(ops, 2, "only the over and leaf need definitions");
+    assert_eq!(
+        spec(&mut store, "/Outer"),
+        Some((Some(Specifier::Def), None))
+    );
+}
+
+#[test]
 fn an_over_is_upgraded_and_a_defined_prim_left_alone() {
     let (mut store, mut live) = stage(|store, layer| {
         let over = store.path("/Over");

@@ -141,7 +141,7 @@ import type {
 } from "./types.js";
 
 /** This package's version. */
-export const PACKAGE_VERSION = "0.1.2";
+export const PACKAGE_VERSION = "0.1.3";
 
 /**
  * The ABI this package speaks: the version of the records it exchanges

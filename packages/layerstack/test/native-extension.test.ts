@@ -76,7 +76,11 @@ describe("same-module native extensions", () => {
       .find(({ name }) => name.startsWith("__wbg_now_"))!;
     const offset = wasm.indexOf(clock.name);
     assert.ok(offset >= 0);
-    for (const name of ["__wbg_now_14184127c75610f1", "__wbg_now_cbffcb85309a0312"]) {
+    for (const name of [
+      "__wbg_now_14184127c75610f1",
+      "__wbg_now_cbffcb85309a0312",
+      "__wbg_now_879efc111eb5d039",
+    ]) {
       assert.equal(name.length, clock.name.length);
       wasm.write(name, offset);
       const bindings = createBindings();

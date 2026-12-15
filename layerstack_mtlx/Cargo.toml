@@ -1,7 +1,7 @@
 [package]
 name = "layerstack_mtlx"
 description = "MaterialX (.mtlx) reader and UsdShade layer translator for layerstack."
-version.workspace = true
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

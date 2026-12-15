@@ -8,19 +8,32 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-The latest release notes for `layerstack` are for [0.1.2](#012-2026-12-14).
+The latest release notes for `layerstack` are for [0.1.3](#013-2026-12-15).
 
 ## [Unreleased]
+
+## [0.1.3][] (2026-12-15)
 
 ### Added
 
 - Transfer prim specs between maps and layers without reallocating each spec
   using `LayerPrims::into_boxed_iter` and `Layer::insert_prims`.
+  ([#645][] by [@waywardmonkeys][])
+
+### Changed
+
+- Reuse the transaction journal for undo and share property snapshots
+  across edits. Repeated schema applications on one prim can share a
+  single undo record.
+  ([#627][], [#634][], [#635][], [#640][] by [@waywardmonkeys][])
+- Reduce repeated lookups when authoring siblings, applying multiple
+  instances of an API schema and mapping relationship targets.
+  ([#629][], [#631][], [#632][], [#642][] by [@waywardmonkeys][])
 
 ### Fixed
 
 - Keep the original asset path on unresolved arc diagnostics so hosts can
-  match them to the failed read.
+  match them to the failed read. ([#623][] by [@waywardmonkeys][])
 
 ## [0.1.2][] (2026-12-14)
 
@@ -62,7 +75,8 @@ This is the initial release.
 - Flatten the composed stage or consolidate its local layer stack. The core
   supports `no_std` with allocation.
 
-[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.2...HEAD
+[Unreleased]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.3...HEAD
+[0.1.3]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.2...layerstack-0.1.3
 [0.1.2]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.1...layerstack-0.1.2
 [0.1.1]: https://github.com/forest-rs/layerstack/compare/layerstack-0.1.0...layerstack-0.1.1
 [0.1.0]: https://github.com/forest-rs/layerstack/releases/tag/layerstack-0.1.0
@@ -71,4 +85,14 @@ This is the initial release.
 
 [#590]: https://github.com/forest-rs/layerstack/pull/590
 [#594]: https://github.com/forest-rs/layerstack/pull/594
+[#623]: https://github.com/forest-rs/layerstack/pull/623
+[#627]: https://github.com/forest-rs/layerstack/pull/627
+[#629]: https://github.com/forest-rs/layerstack/pull/629
+[#631]: https://github.com/forest-rs/layerstack/pull/631
+[#632]: https://github.com/forest-rs/layerstack/pull/632
+[#634]: https://github.com/forest-rs/layerstack/pull/634
+[#635]: https://github.com/forest-rs/layerstack/pull/635
+[#640]: https://github.com/forest-rs/layerstack/pull/640
+[#642]: https://github.com/forest-rs/layerstack/pull/642
+[#645]: https://github.com/forest-rs/layerstack/pull/645
 [@waywardmonkeys]: https://github.com/waywardmonkeys

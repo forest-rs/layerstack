@@ -11,8 +11,8 @@ use alloc::vec::Vec;
 use hashbrown::HashSet;
 use layerstack::property::PropertyEntry;
 use layerstack::{
-    PathId, PathInterner, PrimSpec, PropertyKind, TargetPath, TokenId, TokenInterner, TypedArray,
-    Value, Variability,
+    FieldValue, ListOp, PathId, PathInterner, PrimSpec, PropertyKind, TargetPath, TokenId,
+    TokenInterner, TypedArray, Value, Variability,
 };
 
 #[derive(Clone, Copy)]
@@ -43,7 +43,6 @@ impl CheckedNames {
         order: Order,
     ) -> Option<BorrowedPrim<'a>> {
         if spec.rare().is_some()
-            || !spec.fields.is_empty()
             || spec.active.is_some()
             || spec.instanceable.is_some()
             || spec.references.is_authored()
@@ -51,6 +50,21 @@ impl CheckedNames {
         {
             return None;
         }
+        // A sole apiSchemas opinion needs neither metadata sorting nor
+        // coercion. Keep invalid lists on the normal diagnostic path.
+        let api_schemas = match spec.fields.as_slice() {
+            [] => None,
+            [field] if tokens.resolve(field.name) == "apiSchemas" => {
+                let FieldValue::TokenListOp(op) = &field.value else {
+                    return None;
+                };
+                if !super::list_op_is_valid(op) {
+                    return None;
+                }
+                Some(op.as_ref())
+            }
+            _ => return None,
+        };
         if !checked(
             &mut self.prim_names,
             name,
@@ -65,6 +79,7 @@ impl CheckedNames {
         let properties =
             self.borrow_properties(&spec.properties, tokens, paths, declarations, order)?;
         Some(BorrowedPrim {
+            api_schemas,
             name: tokens.resolve(name),
             type_name: spec.type_name.map(|t| tokens.resolve(t)),
             specifier: spec.specifier,
@@ -202,6 +217,7 @@ impl CheckedNames {
 }
 
 pub(crate) struct BorrowedPrim<'a> {
+    pub(crate) api_schemas: Option<&'a ListOp<TokenId>>,
     name: &'a str,
     type_name: Option<&'a str>,
     specifier: Option<Specifier>,
@@ -287,7 +303,22 @@ impl BorrowedPrim<'_> {
         layout: Layout,
         declarations: &[Declaration<'_>],
     ) {
-        w.open_header(self.name, self.type_name, self.specifier, None, layout);
+        w.open_header(
+            self.name,
+            self.type_name,
+            self.specifier,
+            layout,
+            |w, depth| {
+                if let Some(op) = self.api_schemas {
+                    w.out.push_str(" (\n");
+                    w.list_op("apiSchemas", op, depth + 1, |w, &id| {
+                        w.string(self.tokens.resolve(id));
+                    });
+                    w.indent(depth);
+                    w.out.push(')');
+                }
+            },
+        );
         let depth = layout.depth + 1;
         for p in &declarations[self.properties.clone()] {
             w.indent(depth);

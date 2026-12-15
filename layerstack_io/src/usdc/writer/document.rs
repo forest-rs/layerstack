@@ -136,9 +136,18 @@ pub fn save_usdc(
             LayerSpec::Declarations {
                 path,
                 prim,
+                api_schemas,
                 properties,
             } => {
-                declarations(path, prim, properties, tokens, paths, &mut specs);
+                declarations(
+                    path,
+                    prim,
+                    api_schemas,
+                    properties,
+                    tokens,
+                    paths,
+                    &mut specs,
+                );
                 Ok(())
             }
             LayerSpec::Set(path, variants) => {
@@ -157,6 +166,7 @@ pub fn save_usdc(
 fn declarations(
     id: layerstack::PathId,
     prim: &layerstack::PrimSpec,
+    api_schemas: Option<&UsdaListOp<layerstack::TokenId>>,
     properties: &[Declaration<'_>],
     tokens: &TokenInterner,
     paths: &PathInterner,
@@ -168,6 +178,14 @@ fn declarations(
     }
     if let Some(t) = prim.type_name {
         sink.token("typeName", tokens.resolve(t));
+    }
+    if let Some(op) = api_schemas {
+        let mut names =
+            op.map_lists(|items| items.iter().map(|&id| tokens.resolve(id).into()).collect());
+        sink.metadata(super::Field::new(
+            "apiSchemas",
+            Value::TokenListOp(list_op(&mut names)),
+        ));
     }
     if !prim.authored_children.is_empty() {
         sink.names(
@@ -2110,7 +2128,11 @@ def Xform "A" (
     #[test]
     fn borrowed_declarations_preserve_authored_field_order_and_types() {
         let source = r#"#usda 1.0
-def Scope "A" {
+def Scope "A" (
+    delete apiSchemas = ["OldAPI"]
+    prepend apiSchemas = ["CollectionAPI:set"]
+    append apiSchemas = ["NewAPI"]
+) {
     custom token z = "same"
     uniform int64 wide = 1
     string same = "same"

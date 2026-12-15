@@ -109,6 +109,8 @@ pub(crate) enum LayerSpec<'a> {
         path: PathId,
         /// The prim supplying the header and child names.
         prim: &'a PrimSpec,
+        /// A validated apiSchemas field, if authored.
+        api_schemas: Option<&'a ListOp<TokenId>>,
         /// Exact-typed properties with validated names and target paths.
         properties: &'a [Declaration<'a>],
     },
@@ -163,26 +165,23 @@ impl<'a, F: FnMut(LayerSpec<'_>)> Sink<'a> for CheckedSpecs<'a, F> {
         paths: &'a PathInterner,
     ) -> bool {
         self.declarations.clear();
-        if self
-            .names
-            .borrow_prim(
-                spec,
-                name,
-                tokens,
-                paths,
-                &mut self.declarations,
-                Order::Authored,
-            )
-            .is_none()
-        {
+        let Some(body) = self.names.borrow_prim(
+            spec,
+            name,
+            tokens,
+            paths,
+            &mut self.declarations,
+            Order::Authored,
+        ) else {
             return false;
-        }
+        };
         if self.validation.is_err() {
             return true;
         }
         (self.visit)(LayerSpec::Declarations {
             path: id,
             prim: spec,
+            api_schemas: body.api_schemas,
             properties: &self.declarations,
         });
         true

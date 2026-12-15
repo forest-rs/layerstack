@@ -93,6 +93,53 @@ impl Imported {
 }
 
 #[test]
+fn applied_schemas_preserve_list_edits_and_diagnostics() {
+    let mut input = Imported::new(
+        r#"#usda 1.0
+def "A" (
+    delete apiSchemas = ["OldAPI"]
+    prepend apiSchemas = ["CollectionAPI:set"]
+    append apiSchemas = ["NewAPI"]
+)
+{
+    string label = "example"
+    def "B" (
+        apiSchemas = None
+    ) {}
+}
+"#,
+    );
+    input.save().unwrap();
+
+    let a = input
+        .paths
+        .intern(Path::parse_absolute("/A", &input.tokens).unwrap());
+    let key = input.tokens.intern("apiSchemas");
+    input
+        .layer
+        .prim_mut(a)
+        .unwrap()
+        .set_field(key, ListOp::<TokenId>::new());
+    assert_eq!(
+        input.save(),
+        Err(LayerSaveError::Document(WriteError::InvalidListOp {
+            path: "/A#apiSchemas".into(),
+        }))
+    );
+
+    let mut op = ListOp::explicit(vec![input.tokens.intern("SomeAPI")]);
+    op.prepend.push(input.tokens.intern("AnotherAPI"));
+    input.layer.prim_mut(a).unwrap().set_field(key, op);
+    assert_eq!(
+        input.save(),
+        Err(LayerSaveError::Invalid {
+            path: "/A#apiSchemas".into(),
+            problem: Invalid::MixedListOp,
+        })
+    );
+}
+
+#[test]
 fn comparison_retains_exact_property_groups_and_lowers_other_groups() {
     let Imported {
         layer,

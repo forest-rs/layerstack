@@ -16,8 +16,7 @@ use crate::interner::{TokenId, TokenInterner};
 use crate::interning::Interned;
 use smallvec::SmallVec;
 
-/// The segments of a path being assembled, inline up to a depth few prim
-/// paths exceed, so a lookup of a joined or moved path does not allocate.
+/// Scratch space for parsed and joined paths. Up to 16 segments fit inline.
 pub(crate) type Segments = SmallVec<[TokenId; 16]>;
 
 /// A stable identifier for an interned path.
@@ -86,9 +85,9 @@ impl PropertyPath {
         paths: &PathInterner,
     ) -> Result<Self, PropertyPathError> {
         let (prim, property) = Self::split(s)?;
-        let prim_path = Path::parse_absolute(prim, tokens)?;
+        let segments = Path::parse_segments(prim, tokens)?;
         Ok(Self {
-            prim_path: paths.intern(prim_path),
+            prim_path: paths.intern_segments(&segments),
             property: tokens.intern(property),
         })
     }
@@ -260,23 +259,25 @@ impl Path {
     /// assert_eq!(Path::parse_absolute("relative", &tokens), Err(PathError::NotAbsolute));
     /// ```
     pub fn parse_absolute(s: &str, tokens: &TokenInterner) -> Result<Self, PathError> {
-        if !s.starts_with('/') {
-            return Err(PathError::NotAbsolute);
-        }
-        if s == "/" {
-            return Ok(Self::root());
-        }
-
-        let mut segments = Vec::new();
-        for seg in s.split('/').skip(1) {
-            if seg.is_empty() {
-                return Err(PathError::EmptySegment);
-            }
-            segments.push(tokens.intern(seg));
-        }
         Ok(Self {
-            segments: segments.into_boxed_slice(),
+            segments: Self::parse_segments(s, tokens)?.into_boxed_slice(),
         })
+    }
+
+    // Interning can probe the path table with the segments directly.
+    // Only callers asking for an owned Path need a boxed slice on a hit.
+    fn parse_segments(s: &str, tokens: &TokenInterner) -> Result<Segments, PathError> {
+        let rest = s.strip_prefix('/').ok_or(PathError::NotAbsolute)?;
+        let mut segments = Segments::new();
+        if !rest.is_empty() {
+            for seg in rest.split('/') {
+                if seg.is_empty() {
+                    return Err(PathError::EmptySegment);
+                }
+                segments.push(tokens.intern(seg));
+            }
+        }
+        Ok(segments)
     }
 
     /// Returns the namespace depth.
@@ -523,13 +524,15 @@ impl PathInterner {
     }
 
     fn joined(&self, base: PathId, extra: &[TokenId]) -> Segments {
-        let mut segments = Segments::from_slice(self.resolve(base).segments());
+        let prefix = self.resolve(base).segments();
+        let mut segments = Segments::with_capacity(prefix.len() + extra.len());
+        segments.extend_from_slice(prefix);
         segments.extend_from_slice(extra);
         segments
     }
 
     /// Looks up `base` joined with `extra` (see [`Path::join`]) without
-    /// interning or allocating.
+    /// interning. Paths deeper than 16 segments need temporary storage.
     #[must_use]
     pub(crate) fn lookup_joined(&self, base: PathId, extra: &[TokenId]) -> Option<PathId> {
         if extra.is_empty() {
@@ -768,7 +771,7 @@ pub(crate) fn intern_prim_path(
     tokens: &TokenInterner,
 ) -> Result<PathId, PathError> {
     check_prim_names(text)?;
-    Ok(paths.intern(Path::parse_absolute(text, tokens)?))
+    Ok(paths.intern_segments(&Path::parse_segments(text, tokens)?))
 }
 
 /// Checks that each segment of the absolute prim path text `s` is a prim
@@ -814,6 +817,30 @@ mod tests {
         assert_eq!(paths.parent(child), Some(parent));
         assert_eq!(paths.parent(parent), Some(root));
         assert_eq!(paths.parent(root), None);
+    }
+
+    #[test]
+    fn interning_text_and_looking_up_children_agree_at_any_depth() {
+        let tokens = TokenInterner::default();
+        let paths = PathInterner::default();
+        let mut parent = intern_prim_path("/", &paths, &tokens).unwrap();
+        let mut text = String::new();
+        for _ in 0..20 {
+            text.push_str("/Child");
+            let child = intern_prim_path(&text, &paths, &tokens).unwrap();
+            let name = tokens.intern("Child");
+            assert_eq!(paths.lookup_child(parent, name), Some(child));
+            assert_eq!(paths.parent(child), Some(parent));
+            assert_eq!(
+                paths.resolve(child),
+                &Path::parse_absolute(&text, &tokens).unwrap()
+            );
+            let property =
+                PropertyPath::parse(&alloc::format!("{text}.size"), &tokens, &paths).unwrap();
+            assert_eq!(property.prim_path(), child);
+            parent = child;
+        }
+        assert_eq!(paths.len(), 21);
     }
 
     #[test]

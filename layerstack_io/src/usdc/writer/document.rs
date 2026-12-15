@@ -458,10 +458,10 @@ fn lower_body(
         sink.field("inheritPaths", Value::PathListOp(list_op(op)));
     }
     if let Some(op) = &mut prim.payloads {
-        sink.field("payload", Value::PayloadListOp(map_list_op(op, arc)));
+        sink.field("payload", Value::PayloadListOp(arc_list(op)));
     }
     if let Some(op) = &mut prim.references {
-        sink.field("references", Value::ReferenceListOp(map_list_op(op, arc)));
+        sink.field("references", Value::ReferenceListOp(arc_list(op)));
     }
     if let Some(op) = &mut prim.specializes {
         sink.field("specializes", Value::PathListOp(list_op(op)));
@@ -632,14 +632,20 @@ fn lower_relationship(
     Ok(())
 }
 
-fn list_op(op: &mut UsdaListOp<String>) -> ListOp<String> {
+// Move whole lists when the crate stores the same item type. Keep the
+// explicit marker on the source: it determines where relationship
+// targets appear relative to metadata.
+fn list_op<T>(op: &mut UsdaListOp<T>) -> ListOp<T> {
     map_list_op(op, core::mem::take)
 }
 
-fn map_list_op<T, U>(op: &mut UsdaListOp<T>, item: impl Fn(&mut T) -> U) -> ListOp<U> {
-    let list = |items: &mut [T]| items.iter_mut().map(&item).collect::<Vec<_>>();
+fn arc_list(op: &mut UsdaListOp<UsdaReference>) -> ListOp<Reference> {
+    map_list_op(op, |items| items.iter_mut().map(arc).collect())
+}
+
+fn map_list_op<T, U>(op: &mut UsdaListOp<T>, list: impl Fn(&mut Vec<T>) -> Vec<U>) -> ListOp<U> {
     ListOp {
-        explicit: op.explicit.as_deref_mut().map(list),
+        explicit: op.explicit.as_mut().map(&list),
         prepended: list(&mut op.prepend),
         appended: list(&mut op.append),
         deleted: list(&mut op.delete),
@@ -740,10 +746,10 @@ fn natural(value: &mut UsdaValue) -> Value {
         U::Matrix4dArray(v) => Value::Matrix4dArray(core::mem::take(v)),
         U::TokenListOp(op) => Value::TokenListOp(list_op(op)),
         U::StringListOp(op) => Value::StringListOp(list_op(op)),
-        U::IntListOp(op) => Value::IntListOp(map_list_op(op, |x| *x)),
-        U::UIntListOp(op) => Value::UIntListOp(map_list_op(op, |x| *x)),
-        U::Int64ListOp(op) => Value::Int64ListOp(map_list_op(op, |x| *x)),
-        U::UInt64ListOp(op) => Value::UInt64ListOp(map_list_op(op, |x| *x)),
+        U::IntListOp(op) => Value::IntListOp(list_op(op)),
+        U::UIntListOp(op) => Value::UIntListOp(list_op(op)),
+        U::Int64ListOp(op) => Value::Int64ListOp(list_op(op)),
+        U::UInt64ListOp(op) => Value::UInt64ListOp(list_op(op)),
         U::UnregisteredListOp(op) => Value::UnregisteredValueListOp(list_op(op)),
         U::ArrayEdit {
             element,
@@ -1106,9 +1112,7 @@ fn metadatum(
         }
         (FieldType::TokenListOp, U::TokenListOp(op)) => Some(Value::TokenListOp(list_op(op))),
         (FieldType::StringListOp, U::StringListOp(op)) => Some(Value::StringListOp(list_op(op))),
-        (FieldType::Int64ListOp, U::Int64ListOp(op)) => {
-            Some(Value::Int64ListOp(map_list_op(op, |x| *x)))
-        }
+        (FieldType::Int64ListOp, U::Int64ListOp(op)) => Some(Value::Int64ListOp(list_op(op))),
         (FieldType::UnregisteredDictionary, v @ U::Dictionary(_)) => {
             Some(Value::UnregisteredValue(Box::new(natural(v))))
         }

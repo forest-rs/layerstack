@@ -218,8 +218,7 @@ impl Raw {
             | Self::LayerMetadata { .. } => None,
             Self::PrimSlots { path, .. } => Some(*path),
             Self::Child { parent, name, .. } => {
-                let path = store.paths().resolve(parent.prim_path()).join(&[*name]);
-                store.paths().lookup(&path)
+                store.paths().lookup_child(parent.prim_path(), *name)
             }
             Self::Variant { host, .. } | Self::VariantSet { host, .. } => Some(host.prim_path()),
             Self::Selection { loc, .. }
@@ -2089,10 +2088,9 @@ fn support_only_prims(
                 .and_then(|l| l.prim_spec_in(path, &[]))
                 .is_none_or(|spec| {
                     spec.authored_children.iter().all(|name| {
-                        let child = store.paths().resolve(path).join(&[*name]);
                         store
                             .paths()
-                            .lookup(&child)
+                            .lookup_child(path, *name)
                             .is_some_and(|child| stage.has_prim(child))
                     })
                 })

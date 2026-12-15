@@ -138,3 +138,113 @@ fn refuses_bad_tolerance_collapsed_faces_and_invalid_cardinality() {
     assert_eq!(error.issue, MeshEditIssue::InvalidGeometry);
     assert!(error.detail.contains("primvars:id"));
 }
+
+#[test]
+fn splits_in_face_order_and_remaps_domains_without_overwriting_the_source() {
+    let (mut store, mut live, root, path) = setup();
+    let sibling = store.path("/Part1");
+    let split = prepare_split_components(&mut live, &mut store, root, path, None, |i| {
+        format!("Part{i}")
+    })
+    .unwrap();
+    assert_eq!(split.outputs().len(), 2);
+    assert_eq!(split.outputs()[1].prim, sibling);
+    assert!(split.source_faces().unwrap().eq([&[0][..], &[1][..]]));
+    assert!(store.layer(root).unwrap().prim(sibling).is_none());
+    let tx = split.transaction_for(&live, &store).unwrap();
+    live.apply(&mut store, tx).unwrap();
+    let scene = Scene::new(live.stage(), &store);
+    for (part, id, corners, st) in [
+        (path, 7, vec![0, 1, 2], vec![0, 0, 1]),
+        (sibling, 9, vec![3, 4, 5], vec![0, 1, 1]),
+    ] {
+        let mesh = Mesh::get(&scene, part).unwrap();
+        let topo = mesh.topology(Time::Default);
+        assert!(topo.validation.is_ok());
+        assert_eq!(topo.point_count, 3);
+        assert_eq!(&**topo.face_vertex_indices, &[0, 1, 2]);
+        assert_eq!(
+            &**mesh.extent().unwrap(),
+            &PointBased::compute_extent(&mesh.points().unwrap())
+        );
+        let pv = |name| Primvar::new(&scene, part, name).unwrap();
+        assert_eq!(
+            pv("id").value(Time::Default).unwrap(),
+            Some(Value::from(vec![id]))
+        );
+        assert_eq!(
+            pv("corner").value(Time::Default).unwrap(),
+            Some(Value::from(corners))
+        );
+        assert_eq!(&**pv("st").indices(Time::Default).unwrap(), &st);
+        assert_eq!(mesh.normals().unwrap().len(), 3);
+    }
+}
+
+#[test]
+fn connectivity_weld_leaves_seams_intact_and_names_are_checked() {
+    let (mut store, mut live, root, path) = setup();
+    let split = prepare_split_components(&mut live, &mut store, root, path, Some(0.01), |_| {
+        panic!("one component")
+    })
+    .unwrap();
+    assert_eq!(split.outputs(), &[split.source()]);
+    assert!(split.transaction_for(&live, &store).unwrap().is_empty());
+    for name in ["Sheet", "A/B", ""] {
+        let err =
+            prepare_split_components(&mut live, &mut store, root, path, Some(0.), |_| name.into())
+                .unwrap_err();
+        assert_eq!(
+            err.issue,
+            MeshEditIssue::InvalidDestination { component: 1 }
+        );
+    }
+}
+
+#[test]
+fn interleaved_faces_and_point_only_contacts_keep_their_source_rows() {
+    let (mut store, mut live, root, path) = setup();
+    let mut edit = SchemaEdit::new(live.stage(), &mut store, EditTarget::for_layer(root)).unwrap();
+    let mesh = Mesh::define(&mut edit, path).unwrap();
+    mesh.set_face_vertex_counts(&mut edit, &[3, 3, 3]);
+    mesh.set_face_vertex_indices(&mut edit, &[0, 1, 2, 0, 3, 4, 1, 0, 5]);
+    let ty = PropertyType::parse("int[]").unwrap();
+    mesh.create_nonindexed_primvar(
+        &mut edit,
+        "id",
+        ty.clone(),
+        Value::from(vec![1, 2, 3, 4, 5, 6]),
+        "uniform",
+        2,
+    )
+    .unwrap();
+    mesh.create_nonindexed_primvar(
+        &mut edit,
+        "corner",
+        ty,
+        Value::from((0..9).collect::<Vec<i32>>()),
+        "faceVarying",
+        1,
+    )
+    .unwrap();
+    let tx = edit.finish();
+    live.apply(&mut store, &tx).unwrap();
+    let split =
+        prepare_split_components(&mut live, &mut store, root, path, None, |_| "Second".into())
+            .unwrap();
+    assert!(split.source_faces().unwrap().eq([&[0, 2][..], &[1][..]]));
+    let tx = split.transaction_for(&live, &store).unwrap();
+    live.apply(&mut store, tx).unwrap();
+    let scene = Scene::new(live.stage(), &store);
+    let values = |name| {
+        Primvar::new(&scene, path, name)
+            .unwrap()
+            .value(Time::Default)
+            .unwrap()
+            .unwrap()
+    };
+    assert_eq!(values("id"), Value::from(vec![1, 2, 5, 6]));
+    assert_eq!(values("corner"), Value::from(vec![0, 1, 2, 6, 7, 8]));
+    let second = Mesh::get(&scene, store.path("/Second")).unwrap();
+    assert_eq!(&**second.face_vertex_indices().unwrap(), &[0, 1, 2]);
+}

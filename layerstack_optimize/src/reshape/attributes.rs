@@ -80,6 +80,20 @@ pub(super) fn read(
             | "subdivisionScheme" | "orientation" | "doubleSided" | "purpose" | "visibility"
             | "xformOpOrder" => continue,
             _ if name.starts_with("xformOp:") => continue,
+            // Preserve mesh labels and lists of names as opaque per-prim data.
+            _ if property.custom
+                && !name.starts_with(PRIMVARS_NAMESPACE)
+                && property
+                    .type_name
+                    .as_ref()
+                    .is_some_and(|ty| matches!(ty.type_name(), "string" | "string[]"))
+                && tokens
+                    .lookup(INTERPOLATION)
+                    .and_then(|key| property.metadata(key))
+                    .is_none() =>
+            {
+                continue;
+            }
             _ => {}
         }
         let (domain, data, values, width) = if name == "normals" {
@@ -181,6 +195,32 @@ impl Attribute {
             input.target.property(PropertyPath::new(path, self.data)),
             values,
         );
+    }
+
+    pub(super) fn split(
+        &self,
+        input: &Input<'_>,
+        tx: &mut Transaction,
+        path: PathId,
+        points: &[usize],
+        faces: &[usize],
+        offsets: &[usize],
+    ) {
+        match self.domain {
+            Domain::Constant => {}
+            Domain::Uniform => self.gather(input, tx, path, faces.iter().copied()),
+            Domain::Vertex | Domain::Varying => {
+                self.gather(input, tx, path, points.iter().copied());
+            }
+            Domain::FaceVarying => self.gather(
+                input,
+                tx,
+                path,
+                faces
+                    .iter()
+                    .flat_map(|&face| offsets[face]..offsets[face + 1]),
+            ),
+        }
     }
 
     pub(super) fn weld(&self, input: &Input<'_>, tx: &mut Transaction, corners: &[i32]) {

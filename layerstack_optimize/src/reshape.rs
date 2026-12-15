@@ -16,7 +16,9 @@ use crate::{
 };
 
 mod attributes;
+mod split;
 use attributes::Attribute;
+pub use split::prepare_split_components;
 
 /// Why a mesh topology edit could not be prepared or applied.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -28,6 +30,11 @@ pub enum MeshEditIssue {
     InvalidSelection,
     /// The destination layer is unavailable or read-only.
     InvalidTarget,
+    /// A requested sibling name is invalid, repeated or already occupied.
+    InvalidDestination {
+        /// Component index, starting with one for the first new sibling.
+        component: usize,
+    },
     /// The source cannot be rewritten without changing unsupported opinions.
     UnsupportedMesh,
     /// A required input may vary over time.
@@ -89,6 +96,7 @@ pub struct PreparedMeshEdit {
     target: LayerId,
     source: MeshOutput,
     outputs: Vec<MeshOutput>,
+    partition: Option<exedra_mesh::FacePartition>,
     edit: GuardedEdit,
 }
 
@@ -109,6 +117,14 @@ impl PreparedMeshEdit {
     #[must_use]
     pub fn outputs(&self) -> &[MeshOutput] {
         &self.outputs
+    }
+
+    /// Original face offsets for each output of a split, in [`Self::outputs`]
+    /// order. Returns `None` for a weld, which retains the original order.
+    pub fn source_faces(&self) -> Option<impl ExactSizeIterator<Item = &[usize]>> {
+        self.partition
+            .as_ref()
+            .map(exedra_mesh::FacePartition::components)
     }
 
     /// Get the transaction for immediate application. An empty transaction means
@@ -341,6 +357,7 @@ pub fn prepare_weld(
         target,
         source,
         outputs: vec![output],
+        partition: None,
         edit: GuardedEdit::new(live, store, target, tx),
     })
 }

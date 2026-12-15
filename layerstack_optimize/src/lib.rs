@@ -23,5 +23,8 @@ pub use normals::{
     MeshNormals, NormalError, NormalIssue, NormalOptions, NormalTimings, NormalWeighting,
     PreparedNormals, prepare_normals,
 };
-pub use reshape::{MeshEditError, MeshEditIssue, MeshOutput, PreparedMeshEdit, prepare_weld};
+pub use reshape::{
+    MeshEditError, MeshEditIssue, MeshOutput, PreparedMeshEdit, prepare_split_components,
+    prepare_weld,
+};
 pub use vertices::{MeshVertexCount, VertexCountError, count_vertices};

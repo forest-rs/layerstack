@@ -115,9 +115,8 @@ impl Loc {
         let Self::Prim { path, sites } = self else {
             return None;
         };
-        let namespace = paths.resolve(*path);
-        let name = namespace.leaf()?;
-        let parent = paths.intern(namespace.parent()?);
+        let parent = paths.parent(*path)?;
+        let name = paths.resolve(*path).leaf()?;
         let parent_loc = match sites.last() {
             Some(site) if site.host_path == parent => Self::Variant {
                 host: parent,

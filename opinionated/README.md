@@ -154,6 +154,13 @@ non-block operation selects the resolved value family; weaker incompatible
 operations are ignored and reported. A scalar `Set` is strongest-wins. A
 `Block` stops all weaker opinions.
 
+For a list alone, pass owned or borrowed edits to `resolve_list_chain` in
+strongest-to-weakest order. It stops reading at the first explicit list and
+applies the stronger edits in reverse order. A single edit needs no temporary
+list of operations. Use `resolve_list_chain_report` when you also need the
+provenance of hidden edits. It visits those edits to report why they were
+ignored.
+
 List edits follow the `ListOps` semantics of AOUSD Core §6.6.3 as implemented
 by `layerstack`. The specification requires unique item sequences. For duplicate
 explicit inputs, application follows OpenUSD: keep the first occurrence of each

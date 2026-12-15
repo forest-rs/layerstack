@@ -669,14 +669,21 @@ impl<T: Clone + Eq + Hash> ListOp<T> {
 /// Resolves a strongest-to-weakest chain of owned or borrowed list operations.
 ///
 /// Stops pulling opinions at the first explicit list, which hides the
-/// fallback and every weaker operation (AOUSD Core §6.6.3, list ops). Stronger
-/// edits are applied weakest-first to one owned result; the authored operations
-/// are never cloned. Without an explicit list, the fallback is cloned once.
+/// fallback and every weaker operation (AOUSD Core §6.6.3, list ops).
+/// Without an explicit list, the resolver clones the fallback once.
+///
+/// The weakest visible operation starts the result. The resolver buffers
+/// stronger edits and applies them in reverse input order to that same result.
+/// A single edit needs no operation buffer. The operations are never cloned.
 ///
 /// ```
 /// use opinionated::{ListOp, resolve_list_chain};
-/// let ops = [ListOp::appended(vec![3]), ListOp::explicit(vec![1, 2])];
-/// assert_eq!(resolve_list_chain(&[], &ops), vec![1, 2, 3]);
+///
+/// let append = ListOp::appended(vec![3]);
+/// assert_eq!(resolve_list_chain(&[9], [&append]), [9, 3]);
+///
+/// let replace = ListOp::explicit(vec![1, 2]);
+/// assert_eq!(resolve_list_chain(&[9], [&append, &replace]), [1, 2, 3]);
 /// ```
 #[must_use]
 pub fn resolve_list_chain<T: Clone + Eq + Hash>(

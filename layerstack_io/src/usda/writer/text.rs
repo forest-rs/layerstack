@@ -643,7 +643,7 @@ impl Writer<'_> {
     /// OpenUSD's order; an explicit empty list is `key = None`, as
     /// OpenUSD writes it (`_WriteListOpList`, `pxr/usd/sdf/fileIO_Common.cpp`).
     /// Validation guarantees the op is non-empty and not mixed.
-    fn list_op<T>(
+    pub(super) fn list_op<T>(
         &mut self,
         key: &str,
         op: &ListOp<T>,
@@ -669,8 +669,12 @@ impl Writer<'_> {
             body.name,
             body.type_name,
             body.specifier,
-            body.fields,
             layout,
+            |w, depth| {
+                if let Some(fields) = body.fields {
+                    w.prim_metadata(fields, depth);
+                }
+            },
         );
         self.prim_body(body, layout.depth + 1, layout.children);
     }
@@ -680,8 +684,8 @@ impl Writer<'_> {
         name: &str,
         type_name: Option<&str>,
         specifier: Option<Specifier>,
-        fields: Option<&Prim>,
         layout: Layout,
+        metadata: impl FnOnce(&mut Self, usize),
     ) {
         let Layout {
             depth,
@@ -706,9 +710,7 @@ impl Writer<'_> {
             }
         }
         self.string(name);
-        if let Some(fields) = fields {
-            self.prim_metadata(fields, depth);
-        }
+        metadata(self, depth);
         if variant {
             self.out.push(' ');
         } else {

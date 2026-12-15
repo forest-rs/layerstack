@@ -196,10 +196,8 @@ pub fn dictionary_cmp(a: &str, b: &str) -> core::cmp::Ordering {
         }
         _ => {}
     }
-    if dictionary_less(x, y) {
+    if dictionary_less(x, y, same) {
         Ordering::Less
-    } else if a == b {
-        Ordering::Equal
     } else {
         Ordering::Greater
     }
@@ -207,7 +205,7 @@ pub fn dictionary_cmp(a: &str, b: &str) -> core::cmp::Ordering {
 
 /// `TfDictionaryLessThan::_LessImpl`, step for step. A position at the end
 /// of a string reads as the NUL that ends a C string.
-fn dictionary_less(l: &[u8], r: &[u8]) -> bool {
+fn dictionary_less(l: &[u8], r: &[u8], common: usize) -> bool {
     let at = |s: &[u8], i: usize| s.get(i).copied().unwrap_or(0);
     // The first difference at or after `(i, j)` within `n` bytes.
     let mismatch = |mut i: usize, mut j: usize, n: usize| {
@@ -221,7 +219,10 @@ fn dictionary_less(l: &[u8], r: &[u8]) -> bool {
     let digit = |c: u8| c.is_ascii_digit();
 
     let mut end = l.len().min(r.len());
-    let (mut i, mut j) = mismatch(0, 0, end);
+    // Keep the prefix available for runs of digits spanning the first
+    // difference, but do not compare it again.
+    let (mut i, mut j) = mismatch(common, common, end - common);
+    let first = i;
     if i == end && l.len() == r.len() {
         return false;
     }
@@ -281,8 +282,7 @@ fn dictionary_less(l: &[u8], r: &[u8]) -> bool {
         return i == l.len();
     }
     // Only case or leading zeros differ: the first difference decides.
-    let (i, j) = mismatch(0, 0, l.len().min(r.len()));
-    let (x, y) = (at(l, i), at(r, j));
+    let (x, y) = (at(l, first), at(r, first));
     y == b'0' || (x != b'0' && x < y)
 }
 
@@ -419,7 +419,7 @@ mod tests {
         names.dedup();
         for a in &names {
             for b in &names {
-                let port = if super::dictionary_less(a.as_bytes(), b.as_bytes()) {
+                let port = if super::dictionary_less(a.as_bytes(), b.as_bytes(), 0) {
                     Ordering::Less
                 } else if a == b {
                     Ordering::Equal

@@ -843,6 +843,38 @@ fn spec_layout_matches_sdf_crate_data() {
 }
 
 #[test]
+fn reference_custom_data_can_pack_a_nested_list() {
+    let tags = ListOp::explicit(vec!["first".into(), "second".into()]);
+    let reference = Reference {
+        custom_data: vec![("tags".into(), Value::TokenListOp(tags.clone()))],
+        asset_path: "model.usda".into(),
+        prim_path: "/Model".into(),
+        offset: 0.0,
+        scale: 1.0,
+    };
+    let specs = layer_with(&[(
+        "refs",
+        Value::ReferenceListOp(ListOp::prepend(vec![reference])),
+    )]);
+    let file = Decoded::new(write_crate(&specs).unwrap());
+    let rep = file.rep("/Root.refs", "default");
+    let CrateValue::ListOp(outer) = decode_value(&rep, &file.data, &file.sections).unwrap() else {
+        panic!("expected reference list");
+    };
+    let [CrateValue::Dictionary(arc)] = outer.prepended_items.as_slice() else {
+        panic!("expected one reference");
+    };
+    let CrateValue::Dictionary(data) = &arc[4].1 else {
+        panic!("expected reference custom data");
+    };
+    let [(key, CrateValue::ListOp(inner))] = data.as_slice() else {
+        panic!("expected nested list");
+    };
+    assert_eq!(key, "tags");
+    assert_eq!(list_op(inner), tags);
+}
+
+#[test]
 fn relationships_connections_and_list_ops() {
     let specs = vec![
         Spec::new("/", SpecForm::PseudoRoot)

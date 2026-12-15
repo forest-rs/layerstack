@@ -78,6 +78,51 @@ impl IntWidth {
     }
 }
 
+/// AOUSD Core §16.3.4. Count one step per bucket exactly. The combined
+/// count of the other steps in a bucket bounds any one of them. Only
+/// contenders that could win or tie need individual hash table entries.
+fn common_delta(deltas: impl Iterator<Item = i64> + Clone) -> i64 {
+    #[derive(Clone, Copy, Default)]
+    struct Bucket {
+        step: i64,
+        count: usize,
+        others: usize,
+    }
+    // The bucket count only affects how often we need a second pass.
+    const BUCKETS: usize = 32;
+    let mut buckets = [Bucket::default(); BUCKETS];
+    let slot = |d: i64| usize::from(d.to_le_bytes()[0]) % BUCKETS;
+    for d in deltas.clone() {
+        let b = &mut buckets[slot(d)];
+        if b.count == 0 {
+            b.step = d;
+        }
+        if b.step == d {
+            b.count += 1;
+        } else {
+            b.others += 1;
+        }
+    }
+    // The larger signed step wins a tie, even across buckets.
+    let mut best = buckets
+        .iter()
+        .map(|b| (b.count, b.step))
+        .max()
+        .expect("nonempty bucket array");
+    if buckets.iter().any(|b| b.others >= best.0) {
+        let mut counts = HashMap::new();
+        for d in deltas {
+            let b = &buckets[slot(d)];
+            if d != b.step && b.others >= best.0 {
+                let count = counts.entry(d).or_insert(0);
+                *count += 1;
+                best = best.max((*count, d));
+            }
+        }
+    }
+    best.1
+}
+
 /// Delta + 2-bit-code encodes `values` (already sign-reinterpreted into
 /// `i64`; 32-bit inputs must lie in `i32` range).
 ///
@@ -95,40 +140,22 @@ pub(crate) fn encode_integers(values: &[i64], width: IntWidth) -> Vec<u8> {
         IntWidth::W64 => cur.wrapping_sub(prev),
     };
 
-    // Hashed: the most common delta below is the greatest by count, then
-    // by value, whatever order the counts are visited in.
-    let mut counts: HashMap<i64, usize> = HashMap::new();
-    // AOUSD Core §16.3.4: count every delta exactly. Keep the first inter-element
-    // delta in a separate counter: ramps and repeated ranges avoid a tree lookup
-    // for their usual step, without a preliminary pass or a guessed mode.
-    let cached_delta = values
-        .get(1)
-        .map_or_else(|| delta(0, values[0]), |&v| delta(values[0], v));
-    let mut cached_count = 0;
-    let mut prev = 0;
-    for &v in values {
-        let d = delta(prev, v);
-        if d == cached_delta {
-            cached_count += 1;
-        } else {
-            *counts.entry(d).or_insert(0) += 1;
-        }
-        prev = v;
-    }
-    // Highest count; among equal counts the largest delta, including the
-    // cached candidate, whether or not it is actually the most frequent one.
-    let mut common = cached_delta;
-    let mut best = cached_count;
-    for (&value, &count) in &counts {
-        if (count, value) > (best, common) {
-            best = count;
-            common = value;
-        }
-    }
-
+    let deltas = || {
+        values.iter().scan(0, |prev, &cur| {
+            Some(delta(core::mem::replace(prev, cur), cur))
+        })
+    };
     let n = values.len();
+    // A constant stride accounts for all but the first delta. With at
+    // least three values it wins outright and the zero-filled codes
+    // already describe the entire tail.
+    let stride = (n >= 3)
+        .then(|| delta(values[0], values[1]))
+        .filter(|&step| deltas().skip(2).all(|d| d == step));
+    let common = stride.unwrap_or_else(|| common_delta(deltas()));
+    let explicit = if stride.is_some() { 1 } else { n };
     let code_bytes = (n * 2).div_ceil(8);
-    let mut out = Vec::with_capacity(width.bytes() * (n + 1) + code_bytes);
+    let mut out = Vec::with_capacity(width.bytes() * (explicit + 1) + code_bytes);
     push_int(&mut out, common, width.bytes());
     let codes_at = out.len();
     out.resize(codes_at + code_bytes, 0);
@@ -143,10 +170,7 @@ pub(crate) fn encode_integers(values: &[i64], width: IntWidth) -> Vec<u8> {
         let max = (1_i64 << (bits - 1)) - 1;
         (min..=max).contains(&v)
     };
-    let mut prev = 0;
-    for (i, &v) in values.iter().enumerate() {
-        let d = delta(prev, v);
-        prev = v;
+    for (i, d) in deltas().take(explicit).enumerate() {
         let code: u8 = if d == common {
             0
         } else if fits(d, small) {
@@ -204,14 +228,35 @@ mod tests {
     }
 
     #[test]
-    fn integer_coding_cached_counts_preserve_modes_ties_and_wrapping() {
+    fn constant_stride_encodes_only_the_initial_offset() {
+        // The two-element prefix is a tie. Once the stride wins, only
+        // the first code is nonzero, even across code byte boundaries.
+        let values = [257, 258, 259, 260, 261, 262];
+        assert_eq!(
+            encode_integers(&values[..2], IntWidth::W32),
+            [1, 1, 0, 0, 4, 1]
+        );
+        assert_eq!(
+            encode_integers(&values, IntWidth::W32),
+            [1, 0, 0, 0, 2, 0, 1, 1]
+        );
+    }
+
+    #[test]
+    fn integer_coding_preserves_modes_ties_and_wrapping() {
         for width in [IntWidth::W32, IntWidth::W64] {
-            for len in [1, 3, 4, 5, 15, 16, 17, 64, 257, 4096] {
+            for len in [1, 2, 3, 4, 5, 15, 16, 17, 64, 257, 4096] {
                 for deltas in [
                     &[1][..],
                     &[5, 5, -1, -1],
                     &[-1, -1, 5, 5],
                     &[5, 1, 1, 1],
+                    // All steps share the low byte. A later step can win,
+                    // tie the first one, or split the remaining votes.
+                    &[1, 257, 257, -255],
+                    &[1, 1, 257, 257],
+                    &[1, 1, 257, -255],
+                    &[2, 2, 1, 257, 257, 513, 513],
                     &[0, 0, 0, i64::MAX, i64::MIN],
                     &[i64::from(i32::MAX), i64::from(i32::MIN), -1],
                 ] {

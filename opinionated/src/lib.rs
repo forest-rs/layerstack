@@ -683,17 +683,21 @@ pub fn resolve_list_chain<T: Clone + Eq + Hash>(
     fallback: &[T],
     ops_strong_to_weak: impl IntoIterator<Item = impl Borrow<ListOp<T>>>,
 ) -> Vec<T> {
-    let mut ops = Vec::new();
-    let mut out = None;
+    // The weakest visible operation can start the result directly. Only
+    // stronger edits need buffering, so a lone edit needs no scratch Vec.
+    let mut stronger = Vec::new();
+    let mut weakest = None;
     for op in ops_strong_to_weak {
-        if op.borrow().explicit.is_some() {
-            out = Some(op.borrow().apply_to(&[]));
+        let explicit = op.borrow().explicit.is_some();
+        if let Some(previous) = weakest.replace(op) {
+            stronger.push(previous);
+        }
+        if explicit {
             break;
         }
-        ops.push(op);
     }
-    let mut out = out.unwrap_or_else(|| fallback.to_vec());
-    for op in ops.into_iter().rev() {
+    let mut out = weakest.map_or_else(|| fallback.to_vec(), |op| op.borrow().apply_to(fallback));
+    for op in stronger.into_iter().rev() {
         op.borrow().apply_in_place(&mut out);
     }
     out

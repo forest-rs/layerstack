@@ -48,10 +48,25 @@ fn runs_on(scene: &Scene<'_>, prim: PathId, schema_types: &[&str]) -> usize {
     if schema_types.is_empty() {
         return 1;
     }
-    let applied = scene.applied_schemas(prim);
+    let Some(definition) = scene.definition(prim) else {
+        return 0;
+    };
+    let tokens = scene.store().tokens();
     schema_types
         .iter()
-        .filter(|&&schema| scene.is_a(prim, schema) || applied.contains(&schema))
+        .filter(|&&name| {
+            let Some(schema) = tokens.lookup(name) else {
+                return false;
+            };
+            // Token lookup stops at NUL. An applied name still has to match
+            // the validator's entire string.
+            definition.is_a(schema)
+                || (definition
+                    .applied_schemas()
+                    .iter()
+                    .any(|api| api.name == schema)
+                    && tokens.resolve(schema) == name)
+        })
         .count()
 }
 pub(super) fn validate(

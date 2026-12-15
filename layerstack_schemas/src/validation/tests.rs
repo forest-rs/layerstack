@@ -1183,13 +1183,16 @@ mod third_party {
         let mesh = store.path("/Mesh");
         let mut root = Layer::new(LayerId(1));
         let collection = store.tokens().intern("CollectionAPI:selection");
+        let motion = store.tokens().intern("MotionAPI");
         root.insert_prim(
             mesh,
             PrimSpec::def()
                 .with_type_name(store.tokens().intern("Mesh"))
                 .with_field(
                     store.tokens().intern("apiSchemas"),
-                    layerstack::FieldValue::from(layerstack::ListOp::explicit(vec![collection])),
+                    layerstack::FieldValue::from(layerstack::ListOp::explicit(vec![
+                        collection, motion,
+                    ])),
                 ),
         );
         store.insert_layer(root);
@@ -1221,6 +1224,8 @@ mod third_party {
         assert_eq!(run(&["Mesh", "Gprim"]).work.custom_invocations, 2);
         assert_eq!(run(&["Mesh", "Xform"]).work.custom_invocations, 1);
         assert_eq!(run(&["CollectionAPI"]).work.custom_invocations, 0);
+        assert_eq!(run(&["MotionAPI"]).work.custom_invocations, 1);
+        assert_eq!(run(&["MotionAPI\0suffix"]).work.custom_invocations, 0);
         let unknown = run(&["UsdGeomBoundable"]);
         assert_eq!(unknown.work.custom_invocations, 0);
         assert_eq!(

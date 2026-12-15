@@ -2977,7 +2977,7 @@ fn set_targets(
             Some(mapped)
         }
     };
-    write_targets(store, at, targets.as_ref(), stage, journal)
+    write_targets(store, at, targets, stage, journal)
 }
 
 /// `target` named in the layer's namespace, as the address names its
@@ -3016,10 +3016,11 @@ fn edit_target_list(
     let target = map_target(store, at, target)?;
     let authored = spec_at(layer(store, at.layer())?, &loc)
         .and_then(|spec| entries::property(spec.properties(), name))
-        .and_then(|spec| spec.targets.clone())
+        .and_then(|spec| spec.targets.as_deref())
+        .cloned()
         .unwrap_or_default();
-    let edited = prim_fields::edit_list(*authored, target, position);
-    write_targets(store, at, Some(&edited), stage, journal)
+    let edited = prim_fields::edit_list(authored, target, position);
+    write_targets(store, at, Some(edited), stage, journal)
 }
 
 /// Authors `targets`, already in the layer's namespace, on the property
@@ -3036,7 +3037,7 @@ fn edit_target_list(
 fn write_targets(
     store: &mut dyn LayerStore,
     at: &Address,
-    targets: Option<&ListOp<TargetPath>>,
+    targets: Option<ListOp<TargetPath>>,
     stage: Option<&Stage>,
     journal: &mut Journal<'_>,
 ) -> Result<(), Rejection> {
@@ -3046,16 +3047,16 @@ fn write_targets(
         .and_then(|spec| entries::property(spec.properties(), name))
         .map(|spec| spec.targets.is_some());
     match (existing, targets) {
-        (Some(_), Some(_)) | (Some(true), None) => journal.run(
+        (Some(false) | None, None) => Ok(()),
+        (Some(_), targets) => journal.run(
             store,
             Raw::Targets {
                 layer: id,
                 loc,
                 name,
-                targets: targets.cloned(),
+                targets,
             },
         ),
-        (Some(false) | None, None) => Ok(()),
         (None, Some(targets)) => {
             let prim = at.stage_path().map(|(prim, _)| prim);
             let defined = planned_definition(store, at, name, stage, journal);
@@ -3094,7 +3095,7 @@ fn write_targets(
                 // true)` stamps a relationship nothing declares `custom`.
                 (None, None) => PropertySpec::relationship().custom(),
             };
-            spec.targets = Some(Box::new(targets.clone()));
+            spec.targets = Some(Box::new(targets));
             let index =
                 ensure_and_read(store, id, &loc, journal, |parent| parent.properties().len())?;
             journal.run(

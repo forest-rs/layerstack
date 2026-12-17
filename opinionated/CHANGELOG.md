@@ -8,16 +8,30 @@ Subheadings to categorize changes are `added, changed, deprecated, removed, fixe
 
 # Changelog
 
-See the [0.2.1 release notes](#021-2026-12-15) for changes since 0.2.0.
+See the [0.2.2 release notes](#022-2026-12-17) for changes since 0.2.1.
 
 ## [Unreleased]
 
+## [0.2.2][] (2026-12-17)
+
+This release has an [MSRV][] of 1.89.
+
 ### Added
 
-- `ListOp::edits` and `ListEdit::effect_on` let callers trace one item's
-  membership without resolving a list. `SourcedList` keeps the last authored
-  source for each surviving key. Existing list reports and resolution
-  semantics are unchanged.
+- Trace one key through borrowed list edits with `ListOp::edits` and
+  `ListEdit::effect_on`. The query allocates nothing and can detect removal
+  by omission from an explicit replacement.
+  ([#653][] by [@waywardmonkeys][])
+- Keep the last authored source of each surviving key with `SourcedList`.
+  The source can borrow from the input and does not affect key equality
+  or hashing.
+  ([#653][] by [@waywardmonkeys][])
+
+### Changed
+
+- The README now points to tested rustdoc examples for choosing an API
+  and inspecting list edits.
+  ([#653][] by [@waywardmonkeys][])
 
 ## [0.2.1][] (2026-12-15)
 
@@ -127,7 +141,8 @@ This is the initial release.
 
 The crate uses `no_std` with `alloc` and has no dependencies or feature flags.
 
-[Unreleased]: https://github.com/forest-rs/layerstack/compare/opinionated-0.2.1...HEAD
+[Unreleased]: https://github.com/forest-rs/layerstack/compare/opinionated-0.2.2...HEAD
+[0.2.2]: https://github.com/forest-rs/layerstack/compare/opinionated-0.2.1...opinionated-0.2.2
 [0.2.1]: https://github.com/forest-rs/layerstack/compare/opinionated-0.2.0...opinionated-0.2.1
 [0.2.0]: https://github.com/forest-rs/layerstack/compare/opinionated-0.1.0...opinionated-0.2.0
 [0.1.0]: https://github.com/forest-rs/layerstack/releases/tag/opinionated-0.1.0
@@ -140,5 +155,6 @@ The crate uses `no_std` with `alloc` and has no dependencies or feature flags.
 [#368]: https://github.com/forest-rs/layerstack/pull/368
 [#500]: https://github.com/forest-rs/layerstack/pull/500
 [#645]: https://github.com/forest-rs/layerstack/pull/645
+[#653]: https://github.com/forest-rs/layerstack/pull/653
 
 [@waywardmonkeys]: https://github.com/waywardmonkeys

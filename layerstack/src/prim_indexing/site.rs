@@ -232,7 +232,7 @@ pub(crate) fn specs<'a>(
     store: &'a dyn LayerStore,
     stack: &'a ComputedStack<'_>,
     site: &'a SpecPath,
-) -> impl Iterator<Item = (usize, LayerId, SpecRef<'a>)> + 'a {
+) -> impl DoubleEndedIterator<Item = (usize, LayerId, SpecRef<'a>)> + 'a {
     let paths = store.paths();
     stack
         .layers
@@ -320,106 +320,32 @@ pub(crate) fn references(
             anchor = anchor.dynamic(dynamic);
         }
     }
-    let authored: Vec<(usize, LayerId, &ListOp<Reference>)> = specs(store, stack, site)
-        .map(|(strength, id, spec)| {
-            let op = if payloads {
-                spec.payloads()
-            } else {
-                spec.references()
-            };
-            (strength, id, op)
-        })
-        .filter(|(_, _, op)| !op.is_empty())
-        .collect();
-    if authored.is_empty() {
-        return Vec::new();
-    }
-    let mut result: Vec<Reference> = Vec::new();
-    let mut sources = ArcStrengths::Few(Vec::new());
-    for (strength, id, op) in authored.into_iter().rev() {
-        let mut anchored = |items: &[Reference], authors: bool| {
-            items
-                .iter()
-                .filter_map(|item| {
-                    let arc = crate::arcs::anchor_arc(store, item, id, anchor)?;
-                    if authors {
-                        let asset = item.asset_path().map(|path| store.tokens().intern(path));
-                        sources.record(&arc, strength, asset);
-                    }
-                    Some(arc)
-                })
-                .collect()
+    // List identity is the anchored reference. The strongest non-delete
+    // mention supplies its layer and authored asset path (AOUSD Core
+    // §10.3.2 and §12.4, OpenUSD _PcpComposeSiteReferencesOrPayloads).
+    let mut arcs = opinionated::SourcedList::default();
+    for (strength, id, spec) in specs(store, stack, site).rev() {
+        let op = if payloads {
+            spec.payloads()
+        } else {
+            spec.references()
         };
-        let mut composed = ListOp::new();
-        composed.explicit = op.explicit.as_deref().map(|items| anchored(items, true));
-        composed.add = anchored(&op.add, true);
-        composed.prepend = anchored(&op.prepend, true);
-        composed.append = anchored(&op.append, true);
-        composed.reorder = anchored(&op.reorder, true);
-        composed.delete = anchored(&op.delete, false);
-        composed.apply_in_place(&mut result);
+        if op.is_empty() {
+            continue;
+        }
+        arcs.apply(op, |item| {
+            let arc = crate::arcs::anchor_arc(store, item, id, anchor)?;
+            Some((arc, (strength, item.asset_path())))
+        });
     }
-    result
-        .into_iter()
-        .map(|arc| {
-            let (strength, asset_path) = sources.source(&arc);
-            SiteArc {
-                source_layer: stack.layers[strength],
-                source_offset: stack.offset_at(strength),
-                arc,
-                asset_path,
-            }
+    arcs.into_items()
+        .map(|(arc, (strength, asset_path))| SiteArc {
+            source_layer: stack.layers[strength],
+            source_offset: stack.offset_at(strength),
+            arc,
+            asset_path: asset_path.map(|path| store.tokens().intern(path)),
         })
         .collect()
-}
-
-/// The strongest layer authoring each arc of a site's list ops and the
-/// asset path as authored. List edits compare the anchored identity.
-/// AOUSD Core §10.3.2 and §12.4.
-type ArcSource = (usize, Option<TokenId>);
-
-enum ArcStrengths {
-    Few(Vec<(Reference, ArcSource)>),
-    Many(HashMap<Reference, ArcSource>),
-}
-
-impl ArcStrengths {
-    const PAIRWISE: usize = 16;
-
-    fn record(&mut self, item: &Reference, strength: usize, asset_path: Option<TokenId>) {
-        let source = (strength, asset_path);
-        match self {
-            Self::Few(few) => {
-                if let Some(entry) = few.iter_mut().find(|(arc, _)| arc == item) {
-                    entry.1 = source;
-                } else if few.len() < Self::PAIRWISE {
-                    few.push((item.clone(), source));
-                } else {
-                    let mut many: HashMap<Reference, ArcSource> =
-                        core::mem::take(few).into_iter().collect();
-                    many.insert(item.clone(), source);
-                    *self = Self::Many(many);
-                }
-            }
-            Self::Many(many) => match many.get_mut(item) {
-                Some(entry) => *entry = source,
-                None => {
-                    many.insert(item.clone(), source);
-                }
-            },
-        }
-    }
-
-    fn source(&self, arc: &Reference) -> ArcSource {
-        match self {
-            Self::Few(few) => few
-                .iter()
-                .find(|(item, _)| item == arc)
-                .map(|(_, source)| *source),
-            Self::Many(many) => many.get(arc).copied(),
-        }
-        .unwrap_or_default()
-    }
 }
 
 /// The inherits (or specializes, when `specializes`) composed across
@@ -1299,37 +1225,54 @@ mod tests {
         spec_path::VariantSelectionSite,
     };
 
-    /// The strongest layer authoring each arc is the same whether a site's
-    /// arcs are few enough to compare pairwise or are hashed: the last
-    /// layer recorded, weakest first, for each.
+    /// Membership uses the anchored reference. Even a stronger reorder or
+    /// legacy add of an existing key changes the author (AOUSD Core §12.4).
     #[test]
-    fn arc_strengths_hash_many_arcs_to_the_strongest_layer() {
-        use super::ArcStrengths;
-        use crate::Reference;
-        let store = InMemoryStore::default();
-        let arcs: Vec<Reference> = (0..40)
-            .map(|i| Reference::new(LayerId(2), store.path(&alloc::format!("/Target{i}"))))
-            .collect();
-        let other = Reference::new(LayerId(2), store.path("/Other"));
-        for count in [3, ArcStrengths::PAIRWISE, 40] {
-            let mut strengths = ArcStrengths::Few(Vec::new());
-            // The weaker layer, 2, authors every arc; the stronger, 1, every
-            // third; layer 0 authors none.
-            for arc in &arcs[..count] {
-                strengths.record(arc, 2, None);
-            }
-            for arc in arcs[..count].iter().step_by(3) {
-                strengths.record(arc, 1, None);
-            }
-            assert_eq!(
-                matches!(strengths, ArcStrengths::Many(_)),
-                count > ArcStrengths::PAIRWISE
+    fn reference_sources_follow_the_strongest_mention() {
+        use crate::{Reference, SpecPath, prim_indexing::layer_stacks::LayerStacks};
+        for count in [3, 64] {
+            let mut store = InMemoryStore::default();
+            let path = store.path("/Model");
+            let arcs: Vec<_> = (0..count)
+                .map(|i| Reference::new(LayerId(3), store.path(&alloc::format!("/Target{i}"))))
+                .collect();
+            let mut weak = PrimSpec::def();
+            weak.references.make_mut().append = arcs.clone();
+            let mut layer = Layer::new(LayerId(2));
+            layer.insert_prim(path, weak);
+            store.insert_layer(layer);
+            let mut strong = PrimSpec::over();
+            let op = strong.references.make_mut();
+            op.add.push(arcs[0].clone());
+            op.delete.push(arcs[1].clone());
+            op.reorder = arcs.iter().skip(3).step_by(3).cloned().collect();
+            let mut root = Layer::new(LayerId(1));
+            root.sublayers.push(SublayerEntry::new(LayerId(2)));
+            root.insert_prim(path, strong);
+            store.insert_layer(root);
+            let stacks = LayerStacks::default();
+            let id = stacks
+                .find_or_compute(&store, LayerId(1).into(), None)
+                .unwrap();
+            let result = super::references(
+                &store,
+                stacks.get(id),
+                &SpecPath::from_prim_path(path),
+                false,
+                None,
+                None,
             );
-            for (at, arc) in arcs[..count].iter().enumerate() {
-                let expected = if at % 3 == 0 { 1 } else { 2 };
-                assert_eq!(strengths.source(arc).0, expected, "{at} of {count}");
+            assert_eq!(result.len(), count - 1);
+            for (actual, (i, expected)) in result
+                .iter()
+                .zip(arcs.iter().enumerate().filter(|(i, _)| *i != 1))
+            {
+                assert_eq!(actual.arc.target, expected.target);
+                assert_eq!(
+                    actual.source_layer,
+                    if i % 3 == 0 { LayerId(1) } else { LayerId(2) }
+                );
             }
-            assert_eq!(strengths.source(&other).0, 0);
         }
     }
 

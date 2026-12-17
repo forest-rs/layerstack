@@ -12,6 +12,13 @@ See the [0.2.1 release notes](#021-2026-12-15) for changes since 0.2.0.
 
 ## [Unreleased]
 
+### Added
+
+- `ListOp::edits` and `ListEdit::effect_on` let callers trace one item's
+  membership without resolving a list. `SourcedList` keeps the last authored
+  source for each surviving key. Existing list reports and resolution
+  semantics are unchanged.
+
 ## [0.2.1][] (2026-12-15)
 
 This release has an [MSRV][] of 1.89.

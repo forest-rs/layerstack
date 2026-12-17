@@ -82,8 +82,13 @@
 //!   on its own or as the sparse edit of an [`OpinionFamily`].
 //! - [`TemporalPlanner`] lines up sources that each have keys at different
 //!   times, so animated values can be resolved before they are interpolated.
-//! - [`ListOp`], [`resolve_list_chain`] and [`apply_list_order`] are the list
-//!   editing pieces on their own.
+//! - [`resolve_list_chain`] reads [`ListOp`]s strongest first up to an
+//!   explicit replacement, then folds the visible edits weakest first.
+//!   [`resolve_list_chain_report`] also explains hidden operations.
+//! - To trace one key through the layers, use [`ListOp::edits`] and
+//!   [`ListEdit::effect_on`]. Use [`SourcedList`] to keep the last author
+//!   of each surviving key. Both take edits weakest first.
+//! - [`apply_list_order`] reorders runs in an existing list.
 //!
 //! Each resolve function has a `_report` variant that also returns events
 //! saying how each opinion was used. The plain variants skip that work.
@@ -198,11 +203,13 @@ mod array_edit;
 mod dictionary;
 mod family;
 mod list_edit;
+mod list_item;
 mod list_order;
 mod temporal;
 
 pub use list_edit::append_missing;
 use list_edit::{Occurrence, Positions};
+pub use list_item::{ListEdit, ListItemEffect, SourcedList};
 pub use list_order::{apply_list_order, apply_list_order_by_key};
 
 pub use temporal::{SamplePick, TemporalMode, TemporalPlanner, TemporalSample, TemporalSelection};
@@ -253,7 +260,8 @@ impl<A, F> OpinionKey<A, F> {
 /// [`ListOp::prepended`], [`ListOp::appended`], [`ListOp::deleted`],
 /// [`ListOp::added`] or [`ListOp::reordered`], adding the others with the
 /// `with_` builders; read
-/// every item it names with [`ListOp::items`].
+/// every item it names with [`ListOp::items`]. To inspect the edits that
+/// take effect, see [`ListOp::edits`].
 ///
 /// New kinds of edit may be added in minor releases, so the struct is
 /// `#[non_exhaustive]`: its fields stay public to read and assign, but it
@@ -506,7 +514,7 @@ impl<T> ListOp<T> {
 
     /// The same operation over other items: each list mapped by `f`.
     #[must_use]
-    pub fn map_lists<U>(&self, mut f: impl FnMut(&[T]) -> Vec<U>) -> ListOp<U> {
+    pub fn map_lists<'a, U>(&'a self, mut f: impl FnMut(&'a [T]) -> Vec<U>) -> ListOp<U> {
         ListOp {
             explicit: self.explicit.as_deref().map(&mut f),
             prepend: f(&self.prepend),

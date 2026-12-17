@@ -277,3 +277,79 @@ fn compositions_match_the_reference_and_apply_as_both_operations() {
         }
     }
 }
+
+/// Independently check membership, order and the last source per key.
+/// Use a small alphabet for collisions and a wide one for hashed lookups.
+#[test]
+fn item_effects_and_sources_match_the_reference() {
+    use opinionated::SourcedList;
+    use std::collections::BTreeMap;
+    let mut rng = Rng(0x5eed_0091);
+    for (alphabet, width) in [(3, 6), (40, 50), (256, 180)] {
+        let mut expected = Vec::new();
+        let mut latest = BTreeMap::new();
+        let mut membership = vec![false; usize::try_from(alphabet).unwrap()];
+        let mut actual = SourcedList::default();
+        for layer in 0..64 {
+            let op = rng.op(alphabet, width);
+            reference_apply(&op, &mut expected);
+            for key in op.inserted_items().chain(&op.reorder) {
+                latest.insert(*key, layer);
+            }
+            for edit in op.edits() {
+                for (key, present) in membership.iter_mut().enumerate() {
+                    let key = u32::try_from(key).unwrap();
+                    if let Some(effect) = edit.effect_on(*present, |item| *item == key) {
+                        *present = effect.is_present();
+                    }
+                }
+            }
+            for (key, present) in membership.iter().enumerate() {
+                let key = u32::try_from(key).unwrap();
+                assert_eq!(*present, expected.contains(&key), "{op:?}, key {key}");
+            }
+            actual.apply(&op, |key| Some((*key, layer)));
+        }
+        let sourced: Vec<_> = expected.iter().map(|k| (*k, latest[k])).collect();
+        assert_eq!(actual.into_items().collect::<Vec<_>>(), sourced);
+    }
+}
+
+/// A contributed operation may do nothing to one key. An explicit reset
+/// can remove a key without naming it at all.
+#[test]
+fn distinguish_retained_missing_removed_and_unrelated() {
+    use opinionated::{ListEdit::*, ListItemEffect::*};
+    let named = |key: &i32| *key == 1;
+    assert_eq!(Delete(&[1]).effect_on(false, named), Some(Missing));
+    assert_eq!(Reorder(&[1]).effect_on(false, named), Some(Missing));
+    assert_eq!(Add(&[1]).effect_on(true, named), Some(Retained));
+    assert_eq!(Append(&[1]).effect_on(false, named), Some(Inserted));
+    assert_eq!(Prepend(&[2]).effect_on(true, named), None);
+    assert_eq!(Explicit(&[]).effect_on(true, named), Some(Removed));
+    assert_eq!(Explicit(&[1]).effect_on(true, named), Some(Replaced));
+    let op = ListOp::explicit(vec![]).with_prepended(vec![1]);
+    assert_eq!(op.edits().collect::<Vec<_>>(), [Explicit(&[])]);
+}
+
+#[test]
+fn mapping_can_filter_and_borrow_sources_with_colliding_keys() {
+    use opinionated::SourcedList;
+    let items = ListOp::prepended(vec!["A", "B", "a", "omit"]);
+    let mut list = SourcedList::default();
+    list.apply(&items, |item| {
+        (*item != "omit").then(|| (item.to_lowercase(), item))
+    });
+    let result: Vec<_> = list.into_items().collect();
+    assert_eq!(result, [("a".to_owned(), &"a"), ("b".to_owned(), &"B")]);
+}
+
+#[test]
+fn explicit_membership_and_authored_sources_are_distinct() {
+    use opinionated::SourcedList;
+    let op = ListOp::explicit(vec![('a', 1), ('b', 2), ('a', 3)])
+        .with_appended(vec![('b', 4), ('c', 5)]);
+    let mut list = SourcedList::default();
+    list.apply(&op, |item| Some(*item));
+    assert_eq!(list.into_items().collect::<Vec<_>>(), [('a', 3), ('b', 4)]);
+}

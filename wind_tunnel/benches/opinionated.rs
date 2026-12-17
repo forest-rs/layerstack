@@ -8,7 +8,7 @@ use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use opinionated::{
-    ChainOpinion, ListOp, OpinionOp, apply_list_order_by_key, resolve_list_chain,
+    ChainOpinion, ListOp, OpinionOp, SourcedList, apply_list_order_by_key, resolve_list_chain,
     resolve_list_chain_report, resolve_ordered_chain_report,
 };
 
@@ -168,5 +168,37 @@ fn bench_list_ops(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_lists, bench_list_ops);
+/// A weak list and a stronger mention of every third item, as in a
+/// reference list whose authored order changes in a stronger layer.
+fn bench_item_sources(c: &mut Criterion) {
+    let mut group = c.benchmark_group("opinionated/items");
+    for n in [1_u32, 8, 64, 1_024] {
+        let base = ListOp::appended(ids(0..n));
+        let order = ListOp::reordered(ids((0..n).step_by(3).rev()));
+        group.bench_function(BenchmarkId::new("sources", n), |b| {
+            b.iter(|| {
+                let mut list = SourcedList::default();
+                list.apply(black_box(&base), |key| Some((*key, 0)));
+                list.apply(black_box(&order), |key| Some((*key, 1)));
+                black_box(list)
+            });
+        });
+        group.bench_function(BenchmarkId::new("one_key", n), |b| {
+            b.iter(|| {
+                let mut present = false;
+                for op in [black_box(&base), black_box(&order)] {
+                    for edit in op.edits() {
+                        if let Some(effect) = edit.effect_on(present, |key| key.0 == n - 1) {
+                            present = black_box(effect).is_present();
+                        }
+                    }
+                }
+                black_box(present)
+            });
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(benches, bench_lists, bench_list_ops, bench_item_sources);
 criterion_main!(benches);

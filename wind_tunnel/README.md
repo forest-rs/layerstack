@@ -504,3 +504,11 @@ standard nodes with registering the full library in a fresh OpenUSD registry.
 The benchmark compares selected definitions with the full library before
 timing. It includes discovery, port decoding and registration and excludes
 dropping the registry.
+
+## Stagehand change routing
+
+Run `cargo run --release -p wind_tunnel --example stagehand_changes` to
+measure a warm draw list as the number of unrelated meshes and the number
+of changed prims vary independently. Times in microseconds include routing
+and any buffer work after the stage edit. Each row reports 31 samples as
+median, 10th and 90th percentiles. The example checks actual refill counts.

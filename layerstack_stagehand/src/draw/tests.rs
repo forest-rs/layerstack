@@ -211,6 +211,7 @@ fn a_property_edit_on_one_prim_touches_only_its_item() {
     });
     // The pebble draws a new tessellation; the stone keeps the old one.
     assert_eq!(diff.rebound, [pebble]);
+    assert_eq!(diff.work.dependency_visits, 1);
     assert_eq!(diff.buffers_added.len(), 1);
     assert!(diff.freed.is_empty() && diff.matrices.is_empty() && diff.added.is_empty());
     assert_eq!(diff.work.items_read, 1);
@@ -674,6 +675,7 @@ fn a_material_reading_another_uv_set_gets_its_channel() {
     let applied = live.apply(&mut store, &back).unwrap();
     let diff = list.apply_changes(&Scene::new(live.stage(), &store), &applied.changes);
     assert_eq!(diff.materials_changed, [store.path("/Looks/Tiled")]);
+    assert!(list.uv_users.is_empty(), "last st1 reader unbound");
     assert_eq!(diff.rebuilt, [key]);
     assert_eq!(diff.work.triangulations, 1);
     let buffers = &list.buffers(key).unwrap().buffers;
@@ -1322,4 +1324,42 @@ fn curves_and_points_refill_for_values_and_lay_out_again_for_topology() {
     assert_eq!(diff.refilled, [path_buffer]);
     assert_eq!(diff.work.items_read, 1);
     assert_eq!(diff.work.items_time_invariant, 1);
+}
+
+#[test]
+fn removing_and_reactivating_a_mesh_prunes_and_restores_its_dependencies() {
+    let (mut fixture, initial) = Fixture::new();
+    let path = fixture.path("/World/Rocks/Rock");
+    let before = fixture.item("/World/Rocks/Rock");
+    for active in [false, true] {
+        let mut tx = Transaction::new();
+        tx.set_active(EditTarget::for_layer(LayerId(1)).prim(path), active);
+        let diff = fixture.apply(&tx);
+        if active {
+            assert_eq!(diff.work.dependency_edges, initial.work.dependency_edges);
+            assert_eq!(diff.added, [fixture.item("/World/Rocks/Rock")]);
+        } else {
+            assert_eq!(diff.removed, [before]);
+            assert!(diff.work.dependency_edges < initial.work.dependency_edges);
+            assert!(!fixture.list.animated.contains(&before));
+        }
+    }
+    let scene = Scene::new(fixture.live.stage(), &fixture.store);
+    let diff = fixture.list.set_time(&scene, Time::at(2.0));
+    assert_eq!(diff.work.refills, 1);
+}
+
+#[test]
+fn an_unrequested_channel_never_visits_the_mesh() {
+    let (store, live) = compose(UV_SETS);
+    let mut list = DrawList::new(DrawOptions::default());
+    list.refresh(&Scene::new(live.stage(), &store));
+    let property = store.property_path("/Plate.primvars:unused");
+    let mut changes = layerstack::Changes::default();
+    changes.resynced_properties.push(property);
+    let diff = list.apply_changes(&Scene::new(live.stage(), &store), &changes);
+    assert!(diff.is_empty());
+    assert_eq!(diff.work.channel_lookups, 1);
+    assert_eq!(diff.work.dependency_visits, 0);
+    assert_eq!(diff.work.items_read, 0);
 }

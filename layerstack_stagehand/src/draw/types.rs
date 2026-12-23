@@ -313,6 +313,13 @@ impl DrawBuffers {
 /// counts without reading the list.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DrawWork {
+    /// Namespace links and subscriptions visited routing changes to draw items.
+    /// Multiple paths can reach the same item. Item reads are coalesced.
+    pub dependency_visits: u32,
+    /// Retained namespace links and subscriptions after the update.
+    pub dependency_edges: u32,
+    /// Lookups of named primvars in the requested texture coordinate sets.
+    pub channel_lookups: u32,
     /// Prims visited discovering items under resynced paths.
     pub prims_traversed: u32,
     /// Items a change reached, whose inputs were read again.

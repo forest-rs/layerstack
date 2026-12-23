@@ -234,6 +234,8 @@ extern crate alloc;
 mod camera;
 mod curves;
 #[cfg(feature = "stage")]
+mod dependencies;
+#[cfg(feature = "stage")]
 mod draw;
 mod draw_mode;
 mod input;

@@ -22,6 +22,7 @@ use layerstack_schemas::{
 
 use crate::camera::{CAMERA_INPUTS, CameraItem};
 use crate::curves::{CurveBuffers, CurveOptions, CurvesPlan, CurvesReport};
+use crate::dependencies::Dependencies;
 use crate::draw_mode::{
     CardFace, CardGeometry, DrawMode, Standin, StandinInput, draw_mode_standin,
 };
@@ -493,6 +494,10 @@ pub struct DrawList {
     options: DrawOptions,
     xforms: XformCache,
     entries: BTreeMap<ItemId, Entry>,
+    dependencies: Dependencies<ItemId>,
+    /// Mesh buffers requesting each named UV, even when the data is missing.
+    uv_users: HashMap<String, usize>,
+    animated: BTreeSet<ItemId>,
     keys: HashMap<ItemSource, ItemId>,
     buffers: BTreeMap<BufferKey, DrawBuffers>,
     mesh_buffers: HashMap<PathId, BufferKey>,
@@ -605,8 +610,9 @@ impl Gather {
                 .saturating_sub(local_before),
         );
         self.work.items_read = count(read.len());
-        self.work.items_untouched =
-            count(list.entries.keys().filter(|id| !read.contains(*id)).count());
+        // Both edit and time updates discard reads of items since removed.
+        self.work.items_untouched = count(list.entries.len() - read.len());
+        self.work.dependency_edges = count(list.dependencies.len());
         let [cameras_added, cameras_removed, cameras_changed] = self.cameras.finish();
         let [lights_added, lights_removed, lights_changed] = self.lights.finish();
         let [materials_added, materials_removed, materials_changed] = self.shading.finish();
@@ -697,6 +703,30 @@ impl Scope {
     }
 }
 
+fn remember_uvs(users: &mut HashMap<String, usize>, names: &[String]) {
+    for name in names {
+        *users.entry(name.clone()).or_default() += 1;
+    }
+}
+
+fn forget_uvs(users: &mut HashMap<String, usize>, names: &[String]) {
+    for name in names {
+        let count = users.get_mut(name).expect("registered UV set");
+        *count -= 1;
+        if *count == 0 {
+            users.remove(name);
+        }
+    }
+}
+
+fn track_animation(animated: &mut BTreeSet<ItemId>, id: ItemId, v: Varies) {
+    if v.geometry || v.matrices || v.visibility {
+        animated.insert(id);
+    } else {
+        animated.remove(&id);
+    }
+}
+
 impl DrawList {
     /// An empty list reading the stage as `options` says; fill it with
     /// [`Self::refresh`].
@@ -706,6 +736,9 @@ impl DrawList {
             xforms: XformCache::new(options.time),
             options,
             entries: BTreeMap::new(),
+            dependencies: Dependencies::default(),
+            uv_users: HashMap::new(),
+            animated: BTreeSet::new(),
             keys: HashMap::new(),
             buffers: BTreeMap::new(),
             mesh_buffers: HashMap::new(),
@@ -854,7 +887,6 @@ impl DrawList {
         let tokens = scene.store().tokens();
         let mut dirty: HashMap<ItemId, Dirty> = HashMap::new();
         let mut found = Found::default();
-        let firsts = prototype_firsts(scene);
 
         // A draw mode input changed: which prims beneath it are drawn, or
         // drawn by a stand-in, is discovered again, as for a resync.
@@ -878,13 +910,17 @@ impl DrawList {
 
         // Resyncs: discover the items under each root, and read again every
         // item depending on a path under it.
+        let firsts = if resyncs.is_empty() {
+            HashMap::new()
+        } else {
+            prototype_firsts(scene)
+        };
+        let mut visits = 0;
         for &root in &resyncs {
             self.discover(scene, root, &firsts, &mut found);
-            for (id, entry) in &self.entries {
-                if entry.depends.iter().any(|&path| under(scene, path, root)) {
-                    dirty.entry(*id).or_default().merge(Dirty::ALL);
-                }
-            }
+            visits += self.dependencies.visit(root, |id| {
+                dirty.insert(id, Dirty::ALL);
+            });
         }
         // Prims and properties: what their names reach, under the prim.
         let mut reached: Vec<(PathId, Dirty)> = Vec::new();
@@ -894,7 +930,10 @@ impl DrawList {
         // `DrawList::apply_changes`).
         for changed in &changes.changed_properties {
             let prim = changed.property.prim_path();
-            let what = self.property_dirt(tokens.resolve(changed.property.property()));
+            let what = self.property_dirt(
+                tokens.resolve(changed.property.property()),
+                &mut gather.work,
+            );
             match reached.last_mut() {
                 Some((last, merged)) if *last == prim => merged.merge(what),
                 _ => reached.push((prim, what)),
@@ -903,7 +942,7 @@ impl DrawList {
         for property in &changes.resynced_properties {
             reached.push((
                 property.prim_path(),
-                self.property_dirt(tokens.resolve(property.property())),
+                self.property_dirt(tokens.resolve(property.property()), &mut gather.work),
             ));
         }
         let mut prototypes: BTreeSet<PathId> = BTreeSet::new();
@@ -915,38 +954,43 @@ impl DrawList {
                 found.scopes.push(Scope::Instancer(prim));
                 self.discover_instancer(scene, prim, &mut found);
             }
-            // A `GeomSubset`'s properties reach its mesh.
+            if !instancer && !what.any() {
+                continue;
+            }
+            // A new subset need not yet be in the mesh's dependencies.
             let subset_of = scene
                 .is_a(prim, "GeomSubset")
                 .then(|| paths.parent(prim))
                 .flatten();
-            for (id, entry) in &self.entries {
+            let mut mark = |id| {
+                let entry = &self.entries[&id];
                 let mut what = what;
-                let mut hit = entry.depends.iter().any(|&path| under(scene, path, prim))
-                    || subset_of == Some(entry.item.prim);
-                if let ItemSource::PointInstancer { instancer: at, .. } = entry.item.source
-                    && instancer
-                    && at == prim
+                if instancer
+                    && matches!(entry.item.source, ItemSource::PointInstancer { instancer: at, .. } if at == prim)
                 {
                     what.instances = true;
-                    hit = true;
                 }
-                // Only a stand-in reads its card settings and extent.
                 if !matches!(entry.item.source, ItemSource::DrawMode { .. }) {
                     what.standin = false;
                 }
-                if !hit || !what.any() {
-                    continue;
+                if !what.any() {
+                    return;
                 }
-                // A binding may move a prototype's instance between its
-                // material groups: discover the prototype's items again.
                 if what.material
                     && let ItemSource::Prototype { prim, .. } = entry.item.source
                     && let Some(first) = instance_root(scene, prim)
                 {
                     prototypes.insert(first);
                 }
-                dirty.entry(*id).or_default().merge(what);
+                dirty.entry(id).or_default().merge(what);
+            };
+            visits += self.dependencies.visit(prim, &mut mark);
+            if let Some(parent) = subset_of {
+                visits += self.dependencies.visit(parent, |id| {
+                    if self.entries[&id].item.prim == parent {
+                        mark(id);
+                    }
+                });
             }
         }
         for first in prototypes {
@@ -979,18 +1023,19 @@ impl DrawList {
             })
             .collect();
         let seen: HashSet<ItemSource> = found.sources.iter().copied().collect();
-        let gone: Vec<ItemId> = self
-            .entries
-            .iter()
-            .filter(|(_, entry)| {
-                !seen.contains(&entry.item.source)
-                    && found
-                        .scopes
-                        .iter()
-                        .any(|scope| scope.covers(scene, &entry.item.source))
-            })
-            .map(|(id, _)| *id)
-            .collect();
+        let mut gone = BTreeSet::new();
+        for scope in &found.scopes {
+            let root = match *scope {
+                Scope::Resync(root) | Scope::Instancer(root) | Scope::Prototype(root) => root,
+            };
+            visits += self.dependencies.visit(root, |id| {
+                let source = &self.entries[&id].item.source;
+                if !seen.contains(source) && scope.covers(scene, source) {
+                    gone.insert(id);
+                }
+            });
+        }
+        gather.work.dependency_visits = count(visits);
         for source in &found.sources {
             if let ItemSource::Prototype {
                 prim,
@@ -1022,7 +1067,7 @@ impl DrawList {
         }
         for id in gone {
             dirty.remove(&id);
-            self.remove(id, &mut gather);
+            self.remove(scene, id, &mut gather);
         }
         // An item read again entirely may match a link's expression
         // differently: its predicates read the prim's type, schemas, kind
@@ -1041,7 +1086,7 @@ impl DrawList {
             let source = entry.item.source;
             read.insert(id);
             if !self.read_item(scene, id, source, what, false, &mut gather) {
-                self.remove(id, &mut gather);
+                self.remove(scene, id, &mut gather);
             }
         }
         read.retain(|id| self.entries.contains_key(id));
@@ -1094,7 +1139,8 @@ impl DrawList {
         self.options.time = time;
         self.xforms.set_time(time);
         let mut gather = Gather::default();
-        let ids: Vec<ItemId> = self.entries.keys().copied().collect();
+        gather.work.items_time_invariant = count(self.entries.len() - self.animated.len());
+        let ids: Vec<ItemId> = self.animated.iter().copied().collect();
         let mut read = HashSet::new();
         for id in ids {
             let entry = &self.entries[&id];
@@ -1108,13 +1154,10 @@ impl DrawList {
                 material: false,
                 standin: varies.geometry,
             };
-            if !what.any() {
-                gather.work.items_time_invariant += 1;
-                continue;
-            }
+            debug_assert!(what.any(), "animated items have a varying input");
             read.insert(id);
             if !self.read_item(scene, id, source, what, false, &mut gather) {
-                self.remove(id, &mut gather);
+                self.remove(scene, id, &mut gather);
             }
         }
         let cameras: Vec<PathId> = self
@@ -1414,18 +1457,29 @@ impl DrawList {
         roots: &[PathId],
         gather: &mut Gather,
     ) {
-        let bound: BTreeSet<PathId> = self
-            .entries
-            .values()
-            .flat_map(|entry| {
-                entry
-                    .item
-                    .material
-                    .iter()
-                    .chain(entry.item.subset_materials.iter().flatten())
-                    .copied()
-            })
-            .collect();
+        // Only changes to membership or bindings can change the bound set.
+        let bindings_changed = !gather.added.is_empty()
+            || !gather.removed.is_empty()
+            || !gather.materials.is_empty()
+            || !gather.shading.added.is_empty();
+        if !bindings_changed && self.materials.is_empty() {
+            return;
+        }
+        let bound: BTreeSet<PathId> = if bindings_changed {
+            self.entries
+                .values()
+                .flat_map(|entry| {
+                    entry
+                        .item
+                        .material
+                        .iter()
+                        .chain(entry.item.subset_materials.iter().flatten())
+                        .copied()
+                })
+                .collect()
+        } else {
+            self.materials.keys().copied().collect()
+        };
         let gone: Vec<PathId> = self
             .materials
             .keys()
@@ -1464,6 +1518,7 @@ impl DrawList {
             && gather.shading.removed.is_empty()
             && gather.materials.is_empty()
             && gather.added.is_empty()
+            && gather.removed.is_empty()
         {
             return;
         }
@@ -1489,7 +1544,7 @@ impl DrawList {
             }
         }
         let time = self.options.time;
-        let mut planned: Vec<BufferKey> = Vec::new();
+        let mut planned = HashSet::new();
         for (key, names) in wanted {
             let names: Vec<String> = names.into_iter().collect();
             let Some(buffer) = self.buffers.get_mut(&key) else {
@@ -1515,14 +1570,17 @@ impl DrawList {
             buffer.plan = Some(plan);
             drop(uv_sets);
             buffer.mesh = Some(mesh);
+            forget_uvs(&mut self.uv_users, &buffer.uv_sets);
+            remember_uvs(&mut self.uv_users, &names);
             buffer.uv_sets = names;
-            planned.push(key);
+            planned.insert(key);
         }
         // The sets drawn now might vary where the old ones did not.
         for entry in self.entries.values_mut() {
             if planned.contains(&entry.item.buffer) {
                 let buffer = self.buffers.get(&entry.item.buffer);
                 entry.varies.geometry = geometry_might_vary(scene, entry.item.prim, buffer);
+                track_animation(&mut self.animated, entry.item.id, entry.varies);
             }
         }
     }
@@ -2201,6 +2259,22 @@ impl DrawList {
         if previous.is_none() {
             self.keys.insert(source, id);
         }
+        if self
+            .entries
+            .get(&id)
+            .is_none_or(|old| old.depends != depends)
+        {
+            let paths = scene.store().paths();
+            if let Some(old) = self.entries.get(&id) {
+                for &path in &old.depends {
+                    self.dependencies.remove(paths, path, id);
+                }
+            }
+            for &path in &depends {
+                self.dependencies.insert(paths, path, id);
+            }
+        }
+        track_animation(&mut self.animated, id, varies);
         self.entries.insert(
             id,
             Entry {
@@ -2215,14 +2289,12 @@ impl DrawList {
     /// What a property's change may change of the items under its prim
     /// ([`property_dirt`]); a texture coordinate set a buffer is drawn
     /// with (`primvars:<name>` and its `:indices`) is geometry too.
-    fn property_dirt(&self, name: &str) -> Dirty {
+    fn property_dirt(&self, name: &str, work: &mut DrawWork) -> Dirty {
         let mut dirty = property_dirt(name);
         if let Some(set) = name.strip_prefix("primvars:") {
             let set = set.strip_suffix(":indices").unwrap_or(set);
-            dirty.geometry |= self
-                .buffers
-                .values()
-                .any(|buffer| buffer.uv_sets.iter().any(|drawn| drawn == set));
+            work.channel_lookups += 1;
+            dirty.geometry |= self.uv_users.contains_key(set);
         }
         dirty
     }
@@ -2320,6 +2392,7 @@ impl DrawList {
                 gather.work.triangulations += 1;
                 let key = self.next_key();
                 gather.buffers_added.insert(key);
+                remember_uvs(&mut self.uv_users, &uv_sets);
                 self.buffers.insert(
                     key,
                     DrawBuffers {
@@ -2593,6 +2666,7 @@ impl DrawList {
             return;
         }
         let buffer = self.buffers.remove(&key).expect("present");
+        forget_uvs(&mut self.uv_users, &buffer.uv_sets);
         match &buffer.shape {
             Some(shape) => {
                 self.shape_buffers.remove(&shape_key(shape));
@@ -2608,10 +2682,14 @@ impl DrawList {
         gather.buffers_added.remove(&key);
     }
 
-    fn remove(&mut self, id: ItemId, gather: &mut Gather) {
+    fn remove(&mut self, scene: &Scene<'_>, id: ItemId, gather: &mut Gather) {
         let Some(entry) = self.entries.remove(&id) else {
             return;
         };
+        self.animated.remove(&id);
+        for path in entry.depends {
+            self.dependencies.remove(scene.store().paths(), path, id);
+        }
         self.keys.remove(&entry.item.source);
         self.release(entry.item.buffer, gather);
         if !gather.added.remove(&id) {

@@ -193,12 +193,16 @@ impl StageMesh {
         &self.unread
     }
 
+    pub(crate) fn same_points(&self, other: &Self) -> bool {
+        same(&self.points, &other.points)
+    }
+
     /// Whether `other` holds the same points and primvars, value for
     /// value (the same shared arrays, or equal ones).
     pub(crate) fn same_values(&self, other: &Self) -> bool {
         same(&self.points, &other.points) && self.same_primvars(other) && {
             let (a, b) = (self.input(), other.input());
-            same_primvar(a.normals.as_ref(), b.normals.as_ref())
+            same_channel(a.normals.as_ref(), b.normals.as_ref())
         }
     }
 
@@ -207,14 +211,12 @@ impl StageMesh {
     /// buffers.
     pub(crate) fn same_primvars(&self, other: &Self) -> bool {
         let (a, b) = (self.input(), other.input());
-        same_uv(a.st.as_ref(), b.st.as_ref())
-            && same_primvar(a.display_color.as_ref(), b.display_color.as_ref())
+        same_channel(a.st.as_ref(), b.st.as_ref())
+            && same_channel(a.display_color.as_ref(), b.display_color.as_ref())
             && self.uv_sets.len() == other.uv_sets.len()
-            && self
-                .uv_sets
-                .iter()
-                .zip(&other.uv_sets)
-                .all(|(a, b)| a.0 == b.0 && same_uv(Some(&a.1.primvar()), Some(&b.1.primvar())))
+            && self.uv_sets.iter().zip(&other.uv_sets).all(|(a, b)| {
+                a.0 == b.0 && same_channel(Some(&a.1.primvar()), Some(&b.1.primvar()))
+            })
     }
 
     /// The texture coordinate sets read besides `st`, for
@@ -271,10 +273,10 @@ pub(crate) fn same_primvar<T: PartialEq>(
     same_primvar_by(a, b, |a, b| a == b)
 }
 
-/// Texture coordinates are packed by their float bits.
-pub(crate) fn same_uv(
-    a: Option<&Primvar<'_, [f32; 2]>>,
-    b: Option<&Primvar<'_, [f32; 2]>>,
+/// Mesh channels are packed by their float bits.
+pub(crate) fn same_channel<const N: usize>(
+    a: Option<&Primvar<'_, [f32; N]>>,
+    b: Option<&Primvar<'_, [f32; N]>>,
 ) -> bool {
     same_primvar_by(a, b, |a, b| {
         a.len() == b.len()

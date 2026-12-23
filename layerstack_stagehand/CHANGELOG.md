@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `MeshPlan::with_surface` retains source corners. Draw lists expose them
+  through `DrawBuffers::surface` and retain the source mesh. Channel edits
+  that change vertex sharing reuse those triangles and increment
+  `DrawWork::repacks`. Use `DrawDiff::rebuilt` to replace a layout whether
+  or not the triangulation changed.
+
 - Route sparse edits through retained path dependencies and named UV requests.
   Time changes visit the animated items. `DrawWork` now reports dependency
   edges, visits and channel lookups. Use `..Default::default()` when constructing

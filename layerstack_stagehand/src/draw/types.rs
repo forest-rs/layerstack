@@ -285,6 +285,20 @@ impl DrawBuffers {
         self.plan.as_ref().map(MeshPlan::report)
     }
 
+    /// Source mesh before vertex packing, including authored indices and
+    /// interpolation. Shapes, curves and points have no source mesh.
+    #[must_use]
+    pub fn source_mesh(&self) -> Option<&StageMesh> {
+        self.mesh.as_ref()
+    }
+
+    /// The mesh's triangulation in authored corner space, independent of
+    /// how many vertices the preview material needs.
+    #[must_use]
+    pub fn surface(&self) -> Option<crate::MeshSurface<'_>> {
+        self.plan.as_ref()?.surface()
+    }
+
     /// Each vertex's source point, for a mesh ([`MeshPlan::vertex_points`]):
     /// how a renderer gathers per-point data, such as joint influences,
     /// into [`Self::buffers`]' vertex order. `None` for a shape, curves or
@@ -347,6 +361,8 @@ pub struct DrawWork {
     /// Meshes planned: faces triangulated and vertices split. A new mesh,
     /// or a new topology, subset or primvar layout.
     pub triangulations: u32,
+    /// Vertex layouts rebuilt from retained triangles without triangulating.
+    pub repacks: u32,
     /// Implicit shapes tessellated.
     pub tessellations: u32,
     /// Cameras read: computed again.

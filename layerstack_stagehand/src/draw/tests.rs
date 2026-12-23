@@ -571,7 +571,8 @@ fn edit_welded_uv_set(
     assert!(warm_corners.contains(&(0, [1., 1., 0.], [1., 1.], Some(expected))));
     assert!(warm_corners.contains(&(1, [1., 1., 0.], [1., 1.], Some([2., 1.]))));
     assert_eq!(diff.work.refills, refills);
-    assert_eq!(diff.work.triangulations, 1 - refills);
+    assert_eq!(diff.work.triangulations, 0);
+    assert_eq!(diff.work.repacks, 1 - refills);
 }
 
 const WELDED_UV_SET: &str = r#"    texCoord2f[] primvars:st1 = [(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)] (
@@ -677,7 +678,8 @@ fn a_material_reading_another_uv_set_gets_its_channel() {
     assert_eq!(diff.materials_changed, [store.path("/Looks/Tiled")]);
     assert!(list.uv_users.is_empty(), "last st1 reader unbound");
     assert_eq!(diff.rebuilt, [key]);
-    assert_eq!(diff.work.triangulations, 1);
+    assert_eq!(diff.work.triangulations, 0);
+    assert_eq!(diff.work.repacks, 1);
     let buffers = &list.buffers(key).unwrap().buffers;
     assert!(buffers.uv_sets.is_empty());
     assert_eq!(buffers.positions.len(), 4);
@@ -841,7 +843,8 @@ def Scope "Looks" {{{}
     let diff = list.set_time(&scene, Time::at(10.0));
     assert_eq!(diff.materials_changed, [store.path("/Looks/Shifting")]);
     assert_eq!(diff.rebuilt, [key]);
-    assert_eq!(diff.work.triangulations, 1);
+    assert_eq!(diff.work.triangulations, 0);
+    assert_eq!(diff.work.repacks, 1);
     let buffers = &list.buffers(key).unwrap().buffers;
     assert_eq!(buffers.uv_sets[0].name, "st1");
     assert_eq!(
@@ -1362,4 +1365,51 @@ fn an_unrequested_channel_never_visits_the_mesh() {
     assert_eq!(diff.work.channel_lookups, 1);
     assert_eq!(diff.work.dependency_visits, 0);
     assert_eq!(diff.work.items_read, 0);
+}
+
+#[test]
+fn face_varying_normals_and_colors_can_split_and_rejoin_without_triangulation() {
+    for name in ["normals", "primvars:displayColor"] {
+        let ty = if name == "normals" {
+            "normal3f[]"
+        } else {
+            "color3f[]"
+        };
+        let text = alloc::format!(
+            r#"#usda 1.0
+def Mesh "Plate" {{
+    int[] faceVertexCounts = [3,3]
+    int[] faceVertexIndices = [0,1,2,0,2,3]
+    point3f[] points = [(0,0,0),(1,0,0),(1,1,0),(0,1,0)]
+    {ty} {name} = [(0,0,1),(0,0,1),(0,0,1),(0,0,1),(0,0,1),(0,0,1)] (
+        interpolation = "faceVarying"
+    )
+}}"#
+        );
+        let (mut store, mut live) = compose(&text);
+        let mut list = DrawList::new(DrawOptions::default());
+        list.refresh(&Scene::new(live.stage(), &store));
+        let key = list.items().next().unwrap().buffer;
+        let prop = store.property_path(&alloc::format!("/Plate.{name}"));
+        for (value, vertices) in [([1., 0., 0.], 5), ([0., 0., 1.], 4)] {
+            let mut values = [[0., 0., 1.]; 6];
+            values[4] = value;
+            let mut tx = Transaction::new();
+            tx.set_default(
+                EditTarget::for_layer(LayerId(1)).property(prop),
+                layerstack_schemas::value::write_float3_array(&values, store.tokens()),
+            );
+            let applied = live.apply(&mut store, &tx).unwrap();
+            let scene = Scene::new(live.stage(), &store);
+            let diff = list.apply_changes(&scene, &applied.changes);
+            assert_eq!(diff.work.triangulations, 0);
+            assert_eq!(diff.work.repacks, 1);
+            assert_eq!(diff.rebuilt, [key]);
+            let buffers = &list.buffers(key).unwrap().buffers;
+            assert_eq!(buffers.positions.len(), vertices);
+            let channel = buffers.colors.as_ref().unwrap_or(&buffers.normals);
+            assert_eq!(channel[buffers.indices[2] as usize], [0., 0., 1.]);
+            assert_eq!(channel[buffers.indices[4] as usize], value);
+        }
+    }
 }

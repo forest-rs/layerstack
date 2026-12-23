@@ -1086,3 +1086,60 @@ fn vertex_points_gather_per_point_data_into_split_vertices() {
         }
     }
 }
+
+#[test]
+fn independent_layouts_follow_the_same_source_corners() {
+    let input = mesh(&[3, 3], &[0, 1, 2, 0, 2, 3], &[[0.0; 3]; 4]);
+    let plan = MeshPlan::with_surface(&input, &MeshOptions::default());
+    let surface = plan.surface().unwrap();
+    let mut overlay = crate::VertexLayout::default();
+    let values = [1.0_f32, 2.0, 3.0, 4.0, 9.0];
+    let heat = Primvar::new(&values, Interpolation::FaceVarying);
+    for (index, count) in [(2, 4), (4, 5), (2, 4)] {
+        let indices = [0, 1, 2, 0, index, 3];
+        let sample = surface.sampler(heat.with_indices(&indices)).unwrap();
+        surface.pack_by(&mut overlay, |c| sample(c).to_bits());
+        assert_eq!(overlay.vertices.len(), count);
+        for (i, &v) in overlay.indices.iter().enumerate() {
+            let corner = overlay.vertices[v as usize];
+            assert_eq!(corner.point, [0, 1, 2, 0, 2, 3][i]);
+            assert_eq!(*sample(corner), values[indices[i] as usize]);
+        }
+        assert_eq!(plan.vertex_points().len(), 4);
+    }
+    assert!(surface.sampler(heat).is_err());
+    assert!(
+        surface
+            .sampler(heat.with_indices(&[0, 0, 0, 0, -1, 0]))
+            .is_err()
+    );
+    assert!(
+        MeshPlan::new(&input, &MeshOptions::default())
+            .surface()
+            .is_none()
+    );
+}
+
+#[test]
+fn surface_follows_holes_subsets_and_left_handed_winding() {
+    let mut input = mesh(&[3, 3, 3], &[0, 1, 2, 0, 2, 3, 0, 3, 1], &[[0.0; 3]; 4]);
+    input.topology.hole_indices = &[1];
+    input.topology.orientation = Orientation::LeftHanded;
+    input.subsets = FaceSubsets {
+        faces: &[2],
+        ends: &[1],
+    };
+    let plan = MeshPlan::with_surface(&input, &MeshOptions::default());
+    let surface = plan.surface().unwrap();
+    let buffers = plan.buffers(&input).unwrap();
+    assert_eq!(surface.ranges(), buffers.ranges);
+    assert_eq!(buffers.triangle_faces, [2, 0]);
+    for (i, corner) in surface.corners().enumerate() {
+        assert_eq!(corner.face, buffers.triangle_faces[i / 3]);
+        assert_eq!(corner.corner / 3, corner.face);
+        assert_eq!(
+            corner.point,
+            plan.vertex_points()[buffers.indices[i] as usize]
+        );
+    }
+}

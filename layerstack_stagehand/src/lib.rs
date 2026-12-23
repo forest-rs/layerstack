@@ -253,6 +253,7 @@ mod shapes;
 mod stage;
 #[cfg(feature = "stage")]
 mod stage_curves;
+mod surface;
 mod triangulate;
 
 #[cfg(test)]
@@ -308,6 +309,7 @@ pub use shapes::{Axis, Shape, Tessellation, tessellate};
 pub use stage::{StageMesh, read_shape};
 #[cfg(feature = "stage")]
 pub use stage_curves::{StageCurves, StagePoints};
+pub use surface::{MeshCorner, MeshSurface, VertexLayout};
 pub use triangulate::Triangulation;
 
 /// Why a NURBS curve cannot be evaluated, carried by [`CurveNoteKind::Nurbs`].

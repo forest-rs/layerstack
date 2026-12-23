@@ -1561,13 +1561,8 @@ impl DrawList {
                 uv_sets: &uv_sets,
                 ..mesh.input()
             };
-            let plan = MeshPlan::new(&input, &self.options.mesh);
-            gather.work.triangulations += 1;
+            Self::repack_mesh(buffer, &mesh, &input, &self.options.mesh, &mut gather.work);
             gather.rebuilt.insert(key);
-            buffer.buffers = plan.buffers(&input).expect("its own input");
-            buffer.revision += 1;
-            buffer.subsets = mesh.subset_paths().to_vec();
-            buffer.plan = Some(plan);
             drop(uv_sets);
             buffer.mesh = Some(mesh);
             forget_uvs(&mut self.uv_users, &buffer.uv_sets);
@@ -2307,6 +2302,34 @@ impl DrawList {
             .unwrap_or(false)
     }
 
+    fn repack_mesh(
+        buffer: &mut DrawBuffers,
+        mesh: &StageMesh,
+        input: &MeshInput<'_>,
+        options: &MeshOptions,
+        work: &mut DrawWork,
+    ) {
+        let plan = buffer.plan.as_mut().expect("mesh plan");
+        let old = buffer.mesh.as_ref().expect("source mesh");
+        // Ear clipping depends on positions. Reuse only an unchanged
+        // source surface and identical subset assignment.
+        if plan.report().topology_problem.is_none()
+            && plan.same_topology(&input.topology)
+            && old.topology().subdivision_scheme == mesh.topology().subdivision_scheme
+            && old.input().subsets == input.subsets
+            && old.same_points(mesh)
+        {
+            plan.repack(input);
+            work.repacks += 1;
+        } else {
+            *plan = MeshPlan::with_surface(input, options);
+            work.triangulations += 1;
+        }
+        buffer.buffers = plan.buffers(input).expect("its own input");
+        buffer.revision += 1;
+        buffer.subsets = mesh.subset_paths().to_vec();
+    }
+
     /// The buffer `item` draws, read again: kept, refilled or rebuilt in
     /// place for a mesh, shared or tessellated for a shape. `None` when
     /// the prim draws nothing.
@@ -2340,32 +2363,37 @@ impl DrawList {
                         && old.topology().subdivision_scheme == mesh.topology().subdivision_scheme
                         && old.input().subsets == input.subsets;
                     if same_shape && old.same_values(&mesh) {
+                        buffer.subsets = mesh.subset_paths().to_vec();
                         gather.work.buffers_reused += 1;
                         drop(sets);
                         buffer.mesh = Some(mesh);
                         return Some(key);
                     }
                     if same_shape {
-                        let filled = if old.same_primvars(&mesh) {
-                            let mut buffers = buffer.buffers.clone();
-                            plan.refill(&mut buffers, input.points, input.normals.as_ref())
-                                .map(|()| buffers)
-                        } else {
-                            let old_sets = old.uv_sets();
-                            let old_input = MeshInput {
-                                uv_sets: &old_sets,
-                                ..old.input()
-                            };
-                            if plan.can_refill_uvs(&old_input, &input) {
-                                plan.buffers(&input)
-                            } else {
-                                Err(crate::PlanMismatch::Channel("uvSets"))
-                            }
+                        let old_sets = old.uv_sets();
+                        let old_input = MeshInput {
+                            uv_sets: &old_sets,
+                            ..old.input()
                         };
-                        if let Ok(filled) = filled {
+                        let refilled = plan.can_refill(&old_input, &input)
+                            && if old.same_primvars(&mesh) {
+                                // Refill checks the inputs before mutating. Keep the index
+                                // and material arrays in place on the animation path.
+                                plan.refill(
+                                    &mut buffer.buffers,
+                                    input.points,
+                                    input.normals.as_ref(),
+                                )
+                                .is_ok()
+                            } else if let Ok(filled) = plan.buffers(&input) {
+                                buffer.buffers = filled;
+                                true
+                            } else {
+                                false
+                            };
+                        if refilled {
                             gather.work.refills += 1;
                             gather.refilled.insert(key);
-                            buffer.buffers = filled;
                             buffer.revision += 1;
                             buffer.subsets = mesh.subset_paths().to_vec();
                             drop(sets);
@@ -2373,13 +2401,8 @@ impl DrawList {
                             return Some(key);
                         }
                     }
-                    let plan = MeshPlan::new(&input, &self.options.mesh);
-                    gather.work.triangulations += 1;
+                    Self::repack_mesh(buffer, &mesh, &input, &self.options.mesh, &mut gather.work);
                     gather.rebuilt.insert(key);
-                    buffer.buffers = plan.buffers(&input).expect("its own input");
-                    buffer.revision += 1;
-                    buffer.subsets = mesh.subset_paths().to_vec();
-                    buffer.plan = Some(plan);
                     drop(sets);
                     buffer.mesh = Some(mesh);
                     return Some(key);
@@ -2388,7 +2411,7 @@ impl DrawList {
                     uv_sets: &sets,
                     ..mesh.input()
                 };
-                let plan = MeshPlan::new(&input, &self.options.mesh);
+                let plan = MeshPlan::with_surface(&input, &self.options.mesh);
                 gather.work.triangulations += 1;
                 let key = self.next_key();
                 gather.buffers_added.insert(key);

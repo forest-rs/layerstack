@@ -12,6 +12,12 @@ The latest release notes for `@forest-rs/layerstack_stagehand` are for [0.1.3](#
 
 ## [Unreleased]
 
+### Changed
+
+- Route property edits and time updates through retained subscriptions.
+  Draw work now includes `dependencyVisits`, `dependencyEdges` and
+  `channelLookups`. Include these counters in mock work records.
+
 ## [0.1.3][] (2026-12-15)
 
 ### Added

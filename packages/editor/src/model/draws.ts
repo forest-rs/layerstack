@@ -173,7 +173,7 @@ export interface ViewportUpdate {
   readonly materialsChanged: ReadonlySet<string>;
   /** Light links whose linked draws changed, summed over the records. */
   readonly links: number;
-  /** The work done, summed. */
+  /** Work across records, with retained counts from the final record. */
   readonly work: DrawWork;
   /** Items whose skinning was bound again, begun or ended: their objects made again. */
   readonly reskinned: ReadonlySet<number>;
@@ -256,6 +256,9 @@ export interface UpdateSummary {
 }
 
 const EMPTY_WORK: DrawWork = {
+  dependencyVisits: 0,
+  dependencyEdges: 0,
+  channelLookups: 0,
   primsTraversed: 0,
   itemsRead: 0,
   itemsUntouched: 0,
@@ -327,9 +330,12 @@ export function primColor(stage: Stage, path: string, time?: number): Pick<ViewI
   return color === null ? { color: [0.6, 0.6, 0.6], colorSource: "fallback" } : { color, colorSource: "material" };
 }
 
-/** A diff's work added to `into`; `itemsUntouched` is the last diff's. */
+/** Sum work across diffs. Retained edge and untouched item counts describe the latest diff. */
 function addWork(into: DrawWork, work: DrawWork): DrawWork {
   return {
+    dependencyVisits: into.dependencyVisits + work.dependencyVisits,
+    dependencyEdges: work.dependencyEdges,
+    channelLookups: into.channelLookups + work.channelLookups,
     primsTraversed: into.primsTraversed + work.primsTraversed,
     itemsRead: into.itemsRead + work.itemsRead,
     itemsUntouched: work.itemsUntouched,

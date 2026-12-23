@@ -176,6 +176,8 @@ pub struct MeshPlan {
     /// Per vertex, its source point. Only retain the representative corner
     /// and face maps when a drawn channel actually gathers through them.
     vertex_point: Vec<u32>,
+    /// Source offsets, in triangle order. Only kept for multi-consumer plans.
+    source_corners: Option<Vec<u32>>,
     vertex_corner: Vec<u32>,
     vertex_face: Vec<u32>,
     indices: Vec<u32>,
@@ -196,6 +198,31 @@ impl MeshPlan {
     /// vertices where a normal, `st` or color differs between corners.
     #[must_use]
     pub fn new(input: &MeshInput<'_>, options: &MeshOptions) -> Self {
+        Self::build(input, options, false)
+    }
+
+    /// Plan once and retain the surface for additional consumers. Costs
+    /// one extra u32 per triangle corner. Use [`Self::new`] when only the
+    /// standard draw buffers will be needed.
+    #[must_use]
+    pub fn with_surface(input: &MeshInput<'_>, options: &MeshOptions) -> Self {
+        Self::build(input, options, true)
+    }
+
+    /// Source triangulation if requested by [`Self::with_surface`].
+    #[must_use]
+    pub fn surface(&self) -> Option<crate::MeshSurface<'_>> {
+        Some(crate::MeshSurface {
+            points: self.points,
+            faces: self.faces,
+            face_indices: &self.face_indices,
+            corners: self.source_corners.as_deref()?,
+            triangle_faces: &self.triangle_faces,
+            ranges: &self.ranges,
+        })
+    }
+
+    fn build(input: &MeshInput<'_>, options: &MeshOptions, retain: bool) -> Self {
         let topology = &input.topology;
         let faces = u32::try_from(topology.face_vertex_counts.len()).unwrap_or(u32::MAX);
         let points = u32::try_from(input.points.len()).unwrap_or(u32::MAX);
@@ -220,6 +247,7 @@ impl MeshPlan {
             points,
             faces,
             vertex_point: Vec::new(),
+            source_corners: retain.then(Vec::new),
             vertex_corner: Vec::new(),
             vertex_face: Vec::new(),
             indices: Vec::new(),
@@ -238,43 +266,6 @@ impl MeshPlan {
         }
         let corners = topology.face_vertex_indices.len();
         let flip = topology.orientation == Orientation::LeftHanded;
-
-        // The channels, validated; each splits vertices only where it is
-        // per face or per corner.
-        let normals = checked(input.normals.as_ref(), faces, points, corners);
-        report.normals_channel = normals.0;
-        report.normals = if normals.1.is_some() {
-            NormalsSource::Authored
-        } else {
-            NormalsSource::Computed
-        };
-        let st = checked(input.st.as_ref(), faces, points, corners);
-        report.st = st.0;
-        let color = checked(input.display_color.as_ref(), faces, points, corners);
-        report.display_color = color.0;
-        plan.normals = normals.1;
-        plan.st = st.1;
-        plan.color = color.1;
-        let mut splits = Vec::new();
-        add_split(&mut splits, normals.1.and(input.normals.as_ref()));
-        add_split(&mut splits, st.1.and(input.st.as_ref()));
-        add_split(&mut splits, color.1.and(input.display_color.as_ref()));
-        for set in input.uv_sets {
-            if set.name == "st" || report.uv_sets.iter().any(|seen| seen.name == set.name) {
-                continue;
-            }
-            let (state, layout) = checked(Some(&set.primvar), faces, points, corners);
-            report.uv_sets.push(UvSetReport {
-                name: set.name.into(),
-                state,
-            });
-            if let Some(layout) = layout {
-                plan.uv_sets.push((set.name.into(), layout));
-                add_split(&mut splits, Some(&set.primvar));
-            }
-        }
-        let keep_corner = splits.iter().any(|split| split.per_corner);
-        let keep_face = splits.iter().any(|split| !split.per_corner);
 
         // Faces to triangles, in face order, skipping holes and degenerate
         // faces as Hydra does (`HdMeshUtil::ComputeTriangleIndices`).
@@ -352,9 +343,8 @@ impl MeshPlan {
             }
         }
 
-        // Triangles in range order, each corner a vertex keyed by its point
-        // and its channels' elements.
-        let mut vertices = VertexMap::new(points as usize, corners, splits.len());
+        // Assemble a source-corner stream in range order. The default
+        // plan reuses its allocation for packed indices.
         plan.indices.reserve_exact(3 * triangles.len());
         plan.triangle_faces.reserve_exact(triangles.len());
         // The faces in range order, each range in face order (a stable sort).
@@ -378,21 +368,7 @@ impl MeshPlan {
                     report.unassigned_faces += 1;
                 }
                 for triangle in &triangles[span] {
-                    for &corner in triangle {
-                        let point = topology.face_vertex_indices[corner as usize] as u32;
-                        let next = small(plan.vertex_point.len());
-                        let vertex = vertices.index(point, face, corner, &splits, next);
-                        if vertex == next {
-                            plan.vertex_point.push(point);
-                            if keep_corner {
-                                plan.vertex_corner.push(corner);
-                            }
-                            if keep_face {
-                                plan.vertex_face.push(face);
-                            }
-                        }
-                        plan.indices.push(vertex);
-                    }
+                    plan.indices.extend_from_slice(triangle);
                     plan.triangle_faces.push(face);
                 }
             }
@@ -405,9 +381,94 @@ impl MeshPlan {
         }
         report.triangles = small(plan.triangle_faces.len());
         report.triangle_corners = small(plan.indices.len());
-        report.vertices = small(plan.vertex_point.len());
         plan.report = report;
+        if let Some(source) = &mut plan.source_corners {
+            source.clone_from(&plan.indices);
+        }
+        plan.pack(input);
         plan
+    }
+
+    /// Re-weld a retained surface after a channel edit. Callers check
+    /// topology, points and subset membership before reusing the triangles.
+    #[cfg(feature = "stage")]
+    pub(crate) fn repack(&mut self, input: &MeshInput<'_>) {
+        self.indices
+            .clone_from(self.source_corners.as_ref().expect("retained surface"));
+        self.vertex_point.clear();
+        self.vertex_corner.clear();
+        self.vertex_face.clear();
+        self.uv_sets.clear();
+        self.report.uv_sets.clear();
+        self.pack(input);
+    }
+
+    fn pack(&mut self, input: &MeshInput<'_>) {
+        let (faces, points, corners) = (self.faces, self.points, self.face_indices.len());
+        let report = &mut self.report;
+        // The channels, validated; each splits vertices only where it is
+        // per face or per corner.
+        let normals = checked(input.normals.as_ref(), faces, points, corners);
+        report.normals_channel = normals.0;
+        report.normals = if normals.1.is_some() {
+            NormalsSource::Authored
+        } else {
+            NormalsSource::Computed
+        };
+        let st = checked(input.st.as_ref(), faces, points, corners);
+        report.st = st.0;
+        let color = checked(input.display_color.as_ref(), faces, points, corners);
+        report.display_color = color.0;
+        self.normals = normals.1;
+        self.st = st.1;
+        self.color = color.1;
+        let mut splits = Vec::new();
+        add_split(&mut splits, normals.1.and(input.normals.as_ref()));
+        add_split(&mut splits, st.1.and(input.st.as_ref()));
+        add_split(&mut splits, color.1.and(input.display_color.as_ref()));
+        for set in input.uv_sets {
+            if set.name == "st" || report.uv_sets.iter().any(|seen| seen.name == set.name) {
+                continue;
+            }
+            let (state, layout) = checked(Some(&set.primvar), faces, points, corners);
+            report.uv_sets.push(UvSetReport {
+                name: set.name.into(),
+                state,
+            });
+            if let Some(layout) = layout {
+                self.uv_sets.push((set.name.into(), layout));
+                add_split(&mut splits, Some(&set.primvar));
+            }
+        }
+        let keep_corner = splits.iter().any(|split| split.per_corner);
+        let keep_face = splits.iter().any(|split| !split.per_corner);
+
+        let mut vertices = VertexMap::new(points as usize, corners, splits.len());
+        for (triangle, &face) in self
+            .indices
+            .as_chunks_mut::<3>()
+            .0
+            .iter_mut()
+            .zip(&self.triangle_faces)
+        {
+            for index in triangle {
+                let corner = *index;
+                let point = self.face_indices[corner as usize] as u32;
+                let next = small(self.vertex_point.len());
+                let vertex = vertices.index(point, face, corner, &splits, next);
+                if vertex == next {
+                    self.vertex_point.push(point);
+                    if keep_corner {
+                        self.vertex_corner.push(corner);
+                    }
+                    if keep_face {
+                        self.vertex_face.push(face);
+                    }
+                }
+                *index = vertex;
+            }
+        }
+        report.vertices = small(self.vertex_point.len());
     }
 
     /// Each triangle as the points of its corners, for tests.
@@ -451,15 +512,16 @@ impl MeshPlan {
             && self.orientation == topology.orientation
     }
 
-    /// Whether an edit to the composed UVs can keep the existing vertex
-    /// split. AOUSD Core §12 supplies the current values. OpenUSD's Primvars
-    /// guide defines uniform and face-varying elements per face or corner.
-    /// Changing either can split corners that shared a packed vertex.
+    /// AOUSD Core §12 supplies the current values. Uniform and
+    /// face-varying elements can split a vertex even at unchanged topology.
     #[cfg(feature = "stage")]
-    pub(crate) fn can_refill_uvs(&self, old: &MeshInput<'_>, new: &MeshInput<'_>) -> bool {
-        let stable = |prev: Option<&Primvar<'_, [f32; 2]>>,
-                      next: Option<&Primvar<'_, [f32; 2]>>| {
-            if crate::stage::same_uv(prev, next) {
+    pub(crate) fn can_refill(&self, old: &MeshInput<'_>, new: &MeshInput<'_>) -> bool {
+        fn stable<const N: usize>(
+            plan: &MeshPlan,
+            prev: Option<&Primvar<'_, [f32; N]>>,
+            next: Option<&Primvar<'_, [f32; N]>>,
+        ) -> bool {
+            if crate::stage::same_channel(prev, next) {
                 return true;
             }
             let (Some(prev), Some(next)) = (prev, next) else {
@@ -470,16 +532,18 @@ impl MeshPlan {
                     next.interpolation,
                     Interpolation::Constant | Interpolation::Vertex | Interpolation::Varying
                 )
-                && check(prev, self.faces, self.points, self.face_indices.len()).is_ok()
-                && check(next, self.faces, self.points, self.face_indices.len()).is_ok()
-        };
-        stable(old.st.as_ref(), new.st.as_ref())
+                && check(prev, plan.faces, plan.points, plan.face_indices.len()).is_ok()
+                && check(next, plan.faces, plan.points, plan.face_indices.len()).is_ok()
+        }
+        stable(self, old.normals.as_ref(), new.normals.as_ref())
+            && stable(self, old.display_color.as_ref(), new.display_color.as_ref())
+            && stable(self, old.st.as_ref(), new.st.as_ref())
             && old.uv_sets.len() == new.uv_sets.len()
             && old
                 .uv_sets
                 .iter()
                 .zip(new.uv_sets)
-                .all(|(a, b)| a.name == b.name && stable(Some(&a.primvar), Some(&b.primvar)))
+                .all(|(a, b)| a.name == b.name && stable(self, Some(&a.primvar), Some(&b.primvar)))
     }
 
     /// Fills the buffers from `input`, which must be shaped as the input
@@ -709,7 +773,7 @@ fn expected(interpolation: Interpolation, faces: u32, points: u32, corners: usiz
 
 /// Checks that `primvar` covers the mesh: element size 1, enough elements
 /// (indices, when indexed), and every index naming a value.
-fn check<T>(
+pub(crate) fn check<T>(
     primvar: &Primvar<'_, T>,
     faces: u32,
     points: u32,
@@ -762,7 +826,7 @@ fn checked<T>(
 }
 
 /// The value of `element`, through the indices when indexed; checked.
-fn value_index<T>(primvar: &Primvar<'_, T>, element: usize) -> usize {
+pub(crate) fn value_index<T>(primvar: &Primvar<'_, T>, element: usize) -> usize {
     primvar
         .indices
         .map_or(element, |indices| indices[element] as usize)

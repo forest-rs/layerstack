@@ -26,6 +26,7 @@ def Xform "World" {
             }
         }
         def Sphere "Pebble" {
+            float primvars:heat = 1
             double radius = 0.5
         }
         def Sphere "Stone" {
@@ -96,6 +97,24 @@ function itemOf(list: DrawList, prim: string): number {
 }
 
 describe("draw lists", () => {
+  it("routes only requested fields and keeps one subscription across repeated edits", () => {
+    const { stage, list, first, edit } = fixture();
+    try {
+      for (const value of [2, 3]) {
+        const ignored = edit([{ type: "setValue", path: "/World/Rocks/Pebble.primvars:heat", value: { type: "float", value } }]);
+        assert.equal(ignored.work.channelLookups, 1);
+        assert.equal(ignored.work.dependencyVisits, 0);
+        assert.equal(ignored.work.itemsRead, 0);
+        const radius = edit([{ type: "setValue", path: "/World/Rocks/Pebble.radius", value: { type: "double", value } }]);
+        assert.equal(radius.work.dependencyVisits, 1);
+        assert.equal(radius.work.dependencyEdges, first.work.dependencyEdges);
+      }
+    } finally {
+      list.dispose();
+      stage.free();
+    }
+  });
+
   it("group native instances and share equal shapes", () => {
     const { stage, list, first } = fixture();
     try {
@@ -209,6 +228,7 @@ def Future "P" {
       assert.deepEqual(diff.rebound, [pebble]);
       assert.equal(diff.buffersAdded.length, 1);
       assert.deepEqual(diff.freed, []);
+      assert.equal(diff.work.dependencyVisits, 1);
       assert.equal(diff.work.itemsRead, 1);
       assert.equal(diff.work.itemsUntouched, 5);
       assert.equal(diff.work.tessellations, 1);

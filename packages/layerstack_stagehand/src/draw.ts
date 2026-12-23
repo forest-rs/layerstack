@@ -244,6 +244,12 @@ export interface DrawBuffers {
 
 /** The work one diff did: what was read, reused, recomputed or rebuilt. */
 export interface DrawWork {
+  /** Namespace links and reader edges followed while routing property edits. */
+  readonly dependencyVisits: number;
+  /** Namespace links and subscriptions held after this update. */
+  readonly dependencyEdges: number;
+  /** Named primvar lookups in requested texture coordinates. */
+  readonly channelLookups: number;
   /** Prims visited discovering items under resynced paths. */
   readonly primsTraversed: number;
   /** Items a change reached, whose inputs were read again. */
@@ -804,6 +810,61 @@ function sameRecord(a: unknown, b: unknown): boolean {
   return JSON.stringify(a, plain) === JSON.stringify(b, plain);
 }
 
+// Only retain the paths to readers, including hidden instances. Link each
+// namespace edge once. Pruning uses strings even after a prim disappears.
+class Dependencies {
+  readonly #nodes = new Map<string, Set<string | number>>();
+  edges = 0;
+
+  add(path: string, reader: number): void {
+    let at: string | null = path;
+    let edge: string | number = reader;
+    while (at !== null) {
+      const node = this.#nodes.get(at);
+      if (node !== undefined) {
+        if (!node.has(edge)) {
+          node.add(edge);
+          this.edges++;
+        }
+        return;
+      }
+      this.#nodes.set(at, new Set([edge]));
+      this.edges++;
+      edge = at;
+      at = parent(at);
+    }
+  }
+
+  remove(path: string, reader: number): void {
+    let at: string | null = path;
+    let edge: string | number = reader;
+    while (at !== null) {
+      const node = this.#nodes.get(at);
+      if (!node?.delete(edge)) return;
+      this.edges--;
+      if (node.size !== 0) return;
+      this.#nodes.delete(at);
+      edge = at;
+      at = parent(at);
+    }
+  }
+
+  visit(root: string, read: (id: number) => void): number {
+    const stack = [root];
+    let visits = 0;
+    while (stack.length > 0) {
+      const node = this.#nodes.get(stack.pop()!);
+      if (node === undefined) continue;
+      visits += node.size;
+      for (const edge of node) {
+        if (typeof edge === "number") read(edge);
+        else stack.push(edge);
+      }
+    }
+    return visits;
+  }
+}
+
 interface Entry {
   item: DrawItem;
   /** How it is drawn: `full` without a budget. */
@@ -864,6 +925,9 @@ class Gather {
   spaceInverse: Float64Array | null = null;
   work = {
     primsTraversed: 0,
+    dependencyVisits: 0,
+    dependencyEdges: 0,
+    channelLookups: 0,
     itemsRead: 0,
     itemsUntouched: 0,
     itemsTimeInvariant: 0,
@@ -962,6 +1026,9 @@ export class DrawList implements Disposable {
   readonly #vertexFormat: VertexFormat;
   #scope: { roots: string[]; space: string | null };
   readonly #entries = new Map<number, Entry>();
+  #dependencies = new Dependencies();
+  readonly #uvUsers = new Map<string, number>();
+  readonly #animated = new Set<number>();
   readonly #keys = new Map<string, number>();
   readonly #buffers = new Map<number, Retained>();
   readonly #meshBuffers = new Map<string, number>();
@@ -1273,13 +1340,11 @@ export class DrawList implements Disposable {
     this.#time = time;
     const gather = new Gather();
     const read = new Set<number>();
-    for (const [id, entry] of [...this.#entries]) {
+    gather.work.itemsTimeInvariant = this.#entries.size - this.#animated.size;
+    for (const id of [...this.#animated].sort((a, b) => a - b)) {
+      const entry = this.#entries.get(id)!;
       const { matrices, visibility, geometry } = entry.varies;
       const what: Dirty = { instances: matrices, transform: matrices, visibility, geometry, material: false, standin: geometry };
-      if (!any(what)) {
-        gather.work.itemsTimeInvariant++;
-        continue;
-      }
       read.add(id);
       if (!this.#read(id, entry.item.source, what, false, gather)) this.#remove(id, gather);
     }
@@ -1890,6 +1955,9 @@ export class DrawList implements Disposable {
     }
     this.#buffers.clear();
     this.#entries.clear();
+    this.#dependencies = new Dependencies();
+    this.#uvUsers.clear();
+    this.#animated.clear();
     this.#keys.clear();
     this.#meshBuffers.clear();
     this.#shapeBuffers.clear();
@@ -1926,7 +1994,6 @@ export class DrawList implements Disposable {
       else merge(at, what);
     };
     const found: Found = { sources: [], scopes: [], cameras: [], lights: new Map(), instancers: new Map(), prims: 0 };
-    const firsts = this.#firsts();
     // A draw mode input changed: which prims beneath it are drawn, or drawn
     // by a stand-in, is discovered again, as for a resync.
     const drawModeRoots = new Set<string>();
@@ -1947,6 +2014,7 @@ export class DrawList implements Disposable {
       for (const [key, request] of this.#requests) if (!this.#keys.has(key) && hit(request.depends)) withheld.add(key);
     };
     const prototypes = new Set<string>();
+    const firsts = changes.resynced.length || extra.length ? this.#firsts() : new Map<string, string>();
     for (const root of [...changes.resynced, ...extra]) {
       // Only what is in scope is discovered.
       for (const clipped of this.#clip(root)) this.#discover(clipped, firsts, found);
@@ -1976,12 +2044,12 @@ export class DrawList implements Disposable {
     for (const changed of changes.changedProperties) {
       const [prim, name] = split(changed.property);
       const last = reached.at(-1);
-      if (last !== undefined && last[0] === prim) merge(last[1], this.#propertyDirt(name));
-      else reached.push([prim, this.#propertyDirt(name)]);
+      if (last !== undefined && last[0] === prim) merge(last[1], this.#propertyDirt(name, gather));
+      else reached.push([prim, this.#propertyDirt(name, gather)]);
     }
     for (const property of changes.resyncedProperties) {
       const dot = property.lastIndexOf(".");
-      reached.push([property.slice(0, dot), this.#propertyDirt(property.slice(dot + 1))]);
+      reached.push([property.slice(0, dot), this.#propertyDirt(property.slice(dot + 1), gather)]);
     }
     for (const [prim, what] of reached) {
       const kind = this.#kind(stage.prim(prim));
@@ -1990,26 +2058,32 @@ export class DrawList implements Disposable {
         found.scopes.push({ kind: "instancer", path: prim });
         this.#discoverInstancer(prim, found);
       }
+      if (!instancer && !any(what)) continue;
       const subsetOf = kind.subset ? parent(prim) : null;
       if (what.instances || what.visibility || what.geometry || instancer) {
         reachWithheld((depends) => depends.some((path) => under(path, prim)) || (instancer && depends[0] === prim) || (subsetOf !== null && depends[0] === subsetOf));
       }
-      for (const [id, entry] of this.#entries) {
+      const route = (id: number) => {
+        const entry = this.#entries.get(id)!;
         const reach = { ...what };
-        let hit = entry.depends.some((path) => under(path, prim)) || subsetOf === entry.item.prim;
         const source = entry.item.source;
         if (instancer && source.kind === "pointInstancer" && source.instancer === prim) {
           reach.instances = true;
-          hit = true;
         }
         // Only a stand-in reads its card settings and extent.
         if (source.kind !== "drawMode" && entry.rung !== "standin") reach.standin = false;
-        if (!hit || !any(reach)) continue;
+        if (!any(reach)) return;
         if (reach.material && source.kind === "prototype") {
           const first = this.#instanceRoot(source.prim);
           if (first !== null) prototypes.add(first);
         }
         mark(id, reach);
+      };
+      gather.work.dependencyVisits += this.#dependencies.visit(prim, route);
+      if (subsetOf !== null) {
+        gather.work.dependencyVisits += this.#dependencies.visit(subsetOf, (id) => {
+          if (this.#entries.get(id)!.item.prim === subsetOf) route(id);
+        });
       }
     }
     for (const first of prototypes) {
@@ -2040,7 +2114,7 @@ export class DrawList implements Disposable {
     // New items first, so a buffer a gone item shares with a new one (a
     // renamed prim's shape) is kept rather than freed and made again.
     const seen = new Set(found.sources.map(sourceKey));
-    const gone = [...this.#entries]
+    const gone = found.scopes.length === 0 ? [] : [...this.#entries]
       .filter(([, entry]) => !seen.has(sourceKey(entry.item.source)) && found.scopes.some((scope) => covers(scope, entry.item.source)))
       .map(([id]) => id);
     for (const source of found.sources) {
@@ -2086,8 +2160,10 @@ export class DrawList implements Disposable {
    * property of it, or of a prim its network reads, changes.
    */
   #applyToMaterials(changes: Pick<Changes, "changedInfoOnly" | "changedProperties" | "resyncedProperties">, roots: readonly string[], gather: Gather): void {
-    const bound = new Set<string>();
-    for (const entry of this.#entries.values()) {
+    const changed = gather.added.size + gather.removed.size + gather.materials.size + gather.shading.added.size > 0;
+    if (!changed && this.#materials.size === 0) return;
+    const bound = new Set<string>(changed ? [] : this.#materials.keys());
+    if (changed) for (const entry of this.#entries.values()) {
       if (entry.item.material !== null) bound.add(entry.item.material);
       for (const material of entry.item.subsetMaterials) if (material !== null) bound.add(material);
     }
@@ -2113,7 +2189,7 @@ export class DrawList implements Disposable {
    */
   #applyToUvSets(gather: Gather): void {
     const { added, changed, removed } = gather.shading;
-    if (added.size + changed.size + removed.size + gather.materials.size + gather.added.size === 0) return;
+    if (added.size + changed.size + removed.size + gather.materials.size + gather.added.size + gather.removed.size === 0) return;
     const wanted = new Map<number, Set<string>>();
     for (const entry of this.#entries.values()) {
       const retained = this.#buffers.get(entry.item.buffer);
@@ -2137,6 +2213,8 @@ export class DrawList implements Disposable {
       gather.work.triangulations++;
       gather.rebuilt.add(key);
       retained.input = input;
+      this.#trackUvs(retained.uvSets, -1);
+      this.#trackUvs(names, 1);
       retained.uvSets = names;
       retained.buffers = {
         ...retained.buffers,
@@ -2149,7 +2227,10 @@ export class DrawList implements Disposable {
     }
     // The sets drawn now might vary where the old ones did not.
     for (const entry of this.#entries.values()) {
-      if (planned.has(entry.item.buffer)) entry.varies = { ...entry.varies, geometry: this.#geometryMightVary(entry.item.prim, entry.item.buffer) };
+      if (planned.has(entry.item.buffer)) {
+        entry.varies = { ...entry.varies, geometry: this.#geometryMightVary(entry.item.prim, entry.item.buffer) };
+        this.#trackAnimation(entry.item.id, entry.varies);
+      }
     }
   }
 
@@ -2252,6 +2333,7 @@ export class DrawList implements Disposable {
     const live = [...read].filter((id) => this.#entries.has(id));
     gather.work.itemsRead = live.length;
     gather.work.itemsUntouched = this.#entries.size - live.length;
+    gather.work.dependencyEdges = this.#dependencies.edges;
     gather.work.localTransforms = this.#stage.transformCache().localComputed - localBefore;
     return {
       added: sorted(gather.added),
@@ -2329,11 +2411,12 @@ export class DrawList implements Disposable {
   }
 
   /** {@link propertyDirt}, and a texture coordinate set a buffer is drawn with (`primvars:<name>`, its `:indices`) as geometry. */
-  #propertyDirt(name: string): Dirty {
+  #propertyDirt(name: string, gather: Gather): Dirty {
     const dirty = propertyDirt(name);
     if (name.startsWith("primvars:")) {
       const set = name.slice("primvars:".length).replace(/:indices$/, "");
-      for (const retained of this.#buffers.values()) if (retained.uvSets.includes(set)) dirty.geometry = true;
+      gather.work.channelLookups++;
+      if (this.#uvUsers.has(set)) dirty.geometry = true;
     }
     return dirty;
   }
@@ -2961,6 +3044,11 @@ export class DrawList implements Disposable {
       if (!depends.includes(subset)) depends = [...depends, subset];
     }
     if (previous === undefined) this.#keys.set(sourceKey(source), id);
+    if (previous?.depends !== depends) {
+      for (const path of previous?.depends ?? []) this.#dependencies.remove(path, id);
+      for (const path of depends) this.#dependencies.add(path, id);
+    }
+    this.#trackAnimation(id, varies);
     this.#entries.set(id, { item, depends, unresolvedTargets, varies, rung: previous?.rung ?? rung });
     return true;
   }
@@ -3055,6 +3143,7 @@ export class DrawList implements Disposable {
         uvSets,
         users: 0,
       });
+      this.#trackUvs(uvSets, 1);
       this.#keepPlan(item.prim, key, gather);
       this.#meshBuffers.set(item.prim, key);
       return key;
@@ -3287,11 +3376,25 @@ export class DrawList implements Disposable {
     return kept === null ? vertices : { ...vertices, triangles: previous!.triangles, indices: kept };
   }
 
+  #trackAnimation(id: number, varies: Varies): void {
+    if (varies.geometry || varies.matrices || varies.visibility) this.#animated.add(id);
+    else this.#animated.delete(id);
+  }
+
+  #trackUvs(names: readonly string[], delta: 1 | -1): void {
+    for (const name of names) {
+      const count = (this.#uvUsers.get(name) ?? 0) + delta;
+      if (count === 0) this.#uvUsers.delete(name);
+      else this.#uvUsers.set(name, count);
+    }
+  }
+
   #release(key: number, gather: Gather): void {
     const retained = this.#buffers.get(key);
     if (retained === undefined) return;
     retained.users = Math.max(0, retained.users - 1);
     if (retained.users > 0) return;
+    this.#trackUvs(retained.uvSets, -1);
     this.#buffers.delete(key);
     retained.buffers.mesh.dispose();
     retained.buffers.curves?.dispose();
@@ -3309,6 +3412,8 @@ export class DrawList implements Disposable {
   #remove(id: number, gather: Gather): void {
     const entry = this.#entries.get(id);
     if (entry === undefined) return;
+    for (const path of entry.depends) this.#dependencies.remove(path, id);
+    this.#animated.delete(id);
     this.#entries.delete(id);
     this.#keys.delete(sourceKey(entry.item.source));
     this.#release(entry.item.buffer, gather);

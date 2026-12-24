@@ -738,3 +738,135 @@ fn foreign_targets_and_save_selections_are_refused_before_writes() {
     );
     assert!(other.storage.writes.is_empty());
 }
+
+fn masked(prim: &str, threads: usize) -> OpenOptions {
+    let store = InMemoryStore::default();
+    let mask = layerstack::PopulationMask {
+        include: vec![store.path(prim)],
+    };
+    OpenOptions {
+        stage: StageOptions {
+            mask: Some(mask),
+            threads,
+            ..Default::default()
+        },
+        store: Some(store),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn demand_follows_only_reached_arcs_then_loads_new_population() {
+    const ROOT: &str = r#"#usda 1.0
+(
+    subLayers = [@base.usda@]
+)
+def "A" (references = @a.usda@</Look>) {}
+def "B" (payload = @b.usda@</Look>) {}
+def "C" (references = @missing.usda@</Look>) {}
+"#;
+    let a = look("a");
+    let b = look("b");
+    let storage = Memory::with(&[
+        ("root.usda", ROOT),
+        ("base.usda", "#usda 1.0\ndef \"Base\" {}\n"),
+        ("a.usda", &a),
+        ("b.usda", &b),
+    ]);
+    for threads in [1, 4] {
+        let mut doc =
+            StageDocument::open_on_demand(storage.clone(), "root.usda", masked("/A", threads))
+                .unwrap();
+        assert!(doc.is_on_demand());
+        assert!(read(&doc, "base.usda"));
+        assert!(read(&doc, "a.usda"));
+        assert!(!read(&doc, "b.usda"));
+        assert!(!read(&doc, "missing.usda"));
+        assert_eq!(name(&doc, "/A"), Some(Value::string("a")));
+        assert!(doc.load_report().asset_failures.is_empty());
+
+        doc.storage.reads.clear();
+        doc.storage.files.insert(
+            "root.usda".into(),
+            format!("{ROOT}\n# revised\n").into_bytes(),
+        );
+        doc.reload(ReloadPolicy::PreserveDirty).unwrap();
+        assert_eq!(name(&doc, "/A"), Some(Value::string("a")));
+        assert!(!read(&doc, "b.usda"));
+        assert!(!read(&doc, "missing.usda"));
+
+        doc.parts_mut().1.set_population_mask(None);
+        doc.synchronize();
+        let report = doc.load_requested_assets().unwrap();
+        assert_eq!(report.asset_failures.len(), 1);
+        assert_eq!(report.asset_failures[0].asset_path, "missing.usda");
+        assert_eq!(name(&doc, "/B"), Some(Value::string("b")));
+        let fresh =
+            StageDocument::open(storage.clone(), "root.usda", StageOptions::default()).unwrap();
+        assert!(!fresh.is_on_demand());
+        for prim in ["/A", "/B", "/C"] {
+            assert_eq!(name(&doc, prim), name(&fresh, prim));
+        }
+    }
+}
+
+#[test]
+fn demand_defers_locally_selected_variants_in_text_binary_and_packages() {
+    let a = look("a");
+    let b = look("b");
+    let storage = Memory::with(&[("model.usda", MODEL), ("a.usda", &a), ("b.usda", &b)]);
+    let mut exporter =
+        StageDocument::open(storage.clone(), "model.usda", StageOptions::default()).unwrap();
+    let root = exporter.root_layer_id();
+    exporter
+        .export_layer(&exporter.view().layer(root).unwrap(), "model.usdc")
+        .unwrap();
+    let prepared = exporter
+        .prepare_package(
+            root,
+            "model.usda",
+            PackagePreparationLimits::default(),
+            |_| PackageInclusion::Include,
+        )
+        .unwrap();
+    exporter.export_package("model.usdz", &prepared).unwrap();
+    for asset in ["model.usda", "model.usdc", "model.usdz"] {
+        let mut input = storage.clone();
+        input
+            .files
+            .insert(asset.into(), exporter.storage.files[asset].clone());
+        let mut doc = StageDocument::open_on_demand(input, asset, masked("/First", 1)).unwrap();
+        assert_eq!(doc.load_report().layers.len(), 1, "{asset}");
+        assert!(doc.view().prim("/First").is_some());
+        doc.parts_mut().1.set_population_mask(None);
+        doc.synchronize();
+        doc.load_requested_assets().unwrap();
+        assert_eq!(name(&doc, "/Model"), Some(Value::string("a")), "{asset}");
+        select(&mut doc, "b");
+        doc.load_requested_assets().unwrap();
+        assert_eq!(name(&doc, "/Model"), Some(Value::string("b")), "{asset}");
+    }
+}
+
+#[test]
+fn demand_keeps_the_policy_when_a_requested_layer_has_unrelated_arcs() {
+    let nested = r#"#usda 1.0
+def "Asset" (references = @leaf.usda@</Look>) {}
+def "Unrelated" (references = @broken.usda@</Look>) {}
+"#;
+    let leaf = look("leaf");
+    let input = Memory::with(&[
+        (
+            "root.usda",
+            "#usda 1.0\ndef \"Chosen\" (references = @nested.usda@</Asset>) {}\n",
+        ),
+        ("nested.usda", nested),
+        ("leaf.usda", &leaf),
+        ("broken.usda", "invalid"),
+    ]);
+    let doc = StageDocument::open_on_demand(input, "root.usda", masked("/Chosen", 1)).unwrap();
+    assert_eq!(name(&doc, "/Chosen"), Some(Value::string("leaf")));
+    assert!(!read(&doc, "broken.usda"));
+    assert_eq!(doc.load_report().compositions.len(), 3);
+    assert!(doc.stage.stage().asset_requests().is_empty());
+}

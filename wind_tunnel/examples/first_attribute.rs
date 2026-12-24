@@ -23,11 +23,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let file = args.next().ok_or("expected a root file")?;
     let attribute = args.next().ok_or("expected a property path")?;
-    let mode = args.next().ok_or("expected full or masked")?;
+    let mode = args.next().ok_or("expected full, masked or demand")?;
     let masked = match mode.as_str() {
         "full" => false,
-        "masked" => true,
-        _ => return Err("expected full or masked".into()),
+        "masked" | "demand" => true,
+        _ => return Err("expected full, masked or demand".into()),
     };
     let (prim, _) = attribute
         .rsplit_once('.')
@@ -52,7 +52,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         ..Default::default()
     };
-    let doc = StageDocument::open(
+    let open = if mode == "demand" {
+        StageDocument::open_on_demand
+    } else {
+        StageDocument::open
+    };
+    let doc = open(
         storage,
         path.to_str().ok_or("expected UTF-8 file name")?,
         OpenOptions {
@@ -92,7 +97,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ms(opened.saturating_sub(decoding + composing))
     );
     println!(
-        "reads={} bytes={bytes} specs={specs} rounds={} indexes={} reused={} nodes={} diagnostics={} failures={} composition_errors={}",
+        "reads={} bytes={bytes} specs={specs} rounds={} last_indexes={} last_reused={} last_nodes={} diagnostics={} failures={} composition_errors={}",
         report.reads.len(),
         report.compositions.len(),
         work.composed_prim_indexes,

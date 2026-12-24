@@ -12,6 +12,12 @@ The latest release notes for `layerstack` are for [0.1.3](#013-2026-12-15).
 
 ## [Unreleased]
 
+### Added
+
+- Importers can opt into composition-driven reference and payload reads
+  through `AssetResolver::defers_references_and_payloads`. Existing
+  resolvers inherit the default of `false`.
+
 ## [0.1.3][] (2026-12-15)
 
 ### Added

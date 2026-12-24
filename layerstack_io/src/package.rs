@@ -443,7 +443,7 @@ impl<B: Storage> StageDocument<B> {
                         self.package_limits,
                         self.stage.options().schemas.clone(),
                     );
-                    reader.variant_arcs = self.variant_arcs;
+                    reader.arcs = self.arcs;
                     reader.defers_payloads = excludes_payloads(&self.stage.options().load_rules);
                     reader.formats = self.formats.clone();
                     match reader.load(

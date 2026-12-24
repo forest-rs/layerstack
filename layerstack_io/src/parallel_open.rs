@@ -96,6 +96,7 @@ struct Shared<'a, B> {
     schemas: Option<&'a layerstack::SchemaRegistry>,
     usdc_options: super::UsdcReadOptions,
     formats: &'a FileFormats,
+    defer_all_arcs: bool,
     defers_variant_arcs: bool,
     /// Whether every payload is left for composition to ask for
     /// ([`super::excludes_payloads`]).
@@ -398,6 +399,10 @@ impl<B: Storage> AssetResolver for TaskResolver<'_, '_, '_, B> {
         None
     }
 
+    fn defers_references_and_payloads(&self) -> bool {
+        self.shared.defer_all_arcs
+    }
+
     fn defers_variant_arcs(&self) -> bool {
         self.shared.defers_variant_arcs
     }
@@ -451,6 +456,7 @@ impl<B: Storage> Reader<'_, B> {
             schemas: self.schemas.as_deref(),
             usdc_options: self.usdc_options,
             formats: &self.formats,
+            defer_all_arcs: self.defers_references_and_payloads(),
             defers_variant_arcs: self.defers_variant_arcs(),
             defers_payloads: self.defers_payloads,
             threads: &self.threads,

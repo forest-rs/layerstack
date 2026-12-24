@@ -138,6 +138,17 @@ disabled, `no_std` + `alloc` applications can also implement `Storage` for their
 own identifier policy, transport and write atomicity. Recoverable format
 errors require explicit `ImportPolicy::AllowRecovery`.
 
+For a known subtree, pair `StageOptions::mask` with
+`StageDocument::open_on_demand`. Composition asks for external references
+and payloads as it reaches them. A mask alone limits population while
+ordinary opening still follows references during import. Both paths read
+sublayers and discover expression-based assets up front. Opening on demand
+can take extra rounds for a dense scene and leaves diagnostics for unread
+layers until you reach them. After expanding the mask, call `synchronize()`
+then `load_requested_assets()`. The
+[first attribute probe](../wind_tunnel/examples/first_attribute.rs)
+compares the three workloads.
+
 A load reports where its work went: each layer it read (`LoadReport::reads`,
 with the bytes decoded and the prim specs made) and each composition after a
 batch of reads (`LoadReport::compositions`). This crate has no clock; the host

@@ -62,6 +62,11 @@
 //! [`StageDocument::load_requested_assets`] does; [`VariantArcLoading::All`] resolves every branch's
 //! arcs up front instead.
 //!
+//! For a sparse population, [`StageDocument::open_on_demand`] also leaves
+//! literal external references and payloads outside variants to composition.
+//! [`LoadReport::reads`] and [`LoadReport::compositions`] show the tradeoff
+//! between fewer reads and more rounds.
+//!
 //! [`LoadOptions::formats`] registers host [`FileFormat`]s, such as procedural
 //! generators, by extension. Format arguments in an asset path
 //! (`terrain.grid:SDF_FORMAT_ARGS:rows=4`) are part of the layer's identity
@@ -738,6 +743,12 @@ pub enum VariantArcLoading {
     /// Every branch's, so that selecting another variant reads no source.
     All,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ArcLoading {
+    variants: VariantArcLoading,
+    on_demand: bool,
+}
+
 /// How a document reads its sources: the root layer, its dependencies and
 /// package members alike.
 ///
@@ -1430,7 +1441,7 @@ pub struct StageDocument<B> {
     import_policy: ImportPolicy,
     usdc_options: UsdcReadOptions,
     package_limits: PackageLimits,
-    variant_arcs: VariantArcLoading,
+    arcs: ArcLoading,
     formats: FileFormats,
     /// [`LoadOptions::clock`].
     clock: Option<LoadClock>,
@@ -1469,7 +1480,7 @@ impl<B: core::fmt::Debug> core::fmt::Debug for StageDocument<B> {
             .field("catalog", &self.catalog)
             .field("import_policy", &self.import_policy)
             .field("usdc_options", &self.usdc_options)
-            .field("variant_arcs", &self.variant_arcs)
+            .field("arcs", &self.arcs)
             .field("formats", &self.formats)
             .field("load_report", &self.load_report)
             .field("unavailable", &self.unavailable)
@@ -1540,6 +1551,10 @@ impl<B: Storage> StageDocument<B> {
         );
         store.set_layer_read_only(root, catalog.source(root).expect("source").read_only());
         store.insert_layer(Layer::new(root));
+        let arcs = ArcLoading {
+            variants: loading.variant_arcs,
+            on_demand: false,
+        };
         let mut report = LoadReport::default();
         let mut stand_ins = Vec::new();
         if let Some(session) = &session_layer {
@@ -1551,7 +1566,7 @@ impl<B: Storage> StageDocument<B> {
                 loading.package,
                 options.schemas.clone(),
             );
-            reader.variant_arcs = loading.variant_arcs;
+            reader.arcs = arcs;
             reader.defers_payloads = excludes_payloads(&options.load_rules);
             reader.formats = loading.formats.clone();
             reader.log = ReadLog::new(loading.clock.clone());
@@ -1580,7 +1595,7 @@ impl<B: Storage> StageDocument<B> {
             import_policy: loading.import_policy,
             usdc_options: loading.usdc,
             package_limits: loading.package,
-            variant_arcs: loading.variant_arcs,
+            arcs,
             formats: loading.formats,
             clock: loading.clock,
             load_report: report,
@@ -1663,17 +1678,71 @@ impl<B: Storage> StageDocument<B> {
     /// and its dependencies.
     #[doc(alias = "UsdStage::Open")]
     #[doc(alias = "Open")]
-    pub fn open(
-        mut storage: B,
+    pub fn open(storage: B, asset: &str, options: impl Into<OpenOptions>) -> Result<Self, IoError> {
+        Self::open_impl(storage, asset, options.into(), false)
+    }
+
+    /// Open like [`Self::open`], deferring literal external references and
+    /// payloads until composition requests them. Pair with [`StageOptions::mask`]
+    /// to inspect a known subtree. This policy takes precedence over
+    /// [`LoadOptions::variant_arcs`] for subsequent loads and reloads too.
+    ///
+    /// Root, session and sublayers still load up front. Asset path expressions
+    /// retain their usual discovery pass. An unread layer has no handle or
+    /// diagnostics yet. A dense scene can take extra composition rounds.
+    /// After changing a mask through [`Self::parts_mut`], call
+    /// [`Self::synchronize`] and then [`Self::load_requested_assets`].
+    ///
+    /// AOUSD Core §10.3.2.1–2 (references and payloads), §10.3.2.5 (variants).
+    ///
+    /// ```no_run
+    /// # use layerstack_io::{OpenOptions, StageDocument, Storage};
+    /// # use layerstack::{InMemoryStore, PopulationMask, StageOptions};
+    /// # fn example(storage: impl Storage) -> Result<(), layerstack_io::IoError> {
+    /// let store = InMemoryStore::default();
+    /// let mask = PopulationMask { include: vec![store.path("/World/Camera")] };
+    /// let options = OpenOptions {
+    ///     stage: StageOptions { mask: Some(mask), ..Default::default() },
+    ///     store: Some(store),
+    ///     ..Default::default()
+    /// };
+    /// let mut doc = StageDocument::open_on_demand(storage, "shot.usda", options)?;
+    /// let camera = doc.view().prim("/World/Camera");
+    /// assert!(camera.is_some());
+    /// doc.parts_mut().1.set_population_mask(None);
+    /// doc.synchronize();
+    /// let additional = doc.load_requested_assets()?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::open`], for the assets actually reached.
+    pub fn open_on_demand(
+        storage: B,
         asset: &str,
         options: impl Into<OpenOptions>,
     ) -> Result<Self, IoError> {
+        Self::open_impl(storage, asset, options.into(), true)
+    }
+
+    fn open_impl(
+        mut storage: B,
+        asset: &str,
+        options: OpenOptions,
+        on_demand: bool,
+    ) -> Result<Self, IoError> {
+        let arcs = ArcLoading {
+            variants: options.loading.variant_arcs,
+            on_demand,
+        };
         let OpenOptions {
             stage: mut options,
             loading,
             store,
             session_layer,
-        } = options.into();
+        } = options;
         let mut store = store.unwrap_or_default();
         check_schemas(&store, &options)?;
         check_session(&options, session_layer.as_deref())?;
@@ -1691,7 +1760,7 @@ impl<B: Storage> StageDocument<B> {
             loading.package,
             options.schemas.clone(),
         );
-        reader.variant_arcs = loading.variant_arcs;
+        reader.arcs = arcs;
         reader.defers_payloads = excludes_payloads(&options.load_rules);
         reader.formats = loading.formats.clone();
         reader.log = ReadLog::new(loading.clock.clone());
@@ -1722,7 +1791,7 @@ impl<B: Storage> StageDocument<B> {
             import_policy,
             usdc_options: loading.usdc,
             package_limits: loading.package,
-            variant_arcs: loading.variant_arcs,
+            arcs,
             formats: loading.formats,
             clock: loading.clock,
             load_report: report,
@@ -1974,7 +2043,7 @@ impl<B: Storage> StageDocument<B> {
             self.package_limits,
             self.stage.options().schemas.clone(),
         );
-        reader.variant_arcs = self.variant_arcs;
+        reader.arcs = self.arcs;
         reader.defers_payloads = excludes_payloads(&self.stage.options().load_rules);
         reader.formats = self.formats.clone();
         reader.log = ReadLog::new(self.clock.clone());
@@ -2094,7 +2163,7 @@ impl<B: Storage> StageDocument<B> {
             self.package_limits,
             self.stage.options().schemas.clone(),
         );
-        reader.variant_arcs = self.variant_arcs;
+        reader.arcs = self.arcs;
         reader.defers_payloads = excludes_payloads(&self.stage.options().load_rules);
         reader.formats = self.formats.clone();
         reader.log = ReadLog::new(self.clock.clone());
@@ -2125,13 +2194,19 @@ impl<B: Storage> StageDocument<B> {
             loaded: report,
         })
     }
-    /// The policy used for future explicit loads and reloads.
+    /// Whether [`Self::open_on_demand`] controls reference and payload loads.
+    pub fn is_on_demand(&self) -> bool {
+        self.arcs.on_demand
+    }
+
+    /// The options supplied for loading. When [`Self::is_on_demand`] is
+    /// true, composition determines arc loads regardless of `variant_arcs`.
     pub fn load_options(&self) -> LoadOptions {
         LoadOptions {
             import_policy: self.import_policy,
             usdc: self.usdc_options,
             package: self.package_limits,
-            variant_arcs: self.variant_arcs,
+            variant_arcs: self.arcs.variants,
             formats: self.formats.clone(),
             clock: self.clock.clone(),
         }
@@ -2889,9 +2964,8 @@ struct Reader<'a, B> {
     identities: Identities,
     failures: Vec<AssetFailure>,
     reachable_only: bool,
-    /// Which arcs inside variant branches the layers read resolve
-    /// ([`AssetResolver::defers_variant_arcs`]).
-    variant_arcs: VariantArcLoading,
+    /// Which references and payloads the importer leaves to composition.
+    arcs: ArcLoading,
     /// Whether the layers read leave every payload for composition to ask
     /// for ([`AssetResolver::defers_payload`]): while the stage's load
     /// rules exclude any ([`excludes_payloads`]).
@@ -2948,7 +3022,10 @@ impl<'a, B: Storage> Reader<'a, B> {
             identities: HashMap::new(),
             failures: Vec::new(),
             reachable_only: false,
-            variant_arcs: VariantArcLoading::All,
+            arcs: ArcLoading {
+                variants: VariantArcLoading::All,
+                on_demand: false,
+            },
             defers_payloads: false,
             formats: FileFormats::default(),
             threads: Threads::new(1),
@@ -3967,8 +4044,11 @@ impl<B: Storage> AssetResolver for Reader<'_, B> {
     fn resolved_path(&self, id: LayerId) -> Option<&str> {
         self.catalog.source(id).map(|s| &*s.identifier)
     }
+    fn defers_references_and_payloads(&self) -> bool {
+        self.arcs.on_demand
+    }
     fn defers_variant_arcs(&self) -> bool {
-        self.variant_arcs == VariantArcLoading::Selected
+        !self.arcs.on_demand && self.arcs.variants == VariantArcLoading::Selected
     }
     fn defers_payload(&self, asset_path: &str) -> bool {
         self.defers_payloads || self.formats.is_dynamic(asset_path)

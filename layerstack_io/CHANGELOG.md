@@ -18,6 +18,10 @@ The latest release notes for `layerstack_io` are for [0.1.3](#013-2026-12-15).
   an explicit target with `edit_schemas`. Existing transaction APIs
   and default features are unchanged.
 
+- Pair `StageDocument::open_on_demand` with a population mask to defer
+  external references and payloads until composition requests them.
+  `StageDocument::open` keeps its existing loading policy.
+
 ## [0.1.3][] (2026-12-15)
 
 ### Added

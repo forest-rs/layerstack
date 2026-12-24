@@ -1654,22 +1654,19 @@ impl Indexer<'_, '_, '_> {
             ReferenceTarget::Prim(path) => path,
             ReferenceTarget::DefaultPrim => {
                 self.outputs.default_prim_layers.push(stack_root);
-                let names: Option<Vec<String>> =
-                    self.ctx.store.layer(stack_root).and_then(|layer| {
-                        let tokens = self.ctx.store.tokens();
-                        let names =
-                            crate::doc::default_prim_names(tokens.resolve(layer.default_prim?))?;
-                        Some(names.into_iter().map(String::from).collect())
-                    });
-                let path = names.filter(|names| !names.is_empty()).map(|names| {
-                    let segments: Vec<TokenId> = names
-                        .iter()
-                        .map(|name| self.ctx.store.tokens().intern(name))
-                        .collect();
-                    segments
-                });
+                // AOUSD Core §7.6.1.2.3, §10.3.2.1–2. OpenUSD 26.11
+                // retains an arc to the pseudo-root for defaultPrim = ".".
+                // It contributes no specs and is a valid target.
+                let path = self
+                    .ctx
+                    .store
+                    .layer(stack_root)
+                    .and_then(|layer| layer.default_prim_path(self.ctx.store.tokens()));
                 match path {
-                    Some(segments) => self.ctx.store.paths().intern_segments(&segments),
+                    Some(path) => {
+                        direct_contributes = path.depth() != 0;
+                        self.ctx.store.paths().intern(path)
+                    }
                     None => {
                         self.record_error(CompositionError::UnresolvedDefaultPrim(
                             UnresolvedDefaultPrim {
@@ -1756,9 +1753,8 @@ impl Indexer<'_, '_, '_> {
     fn eval_unresolved_prim_path_error(&mut self, node: NodeIndex) {
         let paths = self.ctx.store.paths();
         let at_intro = self.outputs.graph.path_at_introduction(paths, node);
-        // The placeholder of an unresolved default target, at the
-        // pseudo-root, was reported when it was added; every layer has a
-        // pseudo-root.
+        // A pseudo-root always exists. A malformed default target using
+        // it as a placeholder was reported when the arc was added.
         if at_intro.prim_path() == self.ctx.root_path && !at_intro.has_variant_selections() {
             return;
         }

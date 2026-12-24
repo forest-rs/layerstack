@@ -18,6 +18,11 @@ The latest release notes for `layerstack` are for [0.1.3](#013-2026-12-15).
   through `AssetResolver::defers_references_and_payloads`. Existing
   resolvers inherit the default of `false`.
 
+### Fixed
+
+- References and payloads targeting a layer with `defaultPrim = "."` now
+  retain the noncontributing pseudo-root arc without a composition error.
+
 ## [0.1.3][] (2026-12-15)
 
 ### Added

@@ -1,0 +1,23 @@
+#usda 1.0
+def Xform "World" {
+    float[] primvars:gain = [1] (
+        interpolation = "constant"
+    )
+    def Mesh "Plate" {
+        int[] faceVertexCounts = [3, 3]
+        int[] faceVertexIndices = [0, 1, 2, 0, 2, 3]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+        uniform token subdivisionScheme = "none"
+        float[] primvars:heat = [1, 2, 3, 4, 9] (
+            interpolation = "faceVarying"
+        )
+        int[] primvars:heat:indices = [0, 1, 2, 0, 2, 3]
+        float[] primvars:gain
+        float[] primvars:pulse.timeSamples = {
+            1: [2],
+            2: [4],
+        }
+    }
+    def Scope "Sibling" {}
+}
+def Scope "Outside" {}

@@ -84,3 +84,15 @@ impl<T: Copy + Ord> Dependencies<T> {
         self.0.len()
     }
 }
+
+pub(crate) fn under(scene: &layerstack_schemas::Scene<'_>, path: PathId, root: PathId) -> bool {
+    let paths = scene.store().paths();
+    let mut at = Some(path);
+    while let Some(current) = at {
+        if current == root {
+            return true;
+        }
+        at = paths.parent(current);
+    }
+    false
+}

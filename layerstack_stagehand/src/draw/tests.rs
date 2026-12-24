@@ -10,7 +10,7 @@ use layerstack::{
 };
 use layerstack_schemas::usd_geom::{MeshEdit, PointInstancerEdit, SphereEdit};
 use layerstack_schemas::usd_shade::MaterialBindingApi;
-use layerstack_schemas::{MaterialPurpose, PrimEdit, Scene, SchemaEdit};
+use layerstack_schemas::{MaterialPurpose, PrimEdit, PrimView, Scene, SchemaEdit};
 
 use super::{DrawDiff, DrawList, DrawOptions, ItemId, ItemSource};
 
@@ -1411,5 +1411,170 @@ def Mesh "Plate" {{
             assert_eq!(channel[buffers.indices[2] as usize], [0., 0., 1.]);
             assert_eq!(channel[buffers.indices[4] as usize], value);
         }
+    }
+}
+
+const FIELDS: &str = include_str!("../../tests/data/fields.usda");
+
+#[test]
+fn overlays_share_triangles_with_the_preview_and_follow_index_edits() {
+    use crate::{PrimvarIndex, VertexLayout};
+    use layerstack::TypedArray;
+    let (mut store, mut live) = compose(FIELDS);
+    let scene = Scene::new(live.stage(), &store);
+    let mut fields = PrimvarIndex::new(Time::Default);
+    let plate = store.path("/World/Plate");
+    let field = fields.watch(&scene, plate, "heat").unwrap();
+    assert_eq!(fields.watch(&scene, plate, "primvars:heat").unwrap(), field);
+    assert!(fields.watch(&scene, plate, "heat:indices").is_err());
+    let mut preview = DrawList::new(DrawOptions::default());
+    preview.refresh(&scene);
+    let key = preview.items().next().unwrap().buffer;
+    let indices = store.property_path("/World/Plate.primvars:heat:indices");
+    let mut overlay = VertexLayout::default();
+    let target = EditTarget::for_layer(LayerId(1));
+    for (index, vertices) in [(4, 5), (12, 0), (2, 4)] {
+        let mut tx = Transaction::new();
+        tx.set_default(
+            target.property(indices),
+            Value::from(alloc::vec![0_i32, 1, 2, 0, index, 3]),
+        );
+        let applied = live.apply(&mut store, &tx).unwrap();
+        let scene = Scene::new(live.stage(), &store);
+        let diff = preview.apply_changes(&scene, &applied.changes);
+        assert!(diff.is_empty());
+        assert_eq!(diff.work.dependency_visits, 0);
+        let update = fields.apply_changes(&scene, &applied.changes);
+        assert_eq!(update.dirtied, [field]);
+        let mesh = preview.buffers(key).unwrap();
+        assert_eq!(mesh.buffers.positions.len(), 4);
+        assert_eq!(mesh.revision, 0);
+        let surface = mesh.surface().unwrap();
+        if index == 12 {
+            assert!(fields.sample(field).is_err());
+            continue;
+        }
+        let sample = fields
+            .sample(field)
+            .unwrap()
+            .unwrap()
+            .channel(TypedArray::as_float)
+            .unwrap();
+        let heat = surface.sampler(sample).unwrap();
+        surface.pack_by(&mut overlay, |c| heat(c).to_bits());
+        assert_eq!(overlay.vertices.len(), vertices);
+        let flat = PrimView::new(scene, plate)
+            .find_primvar_with_inheritance("heat")
+            .unwrap()
+            .compute_flattened(Time::Default)
+            .unwrap()
+            .unwrap();
+        let expected = flat
+            .array_ref()
+            .unwrap()
+            .typed()
+            .unwrap()
+            .as_float()
+            .unwrap();
+        for (i, c) in surface.corners().enumerate() {
+            let v = overlay.vertices[overlay.indices[i] as usize];
+            assert_eq!(v.point, c.point);
+            assert_eq!(*heat(v), expected[c.corner as usize]);
+        }
+    }
+    let scene = Scene::new(live.stage(), &store);
+    assert!(fields.unwatch(&scene, field));
+    assert_eq!(fields.dependency_edges(), 0);
+}
+
+#[test]
+fn inherited_fields_follow_overrides_blocks_missing_values_and_time() {
+    use crate::PrimvarIndex;
+    use layerstack::TypedArray;
+    let (mut store, mut live) = compose(FIELDS);
+    let scene = Scene::new(live.stage(), &store);
+    let mut fields = PrimvarIndex::new(Time::Default);
+    let plate = store.path("/World/Plate");
+    let gain = fields.watch(&scene, plate, "gain").unwrap();
+    let sibling = fields
+        .watch(&scene, store.path("/World/Sibling"), "gain")
+        .unwrap();
+    let outside = fields
+        .watch(&scene, store.path("/Outside"), "gain")
+        .unwrap();
+    assert!(fields.sample(outside).unwrap().is_none());
+    let parent = store.property_path("/World.primvars:gain");
+    assert_eq!(fields.sample(gain).unwrap().unwrap().source, parent);
+    let pulse = fields.watch(&scene, plate, "pulse").unwrap();
+    assert!(fields.sample(pulse).unwrap().is_none());
+    fields.set_time(&scene, Time::at(1.));
+    assert_eq!(fields.set_time(&scene, Time::at(2.)).dirtied, [pulse]);
+    assert_eq!(
+        fields
+            .sample(pulse)
+            .unwrap()
+            .unwrap()
+            .channel(TypedArray::as_float)
+            .unwrap()
+            .values,
+        [4.]
+    );
+    let target = EditTarget::for_layer(LayerId(1));
+    let mut tx = Transaction::new();
+    tx.set_default(target.property(parent), Value::from(alloc::vec![5.0_f32]));
+    let applied = live.apply(&mut store, &tx).unwrap();
+    let scene = Scene::new(live.stage(), &store);
+    let changed = fields.apply_changes(&scene, &applied.changes).dirtied;
+    assert_eq!(changed.len(), 2);
+    assert!(changed.contains(&gain) && changed.contains(&sibling));
+    for block in [false, true] {
+        let mut tx = Transaction::new();
+        if block {
+            tx.block_attribute(target.property(gain));
+        } else {
+            tx.set_default(target.property(gain), Value::from(alloc::vec![8.0_f32]));
+        }
+        let applied = live.apply(&mut store, &tx).unwrap();
+        let scene = Scene::new(live.stage(), &store);
+        assert_eq!(
+            fields.apply_changes(&scene, &applied.changes).dirtied,
+            [gain]
+        );
+        let sample = fields.sample(gain).unwrap().unwrap();
+        assert_eq!(sample.source, if block { parent } else { gain });
+        assert_eq!(
+            sample.channel(TypedArray::as_float).unwrap().values,
+            [if block { 5. } else { 8. }]
+        );
+    }
+}
+
+#[test]
+fn fields_follow_a_deleted_and_recreated_prim_and_skip_unwatched_names() {
+    let (mut store, mut live) = compose(FIELDS);
+    let scene = Scene::new(live.stage(), &store);
+    let mut fields = crate::PrimvarIndex::new(Time::Default);
+    let plate = store.path("/World/Plate");
+    let heat = fields.watch(&scene, plate, "heat").unwrap();
+    let mut tx = Transaction::new();
+    let target = EditTarget::for_layer(LayerId(1));
+    tx.set_default(
+        target.property(store.property_path("/World.primvars:gain")),
+        Value::from(alloc::vec![5.0_f32]),
+    );
+    let applied = live.apply(&mut store, &tx).unwrap();
+    let update = fields.apply_changes(&Scene::new(live.stage(), &store), &applied.changes);
+    assert_eq!(update.dependency_visits, 0);
+    assert!(update.dirtied.is_empty());
+    for active in [false, true] {
+        let mut tx = Transaction::new();
+        tx.set_active(target.prim(store.path("/World")), active);
+        let applied = live.apply(&mut store, &tx).unwrap();
+        let scene = Scene::new(live.stage(), &store);
+        assert_eq!(
+            fields.apply_changes(&scene, &applied.changes).dirtied,
+            [heat]
+        );
+        assert_eq!(fields.sample(heat).unwrap().is_some(), active);
     }
 }

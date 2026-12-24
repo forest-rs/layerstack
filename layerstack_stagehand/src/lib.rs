@@ -247,6 +247,8 @@ mod links;
 mod material;
 mod plan;
 mod points;
+#[cfg(feature = "stage")]
+mod primvars;
 mod report;
 mod shapes;
 #[cfg(feature = "stage")]
@@ -300,6 +302,8 @@ pub use plan::{DrawRange, MeshBuffers, MeshOptions, MeshPlan, PlanMismatch, Smoo
 pub use points::{
     PointBuffers, PointShape, PointsInput, PointsReport, fill_points, point_shape, points_extent,
 };
+#[cfg(feature = "stage")]
+pub use primvars::{PrimvarIndex, PrimvarSample, PrimvarUpdate};
 pub use report::{
     ChannelState, DropReason, FaceNote, FaceNoteKind, MeshReport, NormalsSource, SubsetReport,
     TopologyProblem, UvSetReport,

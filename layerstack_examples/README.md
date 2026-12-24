@@ -4,6 +4,10 @@ Runnable workflows for Layerstack's composition, authoring, schema and I/O APIs.
 Examples stay in this workspace crate so application dependencies do not enter
 core crates. Existing example names remain stable.
 
+Run `cargo run -p layerstack_examples --example stagehand_overlay` to see
+a material preview and heat map use one triangulation. An indexed edit
+splits the overlay from four to five vertices while the preview stays at four.
+
 ## Start here: OpenUSD tutorials in Rust
 
 These programs adapt the official OpenUSD tutorials (which use Python bindings

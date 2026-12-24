@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Native instances now follow their own inherited display colors and,
+  for curves and points, opacities. `ItemSource::Prototype::prim` identifies
+  the first proxy per display source group. Use `DrawItem::instances`
+  for the paths paired with the drawn matrices.
+
 - Watch resolved materials and their winning relationships with `BindingIndex`.
   Direct bindings follow unresolved targets, and indirect bindings react to
   collection and forwarding edits. Draw lists reuse these answers and

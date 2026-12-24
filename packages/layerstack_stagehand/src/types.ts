@@ -84,6 +84,9 @@ export type SmoothNormals = "hydra" | "faceOriented";
 
 /** How {@link Stagehand.buildMesh} plans a mesh. */
 export interface MeshOptions {
+  /** Keep the original point, face and corner maps for independent layouts.
+   * Off by default. Adds 24 bytes per triangle, or 28 for compact uploads. */
+  readonly retainSurface?: boolean;
   /** Default `concave`. */
   readonly triangulation?: Triangulation;
   /** Default `hydra`. */

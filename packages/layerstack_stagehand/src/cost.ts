@@ -166,13 +166,14 @@ function arrayBytes(roots: readonly unknown[]): number {
  * A mesh's buffer estimated from its counts, as {@link DrawCost} describes:
  * nothing is triangulated and no point is copied out of the stage.
  */
-export function estimateMesh(stage: Stage, prim: string, time: number | undefined, textureSets: () => readonly string[], format: VertexFormat): BufferCost | null {
+export function estimateMesh(stage: Stage, prim: string, time: number | undefined, textureSets: () => readonly string[], format: VertexFormat, retainSurface = false): BufferCost | null {
   const length = (name: string) => attributeLength(stage, `${prim}.${name}`, time);
   const faces = length("faceVertexCounts");
   const corners = length("faceVertexIndices");
   const points = length("points");
   if (faces === null || corners === null || points === null) return null;
   const triangles = Math.max(0, corners - 2 * faces);
+  const surfaceBytes = retainSurface ? triangles * (format === "compact" ? 28 : 24) : 0;
   // A face-varying primvar splits points where its corners differ: an
   // indexed one into about as many vertices as it has values (each value
   // usually at one point), an unindexed one at most into every corner.
@@ -214,11 +215,11 @@ export function estimateMesh(stage: Stage, prim: string, time: number | undefine
   if (format === "compact") {
     const perVertex = 12 + (st === null ? 0 : 4) + 4 * uvSets + (color === null ? 0 : 12);
     const gpuBytes = vertices * perVertex + triangles * (vertices < 0xffff ? 6 : 12);
-    return { triangles, vertices, cpuBytes: gpuBytes + vertices * 4, gpuBytes };
+    return { triangles, vertices, cpuBytes: gpuBytes + vertices * 4 + surfaceBytes, gpuBytes };
   }
   const perVertex = 24 + (st === null ? 0 : 8) + 8 * uvSets + (color === null ? 0 : 12);
   const gpuBytes = vertices * perVertex + triangles * 12;
-  return { triangles, vertices, cpuBytes: gpuBytes + triangles * 4 + vertices * 4, gpuBytes };
+  return { triangles, vertices, cpuBytes: gpuBytes + triangles * 4 + vertices * 4 + surfaceBytes, gpuBytes };
 }
 
 /** The length of the array the attribute at `path` holds at `time`, read without copying it out; `null` when it holds none. */

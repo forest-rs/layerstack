@@ -150,6 +150,11 @@ use layerstack::{
 use layerstack::{asset::PackagePath, encoded_bytes::EncodedBytes, parallel::Threads};
 use timing::ReadLog;
 
+#[cfg(feature = "schemas")]
+mod schema_edit;
+#[cfg(feature = "schemas")]
+pub use schema_edit::SchemaEditError;
+
 mod apply;
 mod catalog_read;
 pub use apply::{ApplyError, ApplyReport};

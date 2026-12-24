@@ -1814,3 +1814,107 @@ fn local_exclusions_select_a_proxy_and_a_point_instancer() {
     assert_eq!(restore.instances_added.len(), 3);
     assert_eq!(list.item(post).unwrap().instances, [north, south]);
 }
+
+const BINDINGS: &str = r#"#usda 1.0
+def Xform "Set" (
+    prepend apiSchemas = ["MaterialBindingAPI"]
+) {
+    rel material:binding = </Looks/Base>
+    rel material:binding:collection:trim = [</Groups.collection:trim>, </Looks/Trim>]
+    def Cube "A" {
+        double size = 1
+    }
+    def Cube "B" {}
+}
+def Scope "Groups" (
+    prepend apiSchemas = ["CollectionAPI:trim"]
+) {
+    rel collection:trim:includes = </Set/A>
+    rel choice = </Looks/Base>
+}
+def Cube "Forward" {
+    rel material:binding = </Groups.choice>
+}
+def Cube "Missing" {
+    rel material:binding = </Looks/Later>
+}
+def Scope "Looks" {
+    def Material "Base" {}
+    def Material "Trim" {}
+    def Scope "Later" {}
+}
+"#;
+
+#[test]
+fn retained_bindings_follow_indirect_edits_and_unresolved_targets() {
+    use layerstack_schemas::BindingOptions;
+    let (mut store, mut live) = compose(BINDINGS);
+    let a = store.path("/Set/A");
+    let b = store.path("/Set/B");
+    let forward = store.path("/Forward");
+    let missing = store.path("/Missing");
+    let later = store.path("/Looks/Later");
+    let trim = store.path("/Looks/Trim");
+    let base = store.path("/Looks/Base");
+    let mut index = crate::BindingIndex::new(MaterialPurpose::Preview, BindingOptions::default());
+    let scene = Scene::new(live.stage(), &store);
+    let paths = [a, b, forward, missing];
+    let initial = index.watch(&scene, paths);
+    assert_eq!(initial.evaluated, 4);
+    assert_eq!(initial.inputs_read, 5, "read the shared parent once");
+    assert_eq!(initial.queries_computed, 1);
+    assert_eq!(index.watch(&scene, paths).evaluated, 0);
+    assert_eq!(index.sample(a).unwrap().material, Some(trim));
+    assert_eq!(index.sample(b).unwrap().material, Some(base));
+    assert_eq!(index.sample(forward).unwrap().material, Some(base));
+    let unresolved = index.sample(missing).unwrap();
+    assert_eq!(unresolved.material, None);
+    assert_eq!(unresolved.binding.as_ref().unwrap().target, later);
+
+    let target = EditTarget::for_layer(LayerId(1));
+    let mut size = Transaction::new();
+    size.set_default(
+        target.property(store.property_path("/Set/A.size")),
+        Value::Double(3.),
+    );
+    let edit = live.apply(&mut store, &size).unwrap();
+    assert_eq!(
+        index.apply_changes(&Scene::new(live.stage(), &store), &edit.changes),
+        crate::BindingUpdate::default()
+    );
+
+    for (property, destination, expected) in [
+        ("/Groups.collection:trim:includes", b, alloc::vec![a, b]),
+        ("/Groups.choice", trim, alloc::vec![forward]),
+        ("/Set.material:binding", trim, alloc::vec![a]),
+    ] {
+        let mut tx = Transaction::new();
+        tx.set_targets(
+            target.property(store.property_path(property)),
+            layerstack::ListOp::explicit(alloc::vec![layerstack::TargetPath::Prim(destination)]),
+        );
+        let edit = live.apply(&mut store, &tx).unwrap();
+        let scene = Scene::new(live.stage(), &store);
+        let update = index.apply_changes(&scene, &edit.changes);
+        assert_eq!(update.changed, expected, "{property}");
+        for path in paths {
+            let fresh = PrimView::new(scene, path)
+                .compute_bound_material(&MaterialPurpose::Preview, BindingOptions::default());
+            assert_eq!(index.sample(path), Some(&fresh));
+        }
+    }
+
+    let mut tx = Transaction::new();
+    tx.set_type_name(target.prim(later), store.tokens().intern("Material"));
+    let edit = live.apply(&mut store, &tx).unwrap();
+    let scene = Scene::new(live.stage(), &store);
+    assert_eq!(
+        index.apply_changes(&scene, &edit.changes).changed,
+        [missing]
+    );
+    assert_eq!(index.sample(missing).unwrap().material, Some(later));
+    for path in paths {
+        assert!(index.unwatch(&scene, path));
+    }
+    assert_eq!(index.dependency_edges(), 0);
+}

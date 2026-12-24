@@ -34,6 +34,10 @@ impl<T: Copy + Ord> Dependencies<T> {
             .map(|(_, edge)| *edge)
     }
 
+    pub(crate) fn has_reader(&self, path: PathId) -> bool {
+        self.edges(path).any(|edge| matches!(edge, Edge::Reader(_)))
+    }
+
     pub(crate) fn insert(&mut self, paths: &PathInterner, mut at: PathId, reader: T) {
         if !self.0.insert((at, Edge::Reader(reader))) {
             return;

@@ -228,12 +228,41 @@ struct Reading {
 }
 
 #[derive(Default)]
-struct BindingPass {
+pub(crate) struct BindingPass {
+    pending: HashMap<PathId, Reading>,
+    pub(crate) evaluated: usize,
     cache: Option<BindingCache>,
     indirect: HashMap<PathId, bool>,
 }
 
 impl BindingPass {
+    // Discovery can reject an item. Share speculative reads for this
+    // pass, but only subscribe once the item has a retained dependency.
+    pub(crate) fn material(
+        &mut self,
+        index: &BindingIndex,
+        scene: &Scene<'_>,
+        path: PathId,
+    ) -> Option<PathId> {
+        if let Some(held) = index.samples.get(&path) {
+            return held.as_ref()?.material;
+        }
+        if let Some(reading) = self.pending.get(&path) {
+            return reading.result.as_ref()?.material;
+        }
+        let reading = self.read(index, scene, path);
+        let material = reading.result.as_ref().and_then(|r| r.material);
+        self.pending.insert(path, reading);
+        self.evaluated += 1;
+        material
+    }
+
+    pub(crate) fn retain(&mut self, index: &mut BindingIndex, scene: &Scene<'_>, path: PathId) {
+        if let Some(reading) = self.pending.remove(&path) {
+            index.store(scene, path, reading);
+        }
+    }
+
     fn read(&mut self, index: &BindingIndex, scene: &Scene<'_>, path: PathId) -> Reading {
         if scene.stage().prim(path, scene.store()).is_none() {
             return Reading {

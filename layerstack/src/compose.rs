@@ -1281,11 +1281,46 @@ mod default_prim_tests {
     }
 
     #[test]
+    fn dot_default_prim_retains_a_noncontributing_arc_without_an_error() {
+        let mut store = InMemoryStore::default();
+        let asset = asset(&mut store, ASSET, Some("."));
+        let stage = compose(
+            &mut store,
+            None,
+            vec![
+                (
+                    "/A",
+                    PrimSpec::def().with_reference(Reference::to_default_prim(ASSET)),
+                ),
+                (
+                    "/B",
+                    PrimSpec::def().with_payload(Reference::to_default_prim(ASSET)),
+                ),
+            ],
+            vec![asset],
+        );
+        assert_eq!(stage.composition_errors(), []);
+        for placement in ["/A", "/B"] {
+            let root = store.path(placement);
+            assert_eq!(children(&stage, &mut store, placement), Some(vec![]));
+            assert_eq!(sites(&stage, &mut store, placement), [(ROOT, root)]);
+            assert!(
+                stage
+                    .explain_prim_graph(root)
+                    .unwrap()
+                    .nodes()
+                    .any(|(_, node)| node.layer_stack_identifier() == ASSET.into())
+            );
+        }
+    }
+
+    #[test]
     fn missing_or_invalid_default_prim_is_reported() {
         for (default_prim, arc, path) in [
             (None, ArcKind::References, None),
             (Some("Model.attr"), ArcKind::Payloads, None),
             (Some("1Model"), ArcKind::References, None),
+            (Some(".."), ArcKind::References, None),
             (Some("Missing"), ArcKind::Payloads, Some("/Missing")),
             (
                 Some("Model/Missing"),

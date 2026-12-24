@@ -97,6 +97,58 @@ function itemOf(list: DrawList, prim: string): number {
 }
 
 describe("draw lists", () => {
+  it("excludes geometry per view and restores nested paths without stage edits", () => {
+    const { stage, list } = fixture();
+    const root = "/World/Rocks";
+    const pebble = root + "/Pebble";
+    const id = itemOf(list, pebble);
+    const key = list.item(id)!.buffer;
+    const heard: Changes[] = [];
+    stage.onChange((changes) => heard.push(changes));
+    try {
+      assert.throws(() => list.setHidden([root, pebble + ".radius"], true), /invalid prim path/);
+      assert.deepEqual(list.hiddenRoots(), []);
+      const hide = list.setHidden([root, pebble, root], true);
+      assert.equal(hide.work.itemsRead, 3);
+      assert.equal(hide.visibility.length, 3);
+      assert.deepEqual(hide.freed, []);
+      assert.equal(list.hiddenBy(pebble), pebble);
+      assert.equal(list.setHidden([root], true).work.itemsRead, 0);
+      list.refresh();
+      assert.equal(list.setHidden([root], false).visibility.length, 2);
+      assert.equal(list.item(id)!.hidden, true);
+      using other = stagehand.drawList(stage, { time: 1 });
+      other.refresh();
+      assert.equal(other.item(itemOf(other, pebble))!.hidden, false);
+      assert.deepEqual(list.setHidden([pebble], false).visibility, [id]);
+      assert.equal(list.item(id)!.buffer, key);
+      assert.deepEqual(heard, []);
+    } finally {
+      list.dispose();
+      stage.free();
+    }
+  });
+
+  it("selects one native proxy and an entire point instancer", () => {
+    const { stage, list } = fixture();
+    const north = "/World/Beacons/North/Post";
+    const south = "/World/Beacons/South/Post";
+    const roots = [north, "/World/Stones"];
+    const id = itemOf(list, north);
+    try {
+      const hide = list.setHidden(roots, true);
+      assert.equal(hide.work.itemsRead, 2);
+      assert.equal(hide.instancesRemoved.length, 3);
+      assert.deepEqual(list.item(id)!.instances, [south]);
+      assert.equal(list.item(id)!.matrices[12], -1);
+      assert.equal(list.setHidden(roots, false).instancesAdded.length, 3);
+      assert.deepEqual(list.item(id)!.instances, [north, south]);
+    } finally {
+      list.dispose();
+      stage.free();
+    }
+  });
+
   it("routes only requested fields and keeps one subscription across repeated edits", () => {
     const { stage, list, first, edit } = fixture();
     try {

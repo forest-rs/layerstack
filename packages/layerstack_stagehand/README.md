@@ -68,6 +68,15 @@ try {
 }
 ```
 
+For a local hide command, pass the selected prim paths together to
+`upload(list.setHidden(selection, true))`. Use `false` to remove those
+exclusions. `list.hiddenBy(path)` returns the nearest excluded ancestor
+or the path itself, and `list.hiddenRoots()` lists all exclusions.
+This affects geometry in this view only. Hiding individual native
+proxies and entire point instancers works across time and scope changes.
+Nested exclusions survive restoring a parent. A budget can admit other
+items in the space released by hidden geometry.
+
 Unsubscribe from stage changes, dispose the draw lists, then free the
 stage. The list owns its retained plans. Dispose any standalone mesh and
 curve plans yourself. Disposal is idempotent. To draw again after disposal,

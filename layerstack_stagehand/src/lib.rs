@@ -257,6 +257,8 @@ mod stage;
 mod stage_curves;
 mod surface;
 mod triangulate;
+#[cfg(feature = "stage")]
+mod visibility;
 
 #[cfg(test)]
 mod curve_tests;
@@ -317,6 +319,8 @@ pub use stage::{StageMesh, read_shape};
 pub use stage_curves::{StageCurves, StagePoints};
 pub use surface::{MeshCorner, MeshSurface, VertexLayout};
 pub use triangulate::Triangulation;
+#[cfg(feature = "stage")]
+pub use visibility::{VisibilityIndex, VisibilitySample, VisibilityUpdate};
 
 /// Why a NURBS curve cannot be evaluated, carried by [`CurveNoteKind::Nurbs`].
 pub use exedra_curves::NurbsError;

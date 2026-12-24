@@ -102,6 +102,8 @@ export type {
   LightShaping,
 } from "./light.js";
 
+export { PrimvarIndex } from "./primvars.js";
+export type { PrimvarUpdate } from "./primvars.js";
 export { MeshSurface };
 export type { VertexLayout } from "./surface.js";
 

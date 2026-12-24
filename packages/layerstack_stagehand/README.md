@@ -317,6 +317,34 @@ if (standin?.mode === "cards") for (const card of standin.cards) draw(card.corne
 
 ## A second layout over the same triangles
 
+For an inspector, editor or renderer, subscribe independently of any
+draw list. The index follows the requested path through removal, recreation
+and inheritance. It retains the source descriptor. Numeric arrays belong
+to the caller only when sampled.
+
+```ts
+const fields = new PrimvarIndex(stage);
+const key = fields.watch("/World/Plate", "heat");
+function readHeat() {
+  const value = fields.sample(key);
+  if (value?.kind !== "array") return null;
+  try {
+    return value.array.copy();
+  } finally {
+    value.array.release();
+  }
+}
+let heat = readHeat();
+const stop = stage.onChange(changes => {
+  if (fields.applyChanges(changes).dirtied.includes(key)) heat = readHeat();
+});
+// When finished, call stop() and fields.unwatch(key).
+```
+
+Use `fields.source(key)` for interpolation, the declaring prim or access
+to unexpanded values. Advance with `fields.setTime(time)`, and call
+`fields.refresh()` if you skipped any stage changes.
+
 Request `mesh: { retainSurface: true }` when creating the list, or
 `retainSurface: true` on `buildMesh`. A separate overlay can split a
 point the preview welds. For a flattened face-varying float array

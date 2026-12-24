@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { it } from "node:test";
 import { loadLayerstack } from "@forest-rs/layerstack";
-import type { Changes } from "@forest-rs/layerstack";
-import { loadStagehand } from "../dist/index.js";
+import type { Changes, Edit } from "@forest-rs/layerstack";
+import { loadStagehand, PrimvarIndex } from "../dist/index.js";
 
 const layerstack = await loadLayerstack();
 const stagehand = await loadStagehand();
@@ -34,8 +34,10 @@ for (const vertexFormat of ["compact", "float32"] as const) {
       assert.deepEqual(list.estimate().total, list.cost().total);
       assert.equal(list.release(key, buffer.revision), true);
 
+      const fields = new PrimvarIndex(stage);
+      const heatPath = fields.watch(plate, "heat");
       const overlay = () => {
-        const value = stage.primvar(plate, "heat")!.flattened();
+        const value = fields.sample(heatPath);
         assert.ok(value?.kind === "array");
         try {
           const heat = value.array.copy();
@@ -55,6 +57,7 @@ for (const vertexFormat of ["compact", "float32"] as const) {
         type: "setValue", path: plate + ".primvars:heat:indices", value: { type: "int[]", value: [0, 1, 2, 0, 4, 3] },
       }], stage.root).release();
       const diff = list.applyChanges(heard[0]!);
+      assert.deepEqual(fields.applyChanges(heard[0]!).dirtied, [heatPath]);
       assert.equal(diff.work.itemsRead, 0);
       assert.equal(list.buffers(key)!.mesh.surface, surface);
       assert.deepEqual(overlay(), [1, 2, 3, 9, 4]);
@@ -92,3 +95,48 @@ for (const [name, type] of [["normals", "normal3f"], ["displayColor", "color3f"]
     assert.equal(mesh().vertexPoints!.length, 4);
   });
 }
+
+it("routes inherited, missing and animated subscriptions independently of drawing", () => {
+  using stage = layerstack.open({ identifier: "fields.usda", bytes });
+  const fields = new PrimvarIndex(stage, 1);
+  const gain = fields.watch(plate, "gain");
+  const sibling = fields.watch("/World/Sibling", "gain");
+  const outside = fields.watch("/Outside", "gain");
+  const pulse = fields.watch(plate, "pulse");
+  assert.equal(fields.watch(plate, "primvars:gain"), gain);
+  assert.throws(() => fields.watch(plate, "gain:indices"), /invalid primvar/);
+  assert.equal(fields.source(gain)?.prim, "/World");
+  assert.equal(fields.source(outside), null);
+  assert.deepEqual(fields.setTime(2).dirtied, [pulse]);
+  const value = fields.sample(pulse);
+  assert.ok(value?.kind === "array");
+  try {
+    assert.deepEqual(value.array.copy(), new Float32Array([4]));
+  } finally {
+    value.array.release();
+  }
+
+  const heard: Changes[] = [];
+  stage.onChange((changes) => heard.push(changes));
+  const edit = (change: Edit) => {
+    stage.apply([change], stage.root).release();
+    return fields.applyChanges(heard.shift()!).dirtied;
+  };
+  const inherited = "/World.primvars:gain";
+  const set = (path: string, x: number): Edit => ({
+    type: "setValue", path, value: { type: "float[]", value: [x] },
+  });
+  assert.deepEqual(edit(set(inherited, 2)), [gain, sibling]);
+  assert.deepEqual(edit(set(gain, 7)), [gain]);
+  assert.equal(fields.source(gain)?.prim, plate);
+  assert.deepEqual(edit(set(inherited, 3)), [sibling]);
+  assert.deepEqual(edit({ type: "clearValue", path: gain }), [gain]);
+  assert.equal(fields.source(gain)?.prim, "/World");
+  assert.deepEqual(edit({ type: "setActive", path: "/World", active: false }), [gain, pulse, sibling]);
+  assert.equal(fields.source(gain), null);
+  assert.deepEqual(edit({ type: "setActive", path: "/World", active: true }), [gain, pulse, sibling]);
+  assert.equal(fields.source(gain)?.prim, "/World");
+  for (const key of [gain, sibling, outside, pulse]) assert.equal(fields.unwatch(key), true);
+  assert.equal(fields.dependencyEdges, 0);
+  assert.deepEqual(fields.refresh().dirtied, []);
+});

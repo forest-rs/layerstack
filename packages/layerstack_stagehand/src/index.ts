@@ -36,6 +36,7 @@
 import type { MeshBuilder, StagehandMesh as NativeMesh } from "../wasm/layerstack_stagehand.js";
 import type { Stage } from "@forest-rs/layerstack";
 import { StagehandCurves, gatherCurves } from "./curves.js";
+import { MeshSurface } from "./surface.js";
 import { DrawList } from "./draw.js";
 import { Runtime, StagehandError } from "./native.js";
 import { decodeStandin } from "./standin.js";
@@ -101,8 +102,11 @@ export type {
   LightShaping,
 } from "./light.js";
 
+export { MeshSurface };
+export type { VertexLayout } from "./surface.js";
+
 /** The exports' version this wrapper speaks (`layerstack_stagehand_wasm::ABI`). */
-const ABI = 7;
+const ABI = 8;
 
 // wasm-bindgen coerces numbers to u32. Reject invalid counts before a
 // negative or fractional value can become a completely different request.
@@ -210,6 +214,9 @@ export class StagehandMesh implements Disposable {
    * Fixed by the plan: a refill keeps it.
    */
   readonly vertexPoints: Uint32Array | null;
+  /** Source corners for independent consumers when requested with
+   * `retainSurface`. Remains usable after release and disposal. */
+  readonly surface: MeshSurface | null;
   /** One range per subset, then the faces in no subset. */
   readonly ranges: readonly DrawRange[];
   /** What the plan made of the mesh; `null` for a shape. */
@@ -230,6 +237,10 @@ export class StagehandMesh implements Disposable {
     this.indices = native.indices();
     this.triangleFaces = native.triangleFaces();
     this.vertexPoints = native.vertexPoints() ?? null;
+    const corners = native.triangleCorners();
+    this.surface = corners === undefined ? null : new MeshSurface(
+      corners, this.indices.map((index) => this.vertexPoints![index]!), this.triangleFaces,
+    );
     const ranges: DrawRange[] = [];
     const flat = native.ranges();
     for (let i = 0; i < flat.length; i += 3) {
@@ -336,7 +347,7 @@ export class StagehandMesh implements Disposable {
     this.colors = native.colors() ?? null;
     this.uvSets = uvSetsOf(native);
     this.indices = native.indices();
-    this.triangleFaces = native.triangleFaces();
+    this.triangleFaces = this.surface?.faces ?? native.triangleFaces();
   }
 
   #live(operation: string): NativeMesh {
@@ -384,7 +395,7 @@ export class Stagehand {
   buildMesh(input: MeshInput, options: MeshOptions = {}): StagehandMesh {
     const builder = gather(this.runtime, "buildMesh", input);
     return this.runtime.call("argument.invalid", "buildMesh", () =>
-      new StagehandMesh(this.runtime, builder.build(options.triangulation === "hydraFan", options.normals === "faceOriented")),
+      new StagehandMesh(this.runtime, builder.build(options.triangulation === "hydraFan", options.normals === "faceOriented", options.retainSurface ?? false)),
     );
   }
 

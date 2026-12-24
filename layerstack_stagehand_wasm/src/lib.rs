@@ -97,8 +97,8 @@ pub fn trap_cause() -> u32 {
     }
 }
 
-/// The version of the exports the TypeScript wrapper speaks: 7.
-pub const ABI: u32 = 7;
+/// The version of the exports the TypeScript wrapper speaks: 8.
+pub const ABI: u32 = 8;
 
 /// [`ABI`], which the wrapper checks before using the module.
 #[wasm_bindgen(js_name = stagehandAbi)]
@@ -306,7 +306,12 @@ impl MeshBuilder {
     /// computes [`SmoothNormals::FaceOriented`] normals) and fills its
     /// buffers.
     #[must_use]
-    pub fn build(self, hydra_fan: bool, face_oriented: bool) -> StagehandMesh {
+    pub fn build(
+        self,
+        hydra_fan: bool,
+        face_oriented: bool,
+        retain_surface: bool,
+    ) -> StagehandMesh {
         let options = MeshOptions {
             triangulation: if hydra_fan {
                 Triangulation::HydraFan
@@ -324,7 +329,11 @@ impl MeshBuilder {
             uv_sets: &sets,
             ..self.input()
         };
-        let plan = MeshPlan::new(&input, &options);
+        let plan = if retain_surface {
+            MeshPlan::with_surface(&input, &options)
+        } else {
+            MeshPlan::new(&input, &options)
+        };
         // Not `expect`: formatting its error would link `Debug` into the
         // module.
         let Ok(buffers) = plan.buffers(&input) else {
@@ -438,6 +447,14 @@ impl StagehandMesh {
     #[must_use]
     pub fn indices(&self) -> Vec<u32> {
         self.buffers.indices.clone()
+    }
+
+    /// Source face-vertex offsets in triangle order, when requested.
+    #[wasm_bindgen(js_name = triangleCorners)]
+    #[must_use]
+    pub fn triangle_corners(&self) -> Option<Vec<u32>> {
+        let surface = self.plan.as_ref()?.surface()?;
+        Some(surface.corners().map(|corner| corner.corner).collect())
     }
 
     /// Each triangle's authored face.

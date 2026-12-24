@@ -616,7 +616,7 @@ function samePrimvar(
   );
 }
 
-function sameUv(a: PrimvarInput | null | undefined, b: PrimvarInput | null | undefined): boolean {
+function sameChannel(a: PrimvarInput | null | undefined, b: PrimvarInput | null | undefined): boolean {
   return samePrimvar(a, b, (a, b) =>
     sameArray(
       new Uint32Array(a.buffer, a.byteOffset, a.length),
@@ -626,21 +626,20 @@ function sameUv(a: PrimvarInput | null | undefined, b: PrimvarInput | null | und
 }
 
 /**
- * As in the Rust draw list, face-varying and uniform UVs can split a
+ * As in the Rust draw list, face-varying and uniform channels can split a
  * shared vertex after an edit. A per-point or constant channel that
  * the plan draws can refill with the same interpolation.
  */
-function canRefillUv(
+function canRefillChannel(
   old: PrimvarInput | null | undefined,
   next: PrimvarInput | null | undefined,
   drawn: boolean,
 ): boolean {
-  if (sameUv(old, next)) return true;
+  if (sameChannel(old, next)) return true;
   return drawn && next != null && old?.interpolation === next.interpolation
     && (next.interpolation === "constant" || next.interpolation === "vertex" || next.interpolation === "varying");
 }
 
-/** Whether the plan built from `a` draws `b`: the same topology and subsets. */
 /** Whether two curves inputs hold the same arrays, value for value. */
 function sameCurves(a: CurvesInput, b: CurvesInput): boolean {
   const form = (input: CurvesInput): ArrayLike<number>[] =>
@@ -676,6 +675,7 @@ function samePoints(a: PointsInput, b: PointsInput): boolean {
   );
 }
 
+/** Whether the plan built from `a` draws `b`: the same topology and subsets. */
 function sameTopology(a: MeshInput, b: MeshInput): boolean {
   return (
     sameArray(a.faceVertexCounts, b.faceVertexCounts) &&
@@ -1673,7 +1673,7 @@ export class DrawList implements Disposable {
         } else if (!geometry.has(key)) {
           const read =
             gprim === "mesh"
-              ? estimateMesh(stage, prim, at, () => this.#textureSets(prim, source, groups.get(prim) ?? [], textureSets), this.#vertexFormat)
+              ? estimateMesh(stage, prim, at, () => this.#textureSets(prim, source, groups.get(prim) ?? [], textureSets), this.#vertexFormat, this.#meshOptions.retainSurface)
               : gprim === "curves"
                 ? estimateCurves(stage, prim, at, this.#curveOptions, this.#vertexFormat)
                 : gprim === "points"
@@ -3085,27 +3085,29 @@ export class DrawList implements Disposable {
             return known;
           }
         } else if (sameTopology(old, input)) {
-          const samePoints = sameArray(old.points, input.points) && samePrimvar(old.normals, input.normals);
+          const samePoints = sameArray(old.points, input.points) && sameChannel(old.normals, input.normals);
           const oldUvs = old.uvSets ?? [];
           const newUvs = input.uvSets ?? [];
           const samePrimvars =
-            sameUv(old.st, input.st) &&
-            samePrimvar(old.displayColor, input.displayColor) &&
+            sameChannel(old.st, input.st) &&
+            sameChannel(old.displayColor, input.displayColor) &&
             oldUvs.length === newUvs.length &&
-            oldUvs.every((set, i) => set.name === newUvs[i]!.name && sameUv(set.primvar, newUvs[i]!.primvar));
+            oldUvs.every((set, i) => set.name === newUvs[i]!.name && sameChannel(set.primvar, newUvs[i]!.primvar));
           if (samePoints && samePrimvars) {
             gather.work.buffersReused++;
             retained.input = input;
             return known;
           }
-          if (samePrimvars || (
-            canRefillUv(old.st, input.st, mesh.st !== null)
+          const stableNormals = canRefillChannel(old.normals, input.normals, mesh.report?.normals === "authored");
+          if (stableNormals && (samePrimvars || (
+            canRefillChannel(old.displayColor, input.displayColor, mesh.colors !== null)
+            && canRefillChannel(old.st, input.st, mesh.st !== null)
             && oldUvs.length === newUvs.length
             && oldUvs.every((set, i) =>
               set.name === newUvs[i]!.name
-              && canRefillUv(set.primvar, newUvs[i]!.primvar, mesh.uvSets.some((drawn) => drawn.name === set.name)),
+              && canRefillChannel(set.primvar, newUvs[i]!.primvar, mesh.uvSets.some((drawn) => drawn.name === set.name)),
             )
-          )) {
+          ))) {
             try {
               if (samePrimvars) mesh.refill(input.points, input.normals ?? null);
               else mesh.refillFrom(input);

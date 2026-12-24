@@ -315,6 +315,27 @@ const standin = list.buffers(item.buffer)?.standin;
 if (standin?.mode === "cards") for (const card of standin.cards) draw(card.corners, card.uvs, card.texture);
 ```
 
+## A second layout over the same triangles
+
+Request `mesh: { retainSurface: true }` when creating the list, or
+`retainSurface: true` on `buildMesh`. A separate overlay can split a
+point the preview welds. For a flattened face-varying float array
+`heat` with one value per authored corner, use
+
+```ts
+const surface = buffers.mesh.surface!;
+const { vertices, indices } = surface.packBy((_point, _face, corner) => heat[corner]);
+const values = Float32Array.from(vertices, i => heat[surface.corners[i]]);
+const sourcePoints = Uint32Array.from(vertices, i => surface.points[i]);
+```
+
+Use `indices` to draw the overlay with positions gathered by `sourcePoints`.
+Keys use JavaScript Map equality. Use a scalar or stable ID for shared keys.
+The surface survives upload and release. Fetch it again on a buffer rebuild.
+It adds 28 JS bytes per triangle in compact format, 24 in float32 where
+face IDs are shared, and no additional preview upload. Both the measured
+and estimated costs include it.
+
 ## Per-point data and skinning
 
 `mesh.vertexPoints` says which of the input's points each vertex came

@@ -12,7 +12,18 @@ The latest release notes for `@forest-rs/layerstack_stagehand` are for [0.1.3](#
 
 ## [Unreleased]
 
+### Added
+
+- Set `mesh.retainSurface` to pack another vertex layout from the same
+  triangles, even after uploading and releasing the preview.
+
+### Fixed
+
+- Rebuild a web mesh when animated normals or colors split shared vertices.
+
 ### Changed
+
+- Load the matching JS wrapper and Wasm together (private ABI 8).
 
 - Route property edits and time updates through retained subscriptions.
   Draw work now includes `dependencyVisits`, `dependencyEdges` and

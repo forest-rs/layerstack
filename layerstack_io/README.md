@@ -157,6 +157,14 @@ changing nothing, and `PackageChecks::validators` hands them to a
 OpenUSD does, so the validators report its members. Layer export writes
 a copy and preserves the original source binding and dirty state. Every mutating
 `Layer` method records its edit, so synchronization and saving see each one.
+Enable the optional `schemas` feature for generated schema handles.
+Choose the schema domains on `layerstack_schemas`. The
+[camera example](../layerstack_examples/examples/document_camera.rs)
+defines and animates a camera with `document.edit_schemas(target, |edit| …)`,
+reads it through `document.scene()`, and undoes the edit. Returning an error
+from the closure leaves the authored layers untouched. A successful edit
+returns your value and the same apply report as a transaction.
+
 Author with `StageDocument::apply(&transaction)`: it applies the edit and loads
 the assets the edit asks for (`Applied::asset_requests`), such as a deferred
 payload it adds.

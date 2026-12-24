@@ -12,6 +12,12 @@ The latest release notes for `layerstack_io` are for [0.1.3](#013-2026-12-15).
 
 ## [Unreleased]
 
+### Added
+
+- Enable `schemas` to read a typed `StageDocument::scene()` and author
+  an explicit target with `edit_schemas`. Existing transaction APIs
+  and default features are unchanged.
+
 ## [0.1.3][] (2026-12-15)
 
 ### Added

@@ -37,6 +37,13 @@ browser.
   [overlay example](../layerstack_examples/examples/stagehand_overlay.rs)
   edits a single corner through the index array.
 
+- **Material bindings** (with `stage`): watch paths with
+  `BindingIndex::new(MaterialPurpose::Preview, BindingOptions::default())`.
+  `sample(path)` preserves the winning relationship, its strength and its
+  target even when the material is missing. Feed each change batch in
+  order. The update reports changed answers and counts reads, including
+  conservative work for collections and forwarded relationships.
+
 - **Visibility and purpose** (with `stage`): an inspector can call
   `VisibilityIndex::watch(&scene, [a, b])` without allocating any draw
   buffers. Read `sample.invisible_at` and `sample.purpose.authored_on`

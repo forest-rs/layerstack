@@ -231,6 +231,8 @@
 extern crate alloc;
 
 #[cfg(feature = "stage")]
+mod bindings;
+#[cfg(feature = "stage")]
 mod camera;
 mod curves;
 #[cfg(feature = "stage")]
@@ -267,6 +269,8 @@ mod standin_tests;
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "stage")]
+pub use bindings::{BindingIndex, BindingUpdate};
 #[cfg(feature = "stage")]
 pub use camera::CameraItem;
 pub use curves::{

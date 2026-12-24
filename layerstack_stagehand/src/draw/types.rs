@@ -332,6 +332,9 @@ pub struct DrawWork {
     pub dependency_visits: u32,
     /// Retained namespace links and subscriptions after the update.
     pub dependency_edges: u32,
+    /// Local visibility and purpose evaluations for draw placements.
+    /// Siblings reuse their shared ancestors within one update.
+    pub visibility_reads: u32,
     /// Lookups of named primvars in the requested texture coordinate sets.
     pub channel_lookups: u32,
     /// Prims visited discovering items under resynced paths.

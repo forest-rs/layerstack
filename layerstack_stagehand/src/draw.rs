@@ -495,6 +495,7 @@ pub struct DrawList {
     xforms: XformCache,
     entries: BTreeMap<ItemId, Entry>,
     dependencies: Dependencies<ItemId>,
+    hidden_roots: BTreeSet<PathId>,
     /// Mesh buffers requesting each named UV, even when the data is missing.
     uv_users: HashMap<String, usize>,
     animated: BTreeSet<ItemId>,
@@ -551,6 +552,7 @@ struct Gather {
     groups: HashMap<PathId, Vec<PathId>>,
     links: Vec<LinkChange>,
     work: DrawWork,
+    visibility_pass: crate::visibility::VisibilityPass,
 }
 
 /// Cameras, lights or materials added, removed and changed in the diff
@@ -609,6 +611,7 @@ impl Gather {
                 .local_computed
                 .saturating_sub(local_before),
         );
+        self.work.visibility_reads = count(self.visibility_pass.reads);
         self.work.items_read = count(read.len());
         // Both edit and time updates discard reads of items since removed.
         self.work.items_untouched = count(list.entries.len() - read.len());
@@ -737,6 +740,7 @@ impl DrawList {
             options,
             entries: BTreeMap::new(),
             dependencies: Dependencies::default(),
+            hidden_roots: BTreeSet::new(),
             uv_users: HashMap::new(),
             animated: BTreeSet::new(),
             keys: HashMap::new(),
@@ -862,6 +866,79 @@ impl DrawList {
     #[must_use]
     pub fn material(&self, path: PathId) -> Option<&MaterialItem> {
         self.materials.get(&path).map(|held| &held.item)
+    }
+
+    /// Roots excluded from geometry in this view, including nested and
+    /// currently absent paths. Pass these paths to [`Self::set_hidden`]
+    /// with `false` to restore the stage's visibility.
+    pub fn hidden_roots(&self) -> impl Iterator<Item = PathId> + '_ {
+        self.hidden_roots.iter().copied()
+    }
+
+    /// The nearest local exclusion at or above `path`, independent of USD
+    /// visibility and purpose. This follows the namespace even for missing paths.
+    #[must_use]
+    pub fn hidden_by(&self, scene: &Scene<'_>, path: PathId) -> Option<PathId> {
+        if self.hidden_roots.is_empty() {
+            return None;
+        }
+        core::iter::successors(Some(path), |&at| scene.store().paths().parent(at))
+            .find(|at| self.hidden_roots.contains(at))
+    }
+
+    /// Hide or restore geometry in these subtrees for this draw list only.
+    /// Synchronize the list before calling. This never edits the stage.
+    /// Restoring a root leaves nested exclusions and authored visibility intact.
+    ///
+    /// Paths select ordinary prims, individual native instance proxies or
+    /// entire point instancers. Lights and cameras are unaffected. Exclusions
+    /// survive time changes, refresh and recreation at the same path.
+    pub fn set_hidden(
+        &mut self,
+        scene: &Scene<'_>,
+        paths: impl IntoIterator<Item = PathId>,
+        hidden: bool,
+    ) -> DrawDiff {
+        let before = self.xforms.stats().local_computed;
+        let mut gather = Gather::default();
+        let mut pending = BTreeSet::new();
+        let mut visits = 0;
+        for root in paths {
+            let changed = if hidden {
+                self.hidden_roots.insert(root)
+            } else {
+                self.hidden_roots.remove(&root)
+            };
+            if changed {
+                visits += self.dependencies.visit(root, |id| {
+                    // A dependency can also name a subset or another
+                    // material group's proxy. Only placements are hidden.
+                    if self.entries[&id]
+                        .item
+                        .link_paths
+                        .iter()
+                        .any(|&p| under(scene, p, root))
+                    {
+                        pending.insert(id);
+                    }
+                });
+            }
+        }
+        gather.work.dependency_visits = count(visits);
+        let mut read = HashSet::new();
+        let what = Dirty {
+            visibility: true,
+            ..Dirty::default()
+        };
+        for id in pending {
+            let source = self.entries[&id].item.source;
+            if self.read_item(scene, id, source, what, false, &mut gather) {
+                read.insert(id);
+            } else {
+                self.remove(scene, id, &mut gather);
+            }
+        }
+        gather.finish(before, self, &read)
     }
 
     /// Reads the whole stage, as a resync of the pseudo-root: the first
@@ -2034,7 +2111,6 @@ impl DrawList {
         gather: &mut Gather,
     ) -> bool {
         let time = self.options.time;
-        let purposes = self.options.purposes;
         let previous = self.entries.get(&id).map(|entry| entry.item.clone());
         let mut item = previous.clone().unwrap_or(DrawItem {
             id,
@@ -2068,6 +2144,18 @@ impl DrawList {
             let mut link_paths = Vec::new();
             varies.matrices = false;
             varies.visibility = false;
+            let mut shown = |list: &Self, path| {
+                if list.hidden_by(scene, path).is_some() {
+                    return false;
+                }
+                gather
+                    .visibility_pass
+                    .sample(scene, path, time)
+                    .is_some_and(|sample| {
+                        varies.visibility |= sample.visibility_might_vary();
+                        sample.shown(&list.options.purposes)
+                    })
+            };
             match source {
                 ItemSource::Gprim { path } | ItemSource::DrawMode { path } => {
                     if scene.stage().prim(path, scene.store()).is_none() {
@@ -2075,8 +2163,7 @@ impl DrawList {
                     }
                     depends = alloc::vec![path];
                     link_paths.push(path);
-                    varies.visibility = visibility_might_vary(scene, path);
-                    if shown(scene, path, time, &purposes) {
+                    if shown(self, path) {
                         gather.work.matrices_computed += 1;
                         matrices.push(self.xforms.local_to_world(scene, path).unwrap_or(IDENTITY));
                         instances.push(path);
@@ -2101,8 +2188,7 @@ impl DrawList {
                         }
                         members += 1;
                         link_paths.push(proxy);
-                        varies.visibility |= visibility_might_vary(scene, proxy);
-                        if !shown(scene, proxy, time, &purposes) {
+                        if !shown(self, proxy) {
                             continue;
                         }
                         gather.work.matrices_computed += 1;
@@ -2138,8 +2224,7 @@ impl DrawList {
                     }
                     depends = alloc::vec![instancer, prototype, prim];
                     link_paths.push(instancer);
-                    varies.visibility = visibility_might_vary(scene, instancer);
-                    if shown(scene, instancer, time, &purposes) {
+                    if shown(self, instancer) {
                         // The prim's world chain covers its transform
                         // relative to the prototype and the instancer's.
                         varies.matrices = inputs_might_vary(scene, instancer, INSTANCER_INPUTS)
@@ -3021,15 +3106,6 @@ fn parent(scene: &Scene<'_>, path: PathId) -> Option<PathId> {
 
 /// Whether `path` is `root` or beneath it.
 pub(crate) use crate::dependencies::under;
-
-/// Whether the prim is drawn: visible, and of a drawn purpose.
-/// OpenUSD: `UsdGeomImageable::ComputeVisibility`, `ComputePurposeInfo`.
-fn shown(scene: &Scene<'_>, path: PathId, time: Time, purposes: &Purposes) -> bool {
-    Imageable::get(scene, path).is_some_and(|imageable| {
-        imageable.compute_visibility(time) != Visibility::Invisible
-            && purposes.draws(&imageable.compute_purpose_info().purpose)
-    })
-}
 
 /// The material bound to the prim for the `preview` purpose (falling back
 /// to all-purpose bindings).

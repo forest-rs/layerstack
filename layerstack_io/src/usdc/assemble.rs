@@ -154,6 +154,7 @@ fn assemble_in_chunks(
         paths,
         tables: &tables,
         layer_id,
+        defer_all_arcs: resolver.defers_references_and_payloads(),
         defer_variant_arcs: resolver.defers_variant_arcs(),
         chunk: chunk.max(1),
     };
@@ -190,8 +191,9 @@ struct AssembleCtx<'a, 'b> {
     resolver: Option<&'b mut dyn AssetResolver>,
     /// Whether a conversion without a resolver asked for one.
     wants_resolver: bool,
-    /// Whether arcs inside variant branches are left for composition to
-    /// resolve ([`AssetResolver::defers_variant_arcs`]).
+    /// Whether composition requests all external references and payloads.
+    defer_all_arcs: bool,
+    /// Whether only arcs inside unselected branches are deferred.
     defer_variant_arcs: bool,
     /// Whether the arcs being converted are authored inside a variant
     /// branch.
@@ -306,6 +308,7 @@ struct ReadInputs<'a> {
     paths: &'a PathInterner,
     tables: &'a ReadTables,
     layer_id: LayerId,
+    defer_all_arcs: bool,
     defer_variant_arcs: bool,
     /// How many specs of a pass a chunk holds ([`SPECS_PER_CHUNK`]).
     chunk: usize,
@@ -327,6 +330,7 @@ impl<'a> ReadInputs<'a> {
             paths: self.paths,
             target_paths: HashMap::new(),
             pending_paths: Vec::new(),
+            defer_all_arcs: self.defer_all_arcs,
             defer_variant_arcs: self.defer_variant_arcs,
             in_branch: false,
             in_payloads: false,
@@ -3115,7 +3119,8 @@ impl<'a, 'b> AssembleCtx<'a, 'b> {
             // branch may never be composed; resolving the branches the
             // layer selects is left until the whole layer is read
             // (`resolve_selected_deferred_arcs`), the rest to composition.
-            if (self.in_branch && self.defer_variant_arcs)
+            if self.defer_all_arcs
+                || (self.in_branch && self.defer_variant_arcs)
                 || (self.in_payloads && self.defers_payload(&asset_path))
             {
                 self.deferred_arcs = true;

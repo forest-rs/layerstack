@@ -1727,7 +1727,8 @@ impl<'a> EmitCtx<'a> {
         // may never be composed; resolving the branches the layer selects
         // is left until the whole layer is read
         // (`resolve_selected_deferred_arcs`), the rest to composition.
-        if (in_branch && self.defer_variant_arcs)
+        if self.resolver.defers_references_and_payloads()
+            || (in_branch && self.defer_variant_arcs)
             || (arc == "Payload" && self.resolver.defers_payload(asset))
         {
             return Some(

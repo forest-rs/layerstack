@@ -6,6 +6,7 @@
 // `layerstack_stagehand::DrawList`, reading the stage through
 // `@forest-rs/layerstack` and building buffers in this package's module.
 import type { Changes, PointInstances, Prim, Stage } from "@forest-rs/layerstack";
+import { Dependencies, parent, split, under } from "./dependencies.js";
 import { StagehandError } from "./native.js";
 import type { Stagehand, StagehandMesh } from "./index.js";
 import { CURVE_SCHEMAS, fillPoints, readCurves, readPointSet } from "./curves.js";
@@ -512,17 +513,6 @@ interface Varies {
   geometry: boolean;
 }
 
-/** Whether `path` is `root` or beneath it. */
-function under(path: string, root: string): boolean {
-  return root === "/" || path === root || path.startsWith(`${root}/`);
-}
-
-function parent(path: string): string | null {
-  if (path === "/") return null;
-  const at = path.lastIndexOf("/");
-  return at <= 0 ? "/" : path.slice(0, at);
-}
-
 function sourceKey(source: ItemSource): string {
   switch (source.kind) {
     case "gprim":
@@ -769,12 +759,6 @@ function shadingProperty(name: string): boolean {
   return name.startsWith("inputs:") || name.startsWith("outputs:") || name.startsWith("info:");
 }
 
-/** A property path's prim path and property name. */
-function split(property: string): [string, string] {
-  const dot = property.lastIndexOf(".");
-  return [property.slice(0, dot), property.slice(dot + 1)];
-}
-
 /** Whether `changes` reach the shading properties of the prim at `prim`, as `layerstack_stagehand` decides it. */
 function shadingTouched(changes: Pick<Changes, "changedInfoOnly" | "changedProperties" | "resyncedProperties">, roots: readonly string[], prim: string): boolean {
   return (
@@ -808,61 +792,6 @@ function sameRecord(a: unknown, b: unknown): boolean {
   const plain = (_: string, value: unknown) =>
     ArrayBuffer.isView(value) ? Array.from(value as Float64Array) : typeof value === "bigint" ? `${value}n` : value;
   return JSON.stringify(a, plain) === JSON.stringify(b, plain);
-}
-
-// Only retain the paths to readers, including hidden instances. Link each
-// namespace edge once. Pruning uses strings even after a prim disappears.
-class Dependencies {
-  readonly #nodes = new Map<string, Set<string | number>>();
-  edges = 0;
-
-  add(path: string, reader: number): void {
-    let at: string | null = path;
-    let edge: string | number = reader;
-    while (at !== null) {
-      const node = this.#nodes.get(at);
-      if (node !== undefined) {
-        if (!node.has(edge)) {
-          node.add(edge);
-          this.edges++;
-        }
-        return;
-      }
-      this.#nodes.set(at, new Set([edge]));
-      this.edges++;
-      edge = at;
-      at = parent(at);
-    }
-  }
-
-  remove(path: string, reader: number): void {
-    let at: string | null = path;
-    let edge: string | number = reader;
-    while (at !== null) {
-      const node = this.#nodes.get(at);
-      if (!node?.delete(edge)) return;
-      this.edges--;
-      if (node.size !== 0) return;
-      this.#nodes.delete(at);
-      edge = at;
-      at = parent(at);
-    }
-  }
-
-  visit(root: string, read: (id: number) => void): number {
-    const stack = [root];
-    let visits = 0;
-    while (stack.length > 0) {
-      const node = this.#nodes.get(stack.pop()!);
-      if (node === undefined) continue;
-      visits += node.size;
-      for (const edge of node) {
-        if (typeof edge === "number") read(edge);
-        else stack.push(edge);
-      }
-    }
-    return visits;
-  }
 }
 
 interface Entry {

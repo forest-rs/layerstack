@@ -511,4 +511,8 @@ Run `cargo run --release -p wind_tunnel --example stagehand_changes` to
 measure a warm draw list as the number of unrelated meshes and the number
 of changed prims vary independently. Times in microseconds include routing
 and any buffer work after the stage edit. Each row reports 31 samples as
-median, 10th and 90th percentiles. The example checks actual refill counts.
+median, 10th and 90th percentiles. The last batch for each size edits
+every mesh. The probe reports retained dependency edges, visits per batch,
+source corner payload and bytes rewritten in position and normal arrays.
+These are logical byte counts, excluding allocator capacity and GPU traffic.
+Every sample checks visits, stable edge counts and actual refills.

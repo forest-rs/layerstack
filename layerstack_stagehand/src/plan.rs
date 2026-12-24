@@ -150,6 +150,195 @@ struct Layout {
     indexed: bool,
 }
 
+/// Source triangles and subset ranges before any vertex layout is chosen.
+///
+/// Use this directly for picking, export or custom vertex streams. Only
+/// topology, positions and subsets are read. The plan owns its corner
+/// mappings and does not retain the input positions. Rebuild if the
+/// topology or subsets change, or if deformed polygons need new diagonals.
+/// For the standard preview plus other consumers use [`MeshPlan::with_surface`].
+#[derive(Clone, Debug)]
+pub struct SurfacePlan {
+    report: MeshReport,
+    face_indices: Vec<i32>,
+    corners: Vec<u32>,
+    triangle_faces: Vec<u32>,
+    ranges: Vec<DrawRange>,
+}
+
+impl SurfacePlan {
+    /// Validate and triangulate without packing vertices or reading any channels.
+    /// Invalid topology produces an empty surface and a diagnostic in [`Self::report`].
+    #[must_use]
+    pub fn new(input: &MeshInput<'_>, triangulation: Triangulation) -> Self {
+        let topology = &input.topology;
+        let faces = u32::try_from(topology.face_vertex_counts.len()).unwrap_or(u32::MAX);
+        let points = u32::try_from(input.points.len()).unwrap_or(u32::MAX);
+        // Counted here with saturation; past validation every count fits.
+        let mut report = MeshReport {
+            triangulation,
+            orientation: topology.orientation,
+            subdivision_scheme: topology.subdivision_scheme,
+            faces,
+            points,
+            subsets: vec![SubsetReport::default(); input.subsets.len()],
+            ..MeshReport::default()
+        };
+        let mut plan = Self {
+            report: MeshReport::default(),
+            face_indices: topology.face_vertex_indices.to_vec(),
+            corners: Vec::new(),
+            triangle_faces: Vec::new(),
+            ranges: Vec::new(),
+        };
+        if let Err(problem) = validate_topology(topology, input.points.len()) {
+            report.topology_problem = Some(problem);
+            plan.ranges = empty_ranges(input.subsets.len());
+            plan.report = report;
+            return plan;
+        }
+        let corners = topology.face_vertex_indices.len();
+        let flip = topology.orientation == Orientation::LeftHanded;
+
+        // Faces to triangles, in face order, skipping holes and degenerate
+        // faces as Hydra does (`HdMeshUtil::ComputeTriangleIndices`).
+        let mut triangles: Vec<[u32; 3]> = Vec::with_capacity(corners);
+        let mut face_triangles = vec![0_u32; faces as usize + 1];
+        let mut scratch = Scratch::default();
+        let mut hole = 0;
+        let mut first = 0_u32;
+        for (face, &count) in topology.face_vertex_counts.iter().enumerate() {
+            let face = small(face);
+            let count = count as u32;
+            face_triangles[face as usize] = small(triangles.len());
+            let note = if count < 3 {
+                report.degenerate_faces += 1;
+                Some(FaceNoteKind::Degenerate)
+            } else if topology.hole_indices.get(hole) == Some(&(face as i32)) {
+                hole += 1;
+                report.hole_faces += 1;
+                Some(FaceNoteKind::Hole)
+            } else {
+                report.drawn_faces += 1;
+                let point = |corner: u32| {
+                    input.points[topology.face_vertex_indices[corner as usize] as usize]
+                };
+                match triangulate_face(
+                    first,
+                    count,
+                    flip,
+                    triangulation,
+                    point,
+                    &mut triangles,
+                    &mut scratch,
+                ) {
+                    FaceOutcome::Fanned { concave: false } => None,
+                    FaceOutcome::Fanned { concave: true } => {
+                        report.concave_faces += 1;
+                        Some(FaceNoteKind::ConcaveFanned)
+                    }
+                    FaceOutcome::Clipped => {
+                        report.concave_faces += 1;
+                        report.clipped_faces += 1;
+                        Some(FaceNoteKind::ConcaveClipped)
+                    }
+                    FaceOutcome::FellBack(error) => {
+                        report.concave_faces += 1;
+                        report.fallback_faces += 1;
+                        Some(FaceNoteKind::ConcaveFellBack(error))
+                    }
+                }
+            };
+            if let Some(kind) = note {
+                report.face_notes.push(FaceNote { face, kind });
+            }
+            first += count;
+        }
+        face_triangles[faces as usize] = small(triangles.len());
+        report.unmatched_hole_indices = small(topology.hole_indices.len() - hole);
+
+        // Each face's range: the first subset that holds it, else the
+        // last range.
+        let unassigned = small(input.subsets.len());
+        let mut owner = vec![unassigned; faces as usize];
+        // One report entry per input subset.
+        for (index, entry) in report.subsets.iter_mut().enumerate() {
+            for &face in input.subsets.get(index) {
+                match usize::try_from(face)
+                    .ok()
+                    .filter(|&face| face < faces as usize)
+                {
+                    None => entry.out_of_range += 1,
+                    Some(face) if owner[face] == unassigned => owner[face] = small(index),
+                    Some(face) if owner[face] != small(index) => entry.already_claimed += 1,
+                    Some(_) => {}
+                }
+            }
+        }
+
+        // Assemble a source-corner stream in range order. The default
+        // plan reuses its allocation for packed indices.
+        plan.corners.reserve_exact(3 * triangles.len());
+        plan.triangle_faces.reserve_exact(triangles.len());
+        // The faces in range order, each range in face order (a stable sort).
+        let mut order: Vec<u32> = (0..faces).collect();
+        order.sort_by_key(|&face| owner[face as usize]);
+        let mut cursor = 0;
+        for range in 0..=unassigned {
+            let start = small(plan.corners.len());
+            let end =
+                cursor + order[cursor..].partition_point(|&face| owner[face as usize] == range);
+            for &face in &order[cursor..end] {
+                let span = face_triangles[face as usize] as usize
+                    ..face_triangles[face as usize + 1] as usize;
+                if span.is_empty() {
+                    continue;
+                }
+                if range < unassigned {
+                    report.subsets[range as usize].faces += 1;
+                    report.subsets[range as usize].triangles += small(span.len());
+                } else {
+                    report.unassigned_faces += 1;
+                }
+                for triangle in &triangles[span] {
+                    plan.corners.extend_from_slice(triangle);
+                    plan.triangle_faces.push(face);
+                }
+            }
+            cursor = end;
+            plan.ranges.push(DrawRange {
+                subset: (range < unassigned).then_some(range),
+                first: start,
+                count: small(plan.corners.len()) - start,
+            });
+        }
+        report.triangles = small(plan.triangle_faces.len());
+        report.triangle_corners = small(plan.corners.len());
+        plan.report = report;
+        plan
+    }
+
+    /// Topology, triangulation and subset diagnostics. Vertex and channel
+    /// fields remain at their defaults because no layout has been built.
+    #[must_use]
+    pub fn report(&self) -> &MeshReport {
+        &self.report
+    }
+
+    /// Borrow the same triangle stream for any number of layouts.
+    #[must_use]
+    pub fn surface(&self) -> crate::MeshSurface<'_> {
+        crate::MeshSurface {
+            points: self.report.points,
+            faces: self.report.faces,
+            face_indices: &self.face_indices,
+            corners: &self.corners,
+            triangle_faces: &self.triangle_faces,
+            ranges: &self.ranges,
+        }
+    }
+}
+
 /// The retained plan of one mesh: its triangles, its vertex split and its
 /// draw ranges, decided once from the topology, the subsets and the
 /// primvars' layouts.
@@ -224,168 +413,33 @@ impl MeshPlan {
 
     fn build(input: &MeshInput<'_>, options: &MeshOptions, retain: bool) -> Self {
         let topology = &input.topology;
-        let faces = u32::try_from(topology.face_vertex_counts.len()).unwrap_or(u32::MAX);
-        let points = u32::try_from(input.points.len()).unwrap_or(u32::MAX);
-        // Counted here with saturation; past validation every count fits.
-        let mut report = MeshReport {
-            triangulation: options.triangulation,
-            smooth_normals: options.normals,
-            orientation: topology.orientation,
-            subdivision_scheme: topology.subdivision_scheme,
-            faces,
-            points,
-            subsets: vec![SubsetReport::default(); input.subsets.len()],
-            ..MeshReport::default()
-        };
+        let mut source = SurfacePlan::new(input, options.triangulation);
+        source.report.smooth_normals = options.normals;
+        let (points, faces) = (source.report.points, source.report.faces);
         let mut plan = Self {
-            report: MeshReport::default(),
+            report: source.report,
             counts: topology.face_vertex_counts.to_vec(),
-            face_indices: topology.face_vertex_indices.to_vec(),
+            face_indices: source.face_indices,
             holes: topology.hole_indices.to_vec(),
             orientation: topology.orientation,
             smooth: options.normals,
             points,
             faces,
             vertex_point: Vec::new(),
-            source_corners: retain.then(Vec::new),
+            source_corners: retain.then(|| source.corners.clone()),
             vertex_corner: Vec::new(),
             vertex_face: Vec::new(),
-            indices: Vec::new(),
-            triangle_faces: Vec::new(),
-            ranges: Vec::new(),
+            indices: source.corners,
+            triangle_faces: source.triangle_faces,
+            ranges: source.ranges,
             normals: None,
             st: None,
             color: None,
             uv_sets: Vec::new(),
         };
-        if let Err(problem) = validate_topology(topology, input.points.len()) {
-            report.topology_problem = Some(problem);
-            plan.ranges = empty_ranges(input.subsets.len());
-            plan.report = report;
-            return plan;
+        if plan.report.topology_problem.is_none() {
+            plan.pack(input);
         }
-        let corners = topology.face_vertex_indices.len();
-        let flip = topology.orientation == Orientation::LeftHanded;
-
-        // Faces to triangles, in face order, skipping holes and degenerate
-        // faces as Hydra does (`HdMeshUtil::ComputeTriangleIndices`).
-        let mut triangles: Vec<[u32; 3]> = Vec::with_capacity(corners);
-        let mut face_triangles = vec![0_u32; faces as usize + 1];
-        let mut scratch = Scratch::default();
-        let mut hole = 0;
-        let mut first = 0_u32;
-        for (face, &count) in topology.face_vertex_counts.iter().enumerate() {
-            let face = small(face);
-            let count = count as u32;
-            face_triangles[face as usize] = small(triangles.len());
-            let note = if count < 3 {
-                report.degenerate_faces += 1;
-                Some(FaceNoteKind::Degenerate)
-            } else if topology.hole_indices.get(hole) == Some(&(face as i32)) {
-                hole += 1;
-                report.hole_faces += 1;
-                Some(FaceNoteKind::Hole)
-            } else {
-                report.drawn_faces += 1;
-                let point = |corner: u32| {
-                    input.points[topology.face_vertex_indices[corner as usize] as usize]
-                };
-                match triangulate_face(
-                    first,
-                    count,
-                    flip,
-                    options.triangulation,
-                    point,
-                    &mut triangles,
-                    &mut scratch,
-                ) {
-                    FaceOutcome::Fanned { concave: false } => None,
-                    FaceOutcome::Fanned { concave: true } => {
-                        report.concave_faces += 1;
-                        Some(FaceNoteKind::ConcaveFanned)
-                    }
-                    FaceOutcome::Clipped => {
-                        report.concave_faces += 1;
-                        report.clipped_faces += 1;
-                        Some(FaceNoteKind::ConcaveClipped)
-                    }
-                    FaceOutcome::FellBack(error) => {
-                        report.concave_faces += 1;
-                        report.fallback_faces += 1;
-                        Some(FaceNoteKind::ConcaveFellBack(error))
-                    }
-                }
-            };
-            if let Some(kind) = note {
-                report.face_notes.push(FaceNote { face, kind });
-            }
-            first += count;
-        }
-        face_triangles[faces as usize] = small(triangles.len());
-        report.unmatched_hole_indices = small(topology.hole_indices.len() - hole);
-
-        // Each face's range: the first subset that holds it, else the
-        // last range.
-        let unassigned = small(input.subsets.len());
-        let mut owner = vec![unassigned; faces as usize];
-        // One report entry per input subset.
-        for (index, entry) in report.subsets.iter_mut().enumerate() {
-            for &face in input.subsets.get(index) {
-                match usize::try_from(face)
-                    .ok()
-                    .filter(|&face| face < faces as usize)
-                {
-                    None => entry.out_of_range += 1,
-                    Some(face) if owner[face] == unassigned => owner[face] = small(index),
-                    Some(face) if owner[face] != small(index) => entry.already_claimed += 1,
-                    Some(_) => {}
-                }
-            }
-        }
-
-        // Assemble a source-corner stream in range order. The default
-        // plan reuses its allocation for packed indices.
-        plan.indices.reserve_exact(3 * triangles.len());
-        plan.triangle_faces.reserve_exact(triangles.len());
-        // The faces in range order, each range in face order (a stable sort).
-        let mut order: Vec<u32> = (0..faces).collect();
-        order.sort_by_key(|&face| owner[face as usize]);
-        let mut cursor = 0;
-        for range in 0..=unassigned {
-            let start = small(plan.indices.len());
-            let end =
-                cursor + order[cursor..].partition_point(|&face| owner[face as usize] == range);
-            for &face in &order[cursor..end] {
-                let span = face_triangles[face as usize] as usize
-                    ..face_triangles[face as usize + 1] as usize;
-                if span.is_empty() {
-                    continue;
-                }
-                if range < unassigned {
-                    report.subsets[range as usize].faces += 1;
-                    report.subsets[range as usize].triangles += small(span.len());
-                } else {
-                    report.unassigned_faces += 1;
-                }
-                for triangle in &triangles[span] {
-                    plan.indices.extend_from_slice(triangle);
-                    plan.triangle_faces.push(face);
-                }
-            }
-            cursor = end;
-            plan.ranges.push(DrawRange {
-                subset: (range < unassigned).then_some(range),
-                first: start,
-                count: small(plan.indices.len()) - start,
-            });
-        }
-        report.triangles = small(plan.triangle_faces.len());
-        report.triangle_corners = small(plan.indices.len());
-        plan.report = report;
-        if let Some(source) = &mut plan.source_corners {
-            source.clone_from(&plan.indices);
-        }
-        plan.pack(input);
         plan
     }
 

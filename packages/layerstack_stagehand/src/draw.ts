@@ -2090,7 +2090,12 @@ export class DrawList implements Disposable {
    */
   #applyToMaterials(changes: Pick<Changes, "changedInfoOnly" | "changedProperties" | "resyncedProperties">, roots: readonly string[], gather: Gather): void {
     const changed = gather.added.size + gather.removed.size + gather.materials.size + gather.shading.added.size > 0;
-    if (!changed && this.#materials.size === 0) return;
+    if (!changed) {
+      if (this.#materials.size === 0) return;
+      if (roots.length === 0 &&
+          !changes.changedProperties.some((change) => shadingProperty(split(change.property)[1])) &&
+          !changes.resyncedProperties.some((path) => shadingProperty(split(path)[1]))) return;
+    }
     const bound = new Set<string>(changed ? [] : this.#materials.keys());
     if (changed) for (const entry of this.#entries.values()) {
       if (entry.item.material !== null) bound.add(entry.item.material);
@@ -2419,6 +2424,7 @@ export class DrawList implements Disposable {
     found: Found,
     gather: Gather,
   ): Set<string> {
+    if (!this.#cameras.size && !this.#lights.size && !found.cameras.length && !found.lights.size) return new Set();
     const roots = found.scopes.flatMap((scope) => (scope.kind === "resync" ? [scope.root] : []));
     const resynced = (path: string) => roots.some((root) => under(path, root));
     // The properties changed on each prim, its own information aside,

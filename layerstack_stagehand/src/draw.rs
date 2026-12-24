@@ -1267,6 +1267,13 @@ impl DrawList {
         found: &Found,
         gather: &mut Gather,
     ) -> BTreeSet<(LightId, LinkKind)> {
+        if self.cameras.is_empty()
+            && self.lights.is_empty()
+            && found.cameras.is_empty()
+            && found.lights.is_empty()
+        {
+            return BTreeSet::new();
+        }
         let tokens = scene.store().tokens();
         let roots: Vec<PathId> = found
             .scopes
@@ -1462,8 +1469,18 @@ impl DrawList {
             || !gather.removed.is_empty()
             || !gather.materials.is_empty()
             || !gather.shading.added.is_empty();
-        if !bindings_changed && self.materials.is_empty() {
-            return;
+        if !bindings_changed {
+            let ports_changed = || {
+                changes
+                    .changed_properties
+                    .iter()
+                    .map(|change| change.property)
+                    .chain(changes.resynced_properties.iter().copied())
+                    .any(|p| shading_property(scene.store().tokens().resolve(p.property())))
+            };
+            if self.materials.is_empty() || (roots.is_empty() && !ports_changed()) {
+                return;
+            }
         }
         let bound: BTreeSet<PathId> = if bindings_changed {
             self.entries

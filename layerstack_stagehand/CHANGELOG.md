@@ -5,6 +5,8 @@
 - Watch named, inherited primvars with `PrimvarIndex`. Read their original
   indexed data independently of preview materials.
 
+- `SurfacePlan` triangulates without choosing a vertex layout.
+
 - `MeshPlan::with_surface` retains source corners. Draw lists expose them
   through `DrawBuffers::surface` and retain the source mesh. Channel edits
   that change vertex sharing reuse those triangles and increment

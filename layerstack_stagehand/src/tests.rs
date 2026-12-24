@@ -1134,6 +1134,11 @@ fn surface_follows_holes_subsets_and_left_handed_winding() {
     let buffers = plan.buffers(&input).unwrap();
     assert_eq!(surface.ranges(), buffers.ranges);
     assert_eq!(buffers.triangle_faces, [2, 0]);
+    let standalone = crate::SurfacePlan::new(&input, Triangulation::default());
+    assert_eq!(standalone.report().vertices, 0);
+    assert_eq!(standalone.report().triangles, 2);
+    assert_eq!(standalone.surface().ranges(), surface.ranges());
+    assert!(standalone.surface().corners().eq(surface.corners()));
     for (i, corner) in surface.corners().enumerate() {
         assert_eq!(corner.face, buffers.triangle_faces[i / 3]);
         assert_eq!(corner.corner / 3, corner.face);

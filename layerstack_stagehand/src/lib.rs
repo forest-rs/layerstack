@@ -298,7 +298,9 @@ pub use material::{
     TextureChannel, TextureColorSpace, TextureCoordinates, TextureFile, TextureTransform,
     TextureWrap, UdimTileFile,
 };
-pub use plan::{DrawRange, MeshBuffers, MeshOptions, MeshPlan, PlanMismatch, SmoothNormals, UvSet};
+pub use plan::{
+    DrawRange, MeshBuffers, MeshOptions, MeshPlan, PlanMismatch, SmoothNormals, SurfacePlan, UvSet,
+};
 pub use points::{
     PointBuffers, PointShape, PointsInput, PointsReport, fill_points, point_shape, points_extent,
 };

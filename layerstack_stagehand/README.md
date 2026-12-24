@@ -12,6 +12,11 @@ browser.
   to the face at a concave face's reflex corners on request); one draw range per
   `materialBind` face subset; a retained plan that refills positions and
   normals for new points without triangulating again.
+- **Source triangles** (no stage required): use `SurfacePlan::new` to
+  pick faces or export a mesh without building preview vertices. Read
+  `plan.surface().corners()` for the face, point and face-vertex offset of
+  each triangle corner. Use `MeshPlan::with_surface` if you also need
+  preview buffers. Both paths use the same triangulation and subset order.
 - **Implicit shapes**: `Cube`, `Sphere`, `Cylinder`, `Cone`, `Capsule` and
   `Plane`, and the `Cylinder_1` and `Capsule_1` revisions with a radius per
   end, tessellated at explicit segment counts.

@@ -130,14 +130,11 @@ pub enum ItemSource {
         /// The gprim.
         path: PathId,
     },
-    /// A gprim of a native instancing prototype, drawn once per instance
-    /// that binds the same material: `prim` is the gprim in the
-    /// prototype's first instance (`layerstack::Stage::prototypes`), and
-    /// the item's [`DrawItem::instances`] are its instance proxies.
-    /// Instances of one prototype bound to different materials are
-    /// separate items, as Hydra splits them.
+    /// Proxies sharing a material and inherited display sources.
+    /// Groups with different materials can still share a buffer.
     Prototype {
-        /// The gprim in the prototype's first instance.
+        /// The first proxy reading this set of display sources, across
+        /// materials. See [`DrawItem::instances`] for the drawn proxies.
         prim: PathId,
         /// The material its instances bind.
         material: Option<PathId>,

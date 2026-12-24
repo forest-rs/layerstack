@@ -37,6 +37,13 @@ browser.
   [overlay example](../layerstack_examples/examples/stagehand_overlay.rs)
   edits a single corner through the index array.
 
+- **Native instances** (with `stage`) share a draw buffer across materials
+  when they read the same display sources. A constant color inherited
+  from a different ancestor can change independently, so it gets its own
+  buffer. Points and curves also follow inherited opacity. For custom
+  fields, watch the proxy paths in `DrawItem::instances` with `PrimvarIndex`
+  in matrix order, or use `link_paths` to include hidden proxies.
+
 - **Material bindings** (with `stage`): watch paths with
   `BindingIndex::new(MaterialPurpose::Preview, BindingOptions::default())`.
   `sample(path)` preserves the winning relationship, its strength and its

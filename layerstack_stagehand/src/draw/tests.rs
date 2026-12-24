@@ -1945,3 +1945,122 @@ fn retained_bindings_follow_indirect_edits_and_unresolved_targets() {
     }
     assert_eq!(index.dependency_edges(), 0);
 }
+
+const PROXY_FIELDS: &str = r#"#usda 1.0
+def Xform "World" {
+    color3f[] primvars:displayColor = [(1,0,0)]
+    float[] primvars:heat = [4,9]
+    int[] primvars:heat:indices = [1]
+    def Xform "Left" (
+        instanceable = true
+        prepend references = </Part>
+    ) {}
+    def Xform "Right" (
+        instanceable = true
+        prepend references = </Part>
+    ) {
+        color3f[] primvars:displayColor
+        float[] primvars:heat = [7]
+    }
+}
+class Xform "Part" {
+    def Mesh "Tile" {
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0,1,2]
+        point3f[] points = [(0,0,0),(1,0,0),(0,1,0)]
+    }
+}
+"#;
+
+#[test]
+fn inherited_instance_sources_split_and_reunite_draw_groups() {
+    let (mut store, mut live) = compose(PROXY_FIELDS);
+    let left = store.path("/World/Left/Tile");
+    let right = store.path("/World/Right/Tile");
+    let scene = Scene::new(live.stage(), &store);
+    let mut list = DrawList::new(DrawOptions::default());
+    list.refresh(&scene);
+    let mut fields = crate::PrimvarIndex::new(Time::Default);
+    for proxy in &list.items().next().unwrap().instances {
+        let key = fields.watch(&scene, *proxy, "heat").unwrap();
+        let sample = fields.sample(key).unwrap().unwrap();
+        let path = if *proxy == left {
+            "/World.primvars:heat"
+        } else {
+            "/World/Right.primvars:heat"
+        };
+        assert_eq!(sample.source, store.property_path(path));
+    }
+    assert_eq!(list.items().next().unwrap().instances, [left, right]);
+    let prop = store.property_path("/World/Right.primvars:displayColor");
+    for override_color in [Some([0., 1., 0.]), Some([0., 0., 1.]), None] {
+        let mut tx = Transaction::new();
+        let at = EditTarget::for_layer(LayerId(1)).property(prop);
+        if let Some(color) = override_color {
+            tx.set_default(
+                at,
+                layerstack_schemas::value::write_float3_array(&[color], store.tokens()),
+            );
+        } else {
+            tx.clear_default(at);
+        }
+        let edit = live.apply(&mut store, &tx).unwrap();
+        let scene = Scene::new(live.stage(), &store);
+        list.apply_changes(&scene, &edit.changes);
+        let mut fresh = DrawList::new(DrawOptions::default());
+        fresh.refresh(&scene);
+        for draws in [&list, &fresh] {
+            assert_eq!(
+                draws.items().count(),
+                1 + usize::from(override_color.is_some())
+            );
+            for proxy in [left, right] {
+                let item = draws
+                    .items()
+                    .find(|item| item.instances.contains(&proxy))
+                    .unwrap();
+                let colors = draws
+                    .buffers(item.buffer)
+                    .unwrap()
+                    .buffers
+                    .colors
+                    .as_ref()
+                    .unwrap();
+                let expected = if proxy == right {
+                    override_color.unwrap_or([1., 0., 0.])
+                } else {
+                    [1., 0., 0.]
+                };
+                assert_eq!(colors, &[expected; 3]);
+            }
+        }
+    }
+}
+
+#[test]
+fn inherited_display_samples_animate_even_on_static_proxies() {
+    let text = PROXY_FIELDS.replace(
+        "primvars:displayColor = [(1,0,0)]",
+        "primvars:displayColor.timeSamples = { 1: [(1,0,0)], 2: [(0,1,0)] }",
+    );
+    let (store, live) = compose(&text);
+    let scene = Scene::new(live.stage(), &store);
+    let mut list = DrawList::new(DrawOptions {
+        time: Time::at(1.),
+        ..DrawOptions::default()
+    });
+    list.refresh(&scene);
+    let diff = list.set_time(&scene, Time::at(2.));
+    assert_eq!(diff.work.triangulations, 0);
+    let item = list.items().next().unwrap();
+    assert_eq!(item.instances.len(), 2);
+    assert_eq!(
+        list.buffers(item.buffer)
+            .unwrap()
+            .buffers
+            .colors
+            .as_ref()
+            .unwrap(),
+        &[[0., 1., 0.]; 3]
+    );
+}

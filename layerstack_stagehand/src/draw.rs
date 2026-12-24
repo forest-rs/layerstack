@@ -115,6 +115,8 @@ fn property_dirt(name: &str) -> Dirty {
         dirty.material = true;
     } else if GEOMETRY_INPUTS.contains(&name) || SUBSET_INPUTS.contains(&name) {
         dirty.geometry = true;
+        // An override can split or reunite native draw groups.
+        dirty.material = matches!(name, "primvars:displayColor" | "primvars:displayOpacity");
     }
     if STANDIN_INPUTS.contains(&name) {
         dirty.standin = true;
@@ -488,7 +490,9 @@ struct Instancer {
 ///
 /// Binding answers follow collection edits, forwarded relationships and
 /// changes to previously unresolved material targets via [`crate::BindingIndex`].
-/// Inherited primvars on prototypes are read from the first instance.
+/// Native instances share geometry when they read the same inherited
+/// display channels. Each item's instance paths can also be queried
+/// individually with [`crate::PrimvarIndex`].
 #[derive(Debug)]
 pub struct DrawList {
     options: DrawOptions,
@@ -531,6 +535,7 @@ struct Held<T> {
 #[derive(Default)]
 struct Gather {
     binding_pass: crate::bindings::BindingPass,
+    released: Vec<PathId>,
     added: BTreeSet<ItemId>,
     removed: BTreeSet<ItemId>,
     matrices: BTreeSet<ItemId>,
@@ -552,6 +557,9 @@ struct Gather {
     /// adds bind, by gprim: a new mesh buffer is planned once with the
     /// sets all of its groups read.
     groups: HashMap<PathId, Vec<PathId>>,
+    /// Proxies by draw group, computed once during discovery. Transform
+    /// and visibility updates reuse the item's retained link paths.
+    members: HashMap<ItemSource, (PathId, Vec<PathId>)>,
     links: Vec<LinkChange>,
     work: DrawWork,
     visibility_pass: crate::visibility::VisibilityPass,
@@ -585,7 +593,19 @@ impl<K: Ord + Copy> Changed<K> {
 }
 
 impl Gather {
-    fn finish(mut self, local_before: usize, list: &DrawList, read: &HashSet<ItemId>) -> DrawDiff {
+    fn finish(
+        mut self,
+        local_before: usize,
+        list: &mut DrawList,
+        read: &HashSet<ItemId>,
+        scene: &Scene<'_>,
+    ) -> DrawDiff {
+        // A proxy may move between existing groups in either read order.
+        for path in self.released {
+            if !list.dependencies.has_reader(path) {
+                list.bindings.unwatch(scene, path);
+            }
+        }
         self.work.binding_evaluations += count(self.binding_pass.evaluated);
         // An added item is only added; a buffer added in this diff is not
         // also refilled or rebuilt.
@@ -700,8 +720,17 @@ impl Scope {
                 under(scene, instancer, root)
             }
             // A prototype whose first instance is gone is under the resync.
-            (Self::Resync(root) | Self::Prototype(root), ItemSource::Prototype { prim, .. }) => {
-                under(scene, prim, root)
+            (Self::Resync(root), ItemSource::Prototype { prim, .. }) => under(scene, prim, root),
+            (Self::Prototype(root), ItemSource::Prototype { prim, .. }) => {
+                let prototype = |root| {
+                    scene
+                        .stage()
+                        .prim(root, scene.store())
+                        .and_then(layerstack::Prim::prototype)
+                };
+                instance_root(scene, prim)
+                    .and_then(prototype)
+                    .is_some_and(|id| Some(id) == prototype(root))
             }
             (Self::Instancer(at), ItemSource::PointInstancer { instancer, .. }) => at == instancer,
             _ => false,
@@ -942,7 +971,7 @@ impl DrawList {
                 self.remove(scene, id, &mut gather);
             }
         }
-        gather.finish(before, self, &read)
+        gather.finish(before, self, &read, scene)
     }
 
     /// Reads the whole stage, as a resync of the pseudo-root: the first
@@ -1000,7 +1029,7 @@ impl DrawList {
         };
         let mut visits = 0;
         for &root in &resyncs {
-            self.discover(scene, root, &firsts, &mut found, &mut gather.binding_pass);
+            self.discover(scene, root, &firsts, &mut found, &mut gather);
             visits += self.dependencies.visit(root, |id| {
                 dirty.insert(id, Dirty::ALL);
             });
@@ -1085,9 +1114,38 @@ impl DrawList {
                 });
             }
         }
-        for first in prototypes {
+        // A resync can remove a group's representative even though some
+        // of its proxies live outside the resynced namespace.
+        if !resyncs.is_empty() {
+            for id in dirty.keys() {
+                let item = &self.entries[id].item;
+                if matches!(item.source, ItemSource::Prototype { .. })
+                    && let Some(&first) = item
+                        .link_paths
+                        .iter()
+                        .find_map(|&proxy| firsts.get(&instance_root(scene, proxy)?))
+                {
+                    prototypes.insert(first);
+                }
+            }
+        }
+        let mut discovered: BTreeSet<_> = found
+            .scopes
+            .iter()
+            .filter_map(|scope| match scope {
+                Scope::Prototype(root) => Some(*root),
+                _ => None,
+            })
+            .collect();
+        for root in prototypes {
+            let Some(first) = prototype_first(scene, root) else {
+                continue;
+            };
+            if !discovered.insert(first) {
+                continue;
+            }
             found.scopes.push(Scope::Prototype(first));
-            self.discover_prototype(scene, first, false, &mut found, &mut gather.binding_pass);
+            self.discover_prototype(scene, first, false, &mut found, &mut gather);
         }
         gather.work.prims_traversed = found.prims;
         gather.work.instancers_rederived = count(found.instancers.len());
@@ -1190,7 +1248,7 @@ impl DrawList {
             reclassify,
         };
         self.apply_to_links(scene, links, &read, &mut gather);
-        gather.finish(local_before, self, &read)
+        gather.finish(local_before, self, &read, scene)
     }
 
     /// Reads at `time` the items whose inputs might differ at another
@@ -1340,7 +1398,7 @@ impl DrawList {
             reclassify: BTreeSet::new(),
         };
         self.apply_to_links(scene, links, &read, &mut gather);
-        gather.finish(local_before, self, &read)
+        gather.finish(local_before, self, &read, scene)
     }
 
     /// Brings the cameras and lights up to `scene` after `changes`, given
@@ -1920,7 +1978,7 @@ impl DrawList {
         root: PathId,
         firsts: &HashMap<PathId, PathId>,
         found: &mut Found,
-        pass: &mut crate::bindings::BindingPass,
+        gather: &mut Gather,
     ) {
         let stage = scene.stage();
         let store = scene.store();
@@ -1991,8 +2049,15 @@ impl DrawList {
             );
         }
         for first in prototypes {
+            if found
+                .scopes
+                .iter()
+                .any(|s| matches!(s, Scope::Prototype(at) if *at == first))
+            {
+                continue;
+            }
             found.scopes.push(Scope::Prototype(first));
-            self.discover_prototype(scene, first, true, found, pass);
+            self.discover_prototype(scene, first, true, found, gather);
         }
     }
 
@@ -2009,11 +2074,18 @@ impl DrawList {
         first: PathId,
         views: bool,
         found: &mut Found,
-        pass: &mut crate::bindings::BindingPass,
+        gather: &mut Gather,
     ) {
         let stage = scene.stage();
         let store = scene.store();
-        let roots = instances_of(scene, first);
+        let Some(prototype) = stage
+            .prim(first, store)
+            .and_then(layerstack::Prim::prototype)
+            .and_then(|id| stage.prototype(id))
+        else {
+            return;
+        };
+        let roots = prototype.instances();
         let mut stack: Vec<PathId> = stage
             .prim(first, store)
             .map(|prim| prim.all_children().map(|child| child.path()).collect())
@@ -2026,19 +2098,18 @@ impl DrawList {
             if !prim.is_active() || !prim.is_defined() || prim.is_abstract() {
                 continue;
             }
-            if gprim(scene, path).is_some() {
-                let mut materials: Vec<Option<PathId>> = Vec::new();
-                for proxy in proxies(scene, first, path, &roots) {
-                    let material = pass.material(&self.bindings, scene, proxy);
-                    if !materials.contains(&material) {
-                        materials.push(material);
-                    }
-                }
-                for material in materials {
-                    found.sources.push(ItemSource::Prototype {
-                        prim: path,
-                        material,
+            if let Some(kind) = gprim(scene, path) {
+                let mut representatives = HashMap::new();
+                for (proxy, &root) in proxies(scene, first, path, roots).into_iter().zip(roots) {
+                    let display = display_sources(scene, proxy, root, kind);
+                    let prim = *representatives.entry(display).or_insert(proxy);
+                    let material = gather.binding_pass.material(&self.bindings, scene, proxy);
+                    let source = ItemSource::Prototype { prim, material };
+                    let members = gather.members.entry(source).or_insert_with(|| {
+                        found.sources.push(source);
+                        (first, Vec::new())
                     });
+                    members.1.push(proxy);
                 }
             }
             if views {
@@ -2049,7 +2120,7 @@ impl DrawList {
                     LightKind::of(scene, path)
                 };
                 if camera || light.is_some() {
-                    for proxy in proxies(scene, first, path, &roots) {
+                    for proxy in proxies(scene, first, path, roots) {
                         match light {
                             Some(kind) => found.lights.push((proxy.into(), kind)),
                             None => found.cameras.push(proxy),
@@ -2199,24 +2270,25 @@ impl DrawList {
                         varies.matrices = self.world_might_vary(scene, path);
                     }
                 }
-                ItemSource::Prototype { prim, material } => {
-                    let Some(first) = instance_root(scene, prim) else {
-                        return false;
-                    };
-                    let roots = instances_of(scene, first);
-                    if roots.first() != Some(&first)
-                        || scene.stage().prim(prim, scene.store()).is_none()
-                    {
+                ItemSource::Prototype { prim, .. } => {
+                    if scene.stage().prim(prim, scene.store()).is_none() {
                         return false;
                     }
-                    let all = proxies(scene, first, prim, &roots);
-                    let mut members = 0;
-                    for &proxy in &all {
-                        if gather.binding_pass.material(&self.bindings, scene, proxy) != material {
-                            continue;
+                    if let Some((first, members)) = gather.members.remove(&source) {
+                        // All groups are reached when their prototype is rediscovered.
+                        depends.clone_from(&members);
+                        depends.push(first);
+                        if !depends.contains(&prim) {
+                            depends.push(prim);
                         }
-                        members += 1;
-                        link_paths.push(proxy);
+                        link_paths = members;
+                    } else {
+                        link_paths.clone_from(&item.link_paths);
+                    }
+                    if link_paths.is_empty() {
+                        return false;
+                    }
+                    for &proxy in &link_paths {
                         if !shown(self, proxy) {
                             continue;
                         }
@@ -2225,11 +2297,6 @@ impl DrawList {
                         instances.push(proxy);
                         varies.matrices |= self.world_might_vary(scene, proxy);
                     }
-                    if members == 0 {
-                        return false;
-                    }
-                    depends = all;
-                    depends.extend(roots);
                 }
                 ItemSource::PointInstancer {
                     instancer,
@@ -2394,11 +2461,13 @@ impl DrawList {
         {
             let paths = scene.store().paths();
             if let Some(old) = self.entries.get(&id) {
+                let kept: HashSet<_> = depends.iter().copied().collect();
                 for &path in &old.depends {
-                    self.dependencies.remove(paths, path, id);
-                    if !self.dependencies.has_reader(path) && !depends.contains(&path) {
-                        self.bindings.unwatch(scene, path);
+                    if kept.contains(&path) {
+                        continue;
                     }
+                    self.dependencies.remove(paths, path, id);
+                    gather.released.push(path);
                 }
             }
             for &path in &depends {
@@ -2849,9 +2918,7 @@ impl DrawList {
         self.animated.remove(&id);
         for path in entry.depends {
             self.dependencies.remove(scene.store().paths(), path, id);
-            if !self.dependencies.has_reader(path) {
-                self.bindings.unwatch(scene, path);
-            }
+            gather.released.push(path);
         }
         self.keys.remove(&entry.item.source);
         self.release(entry.item.buffer, gather);
@@ -2942,6 +3009,25 @@ fn multiply(a: &[[f64; 4]; 4], b: &[[f64; 4]; 4]) -> [[f64; 4]; 4] {
 /// coordinate set the buffer draws.
 fn geometry_might_vary(scene: &Scene<'_>, prim: PathId, buffer: Option<&DrawBuffers>) -> bool {
     inputs_might_vary(scene, prim, GEOMETRY_INPUTS)
+        || [
+            (
+                "displayColor",
+                ["primvars:displayColor", "primvars:displayColor:indices"],
+            ),
+            (
+                "displayOpacity",
+                ["primvars:displayOpacity", "primvars:displayOpacity:indices"],
+            ),
+        ]
+        .iter()
+        .any(|(name, inputs)| {
+            PrimView::new(*scene, prim)
+                .find_primvar_with_inheritance(name)
+                .is_some_and(|field| {
+                    let at = field.property().prim_path();
+                    at != prim && inputs_might_vary(scene, at, inputs)
+                })
+        })
         || buffer.is_some_and(|buffer| {
             buffer
                 .subsets
@@ -3145,6 +3231,30 @@ fn parent(scene: &Scene<'_>, path: PathId) -> Option<PathId> {
 /// Whether `path` is `root` or beneath it.
 pub(crate) use crate::dependencies::under;
 
+/// `UsdGeomPrimvarsAPI::FindPrimvarWithInheritance`. An opinion below
+/// the root belongs to the shared prototype. At or above the root,
+/// group by source, since even equal samples may diverge at another time.
+fn display_sources(
+    scene: &Scene<'_>,
+    proxy: PathId,
+    root: PathId,
+    kind: Gprim,
+) -> [Option<PathId>; 2] {
+    let view = PrimView::new(*scene, proxy);
+    let external = |name| {
+        let source = view
+            .find_primvar_with_inheritance(name)?
+            .property()
+            .prim_path();
+        (source == root || !under(scene, source, root)).then_some(source)
+    };
+    match kind {
+        Gprim::Shape => [None, None],
+        Gprim::Mesh => [external("displayColor"), None],
+        Gprim::Curves | Gprim::Points => [external("displayColor"), external("displayOpacity")],
+    }
+}
+
 /// Each native instance root's prototype's first instance root.
 fn prototype_firsts(scene: &Scene<'_>) -> HashMap<PathId, PathId> {
     let mut firsts = HashMap::new();
@@ -3158,21 +3268,9 @@ fn prototype_firsts(scene: &Scene<'_>) -> HashMap<PathId, PathId> {
     firsts
 }
 
-/// The instance roots sharing the prototype of the instance root `first`,
-/// in traversal order.
-fn instances_of(scene: &Scene<'_>, first: PathId) -> Vec<PathId> {
-    let stage = scene.stage();
-    let Some(id) = stage
-        .prim(first, scene.store())
-        .and_then(layerstack::Prim::prototype)
-    else {
-        return Vec::new();
-    };
-    stage
-        .prototypes()
-        .find(|prototype| prototype.id() == id)
-        .map(|prototype| prototype.instances().to_vec())
-        .unwrap_or_default()
+fn prototype_first(scene: &Scene<'_>, root: PathId) -> Option<PathId> {
+    let id = scene.stage().prim(root, scene.store())?.prototype()?;
+    scene.stage().prototype(id)?.instances().first().copied()
 }
 
 /// The nearest instance root above `path`.

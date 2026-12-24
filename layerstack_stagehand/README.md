@@ -46,6 +46,12 @@ browser.
   Apply each change batch and advance time explicitly. The update lists
   changed paths and counts local evaluations, including shared ancestors.
 
+- **Local visibility** (with `stage`): `list.set_hidden(&scene, [root], true)`
+  excludes a subtree from this view. Use `false` to remove that exclusion.
+  The returned diff updates placements and preserves geometry. Other
+  lists see the same stage as before. Nested exclusions remain independent.
+  `list.hidden_by(&scene, path)` identifies the nearest local exclusion.
+
 - **Cameras and lights** (with `stage`): the draw list also lists
   `UsdGeomCamera`s (view and projection matrices as `GfCamera` and
   `GfFrustum` compute them, fitted to a viewport by `conform_window`) and

@@ -1740,3 +1740,77 @@ fn selected_visibility_routes_changes_and_tracks_missing_paths() {
         assert!(index.refresh(&scene).changed.is_empty());
     }
 }
+
+#[test]
+fn local_exclusions_are_batched_nested_and_independent_of_the_stage() {
+    let (mut fixture, _) = Fixture::new();
+    let root = fixture.path("/World/Rocks");
+    let pebble = fixture.path("/World/Rocks/Pebble");
+    let id = fixture.item("/World/Rocks/Pebble");
+    let scene = Scene::new(fixture.live.stage(), &fixture.store);
+    let list = &mut fixture.list;
+    let key = list.item(id).unwrap().buffer;
+    let hide = list.set_hidden(&scene, [root, pebble, root], true);
+    assert_eq!(hide.work.items_read, 3);
+    assert_eq!(hide.visibility.len(), 3);
+    assert_eq!(hide.work.visibility_reads, 0);
+    assert!(hide.freed.is_empty());
+    assert_eq!(list.hidden_by(&scene, pebble), Some(pebble));
+    assert_eq!(list.set_hidden(&scene, [root], true).work.items_read, 0);
+    assert!(list.refresh(&scene).is_empty());
+    let restore = list.set_hidden(&scene, [root], false);
+    assert_eq!(restore.visibility.len(), 2);
+    assert!(list.item(id).unwrap().hidden());
+    assert_eq!(
+        restore.work.visibility_reads, 4,
+        "World and Rocks read once each"
+    );
+    let mut other = DrawList::new(*list.options());
+    other.refresh(&scene);
+    assert!(!other.item(id).unwrap().hidden());
+
+    let restore = list.set_hidden(&scene, [pebble], false);
+    assert_eq!(restore.visibility, [id]);
+    assert_eq!(restore.work.items_read, 1);
+    assert_eq!(list.item(id).unwrap().buffer, key);
+    assert!(list.hidden_roots().next().is_none());
+    assert!(restore.refilled.is_empty() && restore.rebuilt.is_empty());
+}
+
+#[test]
+fn restoring_a_local_exclusion_respects_current_authored_visibility() {
+    let (store, live) = compose(VISIBILITY_SCENE);
+    let scene = Scene::new(live.stage(), &store);
+    let root = store.path("/Set");
+    let mut list = DrawList::new(DrawOptions {
+        time: Time::at(1.),
+        ..DrawOptions::default()
+    });
+    list.refresh(&scene);
+    assert_eq!(list.set_hidden(&scene, [root], true).visibility.len(), 2);
+    assert!(list.set_time(&scene, Time::at(2.)).is_empty());
+    assert!(list.set_hidden(&scene, [root], false).is_empty());
+    assert_eq!(list.set_time(&scene, Time::at(1.)).visibility.len(), 2);
+}
+
+#[test]
+fn local_exclusions_select_a_proxy_and_a_point_instancer() {
+    let (mut fixture, _) = Fixture::new();
+    let north = fixture.path("/World/Beacons/North/Post");
+    let south = fixture.path("/World/Beacons/South/Post");
+    let stones = fixture.path("/World/Stones");
+    let post = fixture.item("/World/Beacons/North/Post");
+    let item = fixture.item("/World/Stones/Prototypes/Stone");
+    let scene = Scene::new(fixture.live.stage(), &fixture.store);
+    let list = &mut fixture.list;
+    let hide = list.set_hidden(&scene, [north, stones], true);
+    assert_eq!(hide.work.items_read, 2);
+    assert_eq!(hide.visibility, [item]);
+    assert_eq!(hide.instances_removed.len(), 3);
+    assert_eq!(list.item(post).unwrap().instances, [south]);
+    assert_eq!(list.item(post).unwrap().matrices[0][3][0], -1.);
+    assert!(list.refresh(&scene).is_empty());
+    let restore = list.set_hidden(&scene, [north, stones], false);
+    assert_eq!(restore.instances_added.len(), 3);
+    assert_eq!(list.item(post).unwrap().instances, [north, south]);
+}

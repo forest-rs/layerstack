@@ -339,6 +339,22 @@ per prim. USDC retains no arrays here: retained loading covers numeric arrays,
 and `token[]` values decode during import. Without the `tags` arrays, both
 forms open in about 55 ms.
 
+## First composed attribute
+
+Build `cargo build --release -p wind_tunnel --example first_attribute`.
+Run `target/release/examples/first_attribute scene.usd /Model.size full`
+and repeat with `masked` to populate the named prim and its subtree.
+Use a known scalar or vector at default time. Alternate fresh processes
+after a warmup and check the value and diagnostic counts before comparing.
+
+Both modes use retained USDC arrays, recovery import and one worker. Time
+starts before path canonicalization and ends after reading the attribute.
+Decode sums each layer read's own time, including arc resolution inside
+the importer. Composition sums all load rounds. Other open time includes
+setup and transport outside the reads. Bytes count encoded inputs and specs
+exclude variant branches. Index counts describe the resulting stage.
+Printing, inspection of counters and document destruction are outside the timer.
+
 ## Point instancers
 
 `benches/point_instancer.rs` times what an engine does with a point instancer

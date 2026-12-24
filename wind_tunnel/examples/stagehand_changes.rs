@@ -12,8 +12,9 @@ use layerstack_stagehand::{DrawList, DrawOptions};
 use std::fmt::Write;
 use std::sync::Arc;
 use std::time::Instant;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    println!("items edits field median_us p10_us p90_us");
+    println!("items edits field median_us p10_us p90_us edges visits corner_bytes refill_bytes");
     for n in [1000, 10000] {
         let mut text = String::from("#usda 1.0\n");
         for i in 0..n {
@@ -34,9 +35,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let store = &mut store;
         let root = LayerId(1);
         let mut list = DrawList::new(DrawOptions::default());
-        list.refresh(&Scene::new(live.stage(), store));
+        let first = list.refresh(&Scene::new(live.stage(), store));
+        let corner_bytes = list
+            .all_buffers()
+            .map(|b| b.surface().unwrap().corners().len() * size_of::<u32>())
+            .sum::<usize>();
         assert_eq!(list.len(), n, "all triangles represented");
-        for count in [1_usize, 8, 32, 128] {
+        for count in [1_usize, 8, 32, 128, n] {
             for field in ["primvars:heat", "points"] {
                 let paths: Vec<_> = (0..count)
                     .map(|j| {
@@ -45,6 +50,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     })
                     .collect();
                 let mut ns = Vec::new();
+                let mut visits = 0;
+                let mut refill_bytes = 0;
                 for i in 0..34 {
                     let x = if i % 2 == 0 { 2.0 } else { 3.0 };
                     let mut tx = Transaction::new();
@@ -77,6 +84,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         "only requested inputs"
                     );
                     assert_eq!(d.refilled.len(), changed, "one refill per point edit");
+                    assert_eq!(
+                        d.work.dependency_edges, first.work.dependency_edges,
+                        "editing values preserves the dependency graph"
+                    );
+                    assert_eq!(
+                        d.work.dependency_visits,
+                        u32::try_from(changed)?,
+                        "visit exactly the meshes consuming this property"
+                    );
+                    if i == 0 {
+                        visits = d.work.dependency_visits;
+                        for &key in &d.refilled {
+                            let buffers = &list.buffers(key).unwrap().buffers;
+                            refill_bytes += size_of_val(buffers.positions.as_slice())
+                                + size_of_val(buffers.normals.as_slice());
+                        }
+                    }
                     if i >= 3 {
                         ns.push(nanos);
                     }
@@ -84,10 +108,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ns.sort_unstable();
                 let micros = |i: usize| std::time::Duration::from_nanos(ns[i]).as_secs_f64() * 1e6;
                 println!(
-                    "{n} {count} {field} {:.2} {:.2} {:.2}",
+                    "{n} {count} {field} {:.2} {:.2} {:.2} {} {visits} {corner_bytes} {refill_bytes}",
                     micros(15),
                     micros(3),
-                    micros(27)
+                    micros(27),
+                    first.work.dependency_edges,
                 );
             }
         }

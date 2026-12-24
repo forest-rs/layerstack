@@ -90,6 +90,22 @@ function rungs(list: DrawList): Record<string, string> {
 const brief = (grant: BudgetGrant) => [grant.prim, grant.rung, grant.over.join(",")];
 
 describe("draw budgets", () => {
+  it("returns the cost of locally hidden geometry to the budget and restores it", () => {
+    const { list, done } = fixture({ triangles: 5 });
+    try {
+      const initial = rungs(list);
+      const hide = list.setHidden(["/World/Big"], true);
+      assert.equal(hide.work.itemsWeighed, 1);
+      assert.ok(!list.items().some((item) => item.prim === "/World/Big"));
+      assert.notDeepEqual(rungs(list), initial);
+      const restore = list.setHidden(["/World/Big"], false);
+      assert.equal(restore.work.itemsWeighed, 1);
+      assert.deepEqual(rungs(list), initial);
+    } finally {
+      done();
+    }
+  });
+
   it("admit by importance, stepping down what does not fit", () => {
     const { list, first, done } = fixture({ triangles: 7 });
     try {

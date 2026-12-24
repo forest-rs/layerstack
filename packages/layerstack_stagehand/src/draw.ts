@@ -947,6 +947,7 @@ export class DrawList implements Disposable {
   readonly #stagehand: Stagehand;
   readonly #stage: Stage;
   #time: number | undefined;
+  readonly #hiddenRoots = new Set<string>();
   readonly #purposes: ReadonlySet<string>;
   readonly #meshOptions: MeshOptions;
   readonly #tessellation: Tessellation;
@@ -1227,6 +1228,72 @@ export class DrawList implements Disposable {
   /** The link categories including `target`, sorted: what Hydra gives an rprim (`GetCategories`) or a native instance (`GetInstanceCategories`). */
   linkCategories(target: LinkTarget): number[] {
     return this.#links.categoriesOf(target).sort((a, b) => a - b);
+  }
+
+  /** Exact geometry exclusions in this view, including absent paths. */
+  hiddenRoots(): string[] {
+    return [...this.#hiddenRoots].sort();
+  }
+
+  /** Nearest local exclusion at or above a path, independent of USD visibility. */
+  hiddenBy(path: string): string | null {
+    if (this.#hiddenRoots.size === 0) return null;
+    for (let at: string | null = path; at !== null; at = parent(at)) {
+      if (this.#hiddenRoots.has(at)) return at;
+    }
+    return null;
+  }
+
+  /**
+   * Hide or restore geometry beneath these prim paths in this view only.
+   * Whole point instancers and individual native instance proxies can be
+   * selected. Lights and cameras are unaffected. Exclusions follow paths
+   * through refresh, scope changes and recreation. Removing an exclusion
+   * respects nested exclusions, purpose and current stage visibility.
+   * A budget can reuse the space or evict items on restoration.
+   */
+  setHidden(paths: readonly string[], hidden: boolean): DrawDiff {
+    this.#assertLive("setHidden");
+    const roots = new Set(paths);
+    for (const root of roots) {
+      if (this.#stage.layerstack.pathKind(root) !== "prim") {
+        throw new StagehandError("argument.invalid", "setHidden", `invalid prim path ${root}`);
+      }
+      if (this.#hiddenRoots.has(root) === hidden) roots.delete(root);
+    }
+    const before = this.#stage.transformCache().localComputed;
+    const gather = new Gather();
+    const dirty = new Map<number, Dirty>();
+    const read = new Set<number>();
+    for (const root of roots) {
+      if (hidden) this.#hiddenRoots.add(root);
+      else this.#hiddenRoots.delete(root);
+      gather.work.dependencyVisits += this.#dependencies.visit(root, (id) => {
+        const { linkPaths } = this.#entries.get(id)!.item;
+        if (linkPaths.some((path) => under(path, root))) dirty.set(id, { ...none(), visibility: true });
+      });
+    }
+    if (this.#budget !== null && roots.size > 0) {
+      // A withheld item has no draw ID. Include its request when restoring
+      // a root. Walk each request's ancestors once for the entire batch.
+      const affected = (path: string) => {
+        for (let at: string | null = path; at !== null; at = parent(at)) {
+          if (roots.has(at)) return true;
+        }
+        return false;
+      };
+      const weigh: ItemSource[] = [];
+      for (const request of this.#requests.values()) {
+        const id = this.#keys.get(request.key);
+        if (id === undefined ? request.depends.some(affected) : dirty.has(id)) weigh.push(request.source);
+      }
+      if (weigh.length > 0) {
+        this.#weighAll(weigh, gather);
+        this.#regrant(dirty, read, gather);
+      }
+    }
+    this.#readDirty(dirty, read, gather);
+    return this.#settle(read, gather, before);
   }
 
   /** Reads the whole stage: the first call adds every item; a later one reports what differs, reusing what did not change. */
@@ -1884,6 +1951,7 @@ export class DrawList implements Disposable {
     }
     this.#buffers.clear();
     this.#entries.clear();
+    this.#hiddenRoots.clear();
     this.#dependencies = new Dependencies();
     this.#uvUsers.clear();
     this.#animated.clear();
@@ -2763,7 +2831,7 @@ export class DrawList implements Disposable {
     const visibility = this.#stage.visibilities(paths, at);
     const purposes = this.#stage.purposeInfos(paths);
     return paths.map(
-      (_, i) => visibility[i] !== null && visibility[i] !== "invisible" && this.#purposes.has(purposes[i]?.purpose ?? ""),
+      (path, i) => this.hiddenBy(path) === null && visibility[i] !== null && visibility[i] !== "invisible" && this.#purposes.has(purposes[i]?.purpose ?? ""),
     );
   }
 

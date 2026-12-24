@@ -14,6 +14,9 @@ The latest release notes for `@forest-rs/layerstack_stagehand` are for [0.1.3](#
 
 ### Added
 
+- Hide or restore geometry in one view with `DrawList.setHidden`. Inspect
+  exclusions with `hiddenRoots()` and `hiddenBy(path)`.
+
 - Watch inherited or local primvars from any consumer with `PrimvarIndex`.
 - Set `mesh.retainSurface` to pack another vertex layout from the same
   triangles, even after uploading and releasing the preview.

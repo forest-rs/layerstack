@@ -17,7 +17,7 @@ workspace = true
 
 [dependencies]
 layerstack = { workspace = true }
-layerstack_io = { features = ["std"], workspace = true }
+layerstack_io = { features = ["schemas", "std"], workspace = true }
 layerstack_schemas = { features = ["all"], workspace = true }
 opinionated = { workspace = true }
 

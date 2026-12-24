@@ -8,6 +8,12 @@ Run `cargo run -p layerstack_examples --example stagehand_overlay` to see
 a material preview and heat map use one triangulation. An indexed edit
 splits the overlay from four to five vertices while the preview stays at four.
 
+## Author and undo a camera
+
+Run `cargo run -p layerstack_examples --example document_camera` to create
+a shot, sample its camera through a typed view, and undo the edit. This
+uses the optional `schemas` feature of `layerstack_io`.
+
 ## Start here: OpenUSD tutorials in Rust
 
 These programs adapt the official OpenUSD tutorials (which use Python bindings

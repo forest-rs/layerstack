@@ -343,6 +343,10 @@ impl<P: PackageAccess> AssetResolver for UsdzResolver<'_, P> {
         self.outer.allocate_package_layer_id(package, member)
     }
 
+    fn defers_references_and_payloads(&self) -> bool {
+        self.outer.defers_references_and_payloads()
+    }
+
     fn defers_variant_arcs(&self) -> bool {
         self.outer.defers_variant_arcs()
     }

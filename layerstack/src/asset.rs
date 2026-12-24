@@ -254,6 +254,9 @@ pub fn resolve_selected_deferred_arcs(
     tokens: &TokenInterner,
     paths: &PathInterner,
 ) -> Vec<Layer> {
+    if resolver.defers_references_and_payloads() {
+        return Vec::new();
+    }
     let mut selected = HashSet::new();
     for (&host, spec) in layer.prims.iter().chain(
         layer
@@ -530,6 +533,19 @@ pub trait AssetResolver {
     /// must never share an identity. AOUSD Core §9.7 (package asset identity).
     fn allocate_package_layer_id(&mut self, _package: LayerId, _member: &str) -> Option<LayerId> {
         self.allocate_layer_id()
+    }
+
+    /// Whether to leave literal external references and payloads to
+    /// composition, even those outside variants. Sublayers still resolve
+    /// during import. A host enabling this must service
+    /// [`crate::Stage::asset_requests`] until composition has what it needs.
+    /// Takes precedence over [`Self::defers_variant_arcs`] and
+    /// [`Self::defers_payload`]. Existing resolvers default to eager reads
+    /// subject to those two policies.
+    ///
+    /// AOUSD Core §10.3.2.1–2 (references and payloads).
+    fn defers_references_and_payloads(&self) -> bool {
+        false
     }
 
     /// Whether importers using this resolver defer the references and

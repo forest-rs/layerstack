@@ -327,6 +327,8 @@ impl DrawBuffers {
 /// counts without reading the list.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DrawWork {
+    /// Material bindings evaluated, including unchanged results.
+    pub binding_evaluations: u32,
     /// Namespace links and subscriptions visited routing changes to draw items.
     /// Multiple paths can reach the same item. Item reads are coalesced.
     pub dependency_visits: u32,

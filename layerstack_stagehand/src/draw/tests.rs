@@ -1859,6 +1859,8 @@ fn retained_bindings_follow_indirect_edits_and_unresolved_targets() {
     let mut index = crate::BindingIndex::new(MaterialPurpose::Preview, BindingOptions::default());
     let scene = Scene::new(live.stage(), &store);
     let paths = [a, b, forward, missing];
+    let mut list = DrawList::new(DrawOptions::default());
+    assert_eq!(list.refresh(&scene).work.binding_evaluations, 4);
     let initial = index.watch(&scene, paths);
     assert_eq!(initial.evaluated, 4);
     assert_eq!(initial.inputs_read, 5, "read the shared parent once");
@@ -1883,6 +1885,13 @@ fn retained_bindings_follow_indirect_edits_and_unresolved_targets() {
         crate::BindingUpdate::default()
     );
 
+    assert_eq!(
+        list.apply_changes(&Scene::new(live.stage(), &store), &edit.changes)
+            .work
+            .binding_evaluations,
+        0
+    );
+
     for (property, destination, expected) in [
         ("/Groups.collection:trim:includes", b, alloc::vec![a, b]),
         ("/Groups.choice", trim, alloc::vec![forward]),
@@ -1896,11 +1905,21 @@ fn retained_bindings_follow_indirect_edits_and_unresolved_targets() {
         let edit = live.apply(&mut store, &tx).unwrap();
         let scene = Scene::new(live.stage(), &store);
         let update = index.apply_changes(&scene, &edit.changes);
+        let diff = list.apply_changes(&scene, &edit.changes);
+        assert_eq!(diff.work.triangulations, 0);
         assert_eq!(update.changed, expected, "{property}");
         for path in paths {
             let fresh = PrimView::new(scene, path)
                 .compute_bound_material(&MaterialPurpose::Preview, BindingOptions::default());
             assert_eq!(index.sample(path), Some(&fresh));
+            assert_eq!(
+                list.items()
+                    .find(|item| item.prim == path)
+                    .unwrap()
+                    .material,
+                fresh.material,
+                "{property}"
+            );
         }
     }
 
@@ -1913,6 +1932,14 @@ fn retained_bindings_follow_indirect_edits_and_unresolved_targets() {
         [missing]
     );
     assert_eq!(index.sample(missing).unwrap().material, Some(later));
+    list.apply_changes(&scene, &edit.changes);
+    assert_eq!(
+        list.items()
+            .find(|item| item.prim == missing)
+            .unwrap()
+            .material,
+        Some(later)
+    );
     for path in paths {
         assert!(index.unwatch(&scene, path));
     }

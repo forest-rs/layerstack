@@ -486,15 +486,16 @@ struct Instancer {
 /// [`DrawWork::materials_read`] counts the reads. A time change reads only
 /// those an input of which might vary.
 ///
-/// Not read: collection-based material bindings changed through the
-/// collection alone, and primvars a prototype's instances inherit from
-/// above their instance roots (read from the first instance).
+/// Binding answers follow collection edits, forwarded relationships and
+/// changes to previously unresolved material targets via [`crate::BindingIndex`].
+/// Inherited primvars on prototypes are read from the first instance.
 #[derive(Debug)]
 pub struct DrawList {
     options: DrawOptions,
     xforms: XformCache,
     entries: BTreeMap<ItemId, Entry>,
     dependencies: Dependencies<ItemId>,
+    bindings: crate::BindingIndex,
     hidden_roots: BTreeSet<PathId>,
     /// Mesh buffers requesting each named UV, even when the data is missing.
     uv_users: HashMap<String, usize>,
@@ -529,6 +530,7 @@ struct Held<T> {
 /// The diff being gathered, as sets.
 #[derive(Default)]
 struct Gather {
+    binding_pass: crate::bindings::BindingPass,
     added: BTreeSet<ItemId>,
     removed: BTreeSet<ItemId>,
     matrices: BTreeSet<ItemId>,
@@ -584,6 +586,7 @@ impl<K: Ord + Copy> Changed<K> {
 
 impl Gather {
     fn finish(mut self, local_before: usize, list: &DrawList, read: &HashSet<ItemId>) -> DrawDiff {
+        self.work.binding_evaluations += count(self.binding_pass.evaluated);
         // An added item is only added; a buffer added in this diff is not
         // also refilled or rebuilt.
         for id in &self.added {
@@ -740,6 +743,7 @@ impl DrawList {
             options,
             entries: BTreeMap::new(),
             dependencies: Dependencies::default(),
+            bindings: crate::BindingIndex::new(MaterialPurpose::Preview, BindingOptions::default()),
             hidden_roots: BTreeSet::new(),
             uv_users: HashMap::new(),
             animated: BTreeSet::new(),
@@ -964,6 +968,8 @@ impl DrawList {
         let tokens = scene.store().tokens();
         let mut dirty: HashMap<ItemId, Dirty> = HashMap::new();
         let mut found = Found::default();
+        let bindings = self.bindings.apply_changes(scene, changes);
+        gather.work.binding_evaluations = count(bindings.evaluated);
 
         // A draw mode input changed: which prims beneath it are drawn, or
         // drawn by a stand-in, is discovered again, as for a resync.
@@ -994,7 +1000,7 @@ impl DrawList {
         };
         let mut visits = 0;
         for &root in &resyncs {
-            self.discover(scene, root, &firsts, &mut found);
+            self.discover(scene, root, &firsts, &mut found, &mut gather.binding_pass);
             visits += self.dependencies.visit(root, |id| {
                 dirty.insert(id, Dirty::ALL);
             });
@@ -1022,6 +1028,15 @@ impl DrawList {
                 self.property_dirt(tokens.resolve(property.property()), &mut gather.work),
             ));
         }
+        reached.extend(bindings.changed.into_iter().map(|prim| {
+            (
+                prim,
+                Dirty {
+                    material: true,
+                    ..Dirty::default()
+                },
+            )
+        }));
         let mut prototypes: BTreeSet<PathId> = BTreeSet::new();
         for (prim, what) in reached {
             // A point instancer's own properties place its instances, and
@@ -1072,7 +1087,7 @@ impl DrawList {
         }
         for first in prototypes {
             found.scopes.push(Scope::Prototype(first));
-            self.discover_prototype(scene, first, false, &mut found);
+            self.discover_prototype(scene, first, false, &mut found, &mut gather.binding_pass);
         }
         gather.work.prims_traversed = found.prims;
         gather.work.instancers_rederived = count(found.instancers.len());
@@ -1687,7 +1702,9 @@ impl DrawList {
     ) -> Vec<String> {
         let mut materials = alloc::vec![match item.source {
             ItemSource::Prototype { material, .. } => material,
-            _ => bound_material(scene, item.prim),
+            _ => gather
+                .binding_pass
+                .material(&self.bindings, scene, item.prim),
         }];
         if let ItemSource::Prototype { prim, .. } = item.source {
             let groups = gather.groups.get(&prim).into_iter().flatten();
@@ -1697,7 +1714,11 @@ impl DrawList {
             for subset in
                 imageable.geom_subsets(Some(&GeomSubsetElementType::Face), Some("materialBind"))
             {
-                materials.push(bound_material(scene, subset.path()));
+                materials.push(
+                    gather
+                        .binding_pass
+                        .material(&self.bindings, scene, subset.path()),
+                );
             }
         }
         let mut names = BTreeSet::new();
@@ -1899,6 +1920,7 @@ impl DrawList {
         root: PathId,
         firsts: &HashMap<PathId, PathId>,
         found: &mut Found,
+        pass: &mut crate::bindings::BindingPass,
     ) {
         let stage = scene.stage();
         let store = scene.store();
@@ -1970,7 +1992,7 @@ impl DrawList {
         }
         for first in prototypes {
             found.scopes.push(Scope::Prototype(first));
-            self.discover_prototype(scene, first, true, found);
+            self.discover_prototype(scene, first, true, found, pass);
         }
     }
 
@@ -1981,7 +2003,14 @@ impl DrawList {
     /// `UsdImagingInstanceAdapter::_Populate` gives each prim of a
     /// prototype its own adapter, lights included, and
     /// `GetLightParamValue` reads a light's parameters per instance.
-    fn discover_prototype(&self, scene: &Scene<'_>, first: PathId, views: bool, found: &mut Found) {
+    fn discover_prototype(
+        &self,
+        scene: &Scene<'_>,
+        first: PathId,
+        views: bool,
+        found: &mut Found,
+        pass: &mut crate::bindings::BindingPass,
+    ) {
         let stage = scene.stage();
         let store = scene.store();
         let roots = instances_of(scene, first);
@@ -2000,7 +2029,7 @@ impl DrawList {
             if gprim(scene, path).is_some() {
                 let mut materials: Vec<Option<PathId>> = Vec::new();
                 for proxy in proxies(scene, first, path, &roots) {
-                    let material = bound_material(scene, proxy);
+                    let material = pass.material(&self.bindings, scene, proxy);
                     if !materials.contains(&material) {
                         materials.push(material);
                     }
@@ -2183,7 +2212,7 @@ impl DrawList {
                     let all = proxies(scene, first, prim, &roots);
                     let mut members = 0;
                     for &proxy in &all {
-                        if bound_material(scene, proxy) != material {
+                        if gather.binding_pass.material(&self.bindings, scene, proxy) != material {
                             continue;
                         }
                         members += 1;
@@ -2318,7 +2347,9 @@ impl DrawList {
                 ItemSource::Prototype { material, .. } => material,
                 // A stand-in draws its own material, whatever the model binds.
                 ItemSource::DrawMode { .. } => None,
-                _ => bound_material(scene, item.prim),
+                _ => gather
+                    .binding_pass
+                    .material(&self.bindings, scene, item.prim),
             };
             let subsets: Vec<Option<PathId>> = self
                 .buffers
@@ -2327,7 +2358,7 @@ impl DrawList {
                     buffer
                         .subsets
                         .iter()
-                        .map(|&subset| bound_material(scene, subset))
+                        .map(|&subset| gather.binding_pass.material(&self.bindings, scene, subset))
                         .collect()
                 })
                 .unwrap_or_default();
@@ -2365,10 +2396,14 @@ impl DrawList {
             if let Some(old) = self.entries.get(&id) {
                 for &path in &old.depends {
                     self.dependencies.remove(paths, path, id);
+                    if !self.dependencies.has_reader(path) && !depends.contains(&path) {
+                        self.bindings.unwatch(scene, path);
+                    }
                 }
             }
             for &path in &depends {
                 self.dependencies.insert(paths, path, id);
+                gather.binding_pass.retain(&mut self.bindings, scene, path);
             }
         }
         track_animation(&mut self.animated, id, varies);
@@ -2814,6 +2849,9 @@ impl DrawList {
         self.animated.remove(&id);
         for path in entry.depends {
             self.dependencies.remove(scene.store().paths(), path, id);
+            if !self.dependencies.has_reader(path) {
+                self.bindings.unwatch(scene, path);
+            }
         }
         self.keys.remove(&entry.item.source);
         self.release(entry.item.buffer, gather);
@@ -3106,15 +3144,6 @@ fn parent(scene: &Scene<'_>, path: PathId) -> Option<PathId> {
 
 /// Whether `path` is `root` or beneath it.
 pub(crate) use crate::dependencies::under;
-
-/// The material bound to the prim for the `preview` purpose (falling back
-/// to all-purpose bindings).
-/// OpenUSD: `UsdShadeMaterialBindingAPI::ComputeBoundMaterial`.
-fn bound_material(scene: &Scene<'_>, path: PathId) -> Option<PathId> {
-    PrimView::new(*scene, path)
-        .compute_bound_material(&MaterialPurpose::Preview, BindingOptions::default())
-        .material
-}
 
 /// Each native instance root's prototype's first instance root.
 fn prototype_firsts(scene: &Scene<'_>) -> HashMap<PathId, PathId> {

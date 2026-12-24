@@ -4,7 +4,9 @@
 
 - Watch resolved materials and their winning relationships with `BindingIndex`.
   Direct bindings follow unresolved targets, and indirect bindings react to
-  collection and forwarding edits.
+  collection and forwarding edits. Draw lists reuse these answers and
+  report `DrawWork::binding_evaluations`. Include this field or use
+  `..Default::default()` when constructing work records.
 
 - Hide and restore subtrees locally with `DrawList::set_hidden`. Count
   shared ancestor work with `DrawWork::visibility_reads`. Include this

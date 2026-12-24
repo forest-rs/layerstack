@@ -37,6 +37,15 @@ browser.
   [overlay example](../layerstack_examples/examples/stagehand_overlay.rs)
   edits a single corner through the index array.
 
+- **Visibility and purpose** (with `stage`): an inspector can call
+  `VisibilityIndex::watch(&scene, [a, b])` without allocating any draw
+  buffers. Read `sample.invisible_at` and `sample.purpose.authored_on`
+  to explain inherited opinions. `sample.shown(&purposes)` tests what
+  the preview draws. `sample.effective(&purpose)` answers the separate
+  USD question about visibility for a given purpose, including VisibilityAPI.
+  Apply each change batch and advance time explicitly. The update lists
+  changed paths and counts local evaluations, including shared ancestors.
+
 - **Cameras and lights** (with `stage`): the draw list also lists
   `UsdGeomCamera`s (view and projection matrices as `GfCamera` and
   `GfFrustum` compute them, fitted to a viewport by `conform_window`) and

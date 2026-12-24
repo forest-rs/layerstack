@@ -1578,3 +1578,165 @@ fn fields_follow_a_deleted_and_recreated_prim_and_skip_unwatched_names() {
         assert_eq!(fields.sample(heat).unwrap().is_some(), active);
     }
 }
+
+const VISIBILITY_SCENE: &str = r#"#usda 1.0
+def Xform "Set" (
+    prepend apiSchemas = ["VisibilityAPI"]
+) {
+    uniform token purpose = "proxy"
+    token proxyVisibility = "invisible"
+    token visibility.timeSamples = { 1: "inherited", 2: "invisible" }
+    def Scope "Props" {
+        def Cube "A" {
+            double size = 1
+        }
+        def Cube "B" (
+            prepend apiSchemas = ["VisibilityAPI"]
+        ) {
+            token proxyVisibility = "visible"
+        }
+    }
+}
+def Cube "Outside" {}
+"#;
+
+#[test]
+fn selected_visibility_shares_ancestors_and_agrees_with_the_schema() {
+    use layerstack_schemas::Visibility;
+    use layerstack_schemas::usd_geom::{Imageable, ImageablePurpose};
+    let (store, live) = compose(VISIBILITY_SCENE);
+    let scene = Scene::new(live.stage(), &store);
+    let (a, b, other) = (
+        store.path("/Set/Props/A"),
+        store.path("/Set/Props/B"),
+        store.path("/Outside"),
+    );
+    let mut index = crate::VisibilityIndex::new(Time::at(1.));
+    let initial = index.watch(&scene, [a, b, other, b]);
+    assert_eq!(initial.changed.len(), 3);
+    assert_eq!(initial.reads, 5);
+    assert_eq!(index.watch(&scene, [a]).reads, 0);
+    let proxy = ImageablePurpose::Proxy;
+    assert_eq!(
+        index.sample(a).unwrap().effective(&proxy),
+        Visibility::Invisible
+    );
+    assert_eq!(
+        index.sample(b).unwrap().effective(&proxy),
+        Visibility::Visible
+    );
+    assert!(index.sample(a).unwrap().shown(&super::Purposes::default()));
+    for time in [Time::at(2.), Time::at(3.), Time::Default, Time::at(1.)] {
+        let update = index.set_time(&scene, time);
+        assert_eq!(update.reads, 4, "the static sibling is never revisited");
+        if time == Time::at(2.) {
+            assert_eq!(update.changed.len(), 2);
+            assert_eq!(
+                index.sample(a).unwrap().invisible_at,
+                Some(store.path("/Set"))
+            );
+        }
+        if time == Time::at(3.) {
+            assert!(update.changed.is_empty());
+        }
+        for path in [a, b, other] {
+            let imageable = Imageable::get(&scene, path).unwrap();
+            let sample = index.sample(path).unwrap();
+            assert_eq!(sample.visibility(), imageable.compute_visibility(time));
+            assert_eq!(sample.purpose, imageable.compute_purpose_info());
+            for purpose in [
+                &proxy,
+                &ImageablePurpose::Guide,
+                &ImageablePurpose::Render,
+                &ImageablePurpose::Default,
+            ] {
+                assert_eq!(
+                    sample.effective(purpose),
+                    imageable.compute_effective_visibility(purpose, time)
+                );
+            }
+        }
+    }
+    for path in [a, b, other] {
+        assert!(index.unwatch(&scene, path));
+    }
+    assert_eq!(index.dependency_edges(), 0);
+}
+
+#[test]
+fn a_single_purpose_visibility_sample_only_reaches_its_own_readers() {
+    use layerstack_schemas::Visibility;
+    use layerstack_schemas::usd_geom::ImageablePurpose;
+    let (store, live) = compose(
+        r#"#usda 1.0
+def Cube "Guide" (
+    prepend apiSchemas = ["VisibilityAPI"]
+) {
+    token guideVisibility.timeSamples = { 1: "visible" }
+}
+def Cube "Static" {}
+"#,
+    );
+    let scene = Scene::new(live.stage(), &store);
+    let mut index = crate::VisibilityIndex::new(Time::Default);
+    let guide = store.path("/Guide");
+    index.watch(&scene, [guide, store.path("/Static")]);
+    let before = index.sample(guide).unwrap();
+    assert!(before.might_vary());
+    assert!(!before.visibility_might_vary());
+    let purpose = ImageablePurpose::Guide;
+    assert_eq!(before.effective(&purpose), Visibility::Invisible);
+    let update = index.set_time(&scene, Time::at(1.));
+    assert_eq!(update.changed, [guide]);
+    assert_eq!(update.reads, 1);
+    assert_eq!(
+        index.sample(guide).unwrap().effective(&purpose),
+        Visibility::Visible
+    );
+    assert_eq!(index.set_time(&scene, Time::Default).changed, [guide]);
+}
+
+#[test]
+fn selected_visibility_routes_changes_and_tracks_missing_paths() {
+    let (mut store, mut live) = compose(VISIBILITY_SCENE);
+    let mut index = crate::VisibilityIndex::new(Time::at(1.));
+    let a = store.path("/Set/Props/A");
+    let props = store.path("/Set/Props");
+    let other = store.path("/Outside");
+    let target = EditTarget::for_layer(LayerId(1));
+    let scene = Scene::new(live.stage(), &store);
+    index.watch(&scene, [a, other]);
+
+    let mut tx = Transaction::new();
+    tx.set_default(
+        target.property(store.property_path("/Set/Props/A.size")),
+        Value::Double(2.),
+    );
+    let applied = live.apply(&mut store, &tx).unwrap();
+    let update = index.apply_changes(&Scene::new(live.stage(), &store), &applied.changes);
+    assert_eq!(update, crate::VisibilityUpdate::default());
+
+    let mut tx = Transaction::new();
+    tx.set_default(
+        target.property(store.property_path("/Set.purpose")),
+        Value::Token(store.tokens().intern("render")),
+    );
+    let applied = live.apply(&mut store, &tx).unwrap();
+    let update = index.apply_changes(&Scene::new(live.stage(), &store), &applied.changes);
+    assert_eq!(update.changed, [a]);
+    assert_eq!(update.reads, 3);
+    let sample = index.sample(a).unwrap();
+    assert_eq!(sample.purpose.authored_on, Some(store.path("/Set")));
+    assert!(!sample.shown(&super::Purposes::default()));
+
+    for active in [false, true] {
+        let mut tx = Transaction::new();
+        tx.set_active(target.prim(props), active);
+        let applied = live.apply(&mut store, &tx).unwrap();
+        let scene = Scene::new(live.stage(), &store);
+        let update = index.apply_changes(&scene, &applied.changes);
+        assert_eq!(update.changed, [a]);
+        assert_eq!(index.sample(a).is_some(), active);
+        assert!(index.refresh(&scene).changed.is_empty());
+    }
+}

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Inspect visibility, purpose and the ancestor responsible for hiding a path
+  with `VisibilityIndex`. Batch subscriptions share ancestor reads.
+
 - Watch named, inherited primvars with `PrimvarIndex`. Read their original
   indexed data independently of preview materials.
 

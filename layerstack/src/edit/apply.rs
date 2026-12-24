@@ -1522,9 +1522,10 @@ fn apply_steps<'a>(
     namespace: Option<&'a dyn SourceNamespace>,
 ) -> Result<Journal<'a>, EditError> {
     check_preconditions(store, txn)?;
+    let (expected_steps, mut first_run) = journal_plan(txn);
     let mut journal = Journal {
         namespace,
-        expected_steps: txn.expected_steps(),
+        expected_steps,
         ..Default::default()
     };
     // Report logical edit indexes even when a single entry holds many guards.
@@ -1545,7 +1546,9 @@ fn apply_steps<'a>(
                 if position < schemas_through {
                     continue;
                 }
-                let (run, count) = schema_run(at, &txn.ops[position..]);
+                let (run, count) = first_run
+                    .take()
+                    .unwrap_or_else(|| schema_run(at, &txn.ops[position..]));
                 schemas_through = position + run.len();
                 add_applied_schemas(store, at, run, count, &mut journal)
                     .map_err(|reason| EditError::Rejected { op: index, reason })
@@ -2849,6 +2852,43 @@ fn set_value(
             index,
         },
     )
+}
+
+/// Most edits write one slot. A run of schema applications shares a
+/// single field write, but each property in the run still needs a step.
+/// Prim creation may also list the child, create the prim before writing
+/// its specifier, and create a pseudo-root. Missing ancestors and existing
+/// specs make this an estimate.
+///
+/// Retain the first run so a transaction applying a list of schemas
+/// only compares their addresses once.
+pub(super) fn journal_plan(txn: &Transaction) -> (usize, Option<(&[Op], usize)>) {
+    let mut first_run = None;
+    let mut steps = txn.len();
+    let mut extra = 0;
+    let mut ops = txn.ops.as_slice();
+    while let Some((op, rest)) = ops.split_first() {
+        match op {
+            Op::CreatePrim { .. } => extra += 1,
+            Op::SetPrimField {
+                value: PrimValue::Specifier(Some(_)),
+                ..
+            } => extra += 2,
+            Op::AddAppliedSchema { at, .. } => {
+                let (run, count) = schema_run(at, ops);
+                first_run.get_or_insert((run, count));
+                steps -= count - 1;
+                ops = &ops[run.len()..];
+                continue;
+            }
+            _ => {}
+        }
+        ops = rest;
+    }
+    // For a coalesced run keep room for the field, its prim, the parent's
+    // child list and a missing pseudo-root, up to the original edit count.
+    let steps = steps.max(txn.len().min(4));
+    (steps + extra + usize::from(extra != 0), first_run)
 }
 
 /// Applications to the same address can share a field write across

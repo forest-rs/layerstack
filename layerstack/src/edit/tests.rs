@@ -2185,6 +2185,24 @@ fn applied_schemas_are_prepended_once_and_undo_exactly() {
 }
 
 #[test]
+fn schema_journal_counts_runs_and_intervening_property_writes() {
+    let mut store = rocks();
+    let mut edit = Transaction::new();
+    let target = EditTarget::for_layer(ROCK);
+    let at = target.prim(store.path("/Rock"));
+    for i in 0..16 {
+        let name = store.tokens.intern(alloc::format!("SlotAPI:s{i}"));
+        edit.add_applied_schema(at.clone(), name);
+        let attr_path = store.property_path(&alloc::format!("/Rock.slot:s{i}:weight"));
+        edit.create_property(target.property(attr_path), attr(2.0));
+    }
+    let (reserved, _) = apply::journal_plan(&edit);
+    assert_eq!(reserved, 17, "one list write and sixteen properties");
+    let undo = edit.apply(&mut store).unwrap();
+    assert_eq!(undo.len(), reserved);
+}
+
+#[test]
 fn schema_applications_across_property_edits_guard_the_final_list() {
     let mut store = rocks();
     let before = layers(&store);

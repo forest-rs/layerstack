@@ -25,6 +25,13 @@ browser.
   time changes by `DrawDiff`s that list what changed and count what was
   reused, refilled or rebuilt.
 
+- **Independent consumers** (with `stage`): `PrimvarIndex` watches arbitrary
+  primvars by name, including inherited, missing and indexed values. A
+  viewer and a heat map can share the same `DrawBuffers::surface()`. Each
+  consumer chooses its own weld key with `MeshSurface::pack_by`. The
+  [overlay example](../layerstack_examples/examples/stagehand_overlay.rs)
+  edits a single corner through the index array.
+
 - **Cameras and lights** (with `stage`): the draw list also lists
   `UsdGeomCamera`s (view and projection matrices as `GfCamera` and
   `GfFrustum` compute them, fitted to a viewport by `conform_window`) and

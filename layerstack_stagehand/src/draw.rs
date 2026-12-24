@@ -3003,17 +3003,7 @@ fn parent(scene: &Scene<'_>, path: PathId) -> Option<PathId> {
 }
 
 /// Whether `path` is `root` or beneath it.
-pub(crate) fn under(scene: &Scene<'_>, path: PathId, root: PathId) -> bool {
-    let paths = scene.store().paths();
-    let mut at = Some(path);
-    while let Some(current) = at {
-        if current == root {
-            return true;
-        }
-        at = paths.parent(current);
-    }
-    false
-}
+pub(crate) use crate::dependencies::under;
 
 /// Whether the prim is drawn: visible, and of a drawn purpose.
 /// OpenUSD: `UsdGeomImageable::ComputeVisibility`, `ComputePurposeInfo`.

@@ -460,6 +460,7 @@ dependencies = [
  "layerstack_mtlx",
  "layerstack_schemagen",
  "layerstack_schemas",
+ "layerstack_stagehand",
  "opinionated",
 ]
 

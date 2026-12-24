@@ -1792,13 +1792,8 @@ impl Reference {
         match self.target {
             ReferenceTarget::Prim(path) => Some(path),
             ReferenceTarget::DefaultPrim => {
-                let default_prim = store.layer(self.layer)?.default_prim?;
-                let value = String::from(store.tokens().resolve(default_prim));
-                let segments: Vec<TokenId> = default_prim_names(&value)?
-                    .into_iter()
-                    .map(|name| store.tokens().intern(name))
-                    .collect();
-                Some(store.paths().intern(Path::root().join(&segments)))
+                let path = store.layer(self.layer)?.default_prim_path(store.tokens())?;
+                Some(store.paths().intern(path))
             }
         }
     }

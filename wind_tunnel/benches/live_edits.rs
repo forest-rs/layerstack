@@ -200,6 +200,34 @@ fn bench_batch_removals(c: &mut Criterion) {
     group.finish();
 }
 
+/// Copy one leaf to many destinations. Only the forward application is timed.
+fn bench_leaf_copies(c: &mut Criterion) {
+    let mut group = c.benchmark_group("live_leaf_copies");
+    group.sample_size(10);
+    for n in [256, 1024, 4096] {
+        let (mut store, mut live, leaf, _) = build(1024, 10);
+        let target = EditTarget::for_layer(LayerId(1));
+        let mut copies = Transaction::new();
+        for i in 0..n {
+            let path = store.path(&format!("/World/Copy{i}"));
+            copies.copy_spec(target.prim(leaf), target.prim(path));
+        }
+        group.bench_function(BenchmarkId::from_parameter(n), |b| {
+            b.iter_custom(|iterations| {
+                let mut total = core::time::Duration::ZERO;
+                for _ in 0..iterations {
+                    let start = std::time::Instant::now();
+                    let applied = live.apply(&mut store, &copies).unwrap();
+                    total += start.elapsed();
+                    live.apply(&mut store, &applied.inverse).unwrap();
+                }
+                total
+            });
+        });
+    }
+    group.finish();
+}
+
 /// One transaction creating `n` sibling prims, each with three attributes,
 /// as a procedural generator authors them, then undoing it: the cost of a
 /// bulk edit should grow with `n`, not with `n` squared.
@@ -685,6 +713,7 @@ criterion_group!(
     bench_local_structure,
     bench_batch_removals,
     bench_bulk_create,
+    bench_leaf_copies,
     bench_many_creates,
     bench_many_root_creates,
     bench_root_renames,

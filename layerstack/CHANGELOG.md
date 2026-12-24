@@ -30,6 +30,11 @@ The latest release notes for `layerstack` are for [0.1.3](#013-2026-12-15).
   instances of an API schema and mapping relationship targets.
   ([#629][], [#631][], [#632][], [#642][] by [@waywardmonkeys][])
 
+### Changed
+
+- Scan the source namespace once when a transaction copies the same leaf
+  prim to consecutive destinations.
+
 ### Fixed
 
 - Keep the original asset path on unresolved arc diagnostics so hosts can

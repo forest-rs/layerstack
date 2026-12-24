@@ -1530,9 +1530,17 @@ fn apply_steps<'a>(
     // Report logical edit indexes even when a single entry holds many guards.
     let mut extra = 0;
     let mut schemas_through = 0;
+    let mut copied_leaf = None;
     for (position, op) in txn.ops.iter().enumerate() {
         let index = position + extra;
+        // Only consecutive prim copies can share a source namespace check.
+        let previous_leaf = copied_leaf.take();
         let applied = match op {
+            Op::CopySpec { from, to } => {
+                super::copy::copy_spec(store, from, to, &mut journal, previous_leaf)
+                    .map(|leaf| copied_leaf = leaf)
+                    .map_err(|reason| EditError::Rejected { op: index, reason })
+            }
             Op::Guarded(steps) => {
                 extra += steps.len() - 1;
                 steps
@@ -2383,7 +2391,7 @@ fn apply_op(
             prim_fields::remove_applied_schema(store, at, *name, journal)
         }
         Op::SetPrimField { at, value } => prim_fields::set_field(store, at, value.clone(), journal),
-        Op::CopySpec { from, to } => super::copy::copy_spec(store, from, to, journal),
+        Op::CopySpec { .. } => unreachable!("copy runs are handled in apply_steps"),
         Op::EditSublayers { layer, edit } => {
             layer_fields::edit_sublayers(store, *layer, edit, journal)
         }

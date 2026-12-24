@@ -3,6 +3,31 @@
 Prepare geometry edits against a composed USD stage. The crate supports
 `no_std` with allocation and keeps file I/O with the host.
 
+## Editing topology
+
+Use `prepare_weld` to merge points in one static polygon mesh. The tolerance
+is an inclusive distance in local mesh units. Zero merges exact duplicates.
+Conflicting point values become face-varying, preserving UV seams and hard
+normals. A weld that repeats a point in a face fails with its source face index.
+
+Use `prepare_split_components` to separate faces connected by shared edges.
+Pass `None` for original topology, or `Some(radius)` to match nearby points
+for connectivity only. The first component keeps the original path. Supply
+a function returning a fresh sibling name for each later component. Siblings
+append in first-face order and copy local transforms and material bindings.
+References to the source still target the first mesh. Use `source_faces()`
+to map each output to its original faces.
+
+Both operations require a single local leaf spec in the writable target layer.
+They preserve indexed tables, recompute authored extents and copy static custom
+string labels and lists of names as opaque mesh data. They reject animation,
+subdivision, holes, creases, child subsets, skeletal influences and unsupported
+properties. Inspect `source()` and `outputs()`, then use `transaction_for` on
+the same stage and store. An empty transaction means no change. Apply each
+edit before preparing the next one.
+
+## Normals and bounds
+
 `prepare_normals` takes a live stage, its store, explicit mesh paths, a writable
 local layer and smoothing options. It returns one guarded transaction and
 per-mesh evidence. The host can inspect the generated arrays, apply the

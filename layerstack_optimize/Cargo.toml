@@ -11,7 +11,7 @@ keywords = ["usd", "mesh", "normals", "no-std"]
 categories = ["graphics"]
 
 [dependencies]
-exedra_mesh = { default-features = false, features = ["libm"], version = "0.1.0" }
+exedra_mesh = { default-features = false, features = ["libm"], version = "0.1.2" }
 layerstack = { workspace = true }
 layerstack_schemas = { features = ["usd-geom"], workspace = true }
 

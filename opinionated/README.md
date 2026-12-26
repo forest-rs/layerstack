@@ -18,7 +18,7 @@ opinions for you or resolve a chain borrowed from your own storage.
 cargo add opinionated
 ```
 
-Requires Rust **1.89** or later. The crate uses `no_std` with `alloc`.
+Requires Rust **1.91** or later. The crate uses `no_std` with `alloc`.
 The default `hash-tables` feature uses `hashbrown` for long list edits.
 Disabling it removes that dependency. Results stay the same, but scanning
 long lists can take quadratic time.

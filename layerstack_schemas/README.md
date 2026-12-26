@@ -456,7 +456,7 @@ let schemas = layerstack_schemas::openusd(&tokens);
 [API documentation](https://docs.rs/layerstack_schemas) ·
 [Source](https://github.com/forest-rs/layerstack/tree/main/layerstack_schemas)
 
-Requires Rust **1.89** or later and `no_std + alloc`. Add
+Requires Rust **1.91** or later and `no_std + alloc`. Add
 `layerstack_schemas = "0.1"` to your dependencies. To select individual domains,
 disable default features and enable the domain features you need. The optional
 `std` feature enables `layerstack/std` and forwards standard-library support to

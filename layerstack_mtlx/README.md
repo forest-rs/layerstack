@@ -142,4 +142,4 @@ assert!(doc.view().prim("/MaterialX/Materials/M_metal").is_some());
 # run().unwrap();
 ```
 
-Requires Rust **1.89** or later. Licensed under Apache-2.0 OR MIT.
+Requires Rust **1.91** or later. Licensed under Apache-2.0 OR MIT.

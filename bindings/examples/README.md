@@ -6,7 +6,7 @@ state is the USD files on disk.
 
 ![Two striped canopies with the same width. The west peak is 3.5 metres high and the east peak is 4.5 metres high.](roofs.svg)
 
-From the repository root, with Rust 1.89+, Python 3.10+ and the .NET 8 SDK
+From the repository root, with Rust 1.91+, Python 3.10+ and the .NET 8 SDK
 installed, run
 
 ```sh

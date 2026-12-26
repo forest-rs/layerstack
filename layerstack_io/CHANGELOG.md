@@ -22,6 +22,10 @@ The latest release notes for `layerstack_io` are for [0.1.3](#013-2026-12-15).
   external references and payloads until composition requests them.
   `StageDocument::open` keeps its existing loading policy.
 
+### Changed
+
+- Raise the minimum supported Rust version to 1.91.
+
 ## [0.1.3][] (2026-12-15)
 
 ### Added

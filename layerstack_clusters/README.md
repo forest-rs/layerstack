@@ -126,7 +126,7 @@ fast and maintained, which a pure Rust port would have to track. Only
 this crate depends on it; `layerstack_stagehand` and the core crates stay
 pure Rust. It brings `bitflags`, `thiserror` and `float-cmp` along (`cc`
 is already in the workspace's lockfile). `meshopt` 0.7 declares Rust 1.87 and builds at the workspace's
-1.89.
+1.91.
 
 The crate ports `clusterlod.h` rather than calling `meshopt`'s
 `clod_build` wrapper of it for three reasons: owning the orchestration

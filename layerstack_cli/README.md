@@ -1,6 +1,6 @@
 # Layerstack CLI
 
-Install with Rust 1.89 or later. The executable is named `layerstack`. From a checkout, use `cargo install --path layerstack_cli` in place of the former `--path layerstack_io`.
+Install with Rust 1.91 or later. The executable is named `layerstack`. From a checkout, use `cargo install --path layerstack_cli` in place of the former `--path layerstack_io`.
 
 ## Print, convert and flatten layers
 

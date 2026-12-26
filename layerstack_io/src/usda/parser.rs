@@ -1827,12 +1827,20 @@ impl<'a, const LOSSLESS: bool> Parser<'a, LOSSLESS> {
         }
     }
 
+    // The suffix dispatch looked past padding to find the field name.
+    // Consume the same padding here (AOUSD Core §16.2, SpecialAttribute).
+    fn attribute_field(&mut self) {
+        self.bump(); // `.`
+        self.eat_trivia();
+        self.on_the_line("the attribute field");
+        self.bump(); // `connect`, `timeSamples` or `spline`
+    }
+
     fn parse_time_samples_suffix(&mut self, attribute: u32, type_name: &str, is_array: bool) {
         let start = self.current_span().start;
         self.builder
             .start_node(SyntaxKind::TimeSamplesSuffix, start);
-        self.bump(); // `.`
-        self.bump(); // `timeSamples`
+        self.attribute_field();
         self.expect(TokenKind::Equals);
         self.parse_time_sample_map(attribute, type_name, is_array);
         let end = self.current_span().start;
@@ -1844,8 +1852,7 @@ impl<'a, const LOSSLESS: bool> Parser<'a, LOSSLESS> {
     fn parse_spline_suffix(&mut self) {
         let start = self.current_span().start;
         self.builder.start_node(SyntaxKind::SplineSuffix, start);
-        self.bump(); // `.`
-        self.bump(); // `spline`
+        self.attribute_field();
         self.expect(TokenKind::Equals);
         self.eat_trivia();
         if self.peek() == Some(TokenKind::LeftBrace) {
@@ -1880,8 +1887,7 @@ impl<'a, const LOSSLESS: bool> Parser<'a, LOSSLESS> {
     fn parse_connection_suffix(&mut self) {
         let start = self.current_span().start;
         self.builder.start_node(SyntaxKind::ConnectionSuffix, start);
-        self.bump(); // `.`
-        self.bump(); // `connect`
+        self.attribute_field();
         self.expect(TokenKind::Equals);
         self.parse_connect_value();
         let end = self.current_span().start;
@@ -3314,6 +3320,36 @@ def Xform "Root" (
         assert_eq!(
             messages("#usda 1.0\ndef \"A\" (\n    variants = { string v = \"a\\tb\" }\n) {}\n"),
             ["`a\\tb` is not a valid variant selection"]
+        );
+    }
+
+    #[test]
+    fn padding_after_attribute_dot() {
+        let src = r#"#usda 1.0
+def "A" {
+    float x .   connect = </A.y>
+    float y . /* field */ timeSamples = { 1: 2 }
+    double z. spline = { 0: 1 }
+}
+"#;
+        let parsed = parse_cst(src);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        assert_eq!(parsed.tree.to_text(src), src);
+        for field in [
+            SyntaxKind::ConnectionSuffix,
+            SyntaxKind::TimeSamplesSuffix,
+            SyntaxKind::SplineSuffix,
+        ] {
+            assert!(
+                parsed.tree.nodes().iter().any(|node| node.kind == field),
+                "{field:?}"
+            );
+        }
+        assert!(
+            !parse_cst("#usda 1.0\ndef \"A\" {\nfloat x.\nconnect = None\n}")
+                .diagnostics
+                .is_empty(),
+            "a newline is not inline padding"
         );
     }
 

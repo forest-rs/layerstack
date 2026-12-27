@@ -44,7 +44,7 @@ const SHARD_SHIFT: u32 = 40;
 /// Under `--cfg layerstack_reverse_ids`, ids are reversed within each run
 /// of this many, so they stay dense.
 #[cfg(layerstack_reverse_ids)]
-const REVERSED_RUN: u32 = 1 << crate::sync::FIRST_CHUNK_BITS;
+const REVERSED_RUN: u32 = 1024;
 
 /// The id of the `n`th value interned.
 pub(crate) const fn id_of(n: u32) -> u32 {

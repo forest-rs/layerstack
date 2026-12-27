@@ -125,8 +125,10 @@ impl<T> Default for Memo<T> {
 }
 
 /// The number of slots in the first chunk of [`Slots`], as a power of two;
-/// each later chunk is twice the size of the one before.
-pub(crate) const FIRST_CHUNK_BITS: u32 = 10;
+/// each later chunk is twice the size of the one before. Small layer
+/// imports often use only a few paths and tokens. Keep the first chunk
+/// small because every slot is initialized even if it never gets a value.
+const FIRST_CHUNK_BITS: u32 = 5;
 
 /// The number of chunks of [`Slots`], enough for every `u32` position.
 const CHUNKS: usize = 33 - FIRST_CHUNK_BITS as usize;
@@ -186,10 +188,17 @@ mod tests {
     #[test]
     fn chunks_cover_positions_without_gaps() {
         assert_eq!(chunk_of(0), (0, 0));
-        assert_eq!(chunk_of(1023), (0, 1023));
-        assert_eq!(chunk_of(1024), (1, 0));
-        assert_eq!(chunk_of(3071), (1, 2047));
-        assert_eq!(chunk_of(3072), (2, 0));
+        let mut end = 0_u64;
+        for index in 0..CHUNKS - 1 {
+            let size = 1_u64 << (FIRST_CHUNK_BITS as usize + index);
+            end += size;
+            let edge = u32::try_from(end).unwrap();
+            assert_eq!(
+                chunk_of(edge - 1),
+                (index, usize::try_from(size).unwrap() - 1)
+            );
+            assert_eq!(chunk_of(edge), (index + 1, 0));
+        }
         let (last, slot) = chunk_of(u32::MAX);
         assert_eq!(last, CHUNKS - 1);
         assert!((slot as u64) < 1_u64 << (FIRST_CHUNK_BITS as usize + last));
@@ -198,7 +207,7 @@ mod tests {
     #[test]
     fn slots_read_what_was_set() {
         let slots: Slots<u32> = Slots::default();
-        for n in [0, 5, 1023, 1024, 70_000] {
+        for n in [0, 5, 31, 32, 95, 96, 70_000] {
             assert_eq!(slots.get(n), None);
             slots.set(n, n * 2);
             assert_eq!(slots.get(n), Some(&(n * 2)));

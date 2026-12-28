@@ -24,6 +24,7 @@ pub(crate) enum Order {
 #[derive(Default)]
 pub(crate) struct CheckedNames {
     prim_names: HashSet<TokenId>,
+    prim_types: HashSet<TokenId>,
     property_names: HashSet<TokenId>,
     // Authored order must survive the uniqueness check. Reuse this scratch
     // across prims and compare interned IDs instead of resolved spellings.
@@ -73,10 +74,14 @@ impl CheckedNames {
             name,
             tokens.resolve(name),
             is_identifier,
-        ) || spec
-            .type_name
-            .is_some_and(|id| !checked(&mut self.prim_names, id, tokens.resolve(id), is_identifier))
-        {
+        ) || spec.type_name.is_some_and(|id| {
+            !checked(
+                &mut self.prim_types,
+                id,
+                tokens.resolve(id),
+                super::is_prim_type,
+            )
+        }) {
             return None;
         }
         let properties =

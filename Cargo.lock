@@ -33,6 +33,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "940b3a0ca603d1eade50a4846a2afffd5ef57a9feac2c0e2ec2e14f9ead76000"
 
 [[package]]
+name = "arbeto"
+version = "0.1.0"
+source = "git+https://github.com/forest-rs/interloko?rev=19ab1b67d136f8149538f4a5da002f8fd852f75b#19ab1b67d136f8149538f4a5da002f8fd852f75b"
+dependencies = [
+ "opinionated",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -479,6 +487,7 @@ dependencies = [
 name = "layerstack_io"
 version = "0.1.3"
 dependencies = [
+ "arbeto",
  "hashbrown",
  "layerstack",
  "layerstack_schemas",

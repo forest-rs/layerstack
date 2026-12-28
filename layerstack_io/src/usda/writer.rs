@@ -492,7 +492,7 @@ impl Prim {
             return Err(WriteError::Duplicate { path: path.into() });
         }
         if let Some(type_name) = &self.type_name
-            && !is_identifier(type_name)
+            && !is_prim_type(type_name)
         {
             return Err(WriteError::InvalidName {
                 path: path.into(),
@@ -1393,6 +1393,11 @@ fn list_op_is_valid<T>(op: &ListOp<T>) -> bool {
 /// here and in OpenUSD (`pxr/usd/sdf/path.cpp`, `_IsValidIdentifier`).
 pub fn is_identifier(name: &str) -> bool {
     layerstack::ident::is_identifier(name)
+}
+
+// PrimTypeName (AOUSD Core §16.2, OpenUSD textFileFormatParser.h).
+fn is_prim_type(name: &str) -> bool {
+    name.split('.').all(is_identifier)
 }
 
 /// Whether `name` is a variant name: identifier characters, `|` and `-`,

@@ -52,6 +52,7 @@ use crate::usda::lower::{
 };
 use crate::usda::metadata::{MetadataRejection, MetadataValueError};
 use crate::usda::numeric::{convert_scalar, dimensioned_value, element_type_hint};
+use crate::usda::read::PreparedValues;
 use crate::usda::writer::is_identifier;
 use layerstack::value_type::ValueType;
 
@@ -206,7 +207,7 @@ impl<'a> LayerImport<'a> {
         ));
     }
 
-    pub(crate) fn arrays(&mut self) -> &mut crate::usda::read::PreparedValues {
+    pub(crate) fn arrays(&mut self) -> &mut PreparedValues {
         &mut self.ctx.arrays
     }
 
@@ -286,7 +287,16 @@ pub fn emit(
     paths: &PathInterner,
     resolver: &mut dyn AssetResolver,
 ) -> EmitResult {
-    emit_ast(ast, layer_id, tokens, paths, resolver, None)
+    emit_ast(
+        ast,
+        layer_id,
+        tokens,
+        paths,
+        resolver,
+        None,
+        PreparedValues::default(),
+        None,
+    )
 }
 
 /// Emits USDA with caller-registered metadata types and spec targets.
@@ -309,7 +319,16 @@ pub fn emit_with_registry(
     resolver: &mut dyn AssetResolver,
     registry: &SchemaRegistry,
 ) -> EmitResult {
-    emit_ast(ast, layer_id, tokens, paths, resolver, Some(registry))
+    emit_ast(
+        ast,
+        layer_id,
+        tokens,
+        paths,
+        resolver,
+        Some(registry),
+        PreparedValues::default(),
+        None,
+    )
 }
 
 /// The field `key` that reading `statements`, USDA metadata statements of
@@ -360,16 +379,19 @@ pub fn metadata_from_text(
     emitted.layer.metadata(tokens.intern(key)).cloned()
 }
 
-fn emit_ast(
+pub(super) fn emit_ast(
     ast: &ast::Layer<'_>,
     layer_id: LayerId,
     tokens: &TokenInterner,
     paths: &PathInterner,
     resolver: &mut dyn AssetResolver,
     registry: Option<&SchemaRegistry>,
+    arrays: PreparedValues,
+    parent: Option<PathId>,
 ) -> EmitResult {
     let mut ctx = EmitCtx::new(layer_id, tokens, paths, resolver, registry);
-    let layer = ctx.emit_layer(ast);
+    ctx.arrays = arrays;
+    let layer = ctx.emit_layer(ast, parent);
     ctx.finish(layer)
 }
 
@@ -378,7 +400,7 @@ fn emit_ast(
 struct EmitCtx<'a> {
     registry: Option<&'a SchemaRegistry>,
     targets: ParsedTargets<'a>,
-    arrays: crate::usda::read::PreparedValues,
+    arrays: PreparedValues,
     tokens: &'a TokenInterner,
     paths: &'a PathInterner,
     resolver: &'a mut dyn AssetResolver,
@@ -425,7 +447,7 @@ impl<'a> EmitCtx<'a> {
             diagnostics: Vec::new(),
             rejections: Vec::new(),
             rejected: false,
-            arrays: crate::usda::read::PreparedValues::default(),
+            arrays: PreparedValues::default(),
             targets: ParsedTargets::default(),
             registry,
             emitted_arcs: false,
@@ -451,20 +473,24 @@ impl<'a> EmitCtx<'a> {
 
     // ── Layer ────────────────────────────────────────────────────────
 
-    fn emit_layer(&mut self, ast: &ast::Layer<'_>) -> Layer {
+    fn emit_layer(&mut self, ast: &ast::Layer<'_>, parent: Option<PathId>) -> Layer {
         let mut layer = Layer::new(self.layer_id);
 
         self.layer_metadata(&ast.metadata, &mut layer);
 
         // Process root prims.
-        let root_path = Path::root();
-        let root_path_id = self.paths.intern(root_path);
+        // An edited child must anchor relative targets at its authored
+        // parent (AOUSD Core §8), even when emitted in isolation.
+        let root_path_id = parent.unwrap_or_else(|| self.paths.intern(Path::root()));
 
         // Collect root children for a pseudo root prim if needed.
         let mut root_children = Vec::with_capacity(ast.prims.len());
         // The text of the path of the prim being emitted, which anchors the
         // relative paths it authors: each prim's name is pushed while it is.
-        let mut prim_path = String::new();
+        let mut prim_path = parent
+            .filter(|&p| self.paths.parent(p).is_some())
+            .map(|p| self.paths.display(p, self.tokens))
+            .unwrap_or_default();
         for prim in &ast.prims {
             if !self.admits_prim_name(prim) {
                 continue;
@@ -663,7 +689,7 @@ impl<'a> EmitCtx<'a> {
 
         let mut spec = PrimSpec::default().with_outer_variant_sites(outer_variant_sites.to_vec());
         spec.specifier = Some(convert_specifier(prim.specifier));
-        spec.type_name = prim.type_name.map(|t| self.tokens.intern(t));
+        spec.type_name = prim.type_name.as_deref().map(|t| self.tokens.intern(t));
 
         // Process prim metadata.
         self.emit_prim_metadata(&prim.metadata, prim_path, outer_variant_sites, &mut spec);

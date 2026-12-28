@@ -1,0 +1,27 @@
+// Copyright 2026 the LayerStack Authors
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+
+grammar usda-import extends usda
+
+// Import needs no reductions inside trivia. Only gap may cross a line.
+rule space raw token := ([ \t]+ | block)+
+rule pad raw token := [ \t]* (block [ \t]*)*
+rule gap raw token := [ \t\r\n]* (remark [ \t\r\n]*)*
+rule remark raw inline = block | comment
+
+// The first element sets the nesting charge. Look for a possible closing
+// bracket, then check separators, element shapes and the exact closing byte
+// during native conversion. Only defaults and time samples use field.
+rule field += packed
+rule packed raw token = nest(`[`,
+    [ \t\r\n]* (numeric-tuple | &[0-9.-]) until(`]`), `]`)
+rule numeric-tuple raw inline = nest(`(`, numeric-run, `)`)
+rule numeric-run raw inline = [0-9.eE+, \t\r\n-]+
+
+// If conversion fails, expand a flat numeric candidate in isolation.
+// Nested or mixed values and brackets inside strings or comments must
+// go back through the complete grammar with the original depth limit.
+rule unpack raw inline = &flat value
+rule flat raw token = nest(`[`, [ \t\r\n]*
+    (numeric-run | numeric-tuple (numeric-run | numeric-tuple)*), `]`)
+end

@@ -117,6 +117,18 @@ impl Token {
 
 // ── Lexer ──────────────────────────────────────────────────────────────
 
+/// A numeric component before its sign and target type are applied.
+pub(super) enum Component<'a> {
+    /// The width distinguishes signed zero from other spellings of zero.
+    Unsigned {
+        value: u64,
+        width: u32,
+    },
+    /// Includes integers too large for a u64, which USDA reads as doubles.
+    Real(&'a str),
+    Word(&'a str),
+}
+
 /// A USDA tokenizer.
 ///
 /// Iterates over a source string, yielding [`Token`]s. All bytes are
@@ -153,7 +165,7 @@ impl<'a> Lexer<'a> {
 
     /// Peeks at the next byte without consuming it.
     #[inline(always)]
-    fn peek(&self) -> Option<u8> {
+    pub(super) fn peek(&self) -> Option<u8> {
         self.bytes.get(self.pos as usize).copied()
     }
 
@@ -190,41 +202,66 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// Skips the spaces, tabs and line breaks ahead, as the whitespace and
-    /// newline tokens they lex to would be skipped; whether a line break
-    /// was among them. A reader that drops trivia calls it before each
-    /// token, so the blanks between array elements cost no tokens.
+    /// Skip trivia, reporting line breaks outside block comments.
     #[inline(always)]
-    pub(crate) fn skip_blanks(&mut self) -> bool {
+    pub(super) fn skip_trivia(&mut self) -> bool {
         let mut broken = false;
         while let Some(b) = self.peek() {
             match b {
-                b' ' | b'\t' => {}
-                b'\n' | b'\r' => broken = true,
+                b' ' | b'\t' => self.advance(1),
+                b'\n' | b'\r' => {
+                    broken = true;
+                    self.advance(1);
+                }
+                b'#' => {
+                    self.lex_python_comment(self.pos);
+                }
+                b'/' if self.peek_at(1) == Some(b'/') => {
+                    self.lex_cpp_comment(self.pos);
+                }
+                b'/' if self.peek_at(1) == Some(b'*') => {
+                    self.lex_block_comment(self.pos);
+                }
                 _ => break,
             }
-            self.advance(1);
         }
         broken
     }
 
-    /// The next token, as [`Iterator::next`] lexes it, with the tokens
-    /// numeric array elements are made of (numbers, `(`, `)`, `,`, `]` and
-    /// `-`) lexed here, without the dispatch over every token kind.
+    /// Consume one ASCII delimiter, returning its end offset.
     #[inline(always)]
-    pub(crate) fn next_element_token(&mut self) -> Option<Token> {
-        let start = self.pos;
-        let kind = match self.peek()? {
-            b'0'..=b'9' => return Some(self.lex_number(start)),
-            b'(' => TokenKind::LeftParen,
-            b')' => TokenKind::RightParen,
-            b',' => TokenKind::Comma,
-            b']' => TokenKind::RightBracket,
-            b'-' => TokenKind::Minus,
-            _ => return self.next(),
-        };
+    pub(super) fn eat(&mut self, byte: u8) -> Option<u32> {
+        debug_assert!(byte.is_ascii(), "a delimiter occupies one UTF-8 byte");
+        if self.peek() != Some(byte) {
+            return None;
+        }
         self.advance(1);
-        Some(self.token(kind, start))
+        Some(self.pos)
+    }
+
+    /// Accumulate digits during scanning so an integer needs no second pass.
+    #[inline(always)]
+    pub(super) fn component(&mut self) -> Option<Component<'a>> {
+        let start = self.pos;
+        if !self.starts_number(self.peek()?) {
+            let token = self.next()?;
+            return (token.kind == TokenKind::Ident)
+                .then(|| Component::Word(token.text(self.source)));
+        }
+        let mut magnitude = Some(0_u64);
+        let integer = self.scan_number(|digit| {
+            magnitude = magnitude.and_then(|n| n.checked_mul(10)?.checked_add(u64::from(digit)));
+        });
+        if integer && let Some(value) = magnitude {
+            Some(Component::Unsigned {
+                value,
+                width: self.pos - start,
+            })
+        } else {
+            Some(Component::Real(
+                &self.source[start as usize..self.pos as usize],
+            ))
+        }
     }
 
     /// Lexes a contiguous run of whitespace (spaces and tabs, no newlines).
@@ -289,53 +326,35 @@ impl<'a> Lexer<'a> {
         self.token(TokenKind::BlockComment, start)
     }
 
-    /// Lexes a numeric literal.
-    ///
-    /// Handles integers, floats, exponents, `inf`, `-inf`, `nan`.
-    /// Note: the leading `-` for negative numbers is lexed as a separate
-    /// [`TokenKind::Minus`]; the parser combines them. The keywords `inf`
-    /// and `nan` are lexed as [`TokenKind::Ident`] and recognized by the
-    /// parser.
-    fn lex_number(&mut self, start: u32) -> Token {
-        // Integer or float part.
-        self.eat_digits();
-
-        // Optional fractional part.
-        if self.peek() == Some(b'.') && self.peek_at(1).is_some_and(|b| b.is_ascii_digit()) {
-            self.advance(1); // skip `.`
-            self.eat_digits();
-        } else if self.peek() == Some(b'.') {
-            // Trailing dot with no digits: `42.` — still valid per grammar.
-            self.advance(1);
-        }
-
-        // Optional exponent.
-        if let Some(b'e' | b'E') = self.peek() {
-            self.advance(1);
-            if let Some(b'+' | b'-') = self.peek() {
-                self.advance(1);
-            }
-            self.eat_digits();
-        }
-
-        self.token(TokenKind::Number, start)
+    #[inline(always)]
+    fn starts_number(&self, first: u8) -> bool {
+        first.is_ascii_digit()
+            || (first == b'.' && self.peek_at(1).is_some_and(|b| b.is_ascii_digit()))
     }
 
-    /// Lexes a number starting with `.` (e.g., `.5`).
-    fn lex_dot_number(&mut self, start: u32) -> Token {
-        self.advance(1); // skip `.`
-        self.eat_digits();
-
-        // Optional exponent.
+    /// Scan one unsigned number, feeding leading digits to the consumer.
+    /// Returns true for an integer spelling. A sign is a separate token.
+    #[inline(always)]
+    fn scan_number(&mut self, mut digit: impl FnMut(u8)) -> bool {
+        while let Some(b @ b'0'..=b'9') = self.peek() {
+            digit(b - b'0');
+            self.advance(1);
+        }
+        let mut integer = true;
+        if self.eat(b'.').is_some() {
+            // A trailing dot with no digits is valid too.
+            integer = false;
+            self.eat_digits();
+        }
         if let Some(b'e' | b'E') = self.peek() {
+            integer = false;
             self.advance(1);
             if let Some(b'+' | b'-') = self.peek() {
                 self.advance(1);
             }
             self.eat_digits();
         }
-
-        self.token(TokenKind::Number, start)
+        integer
     }
 
     /// Consumes a run of ASCII digits.
@@ -546,9 +565,9 @@ impl Iterator for Lexer<'_> {
             b'"' => self.lex_double_quote_string(start),
 
             // Numbers.
-            b'0'..=b'9' => self.lex_number(start),
-            b'.' if self.peek_at(1).is_some_and(|b| b.is_ascii_digit()) => {
-                self.lex_dot_number(start)
+            b @ (b'0'..=b'9' | b'.') if self.starts_number(b) => {
+                self.scan_number(|_| {});
+                self.token(TokenKind::Number, start)
             }
 
             // Punctuation.

@@ -645,6 +645,17 @@ impl TreeBuilder {
         }
     }
 
+    /// Release a complete standalone statement, preserving peak statistics.
+    #[cfg(feature = "arbeto")]
+    pub(super) fn clear_statement(&mut self) {
+        debug_assert!(
+            self.parent_stack.is_empty(),
+            "cannot release an open statement"
+        );
+        self.peak = self.peak.max(self.tree.nodes.len());
+        self.tree.nodes.clear();
+    }
+
     /// The nodes so far, as a tree whose closed nodes can be walked.
     pub(crate) fn tree(&self) -> &SyntaxTree {
         &self.tree

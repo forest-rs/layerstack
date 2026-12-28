@@ -94,8 +94,8 @@ pub struct Prim<'a> {
     pub span: Span,
     /// The specifier (`def`, `over`, `class`).
     pub specifier: Specifier,
-    /// Optional type name (e.g., `Mesh`, `Scope`).
-    pub type_name: Option<&'a str>,
+    /// Optional prim type, with any padding around dots removed.
+    pub type_name: Option<Cow<'a, str>>,
     /// Prim name (from the quoted string), escape sequences evaluated.
     pub name: Cow<'a, str>,
     /// Prim metadata block.

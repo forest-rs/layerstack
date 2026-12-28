@@ -10,7 +10,7 @@ use crate::usda::{
     Span, ast,
     diagnostic::{Diagnostic, Severity},
     emit::EmitResult,
-    lexer::{Lexer, Token, TokenKind},
+    lexer::{Component, Lexer},
     numeric::Number,
 };
 
@@ -275,26 +275,6 @@ pub(crate) fn numeric_width(name: &str) -> Option<usize> {
     }
 }
 
-fn trivia(kind: TokenKind) -> bool {
-    matches!(
-        kind,
-        TokenKind::Whitespace
-            | TokenKind::Newline
-            | TokenKind::PythonComment
-            | TokenKind::CppComment
-            | TokenKind::BlockComment
-    )
-}
-
-#[derive(Clone)]
-struct LexicalCursor<'a> {
-    source: &'a str,
-    lexer: Lexer<'a>,
-    lookahead: Option<Token>,
-    /// Whether a line break precedes [`Self::lookahead`].
-    broken: bool,
-}
-
 /// A literal an element component holds: a number, `true` or `false`.
 #[derive(Clone, Copy)]
 enum Literal {
@@ -321,71 +301,11 @@ impl Literal {
     }
 }
 
-impl<'a> LexicalCursor<'a> {
-    #[inline(always)]
-    fn peek(&mut self) -> Option<Token> {
-        if self.lookahead.is_none() {
-            let mut broken = self.lexer.skip_blanks();
-            self.lookahead = loop {
-                match self.lexer.next_element_token() {
-                    Some(token) if trivia(token.kind) => {
-                        broken |= token.kind == TokenKind::Newline;
-                    }
-                    token => break token,
-                }
-            };
-            self.broken = broken;
-        }
-        self.lookahead
-    }
-    #[inline(always)]
-    fn eat(&mut self, kind: TokenKind) -> Option<Token> {
-        self.peek().filter(|token| token.kind == kind)?;
-        self.lookahead.take()
-    }
-    #[inline(always)]
-    fn literal(&mut self) -> Option<Literal> {
-        let negative = self.eat(TokenKind::Minus).is_some();
-        let token = self.peek()?;
-        let text = token.text(self.source);
-        let literal = match token.kind {
-            TokenKind::Number => {
-                let value = Number::parse(text);
-                Literal::Number(if !negative {
-                    value
-                } else {
-                    match value {
-                        Number::Int(0) if text == "0" => Number::Float(-0.0),
-                        Number::Int(n) => Number::Int(-n),
-                        // Match structural lowering: the signed minimum is an
-                        // exact integer despite its unsigned magnitude. AOUSD
-                        // Core §6.2; OpenUSD numeric literal classification.
-                        Number::UInt(n) if n == i64::MAX as u64 + 1 => Number::Int(i64::MIN),
-                        Number::UInt(n) => Number::Float(-(n as f64)),
-                        Number::Float(n) => Number::Float(-n),
-                    }
-                })
-            }
-            TokenKind::Ident => match (text, negative) {
-                ("inf", false) => Literal::Number(Number::Float(f64::INFINITY)),
-                ("inf", true) => Literal::Number(Number::Float(f64::NEG_INFINITY)),
-                ("nan", false) => Literal::Number(Number::Float(f64::NAN)),
-                ("true" | "True", false) => Literal::Bool(true),
-                ("false" | "False", false) => Literal::Bool(false),
-                _ => return None,
-            },
-            _ => return None,
-        };
-        self.lookahead = None;
-        Some(literal)
-    }
-}
-
 /// The elements of a numeric array after its `[`, read one at a time: a
 /// scalar, or a parenthesized tuple of `width` components.
 #[derive(Clone)]
-struct Elements<'a> {
-    cursor: LexicalCursor<'a>,
+struct Elements<'a, const STRICT: bool> {
+    lexer: Lexer<'a>,
     width: usize,
 }
 
@@ -399,44 +319,91 @@ enum Element {
     Malformed,
 }
 
-impl Elements<'_> {
+impl<const STRICT: bool> Elements<'_, STRICT> {
+    #[inline(always)]
+    fn literal(&mut self) -> Option<Literal> {
+        let negative = self.lexer.eat(b'-').is_some();
+        if negative && !STRICT {
+            self.lexer.skip_trivia();
+        }
+        let literal = match self.lexer.component()? {
+            Component::Unsigned { value, width } => {
+                // Match structural lowering. The signed minimum is an exact
+                // integer despite its unsigned magnitude. AOUSD Core §6.2.
+                Literal::Number(match (i64::try_from(value), negative) {
+                    (Ok(0), true) if width == 1 => Number::Float(-0.0),
+                    (Ok(n), true) => Number::Int(-n),
+                    (Ok(n), false) => Number::Int(n),
+                    (Err(_), false) => Number::UInt(value),
+                    (Err(_), true) if value == i64::MAX as u64 + 1 => Number::Int(i64::MIN),
+                    (Err(_), true) => Number::Float(-(value as f64)),
+                })
+            }
+            Component::Real(text) => {
+                // The recovery lexer also tokenizes incomplete exponents.
+                if STRICT && matches!(text.as_bytes().last(), Some(b'e' | b'E' | b'+' | b'-')) {
+                    return None;
+                }
+                let value = crate::usda::lower::parse_f64(text);
+                Literal::Number(Number::Float(if negative { -value } else { value }))
+            }
+            Component::Word(text) => match (text, negative) {
+                ("inf", false) => Literal::Number(Number::Float(f64::INFINITY)),
+                ("inf", true) => Literal::Number(Number::Float(f64::NEG_INFINITY)),
+                ("nan", false) => Literal::Number(Number::Float(f64::NAN)),
+                ("true" | "True", false) => Literal::Bool(true),
+                ("false" | "False", false) => Literal::Bool(false),
+                _ => return None,
+            },
+        };
+        Some(literal)
+    }
+
     fn next_element(&mut self) -> Element {
-        if let Some(end) = self.cursor.eat(TokenKind::RightBracket) {
-            return Element::End(end.span.end);
+        self.lexer.skip_trivia();
+        if let Some(end) = self.lexer.eat(b']') {
+            return Element::End(end);
         }
         let Some((components, _)) = self.components() else {
             return Element::Malformed;
         };
-        // A `,` on the next line is refused; the structural parser reports it.
-        if self
-            .cursor
-            .peek()
-            .is_some_and(|token| token.kind == TokenKind::Comma)
-            && self.cursor.broken
-        {
+        if !self.separator(b']') {
             return Element::Malformed;
         }
-        self.cursor.eat(TokenKind::Comma);
         Element::Components(components)
     }
 
+    // In the compact grammar a candidate still owes the full separator
+    // checks. The recovering parser tolerates missing commas and accepts
+    // newlines before a comma inside a tuple.
+    #[inline(always)]
+    fn separator(&mut self, end: u8) -> bool {
+        let broken = self.lexer.skip_trivia();
+        if self.lexer.eat(b',').is_some() {
+            return !broken || (!STRICT && end == b')');
+        }
+        !STRICT || self.lexer.peek() == Some(end)
+    }
+
     /// One element's components, and where its tuple's `)` ends (0 for a
-    /// scalar); `None` when they are not there. Inlined into the element
-    /// loop, where it runs once per element of the largest arrays.
+    /// scalar). The caller has skipped any leading trivia.
     #[inline(always)]
     fn components(&mut self) -> Option<([Literal; 4], u32)> {
         let mut components = [Literal::Bool(false); 4];
         if self.width == 0 {
-            components[0] = self.cursor.literal()?;
+            components[0] = self.literal()?;
             return Some((components, 0));
         }
-        self.cursor.eat(TokenKind::LeftParen)?;
+        self.lexer.eat(b'(')?;
         for component in &mut components[..self.width] {
-            *component = self.cursor.literal()?;
-            self.cursor.eat(TokenKind::Comma);
+            self.lexer.skip_trivia();
+            *component = self.literal()?;
+            if !self.separator(b')') {
+                return None;
+            }
         }
-        let close = self.cursor.eat(TokenKind::RightParen)?;
-        Some((components, close.span.end))
+        self.lexer.skip_trivia();
+        Some((components, self.lexer.eat(b')')?))
     }
 }
 
@@ -453,14 +420,21 @@ pub(crate) fn numeric_array<'a>(
     type_hint: &str,
     width: usize,
 ) -> Option<(PreparedValue, Lexer<'a>)> {
-    let mut cursor = LexicalCursor {
-        source,
-        lexer: Lexer::at_offset(source, start),
-        lookahead: None,
-        broken: false,
-    };
-    cursor.eat(TokenKind::LeftBracket)?;
-    let elements = Elements { cursor, width };
+    scan_array::<false>(source, start, type_hint, width)
+}
+
+/// Check signs, exponents and separators during conversion when the caller
+/// has only located the extent of a possible numeric array.
+pub(crate) fn scan_array<'a, const STRICT: bool>(
+    source: &'a str,
+    start: u32,
+    type_hint: &str,
+    width: usize,
+) -> Option<(PreparedValue, Lexer<'a>)> {
+    let mut lexer = Lexer::at_offset(source, start);
+    lexer.skip_trivia();
+    lexer.eat(b'[')?;
+    let elements = Elements::<STRICT> { lexer, width };
     if let Some(layout) = Layout::of(type_hint, width) {
         let mut native = elements.clone();
         if let Some(read) = native_array(&mut native, layout) {
@@ -471,7 +445,7 @@ pub(crate) fn numeric_array<'a>(
                     value: layerstack::Value::TypedArray(read.array),
                     errors: Vec::new(),
                 },
-                native.cursor.lexer,
+                native.lexer,
             ));
         }
     }
@@ -498,12 +472,12 @@ pub(crate) fn numeric_array<'a>(
             value,
             errors: events.errors,
         },
-        events.elements.cursor.lexer,
+        events.elements.lexer,
     ))
 }
 
-struct NumericEvents<'a, 't> {
-    elements: Elements<'a>,
+struct NumericEvents<'a, 't, const STRICT: bool> {
+    elements: Elements<'a, STRICT>,
     type_hint: &'t str,
     count: usize,
     end: Option<u32>,
@@ -511,7 +485,7 @@ struct NumericEvents<'a, 't> {
     errors: Vec<alloc::string::String>,
 }
 
-impl Iterator for NumericEvents<'_, '_> {
+impl<const STRICT: bool> Iterator for NumericEvents<'_, '_, STRICT> {
     type Item = layerstack::Value;
     fn next(&mut self) -> Option<Self::Item> {
         if self.malformed || self.end.is_some() {
@@ -629,13 +603,9 @@ pub(crate) fn numeric_tuple<'a>(
     width: usize,
 ) -> Option<(PreparedValue, Lexer<'a>)> {
     let layout = Layout::of(type_hint, width).filter(|_| width != 0)?;
-    let cursor = LexicalCursor {
-        source,
-        lexer: Lexer::at_offset(source, start),
-        lookahead: None,
-        broken: false,
-    };
-    let mut elements = Elements { cursor, width };
+    let mut lexer = Lexer::at_offset(source, start);
+    lexer.skip_trivia();
+    let mut elements = Elements::<false> { lexer, width };
     let (components, end) = elements.components()?;
     let value = native_value(&components, layout)?;
     Some((
@@ -645,7 +615,7 @@ pub(crate) fn numeric_tuple<'a>(
             value,
             errors: Vec::new(),
         },
-        elements.cursor.lexer,
+        elements.lexer,
     ))
 }
 
@@ -702,12 +672,15 @@ struct NativeArray {
 /// Reads the elements into the native buffer of `layout`, converting each
 /// as [`crate::usda::numeric::element`] does; `None` when the array is empty or
 /// malformed, or an element does not convert, which the value path reports.
-fn native_array(elements: &mut Elements<'_>, layout: Layout) -> Option<NativeArray> {
+fn native_array<const STRICT: bool>(
+    elements: &mut Elements<'_, STRICT>,
+    layout: Layout,
+) -> Option<NativeArray> {
     use crate::usda::numeric::component;
     use layerstack::TypedArray;
 
-    fn read<E>(
-        elements: &mut Elements<'_>,
+    fn read<E, const STRICT: bool>(
+        elements: &mut Elements<'_, STRICT>,
         convert: impl Fn(&[Literal; 4]) -> Option<E>,
     ) -> Option<(Arc<Vec<E>>, u32)> {
         let mut items = Vec::new();
@@ -845,6 +818,81 @@ mod tests {
                 .count();
             assert!(errors > 0, "{source:?}");
         }
+    }
+
+    #[test]
+    fn digit_runs_parse_as_number_values_do() {
+        for text in [
+            "0",
+            "007",
+            "42",
+            "9223372036854775807",
+            "9223372036854775808",
+            "18446744073709551615",
+            "18446744073709551616",
+            "1.5",
+            "42.",
+            ".5",
+            "1e3",
+            "2E-2",
+        ] {
+            let expected = Number::of(&crate::usda::lower::parse_number_value(text)).unwrap();
+            let mut elements = Elements::<true> {
+                lexer: Lexer::new(text),
+                width: 0,
+            };
+            assert_eq!(
+                elements.literal().unwrap().number(),
+                Some(expected),
+                "{text}"
+            );
+            assert!(elements.lexer.next().is_none());
+        }
+    }
+
+    #[test]
+    fn numeric_components_leave_the_lexer_at_the_next_token() {
+        let source = "[/*a*/-.5, #b\r\n0 /*c\n*/, //d\n-0, -00,]tail";
+        let (array, mut lexer) = scan_array::<true>(source, 0, "double", 0).unwrap();
+        assert_eq!(lexer.next().unwrap().text(source), "tail");
+        assert_eq!(
+            array.span.text(source),
+            source.strip_suffix("tail").unwrap()
+        );
+        let layerstack::Value::TypedArray(layerstack::TypedArray::Double(values)) = array.value
+        else {
+            panic!("expected doubles");
+        };
+        assert_eq!(&**values, &[-0.5, 0., -0., 0.]);
+        assert!(values[2].is_sign_negative());
+        assert!(values[3].is_sign_positive());
+        for source in ["[1 //x\n, 2]", "[1/2]", "[1 /*", "[-/*x*/1]"] {
+            assert!(
+                scan_array::<true>(source, 0, "double", 0).is_none(),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn strict_numeric_scan_checks_syntax_before_accepting_a_buffer() {
+        for source in ["[1 2]", "[1\n, 2]", "[- 2]", "[1e]", "[.1E+]", "[2e-]"] {
+            assert!(
+                scan_array::<true>(source, 0, "float", 0).is_none(),
+                "{source}"
+            );
+        }
+        for source in ["[(1 2)]", "[(1\n,2)]", "[(1,2)(3,4)]"] {
+            assert!(
+                scan_array::<true>(source, 0, "float2", 2).is_none(),
+                "{source}"
+            );
+            assert!(numeric_array(source, 0, "float2", 2).is_some(), "{source}");
+        }
+        let source = "[(-.5,\n2.e-1,), (1., 3),\n]";
+        let (array, _) = scan_array::<true>(source, 0, "float2", 2).unwrap();
+        assert_eq!(array.elements, Some(2));
+        assert_eq!(array.span.text(source), source);
     }
 
     fn compare(source: &str) -> ReadStats {

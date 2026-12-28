@@ -1,0 +1,159 @@
+// Copyright 2026 the LayerStack Authors
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+//
+// AOUSD Core §16.2. Keep newlines visible. In particular, a newline can
+// terminate a property, but cannot separate the property type from its name.
+grammar usda
+rule file raw = header gap (layer-metadata gap)? (root-item gap)*
+rule header raw = `#usda` [ \t]+ [0-9]+ `.` [0-9]+ (`.` [0-9]+)? [^\r\n]*
+rule root-item raw inline = prim (line | eof) | root-order (end-stmt | eof)
+rule root-order raw = k`reorder` space k`rootPrims` assign names
+
+rule layer-metadata raw = `(` entries<layer-item> `)`
+rule layer-item raw inline = sublayers | relocates | layer-entry
+rule layer-entry raw = !(k`subLayers` | k`relocates`) metadata
+rule sublayers raw = k`subLayers` assign list<sublayer>
+rule sublayer raw = asset (pad offsets)?
+rule offsets raw = `(` entries<offset> `)`
+rule offset raw inline = (k`offset` | k`scale`) assign number
+rule relocates raw = k`relocates` assign `{` gap contents<relocation>? `}`
+rule relocation raw = path pad `:` pad path
+
+// §16.2.17–18. Only root prims and whole root-order statements are file items.
+rule prim raw = (k`def` | k`class` | k`over`) space (prim-type space)? string
+    gap (prim-metadata gap)? nest(`{`, body, `}`)
+// PrimTypeName permits inline trivia around dots, including block comments.
+rule prim-type raw inline = ident (pad `.` pad ident)*
+rule body raw = gap (member gap)*
+rule member raw inline = child line | (order | relationship | attribute) end-stmt
+rule child raw inline = prim | variant-set
+rule order raw = k`reorder` space (k`nameChildren` | k`properties`) assign names
+rule variant-set raw = k`variantSet` space string assign gap `{` gap (branch gap)+ `}`
+rule branch raw = string gap (prim-metadata gap)? nest(`{`, body, `}`)
+
+rule prim-metadata raw = `(` entries<prim-entry> `)`
+rule prim-entry raw = (op space)? (
+        (k`references` | k`payload`) assign arcs
+        | (k`inherits` | k`specializes`) assign paths
+        | k`variantSets` assign names
+        | k`variants` assign selections
+        | k`kind` assign string
+        | !arc-key shared)
+rule arc-key raw inline = k`references` | k`payload` | k`inherits` | k`specializes`
+    | k`variants` | k`variantSets` | k`relocates` | k`kind`
+rule op raw inline = k`add` | k`append` | k`delete` | k`prepend` | k`reorder`
+rule names raw = string | `[` gap contents<string> `]`
+rule arcs raw = k`None` | list<arc> | arc
+rule arc raw = (asset (pad path)? | path) (pad parameters)?
+rule parameters raw = `(` entries<parameter> `)`
+rule parameter raw inline = offset | k`customData` assign dictionary
+rule paths raw = k`None` | list<path> | path
+rule selections raw = `{` entries<selection> `}`
+rule selection raw = (k`string` space)? key assign string
+
+// Property declarations and fields. A list edit on an attribute acts on connections.
+rule relationship raw = (op space)? (k`custom` space)? (k`varying` space)?
+    k`rel` space name (default-field | assign targets)? (pad property-metadata)?
+rule default-field raw = pad `.` pad k`default` assign path
+rule targets raw inline = k`None` | path | path-list
+rule path-list raw = list<path>
+// Read the padding once. The dot starts each suffix, and a bare
+// declaration leaves trailing trivia for the statement separator.
+rule attribute raw = op space declaration pad connection
+    | declaration (pad (connection | samples | spline
+        | `=` pad authored:field (pad property-metadata)? | property-metadata))?
+rule field raw inline = value
+rule declaration raw inline = (k`custom` space)? (k`uniform` space)?
+    type-name array-type? space name
+rule type-name raw = qualified | ident
+rule array-type raw = pad `[` pad `]`
+rule qualified raw = ident (`::` ident)+
+rule name raw inline = namespaced | ident
+rule namespaced raw = ident (`:` ident)+
+rule connection raw = `.` pad k`connect` assign targets
+rule samples raw = `.` pad k`timeSamples` assign sample-map
+rule sample-map raw = `{` gap contents<sample>? `}`
+rule sample raw = number pad `:` pad (k`None` | authored:field)
+rule property-metadata raw = `(` entries<property-entry> `)`
+rule property-entry raw = (op space)? (string | generic)
+rule metadata raw inline = (op space)? shared
+rule shared raw inline = string | k`doc` assign string | !k`doc` generic
+rule function raw = qualified | ident
+rule generic raw inline = k`symmetryFunction` assign function?
+    | (k`prefixSubstitutions` | k`suffixSubstitutions`) assign substitutions
+    | !(k`prefixSubstitutions` | k`suffixSubstitutions` | k`symmetryFunction`)
+        ident assign (k`None` | dictionary | value)
+rule substitutions raw = `{` gap contents<substitution>? `}`
+rule substitution raw = string pad `:` pad &string value
+
+// §16.2 values. Keep type resolution and schema checking in Layerstack.
+rule value raw = number | string | asset | path | tuple | array | dictionary | edit | ident
+// Keep each coordinate addressable without wrapping every numeric token
+// in a second node with exactly the same span.
+// Check the closer before committing so a mixed list can use the full
+// value grammar even when its first few elements are numeric.
+rule coordinate raw inline = component:number
+rule tuple raw = nest(`(`, gap (contents<coordinate> &`)` | contents<value>), `)`)
+rule array raw = nest(`[`, gap (contents<coordinate> &`]` | contents<value>?), `]`)
+rule dictionary raw = nest(`{`, entries<entry>, `}`)
+rule entry raw = k`dictionary` space key assign &`{` value
+    | !k`dictionary` ident array-type? space key assign value
+rule key raw inline = ident | string
+
+// OpenUSD array editing extensions.
+rule edit raw = k`edit` pad nest(`[`, entries<instruction>, `]`)
+rule instruction raw = k`write` space operand space k`to` space index
+    | k`insert` space operand space k`at` space index
+    | (k`prepend` | k`append`) space operand
+    | k`erase` space index
+    | (k`minsize` | k`resize`) space value (space k`fill` space value)?
+    | k`maxsize` space value
+rule operand raw inline = index | !`[` value
+rule index raw = `[` pad `-`? [0-9]+ pad `]`
+
+// §12.3.3 and OpenUSD SplineValue. The dictionary on a knot belongs
+// to that knot, even when multiple knots have the same value.
+rule spline raw = `.` pad k`spline` assign `{` gap contents<spline-item>? `}`
+rule spline-item raw inline = k`bezier` | k`hermite`
+    | (k`pre` | k`post`) pad `:` pad extrapolation
+    | k`loop` pad `:` pad `(` pad number (comma number) (comma number) (comma number) (comma number) pad `)`
+    | number pad `:` pad number (pad `&` pad number)? (pad `;` pad knot-parameter)*
+rule extrapolation raw inline = mode | k`sloped` pad `(` pad number pad `)`
+    | k`loop` space (k`repeat` | k`reset` | k`oscillate`) (pad `(` pad number pad `)`)?
+rule mode raw inline = k`none` | k`held` | k`linear`
+rule knot-parameter raw inline = k`pre` space tangent
+    | k`post` space (mode | k`curve`) (space tangent)?
+    | dictionary
+rule tangent raw inline = `(` pad number (comma number)? (comma (k`custom` | k`autoEase`))? pad `)`
+
+// Separators inside brackets differ from those between statements.
+rule list<item> raw = `[` gap contents<item>? `]`
+rule contents<item> raw = item (comma item)* pad `,`? gap
+rule comma raw inline = pad `,` gap
+rule entries<item> raw = gap (item (end-stmt gap item)* end-stmt? gap)?
+rule assign raw inline = pad `=` pad
+rule end-stmt raw inline = pad `;` | line
+rule line raw inline = pad comment? newline
+rule eof raw inline = pad comment? ![\s\S]
+rule newline raw token = [\r] [\n]? | [\n]
+rule comment raw token = (`#` | `//`) [^\n\r]*
+rule block raw token = `/*` until(`*/`) `*/`
+rule blank raw token = [ \t]+ | block
+rule space raw inline = blank+
+rule pad raw inline = blank*
+rule gap raw inline = (blank | newline | comment)*
+
+// §16.2.5. The path and identifier character checks are completed
+// by the Layerstack lexer and semantic path reader.
+rule word-char raw inline = [a-zA-Z0-9_\u{80}-\u{10ffff}]
+rule ident raw token = [a-zA-Z_\u{80}-\u{10ffff}] [a-zA-Z0-9_\u{80}-\u{10ffff}]*
+rule number raw token = `-`? (k`inf` | ([0-9]+ (`.` [0-9]*)? | `.` [0-9]+) ([eE] [+-]? [0-9]+)?) | k`nan`
+rule path raw token = `<` [^<>\r\n]* `>`
+rule asset raw token = `@@@` (`\@@@` | !`@@@` [^\r\n])* `@@@` `@`? `@`?
+    | `@` [^@\r\n]* `@`
+rule string raw token = `"""` (escape | [^"\\]+ | !`"""` [^\\])* `"""`
+    | `'''` (escape | [^'\\]+ | !`'''` [^\\])* `'''`
+    | `"` (escape | [^"\\\r\n]+)* `"`
+    | `'` (escape | [^'\\\r\n]+)* `'`
+rule escape raw inline = [\\] [^\r\n]
+end

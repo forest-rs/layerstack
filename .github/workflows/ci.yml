@@ -319,6 +319,10 @@ jobs:
       - name: cargo nextest
         run: cargo nextest run --workspace --locked --all-features --no-fail-fast
 
+      - name: Compare Arbeto and streaming USDA imports
+        if: runner.os == 'Linux'
+        run: cargo test --locked -p layerstack_io --all-features --lib usda::arbeto::corpus::checked_in_layers -- --ignored --exact
+
       - name: cargo test --doc
         run: cargo test --doc --workspace --locked --all-features --no-fail-fast
 

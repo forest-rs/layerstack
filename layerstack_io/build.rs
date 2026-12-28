@@ -21,6 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut grammar = Grammar::compile(source)?;
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     fs::write(out.join("file.rs"), codegen::parser(&grammar, "file")?)?;
+    fs::write(out.join("prim.rs"), codegen::document(source, &[], "prim")?)?;
     grammar.push_layer(arbeto::parse_grammar_source(include_str!(
         "src/usda/import.arbeto"
     )))?;

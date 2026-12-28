@@ -12,7 +12,7 @@ keywords = ["usd", "usda", "usdc", "usdz", "scene-description"]
 categories = ["encoding", "parser-implementations", "no-std"]
 
 [features]
-# Build the experimental USDA frontend.
+# Build the experimental USDA frontend and indexed prim editor.
 arbeto = ["dep:arbeto"]
 default = ["std"]
 std = ["layerstack/std", "layerstack_schemas?/std"]

@@ -9,6 +9,13 @@
 //! Use [`read()`] for import without retaining editable syntax. For streaming
 //! statement dispatch and error recovery, use [`super::read_usda`].
 //!
+//! For repeated edits, use [`PrimParser::index`] for root prims or
+//! [`PrimParser::index_children`] for siblings under one parent. The host
+//! keeps the file text. Each replacement gives [`PrimIndex`] one complete
+//! prim and retains all other regions, including their diagnostics.
+//! Pass the transaction from [`PrimIndex::attribute_edits`] to
+//! [`layerstack::LiveStage::apply`] to update attribute values and get an undo.
+//!
 //! The experimental frontend has one combined nesting limit of 64 for
 //! prim bodies, variant branches and values. It stops at the first syntax
 //! failure. It does not replicate the streaming reader's error recovery.
@@ -27,6 +34,8 @@
 //! ```
 
 mod bridge;
+mod editor;
+pub use editor::{PrimIndex, PrimParser};
 
 use super::{ReadResult, ReadStats, Span, diagnostic::Diagnostic, emit, lower, read};
 use ::arbeto::{Parse, ParseLimits, ReduceError, SyntaxNode};

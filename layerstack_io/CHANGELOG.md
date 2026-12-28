@@ -16,6 +16,8 @@ The latest release notes for `layerstack_io` are for [0.1.3](#013-2026-12-15).
 
 - Enable the experimental `arbeto` feature to import a USDA layer with
   `usda::arbeto::read` or retain lossless syntax with `usda::arbeto::parse`.
+  Use `PrimParser` to index sibling prims and `PrimIndex::attribute_edits`
+  to apply value changes through a live stage with undo support.
 - Enable `schemas` to read a typed `StageDocument::scene()` and author
   an explicit target with `edit_schemas`. Existing transaction APIs
   and default features are unchanged.

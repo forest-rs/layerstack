@@ -118,7 +118,7 @@ fn output_reparses_with_authored_details() {
     assert_eq!(meta[2].0, "upAxis", "last layer metadata key");
 
     let root = &layer.prims[0];
-    assert_eq!(root.type_name, Some("Xform"), "root type");
+    assert_eq!(root.type_name.as_deref(), Some("Xform"), "root type");
     let ast::PrimChild::Prim(mesh) = &root.children[1] else {
         panic!("expected child prim");
     };

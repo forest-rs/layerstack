@@ -12,6 +12,10 @@ See the [0.2.2 release notes](#022-2026-12-17) for changes since 0.2.1.
 
 ## [Unreleased]
 
+### Changed
+
+- Raise the minimum supported Rust version to 1.91.
+
 ## [0.2.2][] (2026-12-17)
 
 This release has an [MSRV][] of 1.89.

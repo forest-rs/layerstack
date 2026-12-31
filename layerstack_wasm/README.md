@@ -95,7 +95,7 @@ and has no effect on compatibility.
 
 ## Minimum supported Rust Version (MSRV)
 
-This version of `layerstack_wasm` has been verified to compile with **Rust 1.89**
+This version of `layerstack_wasm` has been verified to compile with **Rust 1.91**
 and later.
 
 ## License

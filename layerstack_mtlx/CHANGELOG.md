@@ -12,6 +12,10 @@ The latest release notes for `layerstack_mtlx` are for [0.1.1](#011-2026-12-15).
 
 ## [Unreleased]
 
+### Changed
+
+- Raise the minimum supported Rust version to 1.91.
+
 ## [0.1.1][] (2026-12-15)
 
 ### Added

@@ -183,6 +183,13 @@ internal_mod!(
 mod span;
 pub use span::{Span, TextPosition};
 
+#[cfg(feature = "arbeto")]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "USDA sources are checked against MAX_SOURCE_LEN before projection"
+)]
+pub mod arbeto;
+
 internal_mod!(ast);
 pub mod diagnostic;
 use layerstack::ident;

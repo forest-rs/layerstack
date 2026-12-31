@@ -12,6 +12,10 @@ The latest release notes for `layerstack_schemas` are for [0.1.2](#012-2026-12-1
 
 ## [Unreleased]
 
+### Changed
+
+- Raise the minimum supported Rust version to 1.91.
+
 ## [0.1.2][] (2026-12-15)
 
 ### Added

@@ -230,7 +230,7 @@ weak cache entries do not retain obsolete contributor payloads.
 
 # Features and Rust version
 
-Requires **Rust 1.89** or later. The default feature set is empty, and the crate
+Requires **Rust 1.91** or later. The default feature set is empty, and the crate
 uses `no_std` with `alloc` (a global allocator is required). The optional `std`
 feature lets composition run on several threads ([`StageOptions::threads`],
 [`StageOptions::executor`]), and so requires a [`LayerStore`] to be `Sync`.

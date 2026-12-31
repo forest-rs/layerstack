@@ -23,6 +23,10 @@ The latest release notes for `layerstack` are for [0.1.3](#013-2026-12-15).
 - References and payloads targeting a layer with `defaultPrim = "."` now
   retain the noncontributing pseudo-root arc without a composition error.
 
+### Changed
+
+- Raise the minimum supported Rust version to 1.91.
+
 ## [0.1.3][] (2026-12-15)
 
 ### Added

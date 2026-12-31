@@ -16,7 +16,7 @@ layerstack = "0.1"
 layerstack_io = "0.1"
 ```
 
-Requires Rust **1.89** or later.
+Requires Rust **1.91** or later.
 
 ## Formats
 
@@ -29,6 +29,10 @@ partial result:
   authored documents (`writer::Document`) and saves existing layers
   (`save_usda`, or `save_usda_to` to stream). The `save` module documents
   exactly what saving supports and rejects.
+- With the experimental `arbeto` feature, `usda::arbeto::read` imports a
+  complete layer and `usda::arbeto::parse` retains lossless syntax.
+  `PrimParser` indexes sibling prims for incremental editing. The generated
+  parser stops at the first syntax error and limits nesting to 64 groups.
 - `usdc` reads crate files 0.4 through 0.16 (`read_usdc`, `CrateFile` for
   field-level access) and writes them from documents (`write_document`) and
   layers (`save_usdc`). With `std`, `read_usdc_lazy` retains large arrays encoded and

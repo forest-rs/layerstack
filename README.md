@@ -12,7 +12,7 @@ a reusable `no_std + alloc` opinion-resolution kernel with zero `unsafe` code.
   static OpenUSD **26.11** schema domains plus `layerstack_schemagen` for custom
   schema libraries.
 - **Explicit & embeddable**: `#![deny(unsafe_code)]`, `no_std + alloc` core
-  crates, `Send + Sync`, Rust **1.89** MSRV, WebAssembly/TypeScript bindings,
+  crates, `Send + Sync`, Rust **1.91** MSRV, WebAssembly/TypeScript bindings,
   first-class `explain()` provenance, transactional undo, and atomic namespace
   edits.
 
@@ -71,7 +71,7 @@ the resolved stages, including changes in their dependencies. To trace a changed
 the contributing layer and spec, run `layerstack explain scene.usda /Model.weight`.
 See [explaining a composed property](layerstack_cli/README.md#explain-a-composed-property).
 
-All library crates require Rust **1.89** or later and use `alloc`.
+All library crates require Rust **1.91** or later and use `alloc`.
 `layerstack_stagehand` and its WebAssembly module are available from this
 workspace. See each crate's documentation for features and supported operations.
 
@@ -121,7 +121,7 @@ cargo run -p layerstack_examples --example light_rig_slots
 
 ## Release verification
 
-The Rust crates require Rust 1.89 and are versioned individually. Check each
+The Rust crates require Rust 1.91 and are versioned individually. Check each
 crate's manifest and changelog for its version. The two npm packages carry
 their own versions and bundle their Wasm modules. The native C ABI, C# and
 Python adapters and the Rust Stagehand crates are built from this repository.

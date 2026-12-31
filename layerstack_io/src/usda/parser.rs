@@ -148,66 +148,73 @@ enum Nesting {
     Value,
 }
 
-/// The keywords of OpenUSD's text grammar, which no attribute type name
-/// may use (`Keywords`, `pxr/usd/sdf/textFileFormatParser.h`, 26.11).
-const KEYWORDS: &[&str] = &[
-    "add",
-    "AnimationBlock",
-    "append",
-    "bezier",
-    "class",
-    "config",
-    "connect",
-    "curve",
-    "custom",
-    "customData",
-    "default",
-    "def",
-    "delete",
-    "dictionary",
-    "displayUnit",
-    "doc",
-    "held",
-    "hermite",
-    "inherits",
-    "kind",
-    "linear",
-    "loop",
-    "nameChildren",
-    "None",
-    "none",
-    "offset",
-    "oscillate",
-    "over",
-    "payload",
-    "permission",
-    "post",
-    "pre",
-    "prefixSubstitutions",
-    "prepend",
-    "properties",
-    "references",
-    "relocates",
-    "rel",
-    "reorder",
-    "rootPrims",
-    "repeat",
-    "reset",
-    "scale",
-    "sloped",
-    "subLayers",
-    "suffixSubstitutions",
-    "specializes",
-    "spline",
-    "symmetryArguments",
-    "symmetryFunction",
-    "timeSamples",
-    "uniform",
-    "variantSet",
-    "variantSets",
-    "variants",
-    "varying",
-];
+/// Find the first reserved word in a simple or qualified type name.
+/// The grammar separates components with `::`. Splitting at each colon
+/// leaves empty pieces, which are never keywords. See OpenUSD 26.11
+/// `Keywords` in `pxr/usd/sdf/textFileFormatParser.h`.
+pub(super) fn keyword_in_type(name: &str) -> Option<&str> {
+    name.split(':').find(|part| {
+        matches!(
+            *part,
+            "add"
+                | "AnimationBlock"
+                | "append"
+                | "bezier"
+                | "class"
+                | "config"
+                | "connect"
+                | "curve"
+                | "custom"
+                | "customData"
+                | "default"
+                | "def"
+                | "delete"
+                | "dictionary"
+                | "displayUnit"
+                | "doc"
+                | "held"
+                | "hermite"
+                | "inherits"
+                | "kind"
+                | "linear"
+                | "loop"
+                | "nameChildren"
+                | "None"
+                | "none"
+                | "offset"
+                | "oscillate"
+                | "over"
+                | "payload"
+                | "permission"
+                | "post"
+                | "pre"
+                | "prefixSubstitutions"
+                | "prepend"
+                | "properties"
+                | "references"
+                | "relocates"
+                | "rel"
+                | "reorder"
+                | "rootPrims"
+                | "repeat"
+                | "reset"
+                | "scale"
+                | "sloped"
+                | "subLayers"
+                | "suffixSubstitutions"
+                | "specializes"
+                | "spline"
+                | "symmetryArguments"
+                | "symmetryFunction"
+                | "timeSamples"
+                | "uniform"
+                | "variantSet"
+                | "variantSets"
+                | "variants"
+                | "varying"
+        )
+    })
+}
 
 /// A parser's position and diagnostic count, which
 /// [`Parser::skip_unparsed`] compares to see whether a loop advanced.
@@ -960,15 +967,33 @@ impl<'a, const LOSSLESS: bool> Parser<'a, LOSSLESS> {
         // Specifier: def/over/class.
         self.bump(); // emit specifier ident
 
-        // Optional type name (ident followed by a string).
+        // AOUSD Core §16.2. OpenUSD PrimTypeName permits inline padding
+        // on either side of a dot between identifiers.
         self.eat_trivia();
         self.on_the_line("the prim's type or name");
-        if self.peek() == Some(TokenKind::Ident)
-            && self.peek_next_non_trivia() == Some(TokenKind::DoubleQuoteString)
-        {
-            self.bump(); // type name
-            self.eat_trivia();
-            self.on_the_line("the prim's name");
+        if self.peek() == Some(TokenKind::Ident) {
+            loop {
+                self.bump();
+                let end = self.pos;
+                self.eat_trivia();
+                self.on_the_line("the prim's name or type component");
+                if self.peek() != Some(TokenKind::Dot) {
+                    if self.pos == end && self.peek().is_some_and(is_string_token) {
+                        self.error(self.current_span(), "expected space before the prim's name");
+                    }
+                    break;
+                }
+                self.bump();
+                self.eat_trivia();
+                self.on_the_line("the prim's type component");
+                if self.peek() != Some(TokenKind::Ident) {
+                    self.error(
+                        self.current_span(),
+                        "expected identifier after the prim type dot",
+                    );
+                    break;
+                }
+            }
         }
 
         // Prim name (quoted string).
@@ -1565,7 +1590,7 @@ impl<'a, const LOSSLESS: bool> Parser<'a, LOSSLESS> {
     /// `Keywords` and `KeywordlessIdentifier`,
     /// `pxr/usd/sdf/textFileFormatParser.h`.
     fn refuse_keyword_type(&mut self, type_name: &str, at: Span) {
-        if let Some(keyword) = type_name.split("::").find(|part| KEYWORDS.contains(part)) {
+        if let Some(keyword) = keyword_in_type(type_name) {
             let span = Span::new(at.start, at.start + type_name.len() as u32);
             self.error(
                 span,
@@ -1827,12 +1852,20 @@ impl<'a, const LOSSLESS: bool> Parser<'a, LOSSLESS> {
         }
     }
 
+    // The suffix dispatch looked past padding to find the field name.
+    // Consume the same padding here (AOUSD Core §16.2, SpecialAttribute).
+    fn attribute_field(&mut self) {
+        self.bump(); // `.`
+        self.eat_trivia();
+        self.on_the_line("the attribute field");
+        self.bump(); // `connect`, `timeSamples` or `spline`
+    }
+
     fn parse_time_samples_suffix(&mut self, attribute: u32, type_name: &str, is_array: bool) {
         let start = self.current_span().start;
         self.builder
             .start_node(SyntaxKind::TimeSamplesSuffix, start);
-        self.bump(); // `.`
-        self.bump(); // `timeSamples`
+        self.attribute_field();
         self.expect(TokenKind::Equals);
         self.parse_time_sample_map(attribute, type_name, is_array);
         let end = self.current_span().start;
@@ -1844,8 +1877,7 @@ impl<'a, const LOSSLESS: bool> Parser<'a, LOSSLESS> {
     fn parse_spline_suffix(&mut self) {
         let start = self.current_span().start;
         self.builder.start_node(SyntaxKind::SplineSuffix, start);
-        self.bump(); // `.`
-        self.bump(); // `spline`
+        self.attribute_field();
         self.expect(TokenKind::Equals);
         self.eat_trivia();
         if self.peek() == Some(TokenKind::LeftBrace) {
@@ -1880,8 +1912,7 @@ impl<'a, const LOSSLESS: bool> Parser<'a, LOSSLESS> {
     fn parse_connection_suffix(&mut self) {
         let start = self.current_span().start;
         self.builder.start_node(SyntaxKind::ConnectionSuffix, start);
-        self.bump(); // `.`
-        self.bump(); // `connect`
+        self.attribute_field();
         self.expect(TokenKind::Equals);
         self.parse_connect_value();
         let end = self.current_span().start;
@@ -3004,7 +3035,7 @@ impl<'a, const LOSSLESS: bool> Parser<'a, LOSSLESS> {
 /// Whether `text` is a list-op keyword prefixing a list-edited statement
 /// (AOUSD Core §16.2.14). `add` is the legacy list edit that inserts an
 /// item only when the list lacks it; unlike `append`, it never moves one.
-fn is_list_op_keyword(text: &str) -> bool {
+pub(super) fn is_list_op_keyword(text: &str) -> bool {
     matches!(text, "prepend" | "append" | "add" | "delete" | "reorder")
 }
 
@@ -3109,6 +3140,15 @@ fn is_trivia(kind: TokenKind) -> bool {
 mod tests {
     use super::*;
     use crate::usda::ast::*;
+
+    #[test]
+    fn reserved_words_are_checked_per_type_component() {
+        assert_eq!(keyword_in_type("float"), None);
+        assert_eq!(keyword_in_type("domain::defaultValue"), None);
+        assert_eq!(keyword_in_type("domain::def::rel"), Some("def"));
+        assert_eq!(keyword_in_type("AnimationBlock"), Some("AnimationBlock"));
+        assert_eq!(keyword_in_type("domain::Default"), None);
+    }
 
     #[test]
     fn prim_and_variant_relocates_are_refused() {
@@ -3314,6 +3354,36 @@ def Xform "Root" (
         assert_eq!(
             messages("#usda 1.0\ndef \"A\" (\n    variants = { string v = \"a\\tb\" }\n) {}\n"),
             ["`a\\tb` is not a valid variant selection"]
+        );
+    }
+
+    #[test]
+    fn padding_after_attribute_dot() {
+        let src = r#"#usda 1.0
+def "A" {
+    float x .   connect = </A.y>
+    float y . /* field */ timeSamples = { 1: 2 }
+    double z. spline = { 0: 1 }
+}
+"#;
+        let parsed = parse_cst(src);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        assert_eq!(parsed.tree.to_text(src), src);
+        for field in [
+            SyntaxKind::ConnectionSuffix,
+            SyntaxKind::TimeSamplesSuffix,
+            SyntaxKind::SplineSuffix,
+        ] {
+            assert!(
+                parsed.tree.nodes().iter().any(|node| node.kind == field),
+                "{field:?}"
+            );
+        }
+        assert!(
+            !parse_cst("#usda 1.0\ndef \"A\" {\nfloat x.\nconnect = None\n}")
+                .diagnostics
+                .is_empty(),
+            "a newline is not inline padding"
         );
     }
 
@@ -3583,7 +3653,7 @@ def Xform "Root" (
     fn parse_typed_prim() {
         let result = parse("#usda 1.0\ndef Mesh \"myMesh\" {\n}\n");
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
-        assert_eq!(result.layer.prims[0].type_name, Some("Mesh"));
+        assert_eq!(result.layer.prims[0].type_name.as_deref(), Some("Mesh"));
         assert_eq!(result.layer.prims[0].name, "myMesh");
     }
 
@@ -3734,6 +3804,19 @@ def Xform "Root" (
 
     /// Helper: assert CST roundtrips source exactly.
     fn assert_roundtrip(src: &str) {
+        #[cfg(feature = "arbeto")]
+        {
+            let layer =
+                crate::usda::arbeto::parse(src).unwrap_or_else(|error| panic!("{error} in {src}"));
+            assert_eq!(
+                layer
+                    .root()
+                    .leaves()
+                    .map(|node| node.text())
+                    .collect::<String>(),
+                src
+            );
+        }
         let result = parse_cst(src);
         assert!(
             result.diagnostics.is_empty(),

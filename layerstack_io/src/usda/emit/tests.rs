@@ -2057,7 +2057,7 @@ fn prim_paths_intern_as_their_parsed_paths_do() {
     let mut resolver = StubResolver::new();
     let ctx = EmitCtx {
         registry: None,
-        arrays: crate::usda::read::PreparedValues::default(),
+        arrays: PreparedValues::default(),
         targets: ParsedTargets::default(),
         tokens: &tokens,
         paths: &paths,

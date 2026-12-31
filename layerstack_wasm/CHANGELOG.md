@@ -12,6 +12,10 @@ The latest release notes for `layerstack_wasm` are for [0.1.3](#013-2026-12-15).
 
 ## [Unreleased]
 
+### Changed
+
+- Raise the minimum supported Rust version to 1.91.
+
 ## [0.1.3][] (2026-12-15)
 
 ### Fixed

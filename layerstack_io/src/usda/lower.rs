@@ -191,7 +191,6 @@ impl<'a> LowerCtx<'a> {
     // ── Layer metadata ─────────────────────────────────────────────
 
     fn lower_layer_metadata(&mut self, node: SyntaxNode<'_>) -> Vec<LayerMeta<'a>> {
-        let tree = node.tree();
         let mut items = Vec::with_capacity(
             node.children()
                 .filter(|child| {
@@ -204,24 +203,20 @@ impl<'a> LowerCtx<'a> {
                 })
                 .count(),
         );
-        for child in node.children_no_trivia() {
-            let (kind, id) = (child.kind(), child.id.0);
-            match kind {
-                SyntaxKind::SubLayersList => {
-                    items.push(self.lower_sublayers(self.node_from(tree, id)));
-                }
-                SyntaxKind::RelocatesMap => {
-                    items.push(self.lower_relocates(self.node_from(tree, id)));
-                }
-                SyntaxKind::LayerMetaEntry => {
-                    if let Some(meta) = self.lower_layer_meta_entry(self.node_from(tree, id)) {
-                        items.push(meta);
-                    }
-                }
-                _ => {}
-            }
-        }
+        items.extend(
+            node.children_no_trivia()
+                .filter_map(|child| self.lower_layer_item(child)),
+        );
         items
+    }
+
+    pub(super) fn lower_layer_item(&mut self, child: SyntaxNode<'_>) -> Option<LayerMeta<'a>> {
+        match child.kind() {
+            SyntaxKind::SubLayersList => Some(self.lower_sublayers(child)),
+            SyntaxKind::RelocatesMap => Some(self.lower_relocates(child)),
+            SyntaxKind::LayerMetaEntry => self.lower_layer_meta_entry(child),
+            _ => None,
+        }
     }
 
     fn lower_layer_meta_entry(&mut self, node: SyntaxNode<'_>) -> Option<LayerMeta<'a>> {
@@ -313,68 +308,80 @@ impl<'a> LowerCtx<'a> {
         if let Some(prim) = self.take_lowered(node) {
             return prim;
         }
-        let span = node.span();
-        let tree = node.tree();
-        let sig = signature(node);
-
-        let mut specifier = Specifier::Def;
-        let mut type_name = None;
-        let mut name = Cow::Borrowed("");
-        let mut metadata = Vec::new();
-        let mut children = Vec::new();
-
-        let mut idx = 0;
-
-        // First ident = specifier.
-        if idx < sig.len() && sig[idx].0 == SyntaxKind::Ident {
-            specifier = match self.text(self.node_from(tree, sig[idx].1)) {
-                "def" => Specifier::Def,
-                "over" => Specifier::Over,
-                "class" => Specifier::Class,
-                _ => Specifier::Def,
-            };
-            idx += 1;
-        }
-
-        // Optional type name (Ident followed by string).
-        if idx + 1 < sig.len() && sig[idx].0 == SyntaxKind::Ident && is_string_kind(sig[idx + 1].0)
-        {
-            type_name = Some(self.text(self.node_from(tree, sig[idx].1)));
-            idx += 1;
-        }
-
-        // Prim name (string).
-        if idx < sig.len() && is_string_kind(sig[idx].0) {
-            name = self.name_literal(self.node_from(tree, sig[idx].1));
-            idx += 1;
-        }
-
-        // Remaining: metadata, body.
-        for &(kind, id) in &sig[idx..] {
-            match kind {
-                SyntaxKind::PrimMetadata => {
-                    metadata = self.lower_prim_metadata(self.node_from(tree, id));
-                }
-                SyntaxKind::PrimBody => {
-                    children = self.lower_prim_body(self.node_from(tree, id));
-                }
+        let mut children = node.children_no_trivia().peekable();
+        let header = core::iter::from_fn(|| {
+            let token = children.next_if(|child| {
+                !matches!(
+                    child.kind(),
+                    SyntaxKind::PrimMetadata | SyntaxKind::PrimBody
+                )
+            })?;
+            Some((token.kind(), token.span()))
+        });
+        let mut prim = self.prim_header(node.span(), header);
+        for child in children {
+            match child.kind() {
+                SyntaxKind::PrimMetadata => prim.metadata = self.lower_prim_metadata(child),
+                SyntaxKind::PrimBody => prim.children = self.lower_prim_body(child),
                 _ => {}
             }
         }
+        prim
+    }
 
+    // Both the syntax tree and the direct importer supply significant tokens
+    // in source order. The span covers the complete prim for diagnostics.
+    pub(super) fn prim_header(
+        &mut self,
+        span: Span,
+        tokens: impl Iterator<Item = (SyntaxKind, Span)>,
+    ) -> Prim<'a> {
+        let mut tokens = tokens.peekable();
+        let specifier = match tokens
+            .next_if(|(k, _)| *k == SyntaxKind::Ident)
+            .map(|(_, s)| s.text(self.source))
+        {
+            Some("over") => Specifier::Over,
+            Some("class") => Specifier::Class,
+            _ => Specifier::Def,
+        };
+        // Only dotted names with padding need storage. Punctuation in a
+        // comment cannot become part of the authored type (AOUSD §16.2.17).
+        let type_name = tokens
+            .next_if(|(k, _)| *k == SyntaxKind::Ident)
+            .map(|(_, first)| {
+                let mut ty = Cow::Borrowed(first.text(self.source));
+                while tokens.next_if(|(k, _)| *k == SyntaxKind::Dot).is_some() {
+                    let Some((_, next)) = tokens.next_if(|(k, _)| *k == SyntaxKind::Ident) else {
+                        break;
+                    };
+                    let part = next.text(self.source);
+                    let joined = Span::new(first.start, next.end).text(self.source);
+                    if joined.len() == ty.len() + 1 + part.len() {
+                        ty = Cow::Borrowed(joined);
+                    } else {
+                        ty.to_mut().push('.');
+                        ty.to_mut().push_str(part);
+                    }
+                }
+                ty
+            });
+        let name = tokens
+            .next_if(|(k, _)| is_string_kind(*k))
+            .map_or(Cow::Borrowed(""), |(_, s)| self.string_span(s));
         Prim {
             span,
             specifier,
             type_name,
             name,
-            metadata,
-            children,
+            metadata: Vec::new(),
+            children: Vec::new(),
         }
     }
 
     // ── Prim metadata ──────────────────────────────────────────────
 
-    fn lower_prim_metadata(&mut self, node: SyntaxNode<'_>) -> Vec<PrimMeta<'a>> {
+    pub(super) fn lower_prim_metadata(&mut self, node: SyntaxNode<'_>) -> Vec<PrimMeta<'a>> {
         let tree = node.tree();
         let entry_ids = children_of(node, SyntaxKind::PrimMetaEntry);
 
@@ -1182,6 +1189,21 @@ impl<'a> LowerCtx<'a> {
 
     // ── Values ─────────────────────────────────────────────────────
 
+    // A successful grammar match has already established the token boundary.
+    // Numbers include their sign here (AOUSD Core §6.2).
+    #[cfg(feature = "arbeto")]
+    pub(super) fn scalar(&mut self, span: Span) -> Value<'a> {
+        let text = span.text(self.source);
+        match text.as_bytes()[0] {
+            b'-' => negative_number(&text[1..]),
+            b'0'..=b'9' | b'.' => parse_number_value(text),
+            b'"' | b'\'' => Value::String(self.string_span(span)),
+            b'@' => Value::Asset(self.lower_asset_ref_span(span)),
+            b'<' => Value::Path(self.lower_path_ref_span(span, false)),
+            _ => identifier_value(text),
+        }
+    }
+
     fn lower_value(&mut self, node: SyntaxNode<'_>) -> Value<'a> {
         let tree = node.tree();
         let mut children = node.children_no_trivia();
@@ -1189,30 +1211,14 @@ impl<'a> LowerCtx<'a> {
             return Value::Blocked;
         };
 
-        // Negated number. As in OpenUSD (`_GetNumericValueFromString`,
-        // `pxr/usd/sdf/textParserHelpers.cpp`), `-0` is the double `-0.0`
-        // rather than the integer zero, and `-inf` is negative infinity.
         if first.kind() == SyntaxKind::Minus
             && let Some(second) = children.next()
         {
             let text = self.text(second);
-            match second.kind() {
-                SyntaxKind::Number if text == "0" => return Value::Number(-0.0),
-                SyntaxKind::Number => {
-                    return match parse_number_value(text) {
-                        Value::Int(n) => Value::Int(-n),
-                        // The signed minimum has a positive magnitude one past
-                        // i64::MAX, but is still an exact int64 literal. AOUSD
-                        // Core §6.2; OpenUSD `_HelperGetNumericValueFromString`.
-                        Value::UInt(n) if n == i64::MAX as u64 + 1 => Value::Int(i64::MIN),
-                        // Below `i64::MIN`: a double, as in OpenUSD.
-                        Value::UInt(n) => Value::Number(-(n as f64)),
-                        Value::Number(n) => Value::Number(-n),
-                        other => other,
-                    };
-                }
-                SyntaxKind::Ident if text == "inf" => return Value::Number(f64::NEG_INFINITY),
-                _ => {}
+            if second.kind() == SyntaxKind::Number
+                || (second.kind() == SyntaxKind::Ident && text == "inf")
+            {
+                return negative_number(text);
             }
         }
 
@@ -1237,18 +1243,7 @@ impl<'a> LowerCtx<'a> {
             SyntaxKind::NamespacedName => {
                 Value::Identifier(self.node_from(tree, id).span().text(self.source))
             }
-            SyntaxKind::Ident => {
-                let text = self.text(self.node_from(tree, id));
-                match text {
-                    "true" | "True" => Value::Bool(true),
-                    "false" | "False" => Value::Bool(false),
-                    "None" => Value::Blocked,
-                    "AnimationBlock" => Value::AnimationBlock,
-                    "inf" => Value::Number(f64::INFINITY),
-                    "nan" => Value::Number(f64::NAN),
-                    _ => Value::Identifier(text),
-                }
-            }
+            SyntaxKind::Ident => identifier_value(self.text(first)),
             _ => Value::Blocked,
         }
     }
@@ -1580,7 +1575,11 @@ impl<'a> LowerCtx<'a> {
     /// `SdfAssetPath` refuses one (`_ValidateAssetPathString`,
     /// `pxr/usd/sdf/assetPath.cpp`).
     fn lower_asset_ref(&mut self, node: SyntaxNode<'_>) -> Cow<'a, str> {
-        let full = node.span().text(self.source);
+        self.lower_asset_ref_span(node.span())
+    }
+
+    fn lower_asset_ref_span(&mut self, span: Span) -> Cow<'a, str> {
+        let full = span.text(self.source);
         let path = if full.len() >= 6 && full.starts_with("@@@") && full.ends_with("@@@") {
             let path = &full[3..full.len() - 3];
             if path.contains("\\@@@") {
@@ -1595,7 +1594,7 @@ impl<'a> LowerCtx<'a> {
         };
         if let Some((index, c)) = path.chars().enumerate().find(|(_, c)| c.is_control()) {
             self.error(
-                node.span(),
+                span,
                 alloc::format!(
                     "invalid asset path: character {} is control character {:#x}",
                     index + 1,
@@ -1616,16 +1615,20 @@ impl<'a> LowerCtx<'a> {
     ///
     /// Spec: AOUSD Core §8 (paths).
     fn lower_path_ref(&mut self, node: SyntaxNode<'_>) -> &'a str {
-        let full = node.span().text(self.source);
+        let checked = self.checked_path_spans && node.children().len() == 0;
+        self.lower_path_ref_span(node.span(), checked)
+    }
+
+    pub(super) fn lower_path_ref_span(&mut self, span: Span, checked: bool) -> &'a str {
+        let full = span.text(self.source);
         let path = if full.starts_with('<') && full.ends_with('>') && full.len() >= 2 {
             &full[1..full.len() - 1]
         } else {
             full
         };
-        let checked = self.checked_path_spans && node.children().len() == 0;
         if !checked && !path.is_empty() && !is_path_text(path) {
             self.error(
-                node.span(),
+                span,
                 alloc::format!("`{}` is not a valid path", path.escape_debug()),
             );
         }
@@ -1653,11 +1656,15 @@ impl<'a> LowerCtx<'a> {
     /// The value of a string literal, with its escape sequences evaluated
     /// (see [`evaluate_escapes`]).
     fn string_literal(&mut self, node: SyntaxNode<'_>) -> Cow<'a, str> {
-        match evaluate_escapes(strip_quotes(self.text(node))) {
+        self.string_span(node.span())
+    }
+
+    fn string_span(&mut self, span: Span) -> Cow<'a, str> {
+        match evaluate_escapes(strip_quotes(span.text(self.source))) {
             Ok(text) => text,
             Err(lossy) => {
                 self.error(
-                    node.span(),
+                    span,
                     "string escape sequences produce bytes that are not UTF-8",
                 );
                 Cow::Owned(lossy)
@@ -2470,6 +2477,41 @@ pub(crate) fn parse_f64(s: &str) -> f64 {
     s.parse().unwrap_or(0.0)
 }
 
+// Negated number. As in OpenUSD (`_GetNumericValueFromString`,
+// `pxr/usd/sdf/textParserHelpers.cpp`), `-0` is the double `-0.0`
+// rather than the integer zero, and `-inf` is negative infinity.
+fn negative_number(text: &str) -> Value<'_> {
+    if text == "0" {
+        return Value::Number(-0.0);
+    }
+    if text == "inf" {
+        return Value::Number(f64::NEG_INFINITY);
+    }
+    match parse_number_value(text) {
+        Value::Int(n) => Value::Int(-n),
+        // The signed minimum has a positive magnitude one past
+        // i64::MAX, but is still an exact int64 literal. AOUSD
+        // Core §6.2; OpenUSD `_HelperGetNumericValueFromString`.
+        Value::UInt(n) if n == i64::MAX as u64 + 1 => Value::Int(i64::MIN),
+        // Below `i64::MIN`: a double, as in OpenUSD.
+        Value::UInt(n) => Value::Number(-(n as f64)),
+        Value::Number(n) => Value::Number(-n),
+        other => other,
+    }
+}
+
+fn identifier_value(text: &str) -> Value<'_> {
+    match text {
+        "true" | "True" => Value::Bool(true),
+        "false" | "False" => Value::Bool(false),
+        "None" => Value::Blocked,
+        "AnimationBlock" => Value::AnimationBlock,
+        "inf" => Value::Number(f64::INFINITY),
+        "nan" => Value::Number(f64::NAN),
+        _ => Value::Identifier(text),
+    }
+}
+
 /// A number literal's value, typed as OpenUSD's text parser types it
 /// (`_GetNumericValueFromString`, `pxr/usd/sdf/textParserHelpers.cpp`): with
 /// `.`, `e` or `E` a double, otherwise an integer, which is unsigned 64-bit
@@ -2552,7 +2594,7 @@ mod tests {
     #[test]
     fn lower_prim_with_type() {
         let r = parse("#usda 1.0\ndef Xform \"root\" {\n}\n");
-        assert_eq!(r.layer.prims[0].type_name, Some("Xform"));
+        assert_eq!(r.layer.prims[0].type_name.as_deref(), Some("Xform"));
         assert_eq!(r.layer.prims[0].name, "root");
     }
 
@@ -2574,7 +2616,7 @@ def Scope \"root\" {
         assert_eq!(root.children.len(), 1);
         if let PrimChild::Prim(child) = &root.children[0] {
             assert_eq!(child.name, "child");
-            assert_eq!(child.type_name, Some("Mesh"));
+            assert_eq!(child.type_name.as_deref(), Some("Mesh"));
         } else {
             panic!("expected child prim");
         }

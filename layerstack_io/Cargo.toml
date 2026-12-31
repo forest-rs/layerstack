@@ -12,6 +12,8 @@ keywords = ["usd", "usda", "usdc", "usdz", "scene-description"]
 categories = ["encoding", "parser-implementations", "no-std"]
 
 [features]
+# Build the experimental USDA frontend and indexed prim editor.
+arbeto = ["dep:arbeto"]
 default = ["std"]
 std = ["layerstack/std", "layerstack_schemas?/std"]
 # Typed document views and edits. The caller selects the schema domains.
@@ -25,7 +27,11 @@ validation = ["schemas", "layerstack_schemas/usd"]
 # repository's tests, benchmarks and fuzzing. They follow no semver promise.
 unstable-internals = []
 
+[build-dependencies]
+arbeto = { features = ["codegen"], optional = true, workspace = true }
+
 [dependencies]
+arbeto = { features = ["generated"], optional = true, workspace = true }
 # Hash maps for internal indexes; `layerstack` already depends on it.
 hashbrown = { workspace = true }
 layerstack = { workspace = true }

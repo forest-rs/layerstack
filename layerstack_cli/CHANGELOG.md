@@ -12,6 +12,10 @@ The latest release notes for `layerstack_cli` are for [0.1.0](#010-2026-12-10).
 
 ## [Unreleased]
 
+### Changed
+
+- Raise the minimum supported Rust version to 1.91.
+
 ## [0.1.0][] (2026-12-10)
 
 This release has an [MSRV][] of 1.89.

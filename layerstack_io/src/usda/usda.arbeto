@@ -25,7 +25,9 @@ rule prim raw = (k`def` | k`class` | k`over`) space (prim-type space)? string
 // PrimTypeName permits inline trivia around dots, including block comments.
 rule prim-type raw inline = ident (pad `.` pad ident)*
 rule body raw = gap (member gap)*
-rule member raw inline = child line | (order | relationship | attribute) end-stmt
+rule member raw inline = child line | (order | property) end-stmt
+// The editor owns a whole declaration. Its terminator belongs to the body.
+rule property raw inline = relationship | attribute
 rule child raw inline = prim | variant-set
 rule order raw = k`reorder` space (k`nameChildren` | k`properties`) assign names
 rule variant-set raw = k`variantSet` space string assign gap `{` gap (branch gap)+ `}`

@@ -16,6 +16,10 @@
 //! Pass the transaction from [`PrimIndex::attribute_edits`] to
 //! [`layerstack::LiveStage::apply`] to update attribute values and get an undo.
 //!
+//! For a small change inside a large mesh, [`PrimParser::index_properties`]
+//! isolates direct attributes and relationships. This is a syntax index.
+//! The host owns separators and must synchronize any overlapping prim index.
+//!
 //! The experimental frontend has one combined nesting limit of 64 for
 //! prim bodies, variant branches and values. It stops at the first syntax
 //! failure. It does not replicate the streaming reader's error recovery.
@@ -35,7 +39,7 @@
 
 mod bridge;
 mod editor;
-pub use editor::{PrimIndex, PrimParser};
+pub use editor::{PrimIndex, PrimParser, PropertyIndex};
 
 use super::{ReadResult, ReadStats, Span, diagnostic::Diagnostic, emit, lower, read};
 use ::arbeto::{Parse, ParseLimits, ReduceError, SyntaxNode};

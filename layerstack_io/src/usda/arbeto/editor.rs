@@ -1,13 +1,13 @@
 // Copyright 2026 the LayerStack Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! Sibling prim editing. The caller owns the file and all gaps between prims.
+//! Sibling prim and property editing. The caller owns the file and all gaps.
 
 use super::{LayerSyntax, limits, read_node, validate};
 use crate::usda::{ReadResult, Span, diagnostic::Diagnostic, too_large};
-use ::arbeto::{Document, DocumentChange, DocumentError};
+use ::arbeto::{Document, DocumentChange, DocumentError, Span as ByteSpan, SyntaxNode};
 use alloc::{string::ToString, vec::Vec};
-use core::fmt;
+use core::{fmt, ops::Range};
 
 mod live;
 use layerstack::{AssetResolver, LayerId, PathInterner, TokenInterner};
@@ -17,11 +17,11 @@ use layerstack::{AssetResolver, LayerId, PathInterner, TokenInterner};
     clippy::allow_attributes_without_reason,
     reason = "the generated module also offers unused whole-input entry points"
 )]
-mod prim {
-    include!(concat!(env!("OUT_DIR"), "/prim.rs"));
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/editor.rs"));
 }
 
-/// Shared USDA grammar for editing sibling prims. Build once per application.
+/// Shared USDA grammar for editing sibling prims and their properties. Build once per application.
 ///
 /// ```rust
 /// use layerstack_io::usda::arbeto::{parse, PrimParser};
@@ -34,7 +34,7 @@ mod prim {
 /// assert_eq!(edit.parsed, 0..1);
 /// assert_eq!(index.document().region(1).unwrap().root().text(), "def \"B\" {}");
 /// ```
-pub struct PrimParser(prim::Language);
+pub struct PrimParser(generated::Language);
 
 impl fmt::Debug for PrimParser {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -44,7 +44,7 @@ impl fmt::Debug for PrimParser {
 
 impl Default for PrimParser {
     fn default() -> Self {
-        Self(prim::Language::new().expect("grammar checked by build.rs"))
+        Self(generated::Language::new().expect("grammar checked by build.rs"))
     }
 }
 
@@ -55,7 +55,9 @@ impl PrimParser {
     #[must_use]
     pub fn index(&self, layer: &LayerSyntax<'_>) -> PrimIndex<'_> {
         let root = layer.0.matched().expect("complete layer");
-        self.siblings(root.text(), root)
+        PrimIndex {
+            document: self.open(root.text(), root, generated::Root::Prim),
+        }
     }
 
     /// Index the direct children of the prim starting at the given byte.
@@ -66,32 +68,169 @@ impl PrimParser {
     /// [`PrimIndex::read`] emits an isolated fragment rooted at the child.
     #[must_use]
     pub fn index_children(&self, layer: &LayerSyntax<'_>, start: usize) -> Option<PrimIndex<'_>> {
-        let root = layer.root();
-        let body = root
-            .path_to_offset(start)
-            .find(|node| node.span().start == start && node.is_rule("prim"))?
-            .child_by_rule("body")?;
-        Some(self.siblings(root.text(), body))
+        let parent = body(layer, start)?;
+        Some(PrimIndex {
+            document: self.open(layer.root().text(), parent, generated::Root::Prim),
+        })
     }
 
-    fn siblings(
+    /// Index the direct attributes and relationships of the prim at byte
+    /// `start`. An array is parsed once on opening and retained when another
+    /// property changes. Nested prims and variant branches have their own
+    /// scopes. Returns `None` for a non-prim start.
+    ///
+    /// ```rust
+    /// use layerstack_io::usda::arbeto::{parse, PrimParser};
+    /// let file = parse("#usda 1.0\ndef Mesh \"M\" {\nint[] ids = [1, 2]\nint x = 3\n}\n").unwrap();
+    /// let parser = PrimParser::default();
+    /// let mut properties = parser.index_properties(&file, 10).unwrap();
+    /// let edit = properties.replace(properties.document().revision(), 1, "int x = 4").unwrap();
+    /// assert_eq!(edit.parsed, 1..2);
+    /// assert_eq!(edit.reused_bytes, "int[] ids = [1, 2]".len());
+    /// ```
+    #[must_use]
+    pub fn index_properties(
+        &self,
+        layer: &LayerSyntax<'_>,
+        start: usize,
+    ) -> Option<PropertyIndex<'_>> {
+        let parent = body(layer, start)?;
+        let source = layer.root().text();
+        Some(PropertyIndex {
+            document: self.open(source, parent, generated::Root::Property),
+            start: parent.span().start,
+            trailing: source.len() - parent.span().end,
+        })
+    }
+
+    fn open(
         &self,
         source: &str,
-        parent: ::arbeto::SyntaxNode<'_, 'static, '_>,
-    ) -> PrimIndex<'_> {
+        parent: SyntaxNode<'_, 'static, '_>,
+        entry: generated::Root,
+    ) -> Document<'_, 'static> {
         let spans: Vec<_> = parent
             .named_children()
-            .filter(|node| node.is_rule("prim"))
+            .filter(|node| match entry {
+                generated::Root::Prim => node.is_rule("prim"),
+                generated::Root::Property => {
+                    node.is_rule("attribute") || node.is_rule("relationship")
+                }
+            })
             .map(|node| node.span())
             .collect();
-        let mut document = self.0.document_with_limits(limits());
+        let mut document = self.0.document_with_limits(entry, limits());
         document
             .update(0, source, &spans)
             .expect("ordered subranges of one layer");
-        PrimIndex {
-            document,
-            bytes: source.len(),
+        document
+    }
+}
+
+fn body<'t, 's>(layer: &'t LayerSyntax<'s>, start: usize) -> Option<SyntaxNode<'t, 'static, 's>> {
+    layer
+        .root()
+        .path_to_offset(start)
+        .find(|node| node.span().start == start && node.is_rule("prim"))?
+        .child_by_rule("body")
+}
+
+fn check_size(bytes: usize, removed: usize, inserted: usize) -> Result<(), DocumentError> {
+    bytes
+        .checked_sub(removed)
+        .and_then(|n| n.checked_add(inserted))
+        .filter(|&n| !too_large(n))
+        .map(|_| ())
+        .ok_or(DocumentError::OffsetOverflow)
+}
+
+fn replace(
+    document: &mut Document<'_, 'static>,
+    revision: u64,
+    index: usize,
+    text: &str,
+) -> Result<DocumentChange, DocumentError> {
+    let old = document
+        .region(index)
+        .ok_or(DocumentError::UnknownRegion { index })?;
+    check_size(document.source_len(), old.root().text().len(), text.len())?;
+    document.replace_region(revision, index, text)
+}
+
+/// Editable declarations in one prim body, in file byte coordinates.
+///
+/// This index checks syntax only. A whole-file parse is still needed to
+/// check the surrounding body, including separators and nesting limits.
+/// Rebuild if an edit changes scope or introduces a new child prim.
+pub struct PropertyIndex<'a> {
+    document: Document<'a, 'static>,
+    start: usize,
+    trailing: usize,
+}
+
+impl fmt::Debug for PropertyIndex<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PropertyIndex")
+            .field("revision", &self.document.revision())
+            .field("bytes", &self.document.source_len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'a> PropertyIndex<'a> {
+    /// Inspect property syntax, errors and current file offsets.
+    #[must_use]
+    pub fn document(&self) -> &Document<'a, 'static> {
+        &self.document
+    }
+
+    /// Replace one declaration without its separator or trailing comment.
+    /// Invalid syntax is retained for inspection while typing.
+    ///
+    /// # Errors
+    ///
+    /// A stale revision, invalid index, parser limit or oversized layer rejects the edit.
+    pub fn replace(
+        &mut self,
+        revision: u64,
+        index: usize,
+        text: &str,
+    ) -> Result<DocumentChange, DocumentError> {
+        replace(&mut self.document, revision, index, text)
+    }
+
+    /// Insert, delete or reframe complete properties inside this prim.
+    /// Supply the old property indices and file bytes, including any affected
+    /// separators. The new property spans are relative to `inserted`, excluding
+    /// separators. The host must preserve valid gaps and scope. Child prims,
+    /// variants and order statements are invisible to this index.
+    ///
+    /// # Errors
+    ///
+    /// Edits outside the body, oversized layers and errors from
+    /// [the document](Document::splice_regions) leave the index intact.
+    pub fn splice(
+        &mut self,
+        revision: u64,
+        range: Range<usize>,
+        removed: ByteSpan,
+        inserted: &str,
+        spans: &[ByteSpan],
+    ) -> Result<DocumentChange, DocumentError> {
+        let len = self.document.source_len();
+        if removed.start < self.start
+            || removed.start > removed.end
+            || removed.end > len - self.trailing
+        {
+            return Err(DocumentError::InvalidSplice {
+                start: range.start,
+                end: range.end,
+                removed,
+            });
         }
+        check_size(len, removed.end - removed.start, inserted.len())?;
+        self.document
+            .splice_regions(revision, range, removed, inserted, spans)
     }
 }
 
@@ -101,14 +240,13 @@ impl PrimParser {
 /// sibling, affects a gap, or changes the layer metadata or root order.
 pub struct PrimIndex<'a> {
     document: Document<'a, 'static>,
-    bytes: usize,
 }
 
 impl fmt::Debug for PrimIndex<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PrimIndex")
             .field("revision", &self.document.revision())
-            .field("bytes", &self.bytes)
+            .field("bytes", &self.document.source_len())
             .finish_non_exhaustive()
     }
 }
@@ -134,17 +272,7 @@ impl<'a> PrimIndex<'a> {
         index: usize,
         text: &str,
     ) -> Result<DocumentChange, DocumentError> {
-        let old = self
-            .document
-            .region(index)
-            .ok_or(DocumentError::UnknownRegion { index })?;
-        let bytes = (self.bytes - old.root().text().len())
-            .checked_add(text.len())
-            .filter(|&len| !too_large(len))
-            .ok_or(DocumentError::OffsetOverflow)?;
-        let update = self.document.replace_region(revision, index, text)?;
-        self.bytes = bytes;
-        Ok(update)
+        replace(&mut self.document, revision, index, text)
     }
 
     /// Emit just this prim and its descendants into an isolated authored layer.
@@ -208,6 +336,109 @@ mod tests {
     use super::*;
     use crate::usda::{arbeto::parse, read_usda, save_usda};
     use layerstack::NoAssets;
+
+    #[test]
+    fn edit_a_mesh_property_without_reparsing_geometry_or_nested_scopes() {
+        let parser = PrimParser::default();
+        let source = r#"#usda 1.0
+def "World" {
+    def Mesh "Mesh" {
+        point3f[] points = [(1, 2, 3), (4, 5, 6)]
+        def "Child" {
+            int inside = 2
+        }
+        double size = 1 # 雪
+        rel owner = </World>
+    }
+}
+"#;
+        let at = source.find("def Mesh").unwrap();
+        let layer = parse(source).unwrap();
+        assert!(parser.index_properties(&layer, at + 1).is_none());
+        let mut props = parser.index_properties(&layer, at).unwrap();
+        let doc = props.document();
+        assert_eq!(doc.regions().len(), 3);
+        assert!(doc.regions().all(|r| !r.has_errors()));
+        let points = doc.region(0).unwrap().root().text().as_ptr();
+        let rev = doc.revision();
+        let damaged = "double size = ?";
+        let change = props.replace(rev, 1, damaged).unwrap();
+        assert_eq!(change.parsed_bytes, damaged.len());
+        assert_eq!(change.parsed, 1..2);
+        let region = props.document().region(1).unwrap();
+        assert!(region.has_errors());
+        assert!(region.errors().next().unwrap().span.start >= source.find("double size").unwrap());
+        assert!(matches!(
+            props.replace(rev, 1, "int x"),
+            Err(DocumentError::StaleRevision { .. })
+        ));
+        let fixed = "double size = 123.5";
+        props
+            .replace(props.document().revision(), 1, fixed)
+            .unwrap();
+        let mut edited = source.replace("double size = 1", fixed);
+        let before = edited.find("rel owner").unwrap();
+        let inserted = "int count = 2; ";
+        let edit = props
+            .splice(
+                props.document().revision(),
+                2..2,
+                ByteSpan::new(before, before),
+                inserted,
+                &[ByteSpan::new(0, inserted.len() - 2)],
+            )
+            .unwrap();
+        assert_eq!(edit.parsed, 2..3);
+        edited.insert_str(before, inserted);
+        let fresh = parser
+            .index_properties(&parse(&edited).unwrap(), at)
+            .unwrap();
+        assert_eq!(props.document().source_len(), edited.len());
+        assert_eq!(props.document().regions().len(), 4);
+        for (a, b) in props.document().regions().zip(fresh.document().regions()) {
+            assert!(!a.has_errors());
+            assert_eq!(a.root().span(), b.root().span());
+            assert_eq!(a.root().text(), b.root().text());
+        }
+        props
+            .splice(
+                props.document().revision(),
+                2..3,
+                ByteSpan::new(before, before + inserted.len()),
+                "",
+                &[],
+            )
+            .unwrap();
+        let doc = props.document();
+        assert_eq!(doc.region(0).unwrap().root().text().as_ptr(), points);
+        assert_eq!(doc.region(2).unwrap().root().span().start, before);
+        assert_eq!(doc.region(2).unwrap().root().text(), "rel owner = </World>");
+    }
+
+    #[test]
+    fn an_empty_body_can_accept_a_property_but_not_a_header_edit() {
+        let parser = PrimParser::default();
+        let source = "#usda 1.0\ndef \"A\" {}\n";
+        let mut props = parser
+            .index_properties(&parse(source).unwrap(), 10)
+            .unwrap();
+        let rev = props.document().revision();
+        let inserted = "int n = 1\n";
+        let spans = [ByteSpan::new(0, inserted.len() - 1)];
+        for at in [0, source.len()] {
+            assert!(matches!(
+                props.splice(rev, 0..0, ByteSpan::new(at, at), inserted, &spans),
+                Err(DocumentError::InvalidSplice { .. })
+            ));
+        }
+        let at = source.find('}').unwrap();
+        props
+            .splice(rev, 0..0, ByteSpan::new(at, at), inserted, &spans)
+            .unwrap();
+        let first = props.document().region(0).unwrap();
+        assert_eq!(first.root().span().start, at);
+        assert!(!first.has_errors());
+    }
 
     #[test]
     fn change_one_root_and_compare_the_authored_result_with_a_fresh_read() {

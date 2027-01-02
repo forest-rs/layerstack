@@ -5,7 +5,10 @@
 
 use super::{LayerSyntax, limits, read_node, validate};
 use crate::usda::{ReadResult, Span, diagnostic::Diagnostic, too_large};
-use ::arbeto::{Document, DocumentChange, DocumentError, Span as ByteSpan, SyntaxNode};
+use ::arbeto::{
+    Document, DocumentChange, DocumentError, RegionAnchor, Span as ByteSpan, SyntaxChange,
+    SyntaxNode,
+};
 use alloc::{string::ToString, vec::Vec};
 use core::{fmt, ops::Range};
 
@@ -144,17 +147,15 @@ fn check_size(bytes: usize, removed: usize, inserted: usize) -> Result<(), Docum
         .ok_or(DocumentError::OffsetOverflow)
 }
 
-fn replace(
-    document: &mut Document<'_, 'static>,
-    revision: u64,
+fn check_replacement(
+    document: &Document<'_, 'static>,
     index: usize,
     text: &str,
-) -> Result<DocumentChange, DocumentError> {
+) -> Result<(), DocumentError> {
     let old = document
         .region(index)
         .ok_or(DocumentError::UnknownRegion { index })?;
-    check_size(document.source_len(), old.root().text().len(), text.len())?;
-    document.replace_region(revision, index, text)
+    check_size(document.source_len(), old.root().text().len(), text.len())
 }
 
 /// Editable declarations in one prim body, in file byte coordinates.
@@ -196,7 +197,36 @@ impl<'a> PropertyIndex<'a> {
         index: usize,
         text: &str,
     ) -> Result<DocumentChange, DocumentError> {
-        replace(&mut self.document, revision, index, text)
+        check_replacement(&self.document, index, text)?;
+        self.document.replace_region(revision, index, text)
+    }
+
+    /// Track a property through edits to its siblings. Advance the anchor
+    /// through each successful change and use [`Document::resolve`] to read
+    /// its current span. Replacing the property itself retires the anchor.
+    pub fn anchor(&mut self, index: usize) -> Option<RegionAnchor> {
+        self.document.anchor_region(index)
+    }
+
+    /// Like [`Self::replace`], also compare the old and new property syntax.
+    /// Returns `None` for identical text. The USDA grammar uses explicit
+    /// separators, so even whitespace changes may affect syntax.
+    ///
+    /// A spelling change can alter the value. Check [`Self::document`] for
+    /// syntax errors before lowering and validate any semantic changes.
+    ///
+    /// # Errors
+    ///
+    /// A stale revision, invalid index, parser limit or oversized layer rejects the edit.
+    pub fn replace_with_diff(
+        &mut self,
+        revision: u64,
+        index: usize,
+        text: &str,
+    ) -> Result<(DocumentChange, Option<SyntaxChange>), DocumentError> {
+        check_replacement(&self.document, index, text)?;
+        self.document
+            .replace_region_with_diff(revision, index, text)
     }
 
     /// Insert, delete or reframe complete properties inside this prim.
@@ -272,7 +302,8 @@ impl<'a> PrimIndex<'a> {
         index: usize,
         text: &str,
     ) -> Result<DocumentChange, DocumentError> {
-        replace(&mut self.document, revision, index, text)
+        check_replacement(&self.document, index, text)?;
+        self.document.replace_region(revision, index, text)
     }
 
     /// Emit just this prim and its descendants into an isolated authored layer.
@@ -336,6 +367,78 @@ mod tests {
     use super::*;
     use crate::usda::{arbeto::parse, read_usda, save_usda};
     use layerstack::NoAssets;
+
+    #[test]
+    fn a_relocated_mesh_payload_keeps_its_identity_while_a_scalar_is_edited() {
+        use ::arbeto::SyntaxChangeKind;
+        let source = r#"#usda 1.0
+def Mesh "M" {
+    double size = 1
+    point3f[] points = [(1, 2, 3)]
+}
+"#;
+        let parser = PrimParser::default();
+        let mut props = parser
+            .index_properties(&parse(source).unwrap(), 10)
+            .unwrap();
+        let points = props.anchor(1).unwrap();
+        let start = source.find("point3f").unwrap();
+        let buffer = props
+            .document()
+            .resolve(&points)
+            .unwrap()
+            .root()
+            .text()
+            .as_ptr();
+        let value = source.find("1\n").unwrap();
+        let (edit, diff) = props
+            .replace_with_diff(points.revision(), 0, "double size = 2.5")
+            .unwrap();
+        let diff = diff.unwrap();
+        assert_eq!(diff.kind, SyntaxChangeKind::Spelling);
+        assert_eq!(diff.old, ByteSpan::new(value, value + 1));
+        assert_eq!(diff.new, ByteSpan::new(value, value + 3));
+        let points = points.advance(&edit).unwrap();
+        let at = start + 2;
+        let extra = "int count = 1; ";
+        let splice = props
+            .splice(
+                points.revision(),
+                1..1,
+                ByteSpan::new(at, at),
+                extra,
+                &[ByteSpan::new(0, "int count = 1".len())],
+            )
+            .unwrap();
+        assert!(props.document().error_regions().next().is_none());
+        let points = points.advance(&splice).unwrap();
+        let node = props.document().resolve(&points).unwrap().root();
+        assert_eq!(points.index(), 2);
+        assert_eq!(node.span().start, at + extra.len());
+        assert_eq!(node.text().as_ptr(), buffer);
+
+        let (edit, diff) = props
+            .replace_with_diff(points.revision(), 0, "double size = ?")
+            .unwrap();
+        assert_eq!(diff.unwrap().kind, SyntaxChangeKind::Structure);
+        assert!(
+            props
+                .document()
+                .region(0)
+                .unwrap()
+                .root()
+                .contains_recovery()
+        );
+        let points = points.advance(&edit).unwrap();
+        assert!(
+            !props
+                .document()
+                .resolve(&points)
+                .unwrap()
+                .root()
+                .contains_recovery()
+        );
+    }
 
     #[test]
     fn edit_a_mesh_property_without_reparsing_geometry_or_nested_scopes() {

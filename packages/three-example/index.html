@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Paper boat · Layerstack and Three.js</title>
+    <link rel="stylesheet" href="./style.css">
+  </head>
+  <body>
+    <header><b>Layerstack</b> <span>+</span> Three.js</header>
+    <main>
+      <section>
+        <h1>Paper boat</h1>
+        <p>Choose a USD variant or edit the sail points. Drag the boat to orbit.</p>
+        <div>
+          <button disabled id="finish">Change color</button>
+          <button disabled id="height">Lower sails</button>
+          <button disabled id="undo">Undo</button>
+        </div>
+        <output aria-live="polite">Opening boat.usda…</output>
+      </section>
+      <canvas aria-label="Three-dimensional view of a folded sailboat"></canvas>
+    </main>
+    <footer><code>boat.usda</code><a href="https://github.com/forest-rs/layerstack/tree/main/packages/three-example">View source ↗</a></footer>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

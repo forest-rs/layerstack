@@ -481,6 +481,14 @@ jobs:
             packages/layerstack_stagehand/package-lock.json
             packages/demo/package-lock.json
             packages/editor/package-lock.json
+            packages/three-example/package-lock.json
+
+      - name: test the Three.js example against released npm packages
+        working-directory: packages/three-example
+        run: |
+          npm ci
+          npm test
+          npm run build
 
       - name: install the package's dev dependencies
         run: npm ci

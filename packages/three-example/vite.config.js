@@ -5,6 +5,7 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   base: "./",
+  build: { license: { fileName: "licenses.md" } },
   // Keep each Wasm file next to its loader during development.
   optimizeDeps: { exclude: ["@forest-rs/layerstack", "@forest-rs/layerstack_stagehand"] },
 });

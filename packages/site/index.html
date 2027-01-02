@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Explore, edit and render live OpenUSD stages in the browser with Layerstack, WebAssembly and Three.js.">
+    <title>Layerstack · OpenUSD in the browser</title>
+    <link rel="icon" href="./editor/favicon.svg">
+    <style>
+      body { margin: auto; padding: 0 5%; max-width: 1250px; font: 1rem/1.5 system-ui, sans-serif; background: #f4f8f9; color: #122e3c; }
+      header, footer, nav { display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap; }
+      header, footer { justify-content: space-between; padding-block: 1.5rem; }
+      header { border-bottom: 1px solid #ccdade; }
+      b { display: flex; align-items: center; gap: 0.5rem; font-size: 1.25rem; letter-spacing: -0.04em; }
+      a { color: inherit; text-underline-offset: 0.22em; }
+      h1 { font: 500 clamp(2.8rem, 6vw, 5rem)/1.1 Georgia, serif; letter-spacing: -0.055em; margin: 0.85em 0 0.6em; }
+      main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 1.5rem; }
+      main a { border: 1px solid #ccdade; border-radius: 16px; background: white; overflow: hidden; text-decoration: none; }
+      main a:hover, main a:focus-visible { border-color: #187073; box-shadow: 0 4px 18px #15648018; }
+      main img { display: block; width: 100%; aspect-ratio: 128 / 76; border-bottom: 1px solid #dce7ea; }
+      h2 { margin: 1rem 1.25rem 0; letter-spacing: -0.035em; font-size: 1.4rem; }
+      h2 span { float: right; }
+      p { margin: 0.5rem 1.25rem 1.25rem; color: #425c67; }
+      footer { font-size: 0.9rem; color: #425c67; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <b><img src="./editor/favicon.svg" width="30" height="30" alt="">Layerstack</b>
+      <nav>
+        <a href="https://github.com/forest-rs/layerstack/blob/main/docs/web.md">Web guide</a>
+        <a href="https://github.com/forest-rs/layerstack">GitHub</a>
+      </nav>
+    </header>
+    <h1>OpenUSD in the browser</h1>
+    <main>
+      <a href="./three-example/">
+        <img src="./boat.png" alt="">
+        <h2>Paper boat <span aria-hidden="true">→</span></h2>
+        <p>Switch a color variant and lower the sails. Watch a Three.js mesh update in place using WebGL 2.</p>
+      </a>
+      <a href="./editor/">
+        <img src="./editor.png" alt="">
+        <h2>Scene editor <span aria-hidden="true">→</span></h2>
+        <p>Explore the sample or drop in a USD file. Inspect layers, edit properties and export a USDZ. Requires WebGPU.</p>
+      </a>
+      <a href="./demo/">
+        <img src="./demo.png" alt="">
+        <h2>API walkthrough <span aria-hidden="true">→</span></h2>
+        <p>Follow a rock’s radius from its original layer to a local override. Step through composition, undo and saving without a GPU.</p>
+      </a>
+    </main>
+    <footer>
+      <a href="https://github.com/forest-rs/layerstack/tree/main/bindings">Language bindings</a>
+      <a href="./licenses.txt">Licenses and notices</a>
+    </footer>
+  </body>
+</html>

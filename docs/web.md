@@ -111,3 +111,18 @@ Put `wasm-opt` on PATH or set `WASM_OPT` to its absolute path.
 `WASM_BINDGEN` can also point to an existing matching CLI.
 Follow the [walkthrough commands](../packages/demo/README.md#run-the-walkthrough)
 or [editor commands](../packages/editor/README.md#run-the-editor).
+
+### Preview the static site
+
+Build the three examples with `npm run build` in each app directory after
+installing the dependencies above. From the repository root, run
+
+```sh
+site=$(mktemp -d)
+bash packages/site/assemble.sh "$site/layerstack"
+python3 -m http.server 8080 --bind 127.0.0.1 --directory "$site"
+```
+
+Visit `http://127.0.0.1:8080/layerstack/`. CI assembles the same files for
+each PR. A push to main publishes the tested web build to GitHub Pages.
+Only the deployment job gets Pages write permission.

@@ -195,7 +195,7 @@ export default defineConfig({
   // A missing asset must be a 404 the asset loop sees as "not found", not the page.
   appType: "mpa",
   // The page awaits the modules at the top level.
-  build: { target: "es2022" },
+  build: { target: "es2022", license: { fileName: "licenses.md" } },
   // The packages load their modules with `new URL(..., import.meta.url)`;
   // pre-bundling them would move them away from their module files.
   optimizeDeps: { exclude: ["@forest-rs/layerstack", "@forest-rs/layerstack_stagehand"] },

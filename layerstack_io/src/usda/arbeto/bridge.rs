@@ -13,53 +13,63 @@ use crate::usda::{
 };
 use arbeto::SyntaxNode;
 
+#[allow(
+    unreachable_pub,
+    clippy::allow_attributes_without_reason,
+    reason = "generated parser entry points are private to this frontend"
+)]
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/import.rs"));
+}
+
+use generated::Rule;
 mod import;
 pub(super) use import::reduce;
 
-fn kind(name: &str) -> Option<Kind> {
+fn kind(name: Rule) -> Option<Kind> {
     Some(match name {
-        "file" => Kind::SourceFile,
-        "header" => Kind::Header,
-        "layer-metadata" => Kind::LayerMetadata,
-        "layer-entry" => Kind::LayerMetaEntry,
-        "sublayers" => Kind::SubLayersList,
-        "sublayer" => Kind::SubLayerItem,
-        "relocates" => Kind::RelocatesMap,
-        "relocation" => Kind::RelocateEntry,
-        "prim" => Kind::PrimDef,
-        "prim-metadata" | "property-metadata" => Kind::PrimMetadata,
-        "prim-entry" => Kind::PrimMetaEntry,
-        "body" => Kind::PrimBody,
-        "attribute" => Kind::AttributeDef,
-        "relationship" => Kind::RelationshipDef,
-        "variant-set" => Kind::VariantSetDef,
-        "branch" => Kind::VariantBranch,
-        "order" | "root-order" => Kind::ReorderStmt,
-        "asset" => Kind::AssetRef,
-        "path" => Kind::PathRef,
-        "namespaced" | "qualified" => Kind::NamespacedName,
-        "value" | "function" => Kind::ValueExpr,
-        "tuple" => Kind::TupleValue,
-        "array" => Kind::ArrayValue,
-        "edit" => Kind::ArrayEditValue,
-        "instruction" => Kind::ArrayEditInstruction,
-        "index" => Kind::ArrayEditIndex,
-        "dictionary" | "substitutions" => Kind::DictionaryValue,
-        "entry" | "substitution" => Kind::DictionaryEntry,
-        "sample-map" => Kind::TimeSampleMap,
-        "sample" => Kind::TimeSampleEntry,
-        "arc" => Kind::ArcRef,
-        "arcs" => Kind::ArcList,
-        "paths" | "path-list" => Kind::PathList,
-        "names" => Kind::NameList,
-        "selections" => Kind::VariantSelections,
-        "selection" => Kind::VariantSelectionEntry,
-        "property-entry" => Kind::MetadataEntry,
-        "connection" => Kind::ConnectionSuffix,
-        "samples" => Kind::TimeSamplesSuffix,
-        "spline" => Kind::SplineSuffix,
-        "default-field" => Kind::DefaultSuffix,
-        "parameters" | "offsets" => Kind::LayerOffsetParams,
+        Rule::File => Kind::SourceFile,
+        Rule::Header => Kind::Header,
+        Rule::LayerMetadata => Kind::LayerMetadata,
+        Rule::LayerEntry => Kind::LayerMetaEntry,
+        Rule::Sublayers => Kind::SubLayersList,
+        Rule::Sublayer => Kind::SubLayerItem,
+        Rule::Relocates => Kind::RelocatesMap,
+        Rule::Relocation => Kind::RelocateEntry,
+        Rule::Prim => Kind::PrimDef,
+        Rule::PrimMetadata | Rule::PropertyMetadata => Kind::PrimMetadata,
+        Rule::PrimEntry => Kind::PrimMetaEntry,
+        Rule::Body => Kind::PrimBody,
+        Rule::Attribute => Kind::AttributeDef,
+        Rule::Relationship => Kind::RelationshipDef,
+        Rule::VariantSet => Kind::VariantSetDef,
+        Rule::Branch => Kind::VariantBranch,
+        Rule::Order | Rule::RootOrder => Kind::ReorderStmt,
+        Rule::Asset => Kind::AssetRef,
+        Rule::Path => Kind::PathRef,
+        Rule::Namespaced | Rule::Qualified => Kind::NamespacedName,
+        Rule::Value | Rule::Function => Kind::ValueExpr,
+        Rule::Tuple => Kind::TupleValue,
+        Rule::Array => Kind::ArrayValue,
+        Rule::Edit => Kind::ArrayEditValue,
+        Rule::Instruction => Kind::ArrayEditInstruction,
+        Rule::Index => Kind::ArrayEditIndex,
+        Rule::Dictionary | Rule::Substitutions => Kind::DictionaryValue,
+        Rule::Entry | Rule::Substitution => Kind::DictionaryEntry,
+        Rule::SampleMap => Kind::TimeSampleMap,
+        Rule::Sample => Kind::TimeSampleEntry,
+        Rule::Arc => Kind::ArcRef,
+        Rule::Arcs => Kind::ArcList,
+        Rule::Paths | Rule::PathList => Kind::PathList,
+        Rule::Names => Kind::NameList,
+        Rule::Selections => Kind::VariantSelections,
+        Rule::Selection => Kind::VariantSelectionEntry,
+        Rule::PropertyEntry => Kind::MetadataEntry,
+        Rule::Connection => Kind::ConnectionSuffix,
+        Rule::Samples => Kind::TimeSamplesSuffix,
+        Rule::Spline => Kind::SplineSuffix,
+        Rule::DefaultField => Kind::DefaultSuffix,
+        Rule::Parameters | Rule::Offsets => Kind::LayerOffsetParams,
         _ => return None,
     })
 }
@@ -197,7 +207,7 @@ impl<'a> Projection<'a> {
         let mapped = if node.element().binding_name == Some("component") {
             Some(Kind::ValueExpr)
         } else {
-            node.name().and_then(kind)
+            node.name().and_then(Rule::from_name).and_then(kind)
         };
         let start = (node.span().start - self.base) as u32;
         let end = (node.span().end - self.base) as u32;

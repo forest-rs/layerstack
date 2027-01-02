@@ -4,6 +4,7 @@
 //! Project the winning reductions without retaining terminals or trivia.
 //! In particular, a dense numeric field costs one record at any length.
 
+use super::generated::{self, Reducer, Reduction, Root, Rule};
 use super::{Kind, Projection, Span, kind};
 use crate::usda::{
     ReadResult, ReadStats,
@@ -20,26 +21,7 @@ use alloc::{
     borrow::Cow,
     vec::{self, Vec},
 };
-use arbeto::{Reducer, Reduction};
 use core::num::TryFromIntError;
-
-#[allow(
-    unreachable_pub,
-    clippy::allow_attributes_without_reason,
-    reason = "generated parser entry points are private to this frontend"
-)]
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/import.rs"));
-}
-
-#[allow(
-    unreachable_pub,
-    clippy::allow_attributes_without_reason,
-    reason = "generated parser entry points are private to this frontend"
-)]
-mod value {
-    include!(concat!(env!("OUT_DIR"), "/value.rs"));
-}
 
 #[derive(Clone, Copy)]
 enum Action {
@@ -60,7 +42,7 @@ struct Record {
 #[derive(Default)]
 struct Statements(Vec<Record>);
 
-impl<'s> Reducer<'static, 's> for Statements {
+impl<'s> Reducer<'s> for Statements {
     // A subtree index that cannot fit retries through the full parser
     // before any statements are emitted. Replay requires an infallible sink.
     type Error = TryFromIntError;
@@ -74,18 +56,20 @@ impl<'s> Reducer<'static, 's> for Statements {
     }
 
     #[inline]
-    fn finish(&mut self, m: Reduction<'static, 's>, from: usize) -> Result<(), Self::Error> {
+    fn finish(&mut self, m: Reduction<'s>, from: usize) -> Result<(), Self::Error> {
         // Even invalid identifiers may belong to an abandoned branch.
         // Delay errors and all type conversion until the match commits.
         let action = match m.rule {
-            "ident" if m.text.is_ascii() => return Ok(()),
-            "ident" | "type-name" if name_error(m.rule, m.text).is_some() => Action::Invalid,
+            Rule::Ident if m.text.is_ascii() => return Ok(()),
+            Rule::Ident | Rule::TypeName if name_error(m.rule.name(), m.text).is_some() => {
+                Action::Invalid
+            }
             // A namespaced name already has a reduction of its own.
-            "name" if from == self.0.len() => Action::Open(Kind::Ident),
-            "type-name" => Action::Type,
-            "array-type" => Action::Array,
-            "field" if m.text.starts_with('[') => Action::Field,
-            "coordinate" => Action::Open(Kind::ValueExpr),
+            Rule::Name if from == self.0.len() => Action::Open(Kind::Ident),
+            Rule::TypeName => Action::Type,
+            Rule::ArrayType => Action::Array,
+            Rule::Field if m.text.starts_with('[') => Action::Field,
+            Rule::Coordinate => Action::Open(Kind::ValueExpr),
             name => match kind(name) {
                 Some(k) => Action::Open(k),
                 None => return Ok(()),
@@ -123,7 +107,7 @@ pub(in crate::usda::arbeto) struct Import<'s> {
 
 pub(in crate::usda::arbeto) fn reduce(text: &str) -> Option<Import<'_>> {
     let mut statements = Statements(Vec::with_capacity(16));
-    generated::reduce_with_limits(text, 0, &mut statements, limits()).ok()?;
+    generated::reduce_with_limits(Root::File, text, 0, &mut statements, limits()).ok()?;
     let mut fields = Vec::new();
     let mut ty = None;
     for (i, record) in statements.0.iter().enumerate() {
@@ -146,7 +130,8 @@ pub(in crate::usda::arbeto) fn reduce(text: &str) -> Option<Import<'_>> {
                     Field::Native(array)
                 } else {
                     let mut fallback = Statements::default();
-                    value::reduce_with_limits(
+                    generated::reduce_with_limits(
+                        Root::Unpack,
                         span.text(text),
                         span.start as usize,
                         &mut fallback,

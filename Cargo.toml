@@ -33,8 +33,8 @@ license = "Apache-2.0 OR MIT"
 repository = "https://github.com/forest-rs/layerstack"
 
 [workspace.dependencies]
-# Indexed documents and nesting limits landed after Arbeto 0.1.0.
-arbeto = { git = "https://github.com/forest-rs/interloko", rev = "a505fcd8dfe619f447f4ac5f7124d6c4a018e421" }
+# The USDA importer uses generated typed reductions and captures.
+arbeto = { git = "https://github.com/forest-rs/interloko", rev = "ded0294cb50f33a55fcd10e13c8e4f165f4e49d3" }
 fearless_simd = { default-features = false, features = ["libm"], version = "1.3.0" }
 hashbrown = { default-features = false, features = [
     "alloc",

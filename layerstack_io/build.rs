@@ -38,11 +38,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .rule(name)
             .is_some_and(|rule| rule.shape == RuleShape::Node)
     };
-    for (module, entry) in [("value.rs", "unpack"), ("import.rs", "file")] {
-        fs::write(
-            out.join(module),
-            codegen::parser_with_reductions(&grammar, entry, keep)?,
-        )?;
-    }
+    fs::write(
+        out.join("import.rs"),
+        codegen::typed_parser(&grammar, &["file", "unpack"], keep)?,
+    )?;
     Ok(())
 }

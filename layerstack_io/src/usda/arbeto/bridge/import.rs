@@ -4,7 +4,7 @@
 //! Project the winning reductions without retaining terminals or trivia.
 //! In particular, a dense numeric field costs one record at any length.
 
-use super::generated::{self, Reducer, Reduction, Root, Rule};
+use super::generated::{self, Binding, Capture, Reducer, Reduction, Root, Rule};
 use super::{Kind, Projection, Span, kind};
 use crate::usda::{
     ReadResult, ReadStats,
@@ -26,8 +26,7 @@ use core::num::TryFromIntError;
 #[derive(Clone, Copy)]
 enum Action {
     Open(Kind),
-    Type,
-    Array,
+    Type { array: bool },
     Field,
     Invalid,
 }
@@ -55,36 +54,60 @@ impl<'s> Reducer<'s> for Statements {
         self.0.truncate(mark);
     }
 
+    fn capture(&mut self, m: Capture<'s>) -> Result<(), Self::Error> {
+        let action = match m.binding {
+            Binding::Declared => {
+                // Only the declaration owns this marker. A dictionary entry
+                // may contain its own array type (AOUSD Core §16.2).
+                if let Some(record) = self.0[m.marks].last_mut()
+                    && let Action::Type { array } = &mut record.action
+                {
+                    *array = m.span.end > record.span.end as usize;
+                }
+                return Ok(());
+            }
+            Binding::Component => Action::Open(Kind::ValueExpr),
+            Binding::Authored if m.text.starts_with('[') => Action::Field,
+            Binding::Authored => return Ok(()),
+        };
+        self.push(action, m.span, m.marks.start)
+    }
+
     #[inline]
     fn finish(&mut self, m: Reduction<'s>, from: usize) -> Result<(), Self::Error> {
         // Even invalid identifiers may belong to an abandoned branch.
         // Delay errors and all type conversion until the match commits.
         let action = match m.rule {
             Rule::Ident if m.text.is_ascii() => return Ok(()),
-            Rule::Ident | Rule::TypeName if name_error(m.rule.name(), m.text).is_some() => {
-                Action::Invalid
-            }
+            Rule::Ident | Rule::TypeName if name_error(m.rule, m.text).is_some() => Action::Invalid,
             // A namespaced name already has a reduction of its own.
             Rule::Name if from == self.0.len() => Action::Open(Kind::Ident),
-            Rule::TypeName => Action::Type,
-            Rule::ArrayType => Action::Array,
-            Rule::Field if m.text.starts_with('[') => Action::Field,
-            Rule::Coordinate => Action::Open(Kind::ValueExpr),
+            Rule::TypeName => Action::Type { array: false },
             name => match kind(name) {
                 Some(k) => Action::Open(k),
                 None => return Ok(()),
             },
         };
-        // Type annotations carry context only. Keep a qualified name
-        // (and its identifier checks) in the surrounding statement.
-        let from = if matches!(action, Action::Type | Action::Array) {
-            self.0.len()
+        // Qualified names and identifier checks stay in the statement.
+        let start = if matches!(action, Action::Type { .. }) {
+            self.mark()
         } else {
             from
         };
+        self.push(action, m.span, start)
+    }
+}
+
+impl Statements {
+    fn push(
+        &mut self,
+        action: Action,
+        span: arbeto::Span,
+        from: usize,
+    ) -> Result<(), TryFromIntError> {
         self.0.push(Record {
             action,
-            span: Span::new(m.span.start as u32, m.span.end as u32),
+            span: Span::new(span.start as u32, span.end as u32),
             from: u32::try_from(from)?,
         });
         Ok(())
@@ -107,18 +130,16 @@ pub(in crate::usda::arbeto) struct Import<'s> {
 
 pub(in crate::usda::arbeto) fn reduce(text: &str) -> Option<Import<'_>> {
     let mut statements = Statements(Vec::with_capacity(16));
-    generated::reduce_with_limits(Root::File, text, 0, &mut statements, limits()).ok()?;
+    let mut parser = generated::Parser::default();
+    parser
+        .reduce_with_limits(Root::File, text, 0, &mut statements, limits())
+        .ok()?;
     let mut fields = Vec::new();
     let mut ty = None;
     for (i, record) in statements.0.iter().enumerate() {
         match record.action {
             Action::Invalid => return None,
-            // The declaration's array marker immediately follows its type.
-            // Ignore unrelated array types inside metadata dictionaries.
-            Action::Type => {
-                ty = matches!(statements.0.get(i + 1)?.action, Action::Array)
-                    .then(|| record.span.text(text));
-            }
+            Action::Type { array } => ty = array.then(|| record.span.text(text)),
             Action::Field if i == record.from as usize => {
                 let span = record.span;
                 let native = ty.and_then(|name| {
@@ -130,14 +151,15 @@ pub(in crate::usda::arbeto) fn reduce(text: &str) -> Option<Import<'_>> {
                     Field::Native(array)
                 } else {
                     let mut fallback = Statements::default();
-                    generated::reduce_with_limits(
-                        Root::Unpack,
-                        span.text(text),
-                        span.start as usize,
-                        &mut fallback,
-                        limits(),
-                    )
-                    .ok()?;
+                    parser
+                        .reduce_with_limits(
+                            Root::Unpack,
+                            span.text(text),
+                            span.start as usize,
+                            &mut fallback,
+                            limits(),
+                        )
+                        .ok()?;
                     Field::Expanded(fallback)
                 });
             }
@@ -269,7 +291,7 @@ impl<'s> Reader<'s, '_> {
                 }
                 return;
             }
-            Action::Invalid | Action::Array | Action::Type => {
+            Action::Invalid | Action::Type { .. } => {
                 unreachable!("checked before emission")
             }
         };
@@ -279,19 +301,17 @@ impl<'s> Reader<'s, '_> {
         // Jump over whole subtrees to visit siblings in source order.
         let mark = self.pending.len();
         let mut i = at;
-        let mut array = false;
         let mut ty = None;
         while i > from {
             i -= 1;
             let child = &nodes.0[i];
             match child.action {
-                Action::Array => array = true,
-                Action::Type => ty = Some(child.span.text(self.out.text)),
+                Action::Type { array } => ty = array.then(|| child.span.text(self.out.text)),
                 _ => self.pending.push(i),
             }
             i = child.from as usize;
         }
-        self.out.open(k, span.start, ty.filter(|_| array));
+        self.out.open(k, span.start, ty);
         // These lowerers read only their named children. The grammar
         // already checked the separators, delimiters and intervening trivia.
         let entries_only = matches!(
@@ -321,18 +341,13 @@ impl<'s> Reader<'s, '_> {
     // namespaced name follows immediately in the reduction list. Check the
     // entire tail before lowering anything that could emit a diagnostic.
     fn plain_attribute(&mut self, records: &[Record], span: Span) -> Option<Attribute<'s>> {
-        let [ty, tail @ ..] = records else {
+        let [ty, name, tail @ ..] = records else {
             return None;
         };
-        let (is_array, tail) = match tail {
-            [marker, rest @ ..] if matches!(marker.action, Action::Array) => (true, rest),
-            _ => (false, tail),
-        };
-        let [name, tail @ ..] = tail else {
+        let Action::Type { array: is_array } = ty.action else {
             return None;
         };
         if ty.span.start != span.start
-            || !matches!(ty.action, Action::Type)
             || !matches!(
                 name.action,
                 Action::Open(Kind::Ident | Kind::NamespacedName)

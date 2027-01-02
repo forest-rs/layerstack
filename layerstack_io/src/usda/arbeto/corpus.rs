@@ -438,6 +438,28 @@ def Mesh "M" {{
 }
 
 #[test]
+fn declared_type_owns_array_marker_across_comments_and_dictionary_entries() {
+    let text = r#"#usda 1.0
+def "A" {
+    float /* units */ [ ] samples = [1, 2]
+    float level = 3 (customData = { int[] flags = [4, 5] })
+    float[] weights.timeSamples = { 1: [6, 7] }
+}
+"#;
+    assert!(compare("declared-type", text));
+    let read = super::read(
+        text,
+        LayerId(1),
+        &TokenInterner::default(),
+        &PathInterner::default(),
+        &mut NoAssets,
+    )
+    .unwrap();
+    assert_eq!(read.stats.numeric_arrays, 2);
+    assert_eq!(read.stats.numeric_elements, 4);
+}
+
+#[test]
 fn malformed_or_generic_arrays_keep_conversion_diagnostics() {
     for declaration in [
         "point3f[] points = [(1, 2), (3, 4)]",

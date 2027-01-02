@@ -66,7 +66,7 @@ rule attribute raw = op space declaration pad connection
         | `=` pad authored:field (pad property-metadata)? | property-metadata))?
 rule field raw inline = value
 rule declaration raw inline = (k`custom` space)? (k`uniform` space)?
-    type-name array-type? space name
+    declared:(type-name array-type?) space name
 rule type-name raw = qualified | ident
 rule array-type raw = pad `[` pad `]`
 rule qualified raw = ident (`::` ident)+

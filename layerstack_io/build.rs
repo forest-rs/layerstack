@@ -33,10 +33,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let keep = |name: &str| {
         matches!(
             name,
-            "asset" | "path" | "ident" | "name" | "coordinate" | "field"
-        ) || grammar
-            .rule(name)
-            .is_some_and(|rule| rule.shape == RuleShape::Node)
+            "asset" | "path" | "ident" | "name" | "coordinate" | "declaration"
+        ) || name != "array-type"
+            && grammar
+                .rule(name)
+                .is_some_and(|rule| rule.shape == RuleShape::Node)
     };
     fs::write(
         out.join("import.rs"),

@@ -104,7 +104,9 @@ fn validate(root: SyntaxNode<'_, 'static, '_>) -> Result<(), Diagnostic> {
     if root.is_rule("value") && root.text().is_ascii() {
         return Ok(());
     }
-    if let Some(message) = root.name().and_then(|name| name_error(name, root.text())) {
+    if let Some(rule) = root.name().and_then(bridge::Rule::from_name)
+        && let Some(message) = name_error(rule, root.text())
+    {
         return Err(Diagnostic::error(
             Span::new(root.span().start as u32, root.span().end as u32),
             message,
@@ -116,12 +118,12 @@ fn validate(root: SyntaxNode<'_, 'static, '_>) -> Result<(), Diagnostic> {
     Ok(())
 }
 
-fn name_error(rule: &str, text: &str) -> Option<&'static str> {
+fn name_error(rule: bridge::Rule, text: &str) -> Option<&'static str> {
     match rule {
-        "ident" if !text.is_ascii() && !super::ident::is_identifier(text) => {
+        bridge::Rule::Ident if !text.is_ascii() && !super::ident::is_identifier(text) => {
             Some("invalid USDA identifier")
         }
-        "type-name" if super::parser::keyword_in_type(text).is_some() => {
+        bridge::Rule::TypeName if super::parser::keyword_in_type(text).is_some() => {
             Some("expected an attribute type, found a keyword")
         }
         _ => None,

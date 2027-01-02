@@ -22,7 +22,7 @@ mod generated {
     include!(concat!(env!("OUT_DIR"), "/import.rs"));
 }
 
-use generated::Rule;
+pub(super) use generated::Rule;
 mod import;
 pub(super) use import::reduce;
 
@@ -70,7 +70,14 @@ fn kind(name: Rule) -> Option<Kind> {
         Rule::Spline => Kind::SplineSuffix,
         Rule::DefaultField => Kind::DefaultSuffix,
         Rule::Parameters | Rule::Offsets => Kind::LayerOffsetParams,
-        _ => return None,
+        Rule::Ident
+        | Rule::Name
+        | Rule::Coordinate
+        | Rule::Declaration
+        | Rule::TypeName
+        | Rule::List
+        | Rule::Entries
+        | Rule::Contents => return None,
     })
 }
 

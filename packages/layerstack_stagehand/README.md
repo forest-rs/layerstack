@@ -9,8 +9,13 @@ ear-clipped), vertices split for face-varying normals, `st`,
 shapes (the `_1` cylinder and capsule included), and a draw list kept up
 to date from the stage's change records.
 
+Try the [Three.js boat](https://github.com/forest-rs/layerstack/tree/main/packages/three-example)
+for a complete example using published packages. The
+[web guide](https://github.com/forest-rs/layerstack/blob/main/docs/web.md)
+covers asset loading, buffer ownership and workers.
+
 ```sh
-npm install @forest-rs/layerstack@^0.1.0 @forest-rs/layerstack_stagehand
+npm install @forest-rs/layerstack @forest-rs/layerstack_stagehand
 ```
 
 ```ts
@@ -68,7 +73,7 @@ try {
 }
 ```
 
-For a local hide command, pass the selected prim paths together to
+**Unreleased on main.** For a local hide command, pass the selected prim paths together to
 `upload(list.setHidden(selection, true))`. Use `false` to remove those
 exclusions. `list.hiddenBy(path)` returns the nearest excluded ancestor
 or the path itself, and `list.hiddenRoots()` lists all exclusions.
@@ -325,6 +330,8 @@ if (standin?.mode === "cards") for (const card of standin.cards) draw(card.corne
 ```
 
 ## A second layout over the same triangles
+
+**Unreleased on main.** This section uses `PrimvarIndex` and `retainSurface`.
 
 For an inspector, editor or renderer, subscribe independently of any
 draw list. The index follows the requested path through removal, recreation

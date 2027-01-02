@@ -19,9 +19,15 @@
  * const mesh = stagehand.buildMesh(input!);
  * try {
  *   geometry.setIndex(new BufferAttribute(mesh.indices, 1));
- *   geometry.setAttribute("position", new BufferAttribute(mesh.positions, 3));
+ *   const position = new BufferAttribute(mesh.positions.slice(), 3);
+ *   geometry.setAttribute("position", position);
  *   mesh.report; // { triangles, vertices, concaveFaces, faceNotes, ... }
- *   mesh.refill(readPoints(stage, "/World/Rock", { time: next })!); // animation: no new triangulation
+ *   mesh.refill(readPoints(stage, "/World/Rock", { time: next })!);
+ *   // Refill replaces the arrays. Update any normal attribute the same way.
+ *   position.array.set(mesh.positions);
+ *   position.needsUpdate = true;
+ *   geometry.computeBoundingBox();
+ *   geometry.computeBoundingSphere();
  * } finally {
  *   mesh.dispose(); // or `using mesh = ...` where the runtime supports it
  * }

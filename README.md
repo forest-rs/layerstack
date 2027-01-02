@@ -1,20 +1,87 @@
-# Layerstack and opinionated
+# Layerstack
 
-Pure-Rust OpenUSD composition, file formats, schemas, and authoring — built on
-a reusable `no_std + alloc` opinion-resolution kernel with zero `unsafe` code.
+Layerstack is a pure Rust implementation of OpenUSD with JavaScript,
+TypeScript, C#, Python and C bindings. Keep a live stage to trace a value
+back to its source layer, switch a variant or undo an edit. Your application
+controls asset loading and rendering.
 
-- **Spec-verified composition**: passes **146 / 146** upstream AOUSD
+[Three.js example](packages/three-example/) · [Browser walkthrough](packages/demo/) · [Scene editor](packages/editor/) · [Bindings](bindings/) · [Rust](#rust) · [CLI](layerstack_cli/) · [Conformance](COMPLIANCE.md)
+
+[![Paper boat, a WebGL example with a USD color variant and editable sail geometry](packages/three-example/boat.png)](packages/three-example/)
+
+## Try it in Three.js
+
+From a checkout with Node.js 22.18 or later, run
+
+```sh
+cd packages/three-example
+npm ci
+npm run dev
+```
+
+Open the URL Vite prints. Switch the boat's color, lower its sails and
+undo both edits. The counters show when Stagehand can refill a mesh
+without triangulating it again. The example uses WebGL 2 and the
+published npm packages, which include their Wasm modules.
+
+## Choose a starting point
+
+| I want to… | Start here |
+| --- | --- |
+| Open and edit a stage in JavaScript or TypeScript | [Install `@forest-rs/layerstack` and try an edit](packages/layerstack/) in Node or the browser |
+| Connect an existing renderer | [Web integration guide](docs/web.md) and [`@forest-rs/layerstack_stagehand`](packages/layerstack_stagehand/) for typed buffers and draw changes |
+| See which layer supplied a value | [Browser walkthrough](packages/demo/) with a layered scene, references, variants and undo |
+| Explore a scene in 3D | [Three.js editor](packages/editor/) with a WebGPU viewport, schema inspector, animation and USDZ export |
+| Author with C#, Python or C | [Compare bindings](bindings/), [build the native library](layerstack_ffi/) or run the [market example](bindings/examples/) |
+| Inspect a file from the terminal | [CLI commands](layerstack_cli/) for diffs, validation, dependencies and explanations |
+
+## Getting started
+
+### Rust
+
+With Rust 1.89 or later, open a local USD stage (`.usd`, `.usda`, `.usdc`, or `.usdz`) with OpenUSD
+schema fallbacks. Enable the `schemas` feature on `layerstack_io`.
+
+```rust,no_run
+use layerstack::Time;
+use layerstack_io::StageDocument;
+
+let doc = StageDocument::open_file_with_schemas("scene.usd", layerstack_schemas::openusd)?;
+let size: Option<f64> = doc
+    .view()
+    .attribute("/World/Cube.size")
+    .and_then(|a| a.value(Time::Default));
+```
+
+For custom search paths, in-memory/network transports, session layers, or load
+rules, start with [layerstack_io](layerstack_io/README.md). For pure in-memory
+composition without filesystem I/O, start with [Layerstack's guide](layerstack/README.md).
+For settings, document overrides, or non-USD typed data, start with
+[opinionated's guide](opinionated/README.md). Applications own rendering and
+execution policy.
+
+### Command line
+
+To compare the opinions authored in two layers, run
+`cargo run -p layerstack_cli --bin layerstack -- diff before.usda after.usdc`.
+The [diff command](layerstack_cli/README.md#compare-authored-layers) accepts
+text and binary USD and can emit JSON for CI. Add `--composed` to compare
+the resolved stages, including changes in their dependencies. To trace a changed property to
+the contributing layer and spec, run `layerstack explain scene.usda /Model.weight`.
+See [explaining a composed property](layerstack_cli/README.md#explain-a-composed-property).
+
+## Workspace
+
+- **Composition** passes **146 / 146** upstream AOUSD
   supplemental `pcp.txt` fixtures with **0 known mismatches** (full LIVERPS,
   implied classes, specializes, variants, relocates, native instancing,
   expression variables, value clips, splines, and sparse array edits).
-- **Current format & schema parity**: reads and writes USDA, USDC (**0.4–0.16**,
-  including splines, `VtArrayEdit`, and `GfDuration`), and USDZ; ships **17**
-  static OpenUSD **26.11** schema domains plus `layerstack_schemagen` for custom
-  schema libraries.
-- **Explicit & embeddable**: `#![deny(unsafe_code)]`, `no_std + alloc` core
-  crates, `Send + Sync`, Rust **1.89** MSRV, WebAssembly/TypeScript bindings,
-  first-class `explain()` provenance, transactional undo, and atomic namespace
-  edits.
+- **File support** includes reading and writing USDA, USDC **0.4–0.16**
+  and USDZ. Layerstack ships **17** static OpenUSD **26.11** schema
+  domains and a schema generator for custom libraries.
+- **The core crates** use `no_std + alloc` and deny unsafe code. The
+  [architecture guide](docs/architecture-and-authoring.md) covers the
+  opinion resolution kernel, authoring transactions and undo.
 
 See the **[Compliance Matrix](COMPLIANCE.md)** for the full section-by-section
 mapping against AOUSD Core v1.0.1 and OpenUSD 26.11, including pinned
@@ -39,41 +106,6 @@ divergences and CI differential evidence.
 | [`@forest-rs/layerstack_stagehand`](packages/layerstack_stagehand/) | TypeScript package: mesh and shape buffers from a stage read through `@forest-rs/layerstack` |
 | [`layerstack_clusters`](layerstack_clusters/) | Experimental cluster level-of-detail DAGs for triangle meshes: locked-border simplification, monotonic errors and screen-space cuts |
 | [`layerstack_schemagen`](layerstack_schemagen/) | Generates the OpenUSD schema tables and views, and compiles a custom `schema.usda` library into `generatedSchema.usda`, `plugInfo.json` and Rust views (`cargo install layerstack_schemagen`) |
-
-## Getting started
-
-Open a local USD stage (`.usd`, `.usda`, `.usdc`, or `.usdz`) with OpenUSD
-schema fallbacks in a few lines:
-
-```rust,no_run
-use layerstack::Time;
-use layerstack_io::StageDocument;
-
-let doc = StageDocument::open_file_with_schemas("scene.usd", layerstack_schemas::openusd)?;
-let size: Option<f64> = doc
-    .view()
-    .attribute("/World/Cube.size")
-    .and_then(|a| a.value(Time::Default));
-```
-
-For custom search paths, in-memory/network transports, session layers, or load
-rules, start with [layerstack_io](layerstack_io/README.md). For pure in-memory
-composition without filesystem I/O, start with [Layerstack's guide](layerstack/README.md).
-For settings, document overrides, or non-USD typed data, start with
-[opinionated's guide](opinionated/README.md). Applications own rendering and
-execution policy.
-
-To compare the opinions authored in two layers, run
-`cargo run -p layerstack_cli --bin layerstack -- diff before.usda after.usdc`.
-The [diff command](layerstack_cli/README.md#compare-authored-layers) accepts
-text and binary USD and can emit JSON for CI. Add `--composed` to compare
-the resolved stages, including changes in their dependencies. To trace a changed property to
-the contributing layer and spec, run `layerstack explain scene.usda /Model.weight`.
-See [explaining a composed property](layerstack_cli/README.md#explain-a-composed-property).
-
-All library crates require Rust **1.89** or later and use `alloc`.
-`layerstack_stagehand` and its WebAssembly module are available from this
-workspace. See each crate's documentation for features and supported operations.
 
 ## Conformance and verification
 

@@ -6,26 +6,30 @@ composed, inspected, explained and edited in the browser, drawn by three.js
 from stagehand's buffers. No USD loader is involved; every value, matrix and
 triangle comes from the stage.
 
+![Inspecting the inherited radius of the sample rock](../../docs/editor.png)
+
+## Run the editor
+
+Use WebGPU over HTTPS or localhost. The editor checks for a compatible
+adapter before opening a stage. The [paper boat](../three-example/)
+runs with WebGL 2 and published npm packages. The [API walkthrough](../demo/)
+runs without a 3D renderer.
+
+To build the editor from source, install the [web build tools](../../docs/web.md#build-the-workspace-examples).
+From the repository root, build both local packages before starting Vite.
+
 ```sh
+(cd packages/layerstack && npm ci && npm run build:wasm && npm run build)
+(cd packages/layerstack_stagehand && npm ci && npm run build:wasm && npm run build)
+cd packages/editor
 npm ci
-npm run dev      # http://localhost:5173/
-npm run build    # type-check and bundle into dist/
-npm test         # the model's tests, in Node
+npm run dev
 ```
 
-Build the two packages first (`npm run build:wasm && npm run build` in each):
-the editor links them from `../layerstack` and `../layerstack_stagehand`.
-
-## Requirements
-
-A browser with WebGPU: the viewport and the material previews draw with
-three.js's `WebGPURenderer` and nothing else (no WebGL fallback). As of
-late 2026 that is Chrome and Edge (113 or later on Windows, macOS and
-ChromeOS; 144 or later on Linux, Intel Gen12+ GPUs only; 121 or later on
-Android), Safari 26 or later, and Firefox 141 or later on Windows and 147
-or later on Apple silicon Macs. WebGPU is offered only to secure pages
-(HTTPS, or `localhost`). Without it, the editor says so and why, and loads
-nothing more.
+Open the local URL. Select **Rock** and click the **radius** property name
+to see the inherited value from `/Shape.radius` in `library.usda`.
+Edit the number, compare the contributing opinions in **Explain**, then
+undo. Run `npm test` for model tests or `npm run build` for a static build.
 
 ## What it shows
 

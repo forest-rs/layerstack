@@ -1,42 +1,83 @@
 # @forest-rs/layerstack
 
-Open, resolve, inspect and explain USD stages in the browser or Node, over
-[Layerstack](https://github.com/forest-rs/layerstack) compiled to WebAssembly.
+Open, resolve, inspect, edit and save USD stages in the browser or Node.
+The package includes TypeScript declarations and the Layerstack Wasm module.
+
+```sh
+npm install @forest-rs/layerstack
+```
+
+Save this as `rock.mjs` and run `node rock.mjs` with Node.js 22.18 or later.
+The rock inherits its radius from a class. Override the radius, inspect
+which opinion won and undo the change.
+
+```js
+import { loadLayerstack } from "@forest-rs/layerstack";
+
+const usd = await loadLayerstack();
+const bytes = new TextEncoder().encode(`#usda 1.0
+class "Shape" {
+    double radius = 2
+}
+def Sphere "Rock" (
+    prepend inherits = </Shape>
+) {}
+`);
+const stage = usd.open({ identifier: "scene.usda", bytes });
+try {
+  const radius = () => stage.attribute("/Rock.radius");
+  console.log(radius().get().value); // 2
+  const receipt = stage.apply([{
+    type: "setValue", path: "/Rock.radius", value: { type: "double", value: 3 },
+  }]);
+  console.log(radius().explain()); // The local value wins over /Shape.radius.
+  receipt.undo().release();
+  console.log(radius().get().value); // 2
+} finally {
+  stage.free();
+}
+```
+
+For a renderer, pair a stage with
+[Stagehand](https://github.com/forest-rs/layerstack/tree/main/packages/layerstack_stagehand).
+Try the [Three.js example](https://github.com/forest-rs/layerstack/tree/main/packages/three-example)
+or the [browser walkthrough](https://github.com/forest-rs/layerstack/tree/main/packages/demo).
+
+## Resolve dependencies
+
+Layerstack reports the identifiers it needs. Your application chooses
+where to fetch them. This browser example serves a trusted scene and its
+dependencies from one directory. Only a confirmed absence returns `null`.
+Throw on other failures so `resolve` can distinguish a failed request
+from an absent asset.
 
 ```ts
-import { loadLayerstack, LayerstackError } from "@forest-rs/layerstack";
+import { loadLayerstack, type AssetSource } from "@forest-rs/layerstack";
 
-const layerstack = await loadLayerstack();
-using stage = layerstack.open({ identifier: "scene.usda", bytes: rootBytes });
-
-// The stage never fetches: it lists what it wants, you fetch it.
-await stage.resolve({
-  async fetch(identifier) {
-    const response = await fetch(new URL(identifier, baseUrl));
-    return response.ok ? new Uint8Array(await response.arrayBuffer()) : null; // null: confirmed absent
+const usd = await loadLayerstack();
+const base = new URL("./scene/", document.baseURI);
+const source: AssetSource = {
+  async fetch(identifier, signal) {
+    const url = new URL(identifier, base);
+    if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) {
+      throw new Error(`Outside the scene directory: ${identifier}`);
+    }
+    const response = await fetch(url, { signal, redirect: "error" });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`${identifier}: HTTP ${response.status}`);
+    return new Uint8Array(await response.arrayBuffer());
   },
-});
-
-const size = stage.attribute("/World/Rock.size");
-size?.get();     // { kind: "scalar", type: "double", value: 2 }
-size?.explain(); // { value, source: "default", opinions: [{ layer, specPath: "/Base.size", arc: "inherits", role: "contributed", ... }] }
-stage.status();  // { prims, compositionErrors, unavailable, unresolved, complete }
-
-// Edits are plain data, applied atomically to one layer.
-const stop = stage.onChange((changes) => console.log(changes.changedProperties));
-const receipt = stage.apply([
-  { type: "definePrim", path: "/World/Moss", typeName: "Cube" },
-  { type: "setValue", path: "/World/Rock.size", value: { type: "double", value: 3 } },
-]);
-const redo = receipt.undo(); // the stage is as it was; redo.undo() redoes
-
-// A rename moves every layer's opinions and repairs the paths naming the prim.
-stage.move("/World/Rock", "/World/Boulder"); // a receipt, like apply's
-
-// Switching a variant may need assets the host has not supplied: resolve fetches them.
-stage.setVariantSelection("/World", "shade", "dark");
+};
+const bytes = await source.fetch("scene.usda");
+if (!bytes) throw new Error("Missing scene.usda");
+using stage = usd.open({ identifier: "scene.usda", bytes });
 await stage.resolve(source);
+console.log(stage.status());
 ```
+
+Call `stage.resolve(source)` again after changing a variant or adding a
+reference that requests more files. The following TypeScript examples
+use `using` to release handles at scope exit.
 
 ## Author a scene
 

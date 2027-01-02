@@ -1,10 +1,15 @@
 # Layerstack demo
 
-A private demo of [`@forest-rs/layerstack`](../layerstack): a walkthrough
+A browser demo of [`@forest-rs/layerstack`](../layerstack): a walkthrough
 of its API in plain DOM, with no 3D and no UI framework, so what it shows
 is the stage itself: composition, explanations, edits and what crosses
 the boundary. The scene editor, with a three.js viewport drawn through
 `@forest-rs/layerstack_stagehand`, is [`packages/editor`](../editor).
+
+To run locally, install the [web build tools](../../docs/web.md#build-the-workspace-examples)
+and follow the [commands below](#run-the-walkthrough). Select **Run step 2**
+to inspect the inherited radius, then **Run the rest** to see all the edits.
+For a smaller example with just npm, try the [Three.js boat](../three-example/).
 
 It opens the layered sample in `public/scene/`: a root layer; a sublayer
 with a class the rock inherits and a lamp (a sphere light) whose `aim`
@@ -103,8 +108,11 @@ host supplied in, the saved layers out. Then it unmutes the robot asset as
 the layers panel's toggle does, deletes the pebble as the inspector's
 Delete does, and undoes the delete; CI runs it.
 
+## Run the walkthrough
+
+From the `packages/demo` directory, run
+
 ```sh
-# Build the package first (see ../layerstack/README.md):
 (cd ../layerstack && npm ci && npm run build:wasm && npm run build)
 npm ci
 npm run dev          # the demo at http://localhost:5173

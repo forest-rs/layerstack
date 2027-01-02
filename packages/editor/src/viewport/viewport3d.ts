@@ -420,6 +420,10 @@ export class Viewport {
       setTimeout(() => this.#compile(), 0);
     };
     // The prebuilt cluster sets the dev server holds (`vite.config.ts`); none elsewhere.
+    if (!import.meta.env.DEV) {
+      this.#listed(new Set());
+      return;
+    }
     fetch(new URL("/@clusters/index.json", window.location.href)).then(
       async (response) => {
         this.#listed(response.ok && (response.headers.get("content-type") ?? "").includes("json") ? new Set((await response.json()) as string[]) : new Set());

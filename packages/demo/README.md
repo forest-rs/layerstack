@@ -1,5 +1,7 @@
 # Layerstack demo
 
+[**Run the walkthrough**](https://forest-rs.github.io/layerstack/demo/) · [All live examples](https://forest-rs.github.io/layerstack/)
+
 A browser demo of [`@forest-rs/layerstack`](../layerstack): a walkthrough
 of its API in plain DOM, with no 3D and no UI framework, so what it shows
 is the stage itself: composition, explanations, edits and what crosses

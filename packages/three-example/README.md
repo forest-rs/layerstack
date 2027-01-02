@@ -1,11 +1,13 @@
 # A live USD mesh in Three.js
 
+[**Launch the paper boat**](https://forest-rs.github.io/layerstack/three-example/) · [All live examples](https://forest-rs.github.io/layerstack/)
+
 Change the paper boat's color, lower its sails and undo both edits.
 The buttons edit a USD stage. Three.js renders the result using WebGL 2.
 The example installs published npm packages with their Wasm files. You
 only need Node.js 22.18 or later and npm.
 
-![The paper boat with the coral finish selected](boat.png)
+[![The paper boat with the coral finish selected](boat.png)](https://forest-rs.github.io/layerstack/three-example/)
 
 From the repository root, run
 

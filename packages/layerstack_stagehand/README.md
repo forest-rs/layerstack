@@ -9,7 +9,8 @@ ear-clipped), vertices split for face-varying normals, `st`,
 shapes (the `_1` cylinder and capsule included), and a draw list kept up
 to date from the stage's change records.
 
-Try the [Three.js boat](https://github.com/forest-rs/layerstack/tree/main/packages/three-example)
+[Try the Three.js boat](https://forest-rs.github.io/layerstack/three-example/) or
+[read its source](https://github.com/forest-rs/layerstack/tree/main/packages/three-example)
 for a complete example using published packages. The
 [web guide](https://github.com/forest-rs/layerstack/blob/main/docs/web.md)
 covers asset loading, buffer ownership and workers.

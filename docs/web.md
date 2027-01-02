@@ -1,6 +1,7 @@
 # Use Layerstack with a web renderer
 
-Choose the smallest example that exercises the part you need.
+Use the [live examples](https://forest-rs.github.io/layerstack/) without installing anything.
+For local builds, choose the smallest example that exercises the part you need.
 
 | Example | What to try | What you need |
 | --- | --- | --- |

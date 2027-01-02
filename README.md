@@ -5,13 +5,18 @@ TypeScript, C#, Python and C bindings. Keep a live stage to trace a value
 back to its source layer, switch a variant or undo an edit. Your application
 controls asset loading and rendering.
 
-[Three.js example](packages/three-example/) · [Browser walkthrough](packages/demo/) · [Scene editor](packages/editor/) · [Bindings](bindings/) · [Rust](#rust) · [CLI](layerstack_cli/) · [Conformance](COMPLIANCE.md)
+[**Try Layerstack in your browser**](https://forest-rs.github.io/layerstack/) · [Web guide](docs/web.md) · [Bindings](bindings/) · [Rust](#rust) · [CLI](layerstack_cli/) · [Conformance](COMPLIANCE.md)
 
-[![Paper boat, a WebGL example with a USD color variant and editable sail geometry](packages/three-example/boat.png)](packages/three-example/)
+[![Open the interactive paper boat to change its USD variant and edit sail geometry](packages/three-example/boat.png)](https://forest-rs.github.io/layerstack/three-example/)
 
 ## Try it in Three.js
 
-From a checkout with Node.js 22.18 or later, run
+[Launch the paper boat](https://forest-rs.github.io/layerstack/three-example/) in a WebGL 2 browser.
+Switch the boat's color, lower its sails and undo both edits. The counters
+show when Stagehand can refill a mesh without triangulating it again.
+
+To run the [example source](packages/three-example/) locally, use Node.js
+22.18 or later and npm from a checkout.
 
 ```sh
 cd packages/three-example
@@ -19,10 +24,8 @@ npm ci
 npm run dev
 ```
 
-Open the URL Vite prints. Switch the boat's color, lower its sails and
-undo both edits. The counters show when Stagehand can refill a mesh
-without triangulating it again. The example uses WebGL 2 and the
-published npm packages, which include their Wasm modules.
+Open the URL Vite prints. The published npm packages include their Wasm
+modules, so this example needs no Rust build.
 
 ## Choose a starting point
 
@@ -30,8 +33,8 @@ published npm packages, which include their Wasm modules.
 | --- | --- |
 | Open and edit a stage in JavaScript or TypeScript | [Install `@forest-rs/layerstack` and try an edit](packages/layerstack/) in Node or the browser |
 | Connect an existing renderer | [Web integration guide](docs/web.md) and [`@forest-rs/layerstack_stagehand`](packages/layerstack_stagehand/) for typed buffers and draw changes |
-| See which layer supplied a value | [Browser walkthrough](packages/demo/) with a layered scene, references, variants and undo |
-| Explore a scene in 3D | [Three.js editor](packages/editor/) with a WebGPU viewport, schema inspector, animation and USDZ export |
+| See which layer supplied a value | [Browser walkthrough](https://forest-rs.github.io/layerstack/demo/) ([source](packages/demo/)) with a layered scene, references, variants and undo |
+| Explore a scene in 3D | [Three.js editor](https://forest-rs.github.io/layerstack/editor/) ([source](packages/editor/)) with a WebGPU viewport, schema inspector, animation and USDZ export |
 | Author with C#, Python or C | [Compare bindings](bindings/), [build the native library](layerstack_ffi/) or run the [market example](bindings/examples/) |
 | Inspect a file from the terminal | [CLI commands](layerstack_cli/) for diffs, validation, dependencies and explanations |
 

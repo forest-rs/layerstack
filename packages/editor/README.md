@@ -1,12 +1,14 @@
 # Layerstack editor
 
+[**Open the scene editor**](https://forest-rs.github.io/layerstack/editor/) · [All live examples](https://forest-rs.github.io/layerstack/)
+
 A scene editor over [`@forest-rs/layerstack`](../layerstack) and
 [`@forest-rs/layerstack_stagehand`](../layerstack_stagehand): USD stages
 composed, inspected, explained and edited in the browser, drawn by three.js
 from stagehand's buffers. No USD loader is involved; every value, matrix and
 triangle comes from the stage.
 
-![Inspecting the inherited radius of the sample rock](../../docs/editor.png)
+[![Inspecting the inherited radius of the sample rock](../../docs/editor.png)](https://forest-rs.github.io/layerstack/editor/)
 
 ## Run the editor
 

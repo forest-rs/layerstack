@@ -40,8 +40,9 @@ try {
 
 For a renderer, pair a stage with
 [Stagehand](https://github.com/forest-rs/layerstack/tree/main/packages/layerstack_stagehand).
-Try the [Three.js example](https://github.com/forest-rs/layerstack/tree/main/packages/three-example)
-or the [browser walkthrough](https://github.com/forest-rs/layerstack/tree/main/packages/demo).
+Try the [Three.js example](https://forest-rs.github.io/layerstack/three-example/)
+([source](https://github.com/forest-rs/layerstack/tree/main/packages/three-example))
+or [run the browser walkthrough](https://forest-rs.github.io/layerstack/demo/).
 
 ## Resolve dependencies
 
